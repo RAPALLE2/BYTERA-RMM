@@ -227,6 +227,7 @@ export function renderWorkbay(body, win) {
   // Out: click a row / ⏏, or drag the row (or its ⠿ grip on touch) out of the
   //      bay - the window lands where you let go. "All out" empties the bay.
   function renderApps() {
+    appsSig = sigOf();
     bodyEl.innerHTML = "";
     const parked = listParkedWindows();
     const parkable = listParkableWindows();
@@ -343,7 +344,20 @@ export function renderWorkbay(body, win) {
 
   // dragging a window onto the bay parks it -> jump to Apps tab
   registerWindowDropTarget(win.key, win._el, () => { tab = "apps"; render(); updateBadge(); });
-  const onWindows = () => { updateBadge(); if (tab === "apps") renderApps(); };
+  // Only redraw the Apps tab when its lists really changed. Every click into ANY
+  // window (including this bay) focuses it and fires "rmm-windows-changed" - a
+  // redraw on mousedown swapped the clicked row out before the click landed, so
+  // neither "bring back" nor ✕ worked.
+  let appsSig = "";
+  const sigOf = () => listParkedWindows().map((w) => w.key + "=" + w.title).join("|") + "#"
+    + listParkableWindows().map((w) => w.key + "=" + w.title).join("|");
+  const onWindows = () => {
+    updateBadge();
+    if (tab !== "apps") return;
+    const sig = sigOf();
+    if (sig === appsSig) return;
+    renderApps();
+  };
   window.addEventListener("rmm-windows-changed", onWindows);
 
   registerCleanup(win.key, () => {
