@@ -330,6 +330,7 @@ export function saveNow(state) {
         minimized: !!w.minimized,
         maximized: !!w.maximized,
         pinned: !!w.pinned,
+        parked: !!w.parked,
       })),
     };
     localStorage.setItem(_key, JSON.stringify(data));

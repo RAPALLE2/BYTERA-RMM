@@ -825,3 +825,38 @@ async def engine():
         except Exception as e:
             print(f"[patch] Automatik fehlgeschlagen: {e}")
         await asyncio.sleep(600)
+
+
+async def queue_run(client_id: str, payload: dict) -> dict:
+    """Offline queue (core, kind "mod:patching:patching"): a scan or an
+    installation that was requested while the client was offline runs as soon
+    as it is back. The readiness check is repeated here - the agent may still
+    be announcing its patch protocol right after reconnecting."""
+    op = (payload or {}).get("op") or "scan"
+    actor = (payload or {}).get("actor") or "queue"
+    for _ in range(12):                       # up to ~60 s for the protocol announcement
+        ready = readiness(client_id)
+        if ready.get("reason") not in ("no_protocol",):
+            break
+        await asyncio.sleep(5)
+    if op == "scan":
+        if ready.get("reason") in ("offline", "no_protocol", "no_sources"):
+            return {"ok": False, "output": ready.get("message") or "not ready"}
+        if job_running(client_id):
+            return {"ok": False, "output": "another patch job is already running"}
+        job_start(client_id, "scan", actor)
+        await run_scan(client_id, actor)
+        return {"ok": True, "output": "update search finished"}
+    if not ready.get("ready"):
+        return {"ok": False, "output": ready.get("message") or "not ready"}
+    if job_running(client_id):
+        return {"ok": False, "output": "another patch job is already running"}
+    items = (payload or {}).get("items") or [
+        {"uid": p["uid"], "source": p["source"], "name": p["name"]}
+        for p in list_patches(client_id=client_id, status="pending")]
+    if not items:
+        return {"ok": True, "output": "no pending updates"}
+    job_start(client_id, "apply", actor, total=len(items))
+    c = db.get_client(client_id) or {}
+    await run_apply(client_id, items, actor, trigger="queue", hostname=c.get("hostname") or "")
+    return {"ok": True, "output": f"{len(items)} update(s) processed"}

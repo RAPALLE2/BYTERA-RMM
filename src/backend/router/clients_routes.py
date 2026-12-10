@@ -30,6 +30,11 @@ from app.auth import (
 from app.sockets import state, request_exec, request_fs_list, request_proc_list, request_proc_kill, request_fs_read, request_fs_op, send_to_agent, sio
 
 
+def _perm(user: dict, perm: str, client_id: str) -> None:
+    """Client permission check (argument order of the queue/blackbox routes)."""
+    _require_client_perm(user, client_id, perm)
+
+
 def _require_client_perm(user: dict, client_id: str, perm: str) -> None:
     """Checks a client-related permission; raises 404 instead of 403 if the
     client is not visible to the user at all (hidden clients stay hidden)."""
@@ -227,11 +232,18 @@ class ExecBody(BaseModel):
     session: str | None = None   # terminal session (for a persistent working directory)
     shell: str = "auto"          # 'cmd' | 'powershell' | 'auto'
     elevated: bool = False       # as administrator (Windows only)
+    queue_offline: bool = False  # client offline -> into the offline queue instead of an error
+
+
+class PowerBody(BaseModel):
+    action: str                  # 'reboot' | 'shutdown' | 'logoff'
+    queue_offline: bool = False
 
 
 class BulkExecBody(BaseModel):
     client_ids: list[str]
     command: str
+    queue_offline: bool = False  # offline targets -> offline queue (run when they come back)
 
 
 class UpdateClientBody(BaseModel):
@@ -358,6 +370,10 @@ async def exec_on_client(client_id: str, body: ExecBody, background: bool = Fals
     reloading or closing the window does not abort it, the result stays in the
     task view. ?background=1 -> return the job immediately."""
     _require_client_perm(user, client_id, "c_terminal")
+    if body.queue_offline and not state.is_online(client_id):
+        _c = body.command.strip()
+        return await _queue_add(client_id, "shell", _c[:60] + ("..." if len(_c) > 60 else ""), {
+            "command": body.command, "elevated": bool(body.elevated), "timeout": 300}, user)
     # Every executed command lands in the audit log (as desired: "who did what and when")
     _mode = f"[{body.shell}{'/admin' if body.elevated else ''}] " if body.shell != "auto" or body.elevated else ""
     db.add_audit_entry(user["username"], "terminal.exec", target=client_id, details=_mode + body.command)
@@ -403,6 +419,13 @@ async def bulk_exec(body: BulkExecBody, background: bool = False, user: dict = D
         target=",".join(body.client_ids), details=body.command,
     )
     first = (body.command.strip().splitlines() or [""])[0][:50]
+    queued_ids: list[str] = []
+    if body.queue_offline:
+        for cid in [c for c in allowed_ids if not state.is_online(c)]:
+            await _queue_add(cid, "shell", "Bulk: " + first, {"command": body.command, "elevated": False,
+                                                              "timeout": 300}, user, kick=False)
+            queued_ids.append(cid)
+        allowed_ids = [c for c in allowed_ids if c not in queued_ids]
 
     async def work(job):
         total = len(allowed_ids)
@@ -423,7 +446,12 @@ async def bulk_exec(body: BulkExecBody, background: bool = False, user: dict = D
                        detail=f"{cnt['done']}/{total} clients - {cnt['ok']} ok - {cnt['failed']} failed", **cnt)
             return res
 
-        return dict(await asyncio.gather(*(run_one(cid) for cid in allowed_ids)))
+        out = dict(await asyncio.gather(*(run_one(cid) for cid in allowed_ids)))
+        for cid in queued_ids:
+            out[cid] = {"ok": True, "queued": True, "stdout": "", "stderr": "",
+                        "note": "client offline - queued, runs when it comes back"}
+            job.log(f"{_hostname(cid)}: offline - queued")
+        return out
 
     return await bgjobs.run("client.bulk_exec", None, title=f"Bulk command on {len(allowed_ids)} clients: {first}",
                             user=user, perm="bulk_shell", work=work, background=background,
@@ -551,7 +579,7 @@ async def rename_client_path(client_id: str, body: FsRenameBody, user: dict = De
 
 @router.post("/{client_id}/update-agent")
 async def update_client_agent(client_id: str, wait: bool = False, background: bool = False,
-                              user: dict = Depends(get_current_user)):
+                              queue: bool = False, user: dict = Depends(get_current_user)):
     """
     Tells the agent to update itself (downloads the current agent package,
     replaces agent.py, restarts the service). After the restart the agent
@@ -568,6 +596,8 @@ async def update_client_agent(client_id: str, wait: bool = False, background: bo
     """
     _require_client_perm(user, client_id, "manage_agent")
     if not state.is_online(client_id):
+        if queue:
+            return await _queue_add(client_id, "agent-update", "Update agent", {}, user)
         raise HTTPException(409, "The agent is not connected.")
     running = bgjobs.active("agent.update", client_id)
     if running:                                  # already running -> attach
@@ -1003,7 +1033,8 @@ def get_rdp_file(client_id: str, user: dict = Depends(get_current_user)):
 # ------------------------------------------------------------------
 
 class QueueBody(BaseModel):
-    kind: str = "shell"            # 'shell' | 'software'
+    kind: str = "shell"            # 'shell' | 'software' | 'power' | 'agent-update'
+    action: str = ""               # for kind='power': reboot | shutdown | logoff
     label: str = ""
     command: str = ""              # for kind='shell'
     elevated: bool = False
@@ -1011,16 +1042,41 @@ class QueueBody(BaseModel):
     package_id: str = ""           # for kind='software'
 
 
-@router.get("/api/clients/{client_id}/queue")
-async def client_queue_list(client_id: str, user: dict = Depends(get_current_user)):
-    _perm(user, "use_terminal", client_id)
-    return await db.call(db.queue_list, client_id)
+# Which client permission a queued action needs (same as running it live).
+_QUEUE_PERM = {"shell": "c_terminal", "software": "c_terminal", "power": "c_power",
+               "agent-update": "manage_agent"}
+_POWER_LABEL = {"reboot": "Reboot", "shutdown": "Shut down", "logoff": "Sign out user"}
 
 
-@router.post("/api/clients/{client_id}/queue")
+async def _queue_add(client_id: str, kind: str, label: str, payload: dict, user: dict,
+                     kick: bool = True) -> dict:
+    """Put one action into the offline queue (runs on the next connect).
+    Returns {"queued": True, "queue": row} - the shape every caller sees."""
+    row = await db.call(db.queue_add, client_id, kind, label or kind, payload, user.get("username"))
+    db.add_audit_entry(user.get("username"), "queue.add", client_id, label or kind)
+    try:
+        await sio.emit("queue:changed", {"client_id": client_id}, namespace="/dashboard")
+    except Exception:
+        pass
+    # Online after all (raced)? Then run it right away with the normal worker.
+    if kick and state.is_online(client_id):
+        from app.sockets import kick_offline_queue
+        await kick_offline_queue(client_id)
+    return {"ok": True, "queued": True, "queue": row}
+
+
+@router.get("/{client_id}/queue")
+async def client_queue_list(client_id: str, include_done: bool = True,
+                            user: dict = Depends(get_current_user)):
+    if not can_access_client(user, client_id):
+        raise HTTPException(403, "No access to this client")
+    return await db.call(db.queue_list, client_id, include_done)
+
+
+@router.post("/{client_id}/queue")
 async def client_queue_add(client_id: str, body: QueueBody,
                            user: dict = Depends(get_current_user)):
-    _perm(user, "use_terminal", client_id)
+    _perm(user, _QUEUE_PERM.get(body.kind, "c_terminal"), client_id)
     if body.kind == "shell":
         cmd = (body.command or "").strip()
         if not cmd:
@@ -1033,25 +1089,78 @@ async def client_queue_add(client_id: str, body: QueueBody,
             raise HTTPException(400, "package_id missing")
         payload = {"package_id": body.package_id}
         label = body.label or f"Install software ({body.package_id})"
+    elif body.kind == "power":
+        if body.action not in _POWER_LABEL:
+            raise HTTPException(400, "Unknown power action")
+        payload = {"action": body.action}
+        label = body.label or _POWER_LABEL[body.action]
+    elif body.kind == "agent-update":
+        payload, label = {}, body.label or "Update agent"
     else:
         raise HTTPException(400, "Unknown action kind")
-    row = await db.call(db.queue_add, client_id, body.kind, label, payload,
-                        user.get("username"))
-    db.add_audit_entry(user.get("username"), "queue.add", client_id, label)
-    # Agent currently online? Then kick the queue immediately by using the
-    # normal worker (same behavior as on registration).
-    if state.is_online(client_id):
-        from app.sockets import kick_offline_queue
-        await kick_offline_queue(client_id)
-    return row
+    res = await _queue_add(client_id, body.kind, label, payload, user)
+    return res["queue"]
 
 
-@router.delete("/api/clients/{client_id}/queue/{qid}")
+@router.post("/{client_id}/power")
+async def client_power(client_id: str, body: PowerBody, user: dict = Depends(get_current_user)):
+    """Reboot / shut down / sign out. Online: runs now and the dashboards see
+    the device go down immediately. Offline + queue_offline: queued."""
+    _require_client_perm(user, client_id, "c_power")
+    if body.action not in _POWER_LABEL:
+        raise HTTPException(400, "Unknown power action")
+    if not state.is_online(client_id):
+        if body.queue_offline:
+            return await _queue_add(client_id, "power", _POWER_LABEL[body.action],
+                                    {"action": body.action}, user)
+        raise HTTPException(409, "Client is offline")
+    db.add_audit_entry(user["username"], f"client.{body.action}", target=client_id,
+                       details=_hostname(client_id))
+    from app.sockets import run_power
+    res = await run_power(client_id, body.action)
+    if not res.get("ok"):
+        raise HTTPException(502, res.get("output") or "Command failed")
+    return {"ok": True, "output": res.get("output", "")}
+
+
+@router.delete("/{client_id}/queue/{qid}")
 async def client_queue_delete(client_id: str, qid: str,
                               user: dict = Depends(get_current_user)):
-    _perm(user, "use_terminal", client_id)
+    if not can_access_client(user, client_id):
+        raise HTTPException(403, "No access to this client")
+    rows = await db.call(db.queue_list, client_id, True)
+    row = next((r for r in rows if r.get("id") == qid), None)
+    if row is None:
+        raise HTTPException(404, "Queue entry not found")
+    _perm(user, _QUEUE_PERM.get(str(row.get("kind")), "c_terminal"), client_id)
     await db.call(db.queue_delete, qid)
+    try:
+        await sio.emit("queue:changed", {"client_id": client_id}, namespace="/dashboard")
+    except Exception:
+        pass
     return {"ok": True}
+
+
+# ------------------------------------------------------------------
+# Error logs the agent shipped on its own (agent, screen helper, update,
+# node …) - stored in backend/logs/agents/<host>_<id>/<source>.log.
+# Same right as the agent console (use_terminal).
+# ------------------------------------------------------------------
+@router.get("/{client_id}/agent-logs")
+async def client_agent_logs(client_id: str, user: dict = Depends(get_current_user)):
+    _perm(user, "use_terminal", client_id)
+    from app import agentlogs
+    return {"files": await asyncio.to_thread(agentlogs.list_files, client_id)}
+
+
+@router.get("/{client_id}/agent-logs/{name}", response_class=PlainTextResponse)
+async def client_agent_log_file(client_id: str, name: str, user: dict = Depends(get_current_user)):
+    _perm(user, "use_terminal", client_id)
+    from app import agentlogs
+    try:
+        return await asyncio.to_thread(agentlogs.read_file, client_id, name)
+    except FileNotFoundError:
+        raise HTTPException(404, "Log file not found")
 
 
 # ------------------------------------------------------------------
@@ -1060,7 +1169,7 @@ async def client_queue_delete(client_id: str, qid: str,
 # offline.
 # ------------------------------------------------------------------
 
-@router.get("/api/clients/{client_id}/blackbox")
+@router.get("/{client_id}/blackbox")
 async def client_blackbox(client_id: str, user: dict = Depends(get_current_user)):
     _perm(user, "access_clients", client_id)
     import json as _j
@@ -1083,7 +1192,7 @@ async def client_blackbox(client_id: str, user: dict = Depends(get_current_user)
             "deltas": metrics_tail, "log": log_tail}
 
 
-@router.get("/api/clients/{client_id}/blackbox/screenshot")
+@router.get("/{client_id}/blackbox/screenshot")
 async def client_blackbox_shot(client_id: str, user: dict = Depends(get_current_user)):
     _perm(user, "access_clients", client_id)
     from fastapi.responses import FileResponse as _FR
@@ -1105,7 +1214,7 @@ class TempUserBody(BaseModel):
     expiry: str = "1h"       # 1h | 2h | 4h | 24h | logoff | never
 
 
-@router.post("/api/clients/{client_id}/tempuser")
+@router.post("/{client_id}/tempuser")
 async def client_tempuser(client_id: str, body: TempUserBody,
                           user: dict = Depends(get_current_user)):
     _perm(user, "use_terminal", client_id)
@@ -1152,7 +1261,7 @@ async def _set_maint(client_id: str, duration: str, user: dict) -> dict:
     return await push_maintenance(client_id)
 
 
-@router.post("/api/clients/{client_id}/maintenance")
+@router.post("/{client_id}/maintenance")
 async def client_maintenance_set(client_id: str, body: MaintenanceBody,
                                  user: dict = Depends(get_current_user)):
     return await _set_maint(client_id, body.duration, user)

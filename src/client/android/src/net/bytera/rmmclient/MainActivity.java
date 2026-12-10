@@ -73,6 +73,7 @@ public class MainActivity extends Activity {
     static final String VERSION = "1.0.0";
     static final long REFRESH_MS = 6L * 3600 * 1000;
     static final int REQ_FILE = 42;
+    static final int REQ_SAVE = 43;
 
     WebView web;
     SharedPreferences prefs;
@@ -81,6 +82,19 @@ public class MainActivity extends Activity {
     long sessionAt = 0;
     String loginMessage = "";
     ValueCallback<Uri[]> fileCallback;
+
+    // ---- downloads (blob/data/API downloads from the dashboard) -------------
+    // The dashboard hands each file over in base64 chunks (window.RMM.fileBegin/
+    // fileChunk/fileEnd, see frontend js/app/mobilefiles.js). It is written to
+    // the app cache first, then the user picks where to save it (system
+    // "Save as" dialog - no storage permission needed).
+    final java.util.Map<String, java.io.File> pendingFiles = new java.util.HashMap<String, java.io.File>();
+    final java.util.Map<String, java.io.OutputStream> pendingOut = new java.util.HashMap<String, java.io.OutputStream>();
+    java.io.File saveFile;          // file waiting for the "Save as" answer
+    String saveMime = "application/octet-stream";
+
+    // ---- "Via RMM (tunnel)" ----------------------------------------------------
+    final List<CfTunnel> tunnels = new ArrayList<CfTunnel>();
 
     // ================================================================ Rename
     // Until version 1.7 the app was called "RAPALLE.net RMM" (package net.rapalle.rmmclient). Android
@@ -166,13 +180,50 @@ public class MainActivity extends Activity {
             public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
                 fileCallback = cb;
+                // Upload: always offer the system file picker for ANY file type.
+                // p.createIntent() narrows to the accept= types (".zip", ".ps1" …),
+                // which most phones cannot map to an app -> nothing happened.
+                Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+                pick.addCategory(Intent.CATEGORY_OPENABLE);
+                pick.setType("*/*");
+                if (p != null && p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE)
+                    pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 try {
-                    startActivityForResult(p.createIntent(), REQ_FILE);
+                    startActivityForResult(Intent.createChooser(pick, "Choose file"), REQ_FILE);
                 } catch (ActivityNotFoundException e) {
-                    fileCallback = null;
-                    return false;
+                    try { startActivityForResult(p.createIntent(), REQ_FILE); }
+                    catch (Exception e2) { fileCallback = null; return false; }
                 }
                 return true;
+            }
+        });
+        // Plain downloads (links/navigations with Content-Disposition): the
+        // system download manager, with the session as Authorization header.
+        web.setDownloadListener(new android.webkit.DownloadListener() {
+            @Override
+            public void onDownloadStart(String url, String userAgent, String disposition, String mime, long length) {
+                if (url.startsWith("blob:") || url.startsWith("data:")) {
+                    // handled by the page script (mobilefiles.js); ask it to send the data
+                    web.evaluateJavascript("window.__rmmSaveUrl && window.__rmmSaveUrl(" + JSONObject.quote(url) + ","
+                            + JSONObject.quote(android.webkit.URLUtil.guessFileName(url, disposition, mime)) + ")", null);
+                    return;
+                }
+                try {
+                    android.app.DownloadManager.Request r = new android.app.DownloadManager.Request(Uri.parse(url));
+                    String name = android.webkit.URLUtil.guessFileName(url, disposition, mime);
+                    r.setMimeType(mime);
+                    if (!session.isEmpty()) r.addRequestHeader("Authorization", "Bearer " + session);
+                    String cookies = android.webkit.CookieManager.getInstance().getCookie(url);
+                    if (cookies != null) r.addRequestHeader("Cookie", cookies);
+                    r.addRequestHeader("User-Agent", userAgent);
+                    r.setTitle(name);
+                    r.setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                    r.setDestinationInExternalFilesDir(MainActivity.this, android.os.Environment.DIRECTORY_DOWNLOADS, name);
+                    ((android.app.DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE)).enqueue(r);
+                    toast("Downloading " + name + " …");
+                } catch (Exception e) {
+                    message("Download", "Download failed: " + e.getMessage());
+                }
             }
         });
         startFlow();
@@ -181,11 +232,119 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         if (req == REQ_FILE && fileCallback != null) {
-            fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
+            Uri[] result = null;
+            if (res == RESULT_OK && data != null) {
+                if (data.getClipData() != null) {                  // several files
+                    android.content.ClipData cd = data.getClipData();
+                    result = new Uri[cd.getItemCount()];
+                    for (int i = 0; i < cd.getItemCount(); i++) result[i] = cd.getItemAt(i).getUri();
+                } else if (data.getData() != null) {
+                    result = new Uri[] { data.getData() };
+                }
+            }
+            fileCallback.onReceiveValue(result);
             fileCallback = null;
             return;
         }
+        if (req == REQ_SAVE) {
+            final java.io.File f = saveFile;
+            saveFile = null;
+            if (f == null) return;
+            if (res != RESULT_OK || data == null || data.getData() == null) { f.delete(); return; }
+            final Uri target = data.getData();
+            new Thread(new Runnable() { public void run() {
+                try {
+                    InputStream in = new java.io.FileInputStream(f);
+                    OutputStream out = getContentResolver().openOutputStream(target);
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    out.close(); in.close();
+                    ui.post(new Runnable() { public void run() { toast("Saved: " + f.getName()); }});
+                } catch (final Exception e) {
+                    ui.post(new Runnable() { public void run() { message("Download", "Could not save: " + e.getMessage()); }});
+                } finally { f.delete(); }
+            }}).start();
+            return;
+        }
         super.onActivityResult(req, res, data);
+    }
+
+    void toast(String text) {
+        android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show();
+    }
+
+    /** "Save as" (Storage Access Framework) for a file prepared in the cache. */
+    void askSave(java.io.File f, String mime) {
+        saveFile = f;
+        saveMime = mime == null || mime.isEmpty() ? "application/octet-stream" : mime;
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType(saveMime);
+        i.putExtra(Intent.EXTRA_TITLE, f.getName());
+        try { startActivityForResult(i, REQ_SAVE); }
+        catch (ActivityNotFoundException e) { saveFile = null; message("Download", "No file manager available to save " + f.getName()); }
+    }
+
+    // ---------------------------------------------------------------- tunnel
+    /** Start "Via RMM (tunnel)": local port -> Cloudflare -> agent, then open the app. */
+    void startTunnel(final JSONObject fw, final String proto, final String user) {
+        new Thread(new Runnable() { public void run() {
+            try {
+                final CfTunnel t = new CfTunnel(fw.getString("hostname"), fw.getString("token_id"),
+                        fw.getString("token_secret"), fw.optString("lease"), new CfTunnel.Listener() {
+                    public void onError(final String m) { ui.post(new Runnable() { public void run() {
+                        toast("Tunnel: " + m); }}); }
+                });
+                final int port = t.start();
+                t.probe();                                       // token/hostname ok? (clear error otherwise)
+                synchronized (tunnels) { tunnels.add(t); }
+                startLeasePing(t);
+                ui.post(new Runnable() { public void run() {
+                    toast("Tunnel active: " + t.describe());
+                    invalidateOptionsMenu();
+                    openRemote(proto, "127.0.0.1", port, user);
+                }});
+            } catch (final Exception e) {
+                ui.post(new Runnable() { public void run() { message("Remote access", "Tunnel could not be opened: " + e.getMessage()); }});
+            }
+        }}).start();
+    }
+
+    /** Keep the server-side lease alive while the tunnel is open (like the desktop app). */
+    void startLeasePing(final CfTunnel t) {
+        Thread th = new Thread(new Runnable() { public void run() {
+            while (!t.closed) {
+                try { Thread.sleep(60000); } catch (InterruptedException e) { return; }
+                if (t.closed || t.lease.isEmpty()) return;
+                try { http("POST", "/api/client/tunnel/" + URLEncoder.encode(t.lease, "UTF-8") + "/ping", "{}", true); }
+                catch (HttpError e) {
+                    if (e.status == 404) { closeTunnel(t, false); return; }
+                } catch (Exception ignored) { }
+            }
+        }}, "cf-tunnel-lease");
+        th.setDaemon(true);
+        th.start();
+    }
+
+    void closeTunnel(final CfTunnel t, final boolean release) {
+        t.close();
+        synchronized (tunnels) { tunnels.remove(t); }
+        if (release && !t.lease.isEmpty()) {
+            new Thread(new Runnable() { public void run() {
+                try { http("DELETE", "/api/client/tunnel/" + URLEncoder.encode(t.lease, "UTF-8"), null, true); }
+                catch (Exception ignored) { }
+            }}).start();
+        }
+        ui.post(new Runnable() { public void run() { invalidateOptionsMenu(); }});
+    }
+
+    @Override
+    protected void onDestroy() {
+        List<CfTunnel> copy;
+        synchronized (tunnels) { copy = new ArrayList<CfTunnel>(tunnels); }
+        for (CfTunnel t : copy) closeTunnel(t, true);
+        super.onDestroy();
     }
 
     @Override
@@ -270,12 +429,11 @@ public class MainActivity extends Activity {
                         ui.post(new Runnable() { public void run() { showDashboard("terminal", p.optString("client_id")); }});
                         return;
                     }
-                    if (p.optString("host_mode").equals("tunnel")) {
-                        ui.post(new Runnable() { public void run() { message("Remote access",
-                            "\"Via RMM (tunnel)\" only works in the desktop app (Windows/Linux). Please choose the local IP, a custom address or the RMM gateway."); }});
+                    final JSONObject fw = new JSONObject(http("POST", "/api/client/connect", p.toString(), true));
+                    if (fw.optBoolean("tunnel")) {           // "Via RMM (tunnel)": own WebSocket tunnel (CfTunnel)
+                        startTunnel(fw, proto, fw.optString("user", p.optString("user")));
                         return;
                     }
-                    final JSONObject fw = new JSONObject(http("POST", "/api/client/connect", p.toString(), true));
                     ui.post(new Runnable() { public void run() {
                         openRemote(proto, fw.optString("host"), fw.optInt("port"), fw.optString("user", p.optString("user")));
                     }});
@@ -326,6 +484,55 @@ public class MainActivity extends Activity {
                     : "WireGuard: disconnecting " + name + " …", android.widget.Toast.LENGTH_LONG).show();
             }});
         }
+
+        /** Download from the dashboard, part 1: announce a file -> id. */
+        @JavascriptInterface
+        public String fileBegin(String name, String mime) {
+            try {
+                String safe = (name == null || name.trim().isEmpty() ? "download" : name.trim())
+                        .replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
+                if (safe.length() > 120) safe = safe.substring(0, 120);
+                java.io.File dir = new java.io.File(getCacheDir(), "downloads");
+                dir.mkdirs();
+                String id = Long.toHexString(System.nanoTime());
+                java.io.File f = new java.io.File(dir, safe);
+                synchronized (pendingFiles) {
+                    pendingFiles.put(id, f);
+                    pendingOut.put(id, new java.io.FileOutputStream(f));
+                }
+                saveMime = mime;
+                return id;
+            } catch (Exception e) { return ""; }
+        }
+
+        /** Part 2: one base64 chunk. */
+        @JavascriptInterface
+        public boolean fileChunk(String id, String b64) {
+            try {
+                OutputStream o;
+                synchronized (pendingFiles) { o = pendingOut.get(id); }
+                if (o == null) return false;
+                o.write(android.util.Base64.decode(b64, android.util.Base64.DEFAULT));
+                return true;
+            } catch (Exception e) { return false; }
+        }
+
+        /** Part 3: done -> system "Save as" dialog. */
+        @JavascriptInterface
+        public void fileEnd(final String id, final String mime) {
+            final java.io.File f;
+            synchronized (pendingFiles) {
+                f = pendingFiles.remove(id);
+                OutputStream o = pendingOut.remove(id);
+                try { if (o != null) o.close(); } catch (Exception ignored) { }
+            }
+            if (f == null) return;
+            ui.post(new Runnable() { public void run() { askSave(f, mime); }});
+        }
+
+        /** The page asks whether it runs inside this app (download/upload path). */
+        @JavascriptInterface
+        public int features() { return 1; }
 
         @JavascriptInterface
         public boolean wgInstalled() {
@@ -387,7 +594,7 @@ public class MainActivity extends Activity {
     }
 
     // ================================================================ Menu
-    static final int M_HOME = 1, M_SHELL = 2, M_RDP = 3, M_VNC = 4, M_RELAY = 5, M_LOGOUT = 6, M_UPDATE = 7, M_AUTOUPD = 8, M_CONSOLE = 9;
+    static final int M_HOME = 1, M_SHELL = 2, M_RDP = 3, M_VNC = 4, M_RELAY = 5, M_LOGOUT = 6, M_UPDATE = 7, M_AUTOUPD = 8, M_CONSOLE = 9, M_TUNNELS = 10;
 
     @Override
     public boolean onCreateOptionsMenu(Menu m) {
@@ -402,7 +609,10 @@ public class MainActivity extends Activity {
         m.add(0, M_UPDATE, 5, "Check for updates (" + VERSION + ")");
         m.add(0, M_AUTOUPD, 6, "Check for updates automatically").setCheckable(true)
                 .setChecked(prefs.getBoolean("auto_update", true));
-        m.add(0, M_LOGOUT, 7, "Sign out this device");
+        int nt;
+        synchronized (tunnels) { nt = tunnels.size(); }
+        if (nt > 0) m.add(0, M_TUNNELS, 7, "Close tunnels (" + nt + ")");
+        m.add(0, M_LOGOUT, 8, "Sign out this device");
         return true;
     }
 
@@ -413,6 +623,13 @@ public class MainActivity extends Activity {
     public boolean onOptionsItemSelected(MenuItem item) {
         switch (item.getItemId()) {
             case M_HOME: showDashboard(null, null); return true;
+            case M_TUNNELS: {
+                List<CfTunnel> copy;
+                synchronized (tunnels) { copy = new ArrayList<CfTunnel>(tunnels); }
+                for (CfTunnel t : copy) closeTunnel(t, true);
+                toast("Tunnels closed");
+                return true;
+            }
             case M_CONSOLE: showDashboard("console", ""); return true;
             case M_SHELL: chooseClient("Remote shell", true, new OnClient() { public void chosen(JSONObject c) {
                 showDashboard("terminal", c.optString("id")); }}); return true;
@@ -584,6 +801,7 @@ public class MainActivity extends Activity {
                 }
                 b.put("remember", remember);
                 final JSONObject fw = new JSONObject(http("POST", "/api/client/connect", b.toString(), true));
+                if (fw.optBoolean("tunnel")) { startTunnel(fw, protocol, ""); return; }
                 ui.post(new Runnable() { public void run() {
                     openRemote(protocol, fw.optString("host"), fw.optInt("port"), "");
                 }});

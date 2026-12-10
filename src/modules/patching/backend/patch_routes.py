@@ -149,15 +149,28 @@ async def client_selftest(client_id: str, background: bool = False, user: dict =
 # Suche
 # ------------------------------------------------------------------
 
+def _queue_offline(client_id: str, user: dict, op: str, label: str, items=None) -> dict:
+    """Client offline -> the job goes into the core offline queue and runs
+    as soon as the agent is back (see patching.queue_run)."""
+    row = db.queue_add(client_id, "mod:patching:patching", label,
+                       {"op": op, "items": items or [], "actor": user.get("username", "")},
+                       user.get("username"))
+    db.add_audit_entry(user.get("username"), "queue.add", client_id, label)
+    return {"started": False, "queued": True, "queue": row}
+
+
 @router.post("/client/{client_id}/scan")
-async def scan_client(client_id: str, user: dict = Depends(get_current_user)):
+async def scan_client(client_id: str, queue: bool = False, user: dict = Depends(get_current_user)):
     """
     Stösst die Suche an und kehrt SOFORT zurück. Fortschritt über /job.
+    ?queue=1: client offline -> into the offline queue instead of an error.
     """
     require_perm(user, "patching")
     _visible_client(user, client_id)
 
     ready = patching.readiness(client_id)
+    if queue and ready["reason"] == "offline":
+        return _queue_offline(client_id, user, "scan", "Search for updates")
     if ready["reason"] in ("offline", "no_protocol", "no_sources"):
         # Klar benennen statt in eine Zeitüberschreitung laufen zu lassen.
         raise HTTPException(409, ready["message"])
@@ -186,7 +199,7 @@ class ApplyBody(BaseModel):
 
 
 @router.post("/client/{client_id}/apply")
-async def apply_patches(client_id: str, body: ApplyBody,
+async def apply_patches(client_id: str, body: ApplyBody, queue: bool = False,
                         user: dict = Depends(get_current_user)):
     """
     Benannte Updates installieren. Ohne Auswahl werden ALLE offenen
@@ -197,6 +210,10 @@ async def apply_patches(client_id: str, body: ApplyBody,
     client = _visible_client(user, client_id)
 
     ready = patching.readiness(client_id)
+    if queue and ready["reason"] == "offline":
+        n = len(body.items)
+        return _queue_offline(client_id, user, "apply",
+                              f"Install {n} update(s)" if n else "Install all pending updates", body.items)
     if not ready["ready"]:
         raise HTTPException(409, ready["message"])
     if patching.job_running(client_id):

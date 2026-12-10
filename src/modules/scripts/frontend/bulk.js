@@ -124,6 +124,12 @@ export function renderBulk(body, win) {
     resultsEl.innerHTML = Object.entries(results || {}).map(([cid, r]) => {
       const client = state.clients.find((c) => c.id === cid);
       const name = client ? client.hostname : cid;
+      if (r.queued) {
+        return `<div class="panel" style="margin-bottom:8px">
+          <strong style="color:var(--subtext)">⏳ ${esc(name)}</strong>
+          <div style="color:var(--subtext);font-size:12px;margin-top:4px">Offline – queued, runs when the device is back online.</div>
+        </div>`;
+      }
       if (r.ok) {
         const out = (r.stdout || "").trim() || (r.stderr || "").trim() || `(Exit ${r.code})`;
         return `<div class="panel" style="margin-bottom:8px">

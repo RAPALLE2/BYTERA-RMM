@@ -1,12 +1,12 @@
 // webbrowser.js (module "browser")
 // --------------------------------
 // Browser apps of the dashboard:
-//   renderWebBrowser  the Firefox-like server browser (livebrowser.js) - tabs,
-//                     bookmarks, history; the pages run in a real Chromium on the
-//                     RMM server and are streamed live (internal networks of
-//                     agents work through the VPN module, too).
+//   renderWebBrowser  the Firefox-like browser (sjbrowser.js) - tabs, bookmarks,
+//                     history. Pages run IN the dashboard (Scramjet); the backend
+//                     only passes TCP through (Wisp), directly or through an agent
+//                     (VPN module), so internal networks work too.
 //   renderWebApp      a saved web app / client website in its own window: same
-//                     engine, but its own server window without tab strip.
+//                     engine, without tab strip.
 //
 // Web apps are stored per user (localStorage, synced to the server) and get
 // their own start-menu entry.
@@ -47,7 +47,7 @@ const fail = (body, what, e) => {
 };
 
 export function renderWebBrowser(body, win) {
-  import("./livebrowser.js").then(({ renderLiveBrowser }) => renderLiveBrowser(body, win))
+  import("./sjbrowser.js").then(({ renderSjBrowser }) => renderSjBrowser(body, win))
     .catch((e) => fail(body, "The browser", e));
 }
 
@@ -55,12 +55,12 @@ export function renderWebBrowser(body, win) {
 export function renderWebApp(body, win) {
   const p = win?.props || {};
   const key = String(win?.key || p.url || "app").replace(/[^\w:.\-/@]/g, "_").slice(0, 180);
-  import("./livebrowser.js").then(({ renderLiveBrowser }) =>
-    renderLiveBrowser(body, win, { app: { key, url: p.url || "", name: p.name || "", network: p.network || "" } }))
+  import("./sjbrowser.js").then(({ renderSjBrowser }) =>
+    renderSjBrowser(body, win, { app: { key, url: p.url || "", name: p.name || "", network: p.network || "" } }))
     .catch((e) => fail(body, "The web app", e));
 }
 
-// Open a client website: open_mode "internal" -> own window in the server browser,
+// Open a client website: open_mode "internal" -> own window in the dashboard browser,
 // otherwise a normal tab of the user's browser (panel, sidebar favourites, dashboard).
 export function openWebsiteEntry({ url, name, open_mode }) {
   if (!url) return;

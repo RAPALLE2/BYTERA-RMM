@@ -37,6 +37,7 @@
   // Haupt-Oberflaeche (critical) + Zusatzteile, die einzeln scheitern duerfen
   var PARTS = [
     { url: "/js/app/icons.js", name: "Symbole", critical: false },
+    { url: "/js/app/mobilefiles.js", name: "Handy-Downloads", critical: false },
     { url: "/js/app/app.js", name: "Oberfläche", critical: true },
     { url: "/js/app/mobile.js", name: "Handy-Ansicht", critical: false },
   ];

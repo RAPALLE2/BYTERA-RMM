@@ -422,7 +422,8 @@ export const api = {
   deleteClient: (id) => request(`/api/clients/${id}`, { method: "DELETE" }),
   execOnClient: (id, command, session, shell = "auto", elevated = false) =>
     jobRequest(`/api/clients/${id}/exec`, { method: "POST", body: JSON.stringify({ command, session, shell, elevated }) }),
-  bulkExec: (client_ids, command, onJob) => jobRequest("/api/clients/bulk-exec", { method: "POST", body: JSON.stringify({ client_ids, command }), onJob }),
+  // offline targets go into their offline queue (run when they come back)
+  bulkExec: (client_ids, command, onJob, queueOffline = true) => jobRequest("/api/clients/bulk-exec", { method: "POST", body: JSON.stringify({ client_ids, command, queue_offline: queueOffline }), onJob }),
   listClientFs: (id, path) => request(`/api/clients/${id}/fs?path=${encodeURIComponent(path)}`),
   listProcesses: (id) => request(`/api/clients/${id}/processes`),
   killProcess: (id, pid) => request(`/api/clients/${id}/processes/kill`, { method: "POST", body: JSON.stringify({ pid }) }),
@@ -520,7 +521,8 @@ export const api = {
   getPatchOverview: () => request("/api/patches/overview"),
   getClientPatches: (id, status) => request(
     `/api/patches/client/${id}${status ? `?status=${status}` : ""}`),
-  scanPatches: (id) => request(`/api/patches/client/${id}/scan`, { method: "POST" }),
+  // queue=1: device offline -> offline queue (the server only queues when offline)
+  scanPatches: (id) => request(`/api/patches/client/${id}/scan?queue=1`, { method: "POST" }),
   // Scan and install keep running in the background; here the progress
   // is fetched. Important behind reverse proxies: a synchronous response
   // would run into a gateway timeout there (Cloudflare 524).
@@ -528,7 +530,7 @@ export const api = {
   getPatchReadiness: (id) => request(`/api/patches/client/${id}/readiness`),
   // Quick functional test on the client (seconds, not a full scan).
   patchSelftest: (id) => jobRequest(`/api/patches/client/${id}/selftest`, { method: "POST" }),
-  applyPatches: (id, items) => request(`/api/patches/client/${id}/apply`, {
+  applyPatches: (id, items) => request(`/api/patches/client/${id}/apply?queue=1`, {
     method: "POST", body: JSON.stringify({ items: items || [] }) }),
   excludePatch: (patchId, excluded) => request(`/api/patches/${patchId}/exclude`, {
     method: "POST", body: JSON.stringify({ excluded }) }),
@@ -671,6 +673,14 @@ export const api = {
   // --- Agent management ---
   // Agent update as a backend job; waits for the agent's response (onJob: progress)
   updateAgent: (clientId, onJob) => jobRequest(`/api/clients/${clientId}/update-agent`, { method: "POST", onJob }),
+  // Offline queue: actions for a client that is offline run on its next connect.
+  queueAgentUpdate: (clientId) => request(`/api/clients/${clientId}/update-agent?queue=1`, { method: "POST", noWait: true }),
+  power: (clientId, action, queueOffline = false) =>
+    request(`/api/clients/${clientId}/power`, { method: "POST", noWait: true, body: JSON.stringify({ action, queue_offline: queueOffline }) }),
+  queueExec: (clientId, command, elevated = false) =>
+    request(`/api/clients/${clientId}/exec`, { method: "POST", noWait: true, body: JSON.stringify({ command, elevated, queue_offline: true }) }),
+  queueList: (clientId, includeDone = true) => request(`/api/clients/${clientId}/queue?include_done=${includeDone ? 1 : 0}`),
+  queueDelete: (clientId, qid) => request(`/api/clients/${clientId}/queue/${encodeURIComponent(qid)}`, { method: "DELETE", noWait: true }),
   updateAgentStatus: (clientId) => request(`/api/clients/${clientId}/update-agent/status`),
   updateAllAgents: (opts = {}) => request("/api/clients/update-all-agents?background=1", { noWait: true,
     method: "POST", body: JSON.stringify({ include_offline: !!opts.include_offline }) }),

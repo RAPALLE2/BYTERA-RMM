@@ -506,6 +506,11 @@ class ConnectionState:
         # on a reconnect).
         self.last_disconnect: dict[str, float] = {}
         self._offline_tasks: dict = {}
+        # client ID -> (reason, monotonic) when the device announced/was told
+        # it is going down (shutdown/reboot/stop). Its disconnect is then
+        # reported as offline IMMEDIATELY instead of after the grace period,
+        # so topology/sidebar/panel update at once.
+        self.going_down: dict = {}
 
     def is_online(self, client_id: str) -> bool:
         # Live socket NOW - decisive for actions (exec, screen, relay, ...)
@@ -727,7 +732,47 @@ async def maintenance_expiry_loop() -> None:
             await push_maintenance(cid)
 
 
-async def kick_offline_queue(client_id: str) -> None:
+POWER_COMMANDS = {
+    "reboot":   {"win": "shutdown /r /t 0", "posix": "sudo reboot || reboot"},
+    "shutdown": {"win": "shutdown /s /t 0", "posix": "sudo shutdown -h now || shutdown -h now"},
+    "logoff":   {"win": "shutdown /l", "posix": "loginctl terminate-user \"$(logname 2>/dev/null || echo $SUDO_USER)\""},
+}
+
+
+async def mark_going_down(client_id: str, reason: str) -> None:
+    """The device goes down on purpose (shutdown/reboot): tell the dashboards
+    right away (topology, sidebar, panel) and report the coming disconnect as
+    offline immediately instead of after the grace period."""
+    state.going_down[client_id] = (reason, time.monotonic())
+    try:
+        await sio.emit("client:state", {"id": client_id, "state": reason}, namespace="/dashboard")
+    except Exception:
+        pass
+
+
+async def run_power(client_id: str, action: str) -> dict:
+    """Shutdown/reboot/logoff on an ONLINE client. The command usually kills
+    the connection before an answer arrives - that is success, not an error."""
+    c = await db.call(db.get_client, client_id) or {}
+    is_win = "windows" in str(c.get("platform") or "").lower()
+    cmds = POWER_COMMANDS.get(action)
+    if not cmds:
+        return {"ok": False, "output": f"unknown power action {action}"}
+    if action in ("reboot", "shutdown"):
+        await mark_going_down(client_id, "rebooting" if action == "reboot" else "shutting_down")
+    try:
+        res = await request_exec(client_id, cmds["win" if is_win else "posix"], timeout_seconds=15)
+        code = int(res.get("code") or 0)
+        return {"ok": code == 0, "output": (res.get("stdout") or "") + (res.get("stderr") or "")}
+    except Exception as e:
+        # connection gone or no answer: expected when the device goes down
+        if action in ("reboot", "shutdown"):
+            return {"ok": True, "output": f"command sent ({e.__class__.__name__}: connection ended)"}
+        state.going_down.pop(client_id, None)
+        return {"ok": False, "output": str(e)}
+
+
+async def kick_offline_queue(client_id: str, delay: float = 0.0) -> None:
     if client_id in _queue_busy:
         return
     items = await db.call(db.queue_pending, client_id)
@@ -737,7 +782,16 @@ async def kick_offline_queue(client_id: str) -> None:
     async def _work():
         _queue_busy.add(client_id)
         try:
+            if delay:
+                # right after the (re)connect the agent is still announcing its
+                # capabilities - give it a moment before the first action
+                await asyncio.sleep(delay)
+            # re-read: items may have been deleted meanwhile
+            items[:] = await db.call(db.queue_pending, client_id)
+            items.sort(key=lambda x: 1 if x.get("kind") == "power" else 0)   # power actions last
             for it in items:
+                if client_id not in state.client_id_to_sid:
+                    break                      # went offline again -> rest stays queued
                 await db.call(db.queue_set_status, it["id"], "running")
                 try:
                     payload = _json.loads(it.get("payload") or "{}")
@@ -761,6 +815,17 @@ async def kick_offline_queue(client_id: str) -> None:
                             await db.call(db.queue_set_status, it["id"],
                                           "done" if res.get("ok") else "failed",
                                           str(res.get("output") or res.get("error") or "")[:3000])
+                    elif it["kind"] == "power":
+                        res = await run_power(client_id, payload.get("action") or "")
+                        await db.call(db.queue_set_status, it["id"],
+                                      "done" if res.get("ok") else "failed",
+                                      str(res.get("output") or "")[:3000])
+                    elif it["kind"] == "agent-update":
+                        ok = await send_to_agent(client_id, "update-agent", {})
+                        await db.call(db.queue_set_status, it["id"],
+                                      "done" if ok else "failed",
+                                      "update triggered - the agent restarts itself"
+                                      if ok else "agent not connected")
                     elif str(it["kind"]).startswith("mod:"):
                         # Generic for modules: "mod:<module>:<file>" -> <file>.queue_run(client, payload)
                         from app import modules as _mods
@@ -1395,6 +1460,7 @@ async def _do_register(sid, payload) -> tuple[bool, str]:
     _pending_off = state._offline_tasks.pop(client_id, None)
     if _pending_off is not None and not _pending_off.done():
         _pending_off.cancel()
+    state.going_down.pop(client_id, None)
 
     # Remember the reported code checksum - MUST happen before any
     # outdated-check, otherwise the first check would consider every agent
@@ -1591,7 +1657,7 @@ async def _do_register(sid, payload) -> tuple[bool, str]:
     async def _offline_queue():
         # Offline queue: run the pre-marked actions now
         # ("if agent online, then install software XY").
-        await kick_offline_queue(client_id)
+        await kick_offline_queue(client_id, delay=8.0)
 
     async def _pending_handoff():
         # Backend migration with a NEW address: agents that only come online
@@ -2144,16 +2210,19 @@ async def disconnect(sid):
         _old = state._offline_tasks.get(client_id)
         if _old is not None and not _old.done():
             _old.cancel()
-        state._offline_tasks[client_id] = asyncio.create_task(_deferred_offline(client_id))
+        _gd = state.going_down.get(client_id)
+        _immediate = bool(_gd and time.monotonic() - _gd[1] < 300)
+        state._offline_tasks[client_id] = asyncio.create_task(
+            _deferred_offline(client_id, 0 if _immediate else None))
 
 
-async def _deferred_offline(client_id: str) -> None:
+async def _deferred_offline(client_id: str, delay: float | None = None) -> None:
     """Reports a client as offline only after AGENT_OFFLINE_GRACE_S - and only
     if it has NOT reconnected by then. A reconnect within the grace period
     cancels this task (see the register handler), so a brief dropout does not
     come through as offline."""
     try:
-        await asyncio.sleep(AGENT_OFFLINE_GRACE_S)
+        await asyncio.sleep(AGENT_OFFLINE_GRACE_S if delay is None else delay)
     except asyncio.CancelledError:
         return
     # Back in the meantime? Then it was only a brief dropout.
@@ -2953,3 +3022,36 @@ async def backend_log_open(sid, data):
 @sio.on("backend-log-close", namespace="/dashboard")
 async def backend_log_close(sid, data):
     _loghub_hub.subscribers.discard(sid)
+
+
+# ------------------------------------------------------------------
+# Error logs of agents + side processes (screen helper, update, node …).
+# The agent ships them on its own; stored in backend/logs/agents/.
+# The ack tells the agent the batch arrived (otherwise it keeps it spooled).
+# ------------------------------------------------------------------
+@sio.on("agent-log", namespace="/agent")
+async def on_agent_log(sid, payload):
+    cid = state.sid_to_client_id.get(sid) or (payload or {}).get("id")
+    if not cid or cid not in state.client_id_to_sid:
+        return {"ok": False}
+    entries = (payload or {}).get("entries")
+    if not isinstance(entries, list):
+        return {"ok": False}
+    try:
+        c = await db.call(db.get_client, cid)
+    except Exception:
+        c = None
+    from app import agentlogs as _agentlogs
+    n = await _agentlogs.store(cid, (c or {}).get("hostname"), entries)
+    return {"ok": True, "stored": n}
+
+
+@sio.on("agent-going-down", namespace="/agent")
+async def on_agent_going_down(sid, payload):
+    """The agent announces that it stops (service stop, system shutdown,
+    reboot). The following disconnect is shown as offline immediately."""
+    cid = state.sid_to_client_id.get(sid)
+    if not cid:
+        return
+    reason = str((payload or {}).get("reason") or "stopping")[:30]
+    await mark_going_down(cid, reason)

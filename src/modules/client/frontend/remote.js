@@ -46,6 +46,11 @@ export function clientAppKind() {
   return null;
 }
 
+// Neue Android-App (ab Tunnel-Unterstuetzung) meldet sich mit RMM.features().
+function androidTunnel() {
+  try { return typeof window.RMM?.features === "function" && (window.RMM.features() & 1) === 1; } catch { return false; }
+}
+
 // Im NORMALEN Browser: Ist die PC-App auf diesem Rechner installiert? (Merker nach dem ersten
 // erfolgreichen Start bzw. per Haken im Profil.) Dann oeffnen auch hier RDP/SSH/VNC direkt die App –
 // der Link bytera-rmm:// ist systemweit registriert.
@@ -181,8 +186,8 @@ async function dialog(action, client, remembered) {
       <div style="font-weight:600;font-size:12.5px;margin-bottom:2px">Ziel</div>
       ${opt("local", `Lokale IP <code>${esc(info.local_ip || "–")}</code>`, "", !info.local_ip, info.local_ip ? "" : "Agent hat keine lokale IP gemeldet")}
       ${opt("custom", "Eigene Adresse", ` <input data-host value="${esc(d.host_mode === "custom" ? d.host : "")}" placeholder="IP oder Name" style="width:170px;margin-left:6px">`)}
-      ${opt("tunnel", "Über RMM (Cloudflare-Tunnel)", "", !info.tunnel?.ok || clientAppKind() === "android",
-            clientAppKind() === "android" ? "Nur in der Desktop-App" : info.tunnel?.reason || "")}
+      ${opt("tunnel", "Über RMM (Cloudflare-Tunnel)", "", !info.tunnel?.ok || (clientAppKind() === "android" && !androidTunnel()),
+            clientAppKind() === "android" && !androidTunnel() ? "Android-App aktualisieren – Tunnel ab der neuen App-Version" : info.tunnel?.reason || "")}
       ${info.gateway_available ? opt("gateway", "RMM-Gateway (Port am Server, nur für diese IP)") : ""}
       ${vpnOn ? opt("vpn", "Über VPN (WireGuard-Tunnel zu diesem Gerät)", isPrivate(info.local_ip) ? ` <span style="font-size:11px;color:#3ecf8e">empfohlen – Gerät ist nicht öffentlich erreichbar</span>` : "",
                   clientAppKind() === "android", "Auf Android die VPN-Datei per QR-Code in die WireGuard-App übernehmen") : ""}

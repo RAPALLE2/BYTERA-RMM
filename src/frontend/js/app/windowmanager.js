@@ -46,8 +46,41 @@ export function unparkWindow(key) {
   if (!win || !win.parked) return;
   win.parked = false;
   win.minimized = false;
-  if (win._el) win._el.style.display = "flex";
+  if (win._el) {
+    win._el.style.display = "flex";
+    clampWindowIntoView(win);
+    win._el.style.animation = "win-open 0.18s cubic-bezier(0.22,1,0.36,1)";
+    setTimeout(() => { if (win._el) win._el.style.animation = ""; }, 200);
+  }
   focusWindow(key);   // also calls notifyChanged()
+}
+// Drag an app OUT of the Work Bay: unpark it and drop it where the pointer is
+// (the title bar lands under the finger/cursor).
+export function unparkWindowAt(key, clientX, clientY) {
+  const win = state.windows.find((w) => w.key === key);
+  if (!win || !win.parked) return;
+  const lay = layer();
+  if (lay && win._el && !win.maximized) {
+    const r = lay.getBoundingClientRect();
+    win.x = Math.round(clientX - r.left - Math.min(win.w || 400, 600) / 2);
+    win.y = Math.round(clientY - r.top - 14);
+    win._el.style.left = `${win.x}px`;
+    win._el.style.top = `${win.y}px`;
+  }
+  unparkWindow(key);
+}
+// Which window could be parked right now? (visible, not the bay itself)
+export function listParkableWindows() {
+  return state.windows.filter((w) => !w.parked && !w._closing && w.appId !== "workbay");
+}
+// Highlight a drop target while a window is dragged over it.
+let _hoverTarget = null;
+function _setDropHover(tgt) {
+  const el = tgt ? tgt.el : null;
+  if (_hoverTarget === el) return;
+  if (_hoverTarget) _hoverTarget.classList.remove("rmm-drop-hover");
+  _hoverTarget = el;
+  if (el) el.classList.add("rmm-drop-hover");
 }
 // Which registered drop target (if any) is under this screen point? The dragged
 // window is briefly made click-through so elementFromPoint sees what's beneath.
@@ -214,7 +247,8 @@ window.addEventListener("resize", () => {
 
 export function openWindow({ key, appId, title, props = {}, clientColor = null, w = 640, h = 460,
                             x = null, y = null, minimized = false, maximized = false, focus = true,
-                            singleton = false, pinned = false, newInstance = null, corner = null }) {
+                            singleton = false, pinned = false, newInstance = null, corner = null,
+                            parked = false }) {
   // Repair old keys still persisted with '#' (CSS-selector safe).
   key = String(key).replace(/#/g, "--");
   const existing = state.windows.find((win) => win.key === key);
@@ -245,6 +279,7 @@ export function openWindow({ key, appId, title, props = {}, clientColor = null, 
     existing.title = title;
     existing.clientColor = clientColor;
     existing.minimized = false;
+    existing.parked = false;          // opening a parked app again takes it out of the Work Bay
     if (existing._el) {
       existing._el.style.display = "flex";
       const titleEl = existing._el.querySelector(".rmm-window-title-text, .rmm-window-title");
@@ -293,6 +328,7 @@ export function openWindow({ key, appId, title, props = {}, clientColor = null, 
     clampWindowIntoView(win);
   }
   if (win.minimized && win._el) win._el.style.display = "none";
+  if (parked && appId !== "workbay") { win.parked = true; if (win._el) win._el.style.display = "none"; }
   applyFocusZIndex();
   if (focus && !win.minimized) focusWindow(key);
   notifyChanged();
@@ -350,6 +386,7 @@ export function focusWindow(key) {
 export function toggleMinimize(key) {
   const win = state.windows.find((w) => w.key === key);
   if (!win) return;
+  if (win.parked) { unparkWindow(key); return; }   // a parked app comes back out of the Work Bay
   win.minimized = !win.minimized;
   if (win._el) {
     if (win.minimized) {
@@ -618,13 +655,18 @@ function makeDraggable(handle, windowEl, win) {
       windowEl.style.left = `${win.x}px`;
       windowEl.style.top = `${win.y}px`;
 
+      // Over the Work Bay? Highlight it instead of showing a snap preview.
+      const overBay = win.appId !== "workbay" && _dropTargets.size
+        ? _dropTargetAt(ev.clientX, ev.clientY, windowEl, win.key) : null;
+      _setDropHover(overBay);
       // Determine the snap zone under the cursor + show a preview.
-      showSnapPreview(zoneForPointer(ev.clientX, ev.clientY));
+      showSnapPreview(overBay ? null : zoneForPointer(ev.clientX, ev.clientY));
     }
     function onUp(ev) {
       document.removeEventListener("mousemove", onMove);
       document.removeEventListener("mouseup", onUp);
       showSnapPreview(null);
+      _setDropHover(null);
       // Dropped onto a drop target (the Work Bay)? Park the window there
       // instead of snapping. The bay itself cannot be parked.
       if (dragging && win.appId !== "workbay") {

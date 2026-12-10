@@ -300,15 +300,17 @@ export function renderPatching(body, win) {
     const ready = data.readiness || {};
     const job = data.job || {};
     const canRun = ready.ready && !job.running;
+    // offline: scan/install go into the device's offline queue
+    const canQueue = ready.reason === "offline" && !job.running;
 
     view.innerHTML = `
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap">
         <select id="pt-client" style="min-width:180px">
           ${clients.map((x) => `<option value="${esc(x.id)}" ${x.id === currentClient ? "selected" : ""}>${esc(x.hostname || x.id)}</option>`).join("")}
         </select>
-        <button class="btn" id="pt-scan" ${canRun ? "" : "disabled"}>${t("patch_scan_btn")}</button>
+        <button class="btn" id="pt-scan" ${canRun || canQueue ? "" : "disabled"} ${canQueue ? `title="Offline – queued, runs when the device is back"` : ""}>${t("patch_scan_btn")}${canQueue ? " ⏳" : ""}</button>
         <button class="btn-primary" id="pt-all" 
-          ${canRun && patches.length ? "" : "disabled"}>${t("patch_install_all")}</button>
+          ${(canRun || canQueue) && patches.length ? "" : "disabled"}>${t("patch_install_all")}${canQueue ? " ⏳" : ""}</button>
         <button class="btn" id="pt-test" ${c.online ? "" : "disabled"}>${t("patch_selftest")}</button>
         <span style="font-size:11px;color:var(--subtext)">
           ${t("patch_lastscan", { date: fmtTs(c.patch_last_scan) })}${c.online ? "" : t("patch_offline")}</span>
@@ -337,13 +339,13 @@ export function renderPatching(body, win) {
               ${esc(SOURCE_LABEL[p.source] || p.source)}</td>
             <td style="padding:5px 0;border-bottom:1px solid var(--border);text-align:right;white-space:nowrap">
               <button class="btn btn-sm" data-one="${esc(p.id)}" 
-                ${canRun ? "" : "disabled"}>${t("patch_install_one")}</button>
+                ${canRun || canQueue ? "" : "disabled"}>${t("patch_install_one")}</button>
               <button class="btn btn-sm" data-skip="${esc(p.id)}" 
                 title="${t("patch_skip_tip")}">${t("patch_skip")}</button>
             </td></tr>`).join("")}
         </table>
         <div style="margin-top:10px">
-          <button class="btn" id="pt-sel" ${canRun ? "" : "disabled"}>${t("patch_install_selected")}</button>
+          <button class="btn" id="pt-sel" ${canRun || canQueue ? "" : "disabled"}>${t("patch_install_selected")}</button>
         </div>`
         : `<div style="font-size:12px;color:var(--subtext);margin-bottom:12px">
              ${c.patch_last_scan ? t("patch_none_open") : t("patch_never_scanned")}</div>`}
@@ -368,6 +370,11 @@ export function renderPatching(body, win) {
       setBusy(t("patch_scanning"));
       try {
         const r = await api.scanPatches(id);
+        if (r.queued) {
+          setBusy("");
+          window.notify?.(`${c.hostname}: update search queued – runs when the device is back online.`, "info", 8000);
+          return;
+        }
         if (r.already_running) window.notify?.(t("patch_already_running"), "info", 5000);
         if (r.hint) window.notify?.(r.hint, "warn", 8000);
       } catch (e) {
@@ -406,7 +413,12 @@ export function renderPatching(body, win) {
         description: t("patch_install_note") })) return;
       setBusy(t("patch_installing", { what: label }));
       try {
-        await api.applyPatches(currentClient, items);
+        const r = await api.applyPatches(currentClient, items);
+        if (r?.queued) {
+          setBusy("");
+          window.notify?.(`${c.hostname}: installation queued – runs when the device is back online.`, "info", 8000);
+          return;
+        }
       } catch (e) {
         setBusy("");
         return uiConfirm(t("patch_failed"), { description: e.message, okText: "OK" });

@@ -228,9 +228,13 @@ export async function refreshPermissionsUi() {
 }
 
 async function refreshAll() {
+  // keep the live power state (shutdown/reboot announced) across the reload
+  const power = Object.fromEntries((state.clients || []).filter((c) => c.power_state).map((c) => [c.id, c.power_state]));
   await Promise.all([reloadHierarchy(), reloadClients()]);
+  for (const c of state.clients || []) if (power[c.id] && c.online) c.power_state = power[c.id];
   renderSidebar();
   renderMainContent();
+  try { window.dispatchEvent(new CustomEvent("clients-refreshed")); } catch {}
 }
 
 // -----------------------------------------------------------------
@@ -478,6 +482,9 @@ function restoreWindows(saved) {
   // Open in focus order (last = topmost). Windows not in focusOrder go last.
   const order = saved.focusOrder || [];
   wins.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+  // Parked apps only stay hidden if the Work Bay comes back too - otherwise
+  // they would be invisible with no way to get them back.
+  const hasBay = wins.some((w) => w.appId === "workbay");
   for (const w of wins) {
     try {
       openWindow({
@@ -485,6 +492,7 @@ function restoreWindows(saved) {
         key: w.key, appId: w.appId, title: w.title, props: w.props || {},
         clientColor: w.clientColor, w: w.w, h: w.h, x: w.x, y: w.y,
         minimized: w.minimized, maximized: w.maximized, pinned: !!w.pinned,
+        parked: !!w.parked && hasBay,   // stays in the Work Bay after a reload
         focus: false,   // focus set at the end (order)
       });
     } catch (e) {
@@ -1021,9 +1029,30 @@ function initLiveUpdates() {
 
   dashboardSocket.on("client:offline", ({ id }) => {
     const client = state.clients.find((c) => c.id === id);
-    if (client) { client.online = false; client.metrics = null; }
+    if (client) { client.online = false; client.metrics = null; client.power_state = null; }
     renderSidebar();
     renderMainContent();
+  });
+
+  // Back online (register) - do not wait for the first metrics tick.
+  dashboardSocket.on("client:online", ({ id }) => {
+    const client = state.clients.find((c) => c.id === id);
+    if (!client) return;
+    const was = client.online;
+    client.online = true;
+    client.power_state = null;
+    if (!was) { renderSidebar(); renderMainContent(); }
+  });
+
+  // Shutdown/reboot announced (dashboard action or the agent itself):
+  // shown immediately, the disconnect then counts as offline at once.
+  dashboardSocket.on("client:state", ({ id, state: st }) => {
+    const client = state.clients.find((c) => c.id === id);
+    if (!client) return;
+    client.power_state = st || null;
+    renderSidebar();
+    const sel = state.selection;
+    if (sel && sel.type === "client" && sel.id === id) renderMainContent();
   });
 }
 

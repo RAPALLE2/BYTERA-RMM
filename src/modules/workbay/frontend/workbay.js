@@ -10,9 +10,10 @@
 //                  Bay"): drag files in to stash them, download them back out,
 //                  or delete them.
 //   ⭐ Favorites  - quick-launch tiles for the apps you use most.
-//   🗃️ Apps      - parked windows. Drag any window onto the Work Bay (or use
-//                  "Park in Work Bay"); click a parked app to bring it back,
-//                  or ✕ to close it.
+//   🗃️ Apps      - parked windows. IN: drag any window onto the Work Bay, use
+//                  "Park in Work Bay" or the "＋ Park app" picker. OUT: click
+//                  a parked app, ⏏, "All out", or drag it out of the bay (it
+//                  lands where you let go). ✕ closes it.
 //
 // No own backend: notes/clipboard go through /api/collab/notepad, the file
 // shelf through /api/spaces, favorites live in localStorage.
@@ -23,7 +24,7 @@ import { getToken } from "/js/app/api.js";
 import { getCatalogApps, openMenuApp, catalogEntry } from "/js/app/startmenu.js";
 import {
   registerCleanup, registerWindowDropTarget, unregisterWindowDropTarget,
-  listParkedWindows, unparkWindow, closeWindow,
+  listParkedWindows, unparkWindow, closeWindow, parkWindow, unparkWindowAt, listParkableWindows,
 } from "/js/app/windowmanager.js";
 
 // ---- Notepad (note + clipboard), per user via the "collab" module ----
@@ -221,36 +222,111 @@ export function renderWorkbay(body, win) {
   }
 
   // ---- parked apps ----
+  // In:  drag a window onto the bay, "Park in Work Bay" in the window menu, or
+  //      the "＋ Park app" picker here (works on phones/tablets too).
+  // Out: click a row / ⏏, or drag the row (or its ⠿ grip on touch) out of the
+  //      bay - the window lands where you let go. "All out" empties the bay.
   function renderApps() {
     bodyEl.innerHTML = "";
     const parked = listParkedWindows();
-    const hint = document.createElement("div");
-    hint.style.cssText = "font-size:11.5px;color:var(--subtext);padding:2px 2px 6px";
-    hint.textContent = "Drag a window here (or “Park in Work Bay”) to tuck it away. Click to bring it back.";
-    bodyEl.appendChild(hint);
+    const parkable = listParkableWindows();
+
+    const bar = document.createElement("div");
+    bar.style.cssText = "display:flex;gap:6px;align-items:center;margin-bottom:6px";
+    bar.innerHTML = `
+      <select class="wb-park-pick" style="flex:1;min-width:0" ${parkable.length ? "" : "disabled"}>
+        <option value="">${parkable.length ? "＋ Park app…" : "No open apps to park"}</option>
+        ${parkable.length > 1 ? `<option value="*">＋ Park all open apps (${parkable.length})</option>` : ""}
+        ${parkable.map((w) => `<option value="${esc(w.key)}">${esc(w.title)}</option>`).join("")}
+      </select>
+      <button class="btn btn-sm wb-all-out" title="Bring all parked apps back" ${parked.length ? "" : "disabled"}>⏏ All out</button>`;
+    bodyEl.appendChild(bar);
+    const pick = bar.querySelector(".wb-park-pick");
+    pick.onchange = () => {
+      const v = pick.value;
+      if (!v) return;
+      if (v === "*") for (const w of listParkableWindows()) parkWindow(w.key);
+      else parkWindow(v);
+      renderApps(); updateBadge();
+    };
+    bar.querySelector(".wb-all-out").onclick = () => { for (const w of listParkedWindows()) unparkWindow(w.key); };
+
     if (!parked.length) {
       const empty = document.createElement("div");
-      empty.style.cssText = "flex:1;display:flex;align-items:center;justify-content:center;color:var(--subtext);font-size:12px;border:1px dashed var(--border);border-radius:8px";
-      empty.textContent = "No parked apps";
+      empty.style.cssText = "flex:1;display:flex;flex-direction:column;gap:4px;align-items:center;justify-content:center;text-align:center;color:var(--subtext);font-size:12px;border:1px dashed var(--border);border-radius:8px;padding:8px";
+      empty.innerHTML = `<div>No parked apps</div><div style="font-size:11.5px">Drag a window here, use “Park in Work Bay” in its menu, or pick one above.</div>`;
       bodyEl.appendChild(empty); return;
     }
     const wrapList = document.createElement("div");
     wrapList.style.cssText = "flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:4px";
     for (const w of parked) {
       const row = document.createElement("div");
-      row.style.cssText = "display:flex;align-items:center;gap:8px;padding:5px 7px;border:1px solid var(--border);border-radius:7px;cursor:pointer";
-      row.title = "Click to bring it back";
-      row.innerHTML = `${w.clientColor ? `<span style="width:9px;height:9px;border-radius:50%;flex:none;background:${esc(w.clientColor)}"></span>` : "<span>🗔</span>"}
+      row.className = "wb-app-row";
+      row.title = "Click to bring it back – or drag it out of the Work Bay";
+      row.innerHTML = `<span class="wb-grip" title="Drag out">⠿</span>
+        ${w.clientColor ? `<span style="width:9px;height:9px;border-radius:50%;flex:none;background:${esc(w.clientColor)}"></span>` : "<span>🗔</span>"}
         <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(w.title)}</span>
         <button class="btn btn-sm btn-icon wb-eject" title="Bring back">⏏</button>
         <button class="btn btn-sm btn-icon btn-danger wb-close" title="Close">✕</button>`;
-      const back = () => unparkWindow(w.key);
-      row.addEventListener("click", (e) => { if (e.target.closest(".wb-close")) return; back(); });
-      row.querySelector(".wb-eject").addEventListener("click", (e) => { e.stopPropagation(); back(); });
+      row.querySelector(".wb-eject").addEventListener("click", (e) => { e.stopPropagation(); unparkWindow(w.key); });
       row.querySelector(".wb-close").addEventListener("click", (e) => { e.stopPropagation(); closeWindow(w.key); });
+      attachDragOut(row, w);
       wrapList.appendChild(row);
     }
     bodyEl.appendChild(wrapList);
+  }
+
+  // Pointer-based (mouse, pen, touch via the grip): a click brings the app
+  // back in place, a drag that ends OUTSIDE the bay drops it at that spot.
+  function attachDragOut(row, w) {
+    row.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0 || ev.target.closest("button")) return;
+      const onGrip = !!ev.target.closest(".wb-grip");
+      if (ev.pointerType === "touch" && !onGrip) {
+        // touch on the row (not the grip): plain tap = bring back, scrolling stays possible
+        const sx = ev.clientX, sy = ev.clientY;
+        const up = (e2) => { row.removeEventListener("pointerup", up);
+          if (Math.abs(e2.clientX - sx) + Math.abs(e2.clientY - sy) < 8) unparkWindow(w.key); };
+        row.addEventListener("pointerup", up, { once: true });
+        return;
+      }
+      ev.preventDefault();
+      const sx = ev.clientX, sy = ev.clientY;
+      let ghost = null;
+      try { row.setPointerCapture(ev.pointerId); } catch { /* ignore */ }
+      const outside = (x, y) => {
+        const r = win._el.getBoundingClientRect();
+        return x < r.left || x > r.right || y < r.top || y > r.bottom;
+      };
+      const move = (e) => {
+        if (!ghost && Math.abs(e.clientX - sx) + Math.abs(e.clientY - sy) < 6) return;
+        if (!ghost) {
+          ghost = document.createElement("div");
+          ghost.className = "wb-ghost";
+          ghost.textContent = "🗔 " + w.title;
+          document.body.appendChild(ghost);
+          row.classList.add("wb-dragging");
+        }
+        ghost.style.left = `${e.clientX + 12}px`;
+        ghost.style.top = `${e.clientY + 8}px`;
+        ghost.style.borderStyle = outside(e.clientX, e.clientY) ? "solid" : "dashed";
+      };
+      const end = (e) => {
+        row.removeEventListener("pointermove", move);
+        row.removeEventListener("pointerup", end);
+        row.removeEventListener("pointercancel", end);
+        row.classList.remove("wb-dragging");
+        if (ghost) {
+          ghost.remove();
+          if (e.type === "pointerup" && outside(e.clientX, e.clientY)) unparkWindowAt(w.key, e.clientX, e.clientY);
+        } else if (e.type === "pointerup") {
+          unparkWindow(w.key);          // simple click
+        }
+      };
+      row.addEventListener("pointermove", move);
+      row.addEventListener("pointerup", end);
+      row.addEventListener("pointercancel", end);
+    });
   }
 
   function render() {

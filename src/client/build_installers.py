@@ -636,15 +636,21 @@ def build_apk(v: str) -> Path:
         man = man.replace('android:versionCode="1"', f'android:versionCode="{code}"').replace(
             'android:versionName="1.0.0"', f'android:versionName="{v}"')
         (t / "AndroidManifest.xml").write_text(man, encoding="utf-8")
-        java = (ANDROID / "src/net/bytera/rmmclient/MainActivity.java").read_text(encoding="utf-8")
-        java = java.replace('static final String VERSION = "1.0.0";', f'static final String VERSION = "{v}";')
         jdir = t / "java/net/bytera/rmmclient"
         jdir.mkdir(parents=True)
-        (jdir / "MainActivity.java").write_text(java, encoding="utf-8")
+        # ALL sources of the package (MainActivity, E2E, CfTunnel …) - compiling
+        # only MainActivity.java failed as soon as it used a second class.
+        sources = []
+        for src in sorted((ANDROID / "src/net/bytera/rmmclient").glob("*.java")):
+            java = src.read_text(encoding="utf-8")
+            if src.name == "MainActivity.java":
+                java = java.replace('static final String VERSION = "1.0.0";', f'static final String VERSION = "{v}";')
+            (jdir / src.name).write_text(java, encoding="utf-8")
+            sources.append(f"java/net/bytera/rmmclient/{src.name}")
         run(["aapt", "package", "-f", "-m", "-M", "AndroidManifest.xml", "-S", str(ANDROID / "res"),
              "-A", str(ANDROID / "assets"), "-I", str(jar), "-J", "gen", "-F", "unsigned.apk"], cwd=t)
         run(["javac", "-source", "8", "-target", "8", "-encoding", "UTF-8", "-Xlint:-options", "-bootclasspath", str(jar),
-             "-d", "classes", "gen/net/bytera/rmmclient/R.java", "java/net/bytera/rmmclient/MainActivity.java"], cwd=t)
+             "-d", "classes", "gen/net/bytera/rmmclient/R.java", *sources], cwd=t)
         run(["dalvik-exchange", "--dex", "--min-sdk-version=23", "--output=classes.dex", "classes"], cwd=t)
         run(["aapt", "add", "unsigned.apk", "classes.dex"], cwd=t)
         run(["zipalign", "-f", "4", "unsigned.apk", "aligned.apk"], cwd=t)

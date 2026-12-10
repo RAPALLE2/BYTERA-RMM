@@ -88,6 +88,10 @@ export function renderMainContent() {
 
 function statusInfo(client) {
   if (client.status_override === "maintenance") return { cls: "status-maintenance", label: t("status_maintenance") };
+  if (client.online && client.power_state) {
+    const lbl = { rebooting: "Rebooting …", shutting_down: "Shutting down …", stopping: "Agent stopping …" }[client.power_state] || client.power_state;
+    return { cls: "status-maintenance", label: lbl };
+  }
   if (client.online) return { cls: "status-online", label: t("status_online") };
   return { cls: "status-offline", label: t("status_offline") };
 }
@@ -241,10 +245,11 @@ export function renderStatusPart(target, client) {
   box.innerHTML = `
     <div class="quick-actions" style="flex:none;width:180px;display:flex;flex-direction:column;gap:7px;margin-top:0;flex-wrap:nowrap;justify-content:center;align-self:stretch">
       ${hasClientPerm(client.id, "c_power") ? `
-      <button class="btn" data-quick="reboot" ${client.online ? "" : "disabled"}>🔄 ${t("reboot")}</button>
-      <button class="btn" data-quick="shutdown" ${client.online ? "" : "disabled"}>📴 ${t("shutdown")}</button>` : ""}
+      <button class="btn" data-quick="reboot" ${client.online ? "" : `title="Offline – queued, runs when the device is back"`}>🔄 ${t("reboot")}${client.online ? "" : " ⏳"}</button>
+      <button class="btn" data-quick="shutdown" ${client.online ? "" : `title="Offline – queued, runs when the device is back"`}>📴 ${t("shutdown")}${client.online ? "" : " ⏳"}</button>` : ""}
       ${hasClientPerm(client.id, "manage_agent") || hasClientPerm(client.id, "manage_nodes") ? `
-      <button class="btn" data-quick="update" ${client.online ? "" : "disabled"}>⬆️ ${t("update_agent")}</button>` : ""}
+      <button class="btn" data-quick="update" ${client.online ? "" : `title="Offline – queued, runs when the device is back"`}>⬆️ ${t("update_agent")}${client.online ? "" : " ⏳"}</button>` : ""}
+      <button class="btn" data-quick="queue" data-queue-btn style="display:none" title="Actions waiting for this device">⏳ Queue</button>
       ${hasClientPerm(client.id, "manage_agent") ? `
       <button class="btn btn-danger" data-quick="uninstall" ${client.online ? "" : "disabled"} title="${t("uninstall_agent")}">🗑️ ${t("uninstall_agent")}</button>` : ""}
       ${hasClientPerm(client.id, "c_portforward") ? `
@@ -262,6 +267,7 @@ export function renderStatusPart(target, client) {
     const r = rows[+rowEl.dataset.i];
     bindRowHover(rowEl, () => `<b>${esc(r.label)}</b><br>${esc(r.raw)}`);
   });
+  import("./offlinequeue.js").then((m) => m.bindQueueButton(box.querySelector("[data-queue-btn]"), client)).catch(() => {});
   box.querySelectorAll("[data-quick]").forEach((btn) =>
     btn.addEventListener("click", () => {
       // Errors MUST become visible. Previously the returned promise was
@@ -1116,15 +1122,22 @@ export async function handleQuickAction(action, client) {
     openWindow({ key: `edit-${client.id}`, appId: "edit-client", title: `${t("edit")} — ${client.hostname}`, props: { clientId: client.id }, w: 480, h: 520 });
     return;
   }
+  if (action === "queue") {
+    const { openQueueDialog } = await import("./offlinequeue.js");
+    openQueueDialog(client);
+    return;
+  }
   if (action === "reboot" || action === "shutdown") {
     const label = action === "reboot" ? t("reboot") : t("shutdown");
-    if (!(await uiConfirm(`${client.hostname}: ${label}?`, { okText: label, danger: true }))) return;
-    const isWin = (client.platform || "").toLowerCase().includes("windows");
-    let cmd;
-    if (action === "reboot") cmd = isWin ? "shutdown /r /t 0" : "sudo reboot";
-    else cmd = isWin ? "shutdown /s /t 0" : "sudo shutdown -h now";
-    try { await api.execOnClient(client.id, cmd); window.notify?.(t("command_sent"), "success"); }
-    catch (e) { window.notify?.(t("error_prefix", { err: e.message }), "error"); }
+    const offline = !client.online;
+    if (!(await uiConfirm(`${client.hostname}: ${label}?`, {
+      description: offline ? "The device is offline. The action goes into its queue and runs as soon as it is back online." : "",
+      okText: offline ? `${label} (queue)` : label, danger: true }))) return;
+    try {
+      const res = await api.power(client.id, action, offline);
+      if (res?.queued) window.notify?.(`${client.hostname}: ${label} queued – runs when the device is back online.`, "info", 8000);
+      else window.notify?.(t("command_sent"), "success");
+    } catch (e) { window.notify?.(t("error_prefix", { err: e.message }), "error"); }
     return;
   }
   if (action === "update") {
@@ -1147,6 +1160,16 @@ export async function handleQuickAction(action, client) {
       return;
     }
 
+    if (!client.online) {
+      if (!(await uiConfirm(t("agent_update_q", { host: client.hostname }), {
+        description: "The device is offline. The update goes into its queue and runs as soon as it is back online.",
+        okText: `${t("agent_update_ok")} (queue)` }))) return;
+      try {
+        await api.queueAgentUpdate(client.id);
+        window.notify?.(`${client.hostname}: agent update queued – runs when the device is back online.`, "info", 8000);
+      } catch (e) { window.notify?.(t("error_prefix", { err: e.message }), "error"); }
+      return;
+    }
     if (!(await uiConfirm(t("agent_update_q", { host: client.hostname }), { description: t("agent_update_desc"), okText: t("agent_update_ok") }))) return;
     window.notify?.(t("pn_agent_updating", { host: client.hostname }), "info", 60000, { tag: "agent-update:" + client.id });
     const tag = { tag: "agent-update:" + client.id };

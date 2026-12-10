@@ -159,7 +159,16 @@ export function renderScripts(body, win) {
           if (!clientId) { resultEl.textContent = t("u_bitte_client_wahlen"); return; }
           resultEl.textContent = t("u_lauft_3");
           try {
-            const res = await api.execOnClient(clientId, script.command);
+            // offline device: offer the offline queue (runs when it is back)
+            const { runOrQueue } = await import("/js/app/offlinequeue.js");
+            const { findClient } = await import("/js/app/state.js");
+            const target = findClient(clientId) || { id: clientId, online: true, hostname: clientId };
+            const res = await runOrQueue(target, script.command, { label: script.name });
+            if (!res) { resultEl.textContent = ""; return; }
+            if (res.queued) {
+              resultEl.innerHTML = `<span style="color:var(--subtext)">⏳ Queued – runs when ${esc(target.hostname)} is back online</span>`;
+              return;
+            }
             const ok = res.code === 0;
             const out = [res.stdout, res.stderr].filter((x) => x && x.trim()).join("\n").trim();
             resultEl.innerHTML = `<span style="color:${ok ? "var(--accent)" : "var(--danger)"};display:inline-flex;align-items:center;gap:4px">${ok ? icon("check", 13) : icon("cross", 13)} Exit ${res.code}</span>`;

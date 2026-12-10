@@ -75,6 +75,13 @@ export function renderTopology(body, win) {
       <style>
         .tp-root .tp-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 8px}
         .tp-root .tp-sep{width:1px;height:22px;background:var(--border);margin:0 2px}
+        /* phones: one scrollable toolbar row, small legend - the map keeps the space */
+        @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+          .tp-root .tp-bar{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+          .tp-root .tp-bar > *{flex:none}
+          .tp-root .tp-legend{max-width:150px;font-size:11px;padding:4px 6px}
+          .tp-root #tp-tip{display:none!important}
+        }
         .tp-root .tp-legend{position:absolute;left:10px;bottom:10px;z-index:20;background:rgba(15,23,42,.82);
           border:1px solid var(--border);border-radius:8px;padding:6px 8px;font-size:12px;max-width:260px;backdrop-filter:blur(4px)}
         .tp-root .tp-legend .row{display:flex;align-items:center;gap:6px;padding:2px 4px;border-radius:5px;cursor:pointer;user-select:none}
@@ -126,7 +133,7 @@ export function renderTopology(body, win) {
           <div id="tp-barfill" style="height:100%;width:0%;background:var(--accent);transition:width .25s"></div></div>
       </div>
       <div id="tp-wrap" style="flex:1;position:relative;overflow:hidden;background:var(--panel-2);border-radius:6px;margin:0 6px 6px" tabindex="0">
-        <svg id="tp-svg" style="width:100%;height:100%;display:block;cursor:grab;user-select:none;outline:none"></svg>
+        <svg id="tp-svg" style="width:100%;height:100%;display:block;cursor:grab;user-select:none;outline:none;touch-action:none;-webkit-user-select:none"></svg>
         <div class="tp-legend" id="tp-legend" style="display:none"></div>
         <div style="position:absolute;right:10px;bottom:10px;display:flex;flex-direction:column;gap:4px;z-index:20">
           <button class="btn btn-sm" id="tp-zin">＋</button><button class="btn btn-sm" id="tp-zout">－</button>
@@ -376,16 +383,40 @@ export function renderTopology(body, win) {
   // Live client status: when an action (e.g. shutdown) takes a device offline,
   // or it comes back online, redraw so the node's status dot updates at once
   // instead of staying stale until the next reload/discovery.
+  // Shutdown/reboot announced: the node turns orange at once ("going down"),
+  // then red as soon as the agent is gone - no reload/discovery needed.
+  let redrawPending = false;
+  const redrawSoon = () => {
+    if (redrawPending) return;
+    redrawPending = true;
+    setTimeout(() => {
+      redrawPending = false;
+      if (!dragging && dlg.style.display !== "block") draw();
+    }, 60);
+  };
+  const statusKey = (id) => { const c = findClient(id); return `${!!c?.online}|${c?.power_state || ""}`; };
   const onClientStatus = (p) => {
     const id = p?.id;
     if (!id || !drawnAgentIds.has(id)) return;
-    const now = !!(findClient(id)?.online);
-    if (lastOnline[id] === now) return;        // only on a real online<->offline change
-    lastOnline[id] = now;
-    if (!dragging && dlg.style.display !== "block") draw();
+    // the dashboard's own handler (app.js) updates state.clients first; read after it
+    setTimeout(() => {
+      const now = statusKey(id);
+      if (lastOnline[id] === now) return;        // only on a real status change
+      lastOnline[id] = now;
+      redrawSoon();
+    }, 0);
+  };
+  const onClientsChanged = () => {
+    for (const id of drawnAgentIds) {
+      const now = statusKey(id);
+      if (lastOnline[id] !== now) { lastOnline[id] = now; redrawSoon(); }
+    }
   };
   dashboardSocket.on("client:metrics", onClientStatus);
   dashboardSocket.on("client:offline", onClientStatus);
+  dashboardSocket.on("client:online", onClientStatus);
+  dashboardSocket.on("client:state", onClientStatus);
+  window.addEventListener("clients-refreshed", onClientsChanged);
 
   // ---------------------------------------------------------------- graph (discovery + edits)
   function nodeView(n, custom) {
@@ -396,7 +427,8 @@ export function renderTopology(body, win) {
     // the dashboard socket) so a node turns red/green immediately when an action
     // like shutdown takes the device offline - not only after a reload.
     const liveCl = agent0 ? findClient(agent0.id) : null;
-    const agent = agent0 ? { ...agent0, online: liveCl ? !!liveCl.online : agent0.online } : null;
+    const agent = agent0 ? { ...agent0, online: liveCl ? !!liveCl.online : agent0.online,
+                             power: liveCl?.power_state || "" } : null;
     // a node with an agent shows the agent's icon (sidebar/panel) unless the map sets its own
     const agentType = agent ? clientIconType(findClient(agent.id) || agent) : "";
     const ownType = custom ? n.type : meta.type;
@@ -579,7 +611,7 @@ export function renderTopology(body, win) {
     drawnAgentIds = new Set();
     for (const n of nodes) {
       const aid = n.agent?.id || n.agentId;
-      if (aid) { drawnAgentIds.add(aid); lastOnline[aid] = !!n.agent?.online; }
+      if (aid) { drawnAgentIds.add(aid); lastOnline[aid] = statusKey(aid); }
     }
     positions = layout(nodes);
     flowById = Object.fromEntries((ovr.flows || []).map((f) => [f.id, f]));
@@ -723,7 +755,7 @@ export function renderTopology(body, win) {
     const icon = el("g", { transform: "translate(-24,-26)",
                            color: n.type === "www" || n.type === "isp" ? "var(--accent)" : "var(--text, #d8dee9)" }, g);
     icon.innerHTML = iconBody(n.type);
-    if (n.agent) el("circle", { cx: 27, cy: -27, r: 6, fill: n.agent.online ? "var(--ok, #34d399)" : "var(--danger, #f87171)",
+    if (n.agent) el("circle", { cx: 27, cy: -27, r: 6, fill: n.agent.power && n.agent.online ? "var(--warn, #f59e0b)" : n.agent.online ? "var(--ok, #34d399)" : "var(--danger, #f87171)",
                                 stroke: "var(--panel)", "stroke-width": 2 }, g);
     if (n.self) el("text", { x: -28, y: -22, "font-size": 13 }, g).textContent = "📍";
     if (n.agent && bmcLinks[n.agent.id]) {
@@ -859,7 +891,7 @@ export function renderTopology(body, win) {
     if (note) rows.push(`<div style="margin-top:4px;padding:5px 7px;border-radius:6px;white-space:pre-wrap;background:rgba(250,204,21,.12);border:1px solid rgba(250,204,21,.5)">📝 ${esc(note)}</div>`);
     if (n.agent) rows.push(`<div style="margin-top:4px;padding-top:4px;border-top:1px solid var(--border)">
       <span style="color:${n.agent.online ? "var(--ok,#34d399)" : "var(--danger)"}">●</span> Agent: <b>${esc(n.agent.hostname || n.agent.id)}</b>
-      (${n.agent.online ? "online" : "offline"})${n.agentId ? " · assigned" : ""}<br><span style="color:var(--subtext)">${edit ? "" : "Click opens the client"}</span></div>`);
+      (${n.agent.power && n.agent.online ? esc(n.agent.power.replace("_", " ")) : n.agent.online ? "online" : "offline"})${n.agentId ? " · assigned" : ""}<br><span style="color:var(--subtext)">${edit ? "" : "Click opens the client"}</span></div>`);
     tip.innerHTML = rows.join("");
     tip.style.display = "block";
     moveTip(ev);
@@ -924,6 +956,7 @@ export function renderTopology(body, win) {
     const anchor0 = { ...positions[n.id] };
     dragging = true;
     const onMove = (e) => {
+      if (pinch.active) return;
       if (!moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 4) return;
       if (!edit) return;
       moved = true; hideTip();
@@ -1058,7 +1091,7 @@ export function renderTopology(body, win) {
     if (edit && sel.size) { sel.clear(); paintSel(); }
     const start = { x: ev.clientX, y: ev.clientY, vx: view.x, vy: view.y };
     svg.style.cursor = "grabbing";
-    const onMove = (e) => { view.x = start.vx + (e.clientX - start.x); view.y = start.vy + (e.clientY - start.y); applyView(); };
+    const onMove = (e) => { if (pinch.active) return; view.x = start.vx + (e.clientX - start.x); view.y = start.vy + (e.clientY - start.y); applyView(); };
     const onUp = () => {
       svg.style.cursor = "grab";
       window.removeEventListener("pointermove", onMove);
@@ -1369,6 +1402,41 @@ export function renderTopology(body, win) {
     vp?.setAttribute("transform", `translate(${view.x},${view.y}) scale(${view.z})`);
     bgPat?.setAttribute("patternTransform", `translate(${view.x},${view.y}) scale(${view.z})`);
   }
+  // Touch: two fingers = pinch zoom around the midpoint (+ pan with both).
+  // Tracked in the capture phase so it works on nodes and on the background.
+  const pinch = { active: false, pts: new Map(), d0: 0, z0: 1, m0: null, v0: null };
+  const pinchMid = () => { const [a, b] = [...pinch.pts.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) }; };
+  svg.addEventListener("pointerdown", (ev) => {
+    if (ev.pointerType !== "touch") return;
+    pinch.pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (pinch.pts.size === 2) {
+      const m = pinchMid();
+      Object.assign(pinch, { active: true, d0: Math.max(10, m.d), z0: view.z, m0: m, v0: { x: view.x, y: view.y } });
+      hideTip();
+    }
+  }, true);
+  const pinchMove = (ev) => {
+    if (!pinch.pts.has(ev.pointerId)) return;
+    pinch.pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (!pinch.active || pinch.pts.size < 2) return;
+    const m = pinchMid(), r = wrap.getBoundingClientRect();
+    const z = Math.min(3, Math.max(0.15, pinch.z0 * (m.d / pinch.d0)));
+    const mx0 = pinch.m0.x - r.left, my0 = pinch.m0.y - r.top;
+    // world point under the start midpoint stays under the moving midpoint
+    const wx = (mx0 - pinch.v0.x) / pinch.z0, wy = (my0 - pinch.v0.y) / pinch.z0;
+    view.z = z;
+    view.x = (m.x - r.left) - wx * z;
+    view.y = (m.y - r.top) - wy * z;
+    applyView();
+  };
+  window.addEventListener("pointermove", pinchMove);
+  const pinchEnd = (ev) => {
+    if (!pinch.pts.delete(ev.pointerId)) return;
+    if (pinch.pts.size < 2) setTimeout(() => { if (pinch.pts.size < 2) pinch.active = false; }, 80);
+  };
+  window.addEventListener("pointerup", pinchEnd);
+  window.addEventListener("pointercancel", pinchEnd);
+
   svg.addEventListener("wheel", (ev) => {
     ev.preventDefault();
     const r = wrap.getBoundingClientRect();
@@ -1405,6 +1473,12 @@ export function renderTopology(body, win) {
     dashboardSocket.off("topology:changed", onTopoChanged);
     dashboardSocket.off("client:metrics", onClientStatus);
     dashboardSocket.off("client:offline", onClientStatus);
+    dashboardSocket.off("client:online", onClientStatus);
+    dashboardSocket.off("client:state", onClientStatus);
+    window.removeEventListener("clients-refreshed", onClientsChanged);
+    window.removeEventListener("pointermove", pinchMove);
+    window.removeEventListener("pointerup", pinchEnd);
+    window.removeEventListener("pointercancel", pinchEnd);
     clearTimeout(saveTimer);
   });
 }

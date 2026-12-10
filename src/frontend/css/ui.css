@@ -540,3 +540,15 @@ label[style*="display:block"] > input[type="radio"]:first-child { margin-right: 
 .ui-modal-box > :is(h3, strong, b):first-child {
   display: block; margin: 0 0 12px; font-size: 14px; font-weight: 600; line-height: 1.3;
 }
+
+/* Work Bay: drop target while a window is dragged over it / an app dragged out */
+.rmm-drop-hover { outline: 2px dashed var(--accent); outline-offset: -3px; }
+.rmm-drop-hover .rmm-window-body { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.wb-app-row { display: flex; align-items: center; gap: 8px; padding: 5px 7px; border: 1px solid var(--border);
+  border-radius: 7px; cursor: grab; user-select: none; }
+.wb-app-row:hover { background: var(--hover); }
+.wb-app-row.wb-dragging { opacity: .45; }
+.wb-grip { cursor: grab; touch-action: none; color: var(--subtext); padding: 2px 4px; font-size: 14px; line-height: 1; }
+.wb-ghost { position: fixed; z-index: 9999; pointer-events: none; padding: 6px 10px; border-radius: 8px;
+  background: var(--panel); border: 1px solid var(--accent); box-shadow: 0 8px 28px rgba(0,0,0,.35);
+  font-size: 12.5px; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- BYTERA web browser: host page of ONE tab (runs inside an iframe of the dashboard).
+     Starts Scramjet (service worker + rewriter) and the epoxy transport (Wisp to the
+     backend, TLS end to end). See host.js. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BYTERA Browser</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #fff; overflow: hidden; }
+    #sj { border: 0; width: 100%; height: 100%; display: block; background: #fff; }
+    #msg { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; align-items: center;
+           justify-content: center; text-align: center; padding: 24px; box-sizing: border-box;
+           font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: #4b5563; background: #f7f8fa; }
+    #msg b { color: #111827; font-size: 15px; }
+    #msg[hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <div id="msg"><b>Starting browser …</b></div>
+  <script src="/js/vendor/bare-mux/dist/index.js"></script>
+  <script src="/js/vendor/scramjet/dist/scramjet.all.js"></script>
+  <script src="/browserhost/host.js"></script>
+</body>
+</html>

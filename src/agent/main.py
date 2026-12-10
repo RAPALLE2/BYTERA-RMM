@@ -143,13 +143,36 @@ def _run_watchdog() -> "int":
     crash_file = os.path.join(here, "last_crash.txt")
     fast_fails = 0
     log.info("[agent] Watchdog active (PID %s) - supervising the agent process.", os.getpid())
+    # SIGTERM to the watchdog (service stop, shutdown) is passed on to the
+    # agent, so it can tell the backend it is going down - and the watchdog
+    # does not leave an orphaned agent behind.
+    _cur = {"child": None, "stop": False}
+    try:
+        import signal as _sig
+        if hasattr(_sig, "SIGTERM") and os.name != "nt":
+            def _fwd(signum, frame):
+                _cur["stop"] = True
+                ch = _cur["child"]
+                if ch is not None and ch.poll() is None:
+                    try:
+                        ch.send_signal(_sig.SIGTERM)
+                        ch.wait(timeout=8)
+                    except Exception:
+                        pass
+                os._exit(0)
+            _sig.signal(_sig.SIGTERM, _fwd)
+    except Exception:
+        pass
     while True:
         env = dict(os.environ)
         env["RMM_SUPERVISED"] = "1"
         started = time.time()
         try:
             child = subprocess.Popen([sys.executable] + sys.argv, cwd=here, env=env)
+            _cur["child"] = child
             code = child.wait()
+            if _cur["stop"]:
+                return 0
         except KeyboardInterrupt:
             return 0
         except Exception as e:
@@ -230,6 +253,204 @@ class _ConsoleBufferHandler(logging.Handler):
 _console_handler = _ConsoleBufferHandler()
 _console_handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
 logging.getLogger().addHandler(_console_handler)
+
+
+# --- Automatic error-log shipping to the backend -----------------------------
+# Every warning/error of the agent - and the new part of the logs of its side
+# processes (screen helper, update script, node, crash file) as soon as it
+# contains an error - is sent to the backend on its own and stored there in
+# backend/logs/agents/<host>_<id>/<source>.log. Nobody has to fetch logs from
+# the device any more after a problem.
+# Offline: entries wait in memory and in logship_spool.jsonl next to the agent
+# and are sent after the next connect (ack from the backend = delivered).
+import re as _re_ship
+_LOGSHIP_ERR = _re_ship.compile(
+    r"(error|exception|traceback|failed|failure|fatal|crash|denied|timed? ?out|"
+    r"access violation|segmentation|not responding|could not|cannot|unable to)", _re_ship.I)
+_LOGSHIP_IGNORE = _re_ship.compile(r"\[(heartbeat|metrics)\]|no error|0 errors|errors=0", _re_ship.I)
+_LOGSHIP = {"q": _collections.deque(maxlen=400), "lock": threading.Lock() if "threading" in globals() else None,
+            "watch": {}, "recent": {}, "minute": [0.0, 0], "thread": None}
+_LOGSHIP_SPOOL = Path(__file__).resolve().parent / "logship_spool.jsonl"
+_LOGSHIP_MAX_PER_MIN = 60
+
+
+def ship_log(source: str, text: str, level: str = "error", context: str = "") -> None:
+    """Queue one log entry for the backend (thread-safe, never raises)."""
+    try:
+        text = str(text or "")
+        if not text.strip():
+            return
+        now = time.time()
+        # de-duplicate identical messages within 60 s (crash loops)
+        key = (source, text[:300])
+        last = _LOGSHIP["recent"].get(key)
+        if last and now - last < 60:
+            return
+        _LOGSHIP["recent"][key] = now
+        if len(_LOGSHIP["recent"]) > 500:
+            _LOGSHIP["recent"].clear()
+        m = _LOGSHIP["minute"]
+        if now - m[0] > 60:
+            m[0], m[1] = now, 0
+        m[1] += 1
+        if m[1] > _LOGSHIP_MAX_PER_MIN:
+            return
+        _LOGSHIP["q"].append({"source": str(source)[:60], "level": level, "ts": now,
+                              "text": text[-65536:], "context": str(context or "")[-16384:]})
+    except Exception:
+        pass
+
+
+def watch_log_file(source: str, path, from_start: bool = False) -> None:
+    """Watch a side-process log: new content containing an error is shipped."""
+    try:
+        p = str(path)
+        if not p:
+            return
+        off = 0
+        if not from_start:
+            try:
+                off = os.path.getsize(p)
+            except OSError:
+                off = 0
+        _LOGSHIP["watch"][p] = {"source": source, "off": off}
+    except Exception:
+        pass
+
+
+def ship_file_tail(source: str, path, max_bytes: int = 32768, reason: str = "") -> None:
+    """Ship the end of a log file right now (e.g. after a side process died)."""
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as f:
+            if size > max_bytes:
+                f.seek(size - max_bytes)
+            tail = f.read().decode("utf-8", errors="replace")
+        ship_log(source, (reason + "\n" if reason else "") + f"--- {path} (last {len(tail)} bytes) ---\n" + tail)
+    except Exception:
+        pass
+
+
+class _ErrorShipHandler(logging.Handler):
+    def emit(self, record):
+        try:
+            msg = record.getMessage()
+            if record.levelno < logging.WARNING:
+                if not _LOGSHIP_ERR.search(msg) or _LOGSHIP_IGNORE.search(msg):
+                    return
+            if record.exc_info:
+                import traceback as _tb
+                msg += "\n" + "".join(_tb.format_exception(*record.exc_info))
+            ctx = "\n".join(list(_CONSOLE_BUFFER)[-25:])
+            ship_log("agent", msg, "error" if record.levelno >= logging.ERROR or "error" in msg.lower() else "warning", ctx)
+        except Exception:
+            pass
+
+
+logging.getLogger().addHandler(_ErrorShipHandler())
+
+
+def _logship_scan_files() -> None:
+    for p, st in list(_LOGSHIP["watch"].items()):
+        try:
+            size = os.path.getsize(p)
+        except OSError:
+            continue
+        if size < st["off"]:          # rotated/truncated
+            st["off"] = 0
+        if size == st["off"]:
+            continue
+        start = max(st["off"], size - 262144)
+        try:
+            with open(p, "rb") as f:
+                f.seek(start)
+                chunk = f.read(size - start).decode("utf-8", errors="replace")
+        except OSError:
+            continue
+        st["off"] = size
+        if _LOGSHIP_ERR.search(chunk) and not (len(chunk) < 400 and _LOGSHIP_IGNORE.search(chunk)):
+            ship_log(st["source"], f"--- {p} (new lines) ---\n" + chunk[-65536:])
+
+
+def _logship_spool_load() -> None:
+    try:
+        if _LOGSHIP_SPOOL.is_file():
+            for line in _LOGSHIP_SPOOL.read_text(encoding="utf-8", errors="replace").splitlines()[-400:]:
+                try:
+                    _LOGSHIP["q"].append(json.loads(line))
+                except Exception:
+                    pass
+            _LOGSHIP_SPOOL.unlink()
+    except Exception:
+        pass
+
+
+def _logship_spool_save() -> None:
+    try:
+        items = list(_LOGSHIP["q"])
+        if not items:
+            if _LOGSHIP_SPOOL.exists():
+                _LOGSHIP_SPOOL.unlink()
+            return
+        with open(_LOGSHIP_SPOOL, "w", encoding="utf-8") as f:
+            for e in items[-400:]:
+                f.write(json.dumps(e) + "\n")
+    except Exception:
+        pass
+
+
+def _logship_loop() -> None:
+    """Background thread: scan watched files, deliver queued entries."""
+    _logship_spool_load()
+    dirty = False
+    while True:
+        time.sleep(5)
+        try:
+            _logship_scan_files()
+            if not _LOGSHIP["q"]:
+                if dirty:
+                    _logship_spool_save(); dirty = False
+                continue
+            loop = globals().get("_AGENT_LOOP")
+            client = globals().get("sio")
+            if loop is None or client is None or not getattr(client, "connected", False):
+                _logship_spool_save(); dirty = False
+                continue
+            batch = []
+            while _LOGSHIP["q"] and len(batch) < 50:
+                batch.append(_LOGSHIP["q"].popleft())
+            try:
+                fut = asyncio.run_coroutine_threadsafe(
+                    client.call("agent-log", {"id": globals().get("DEVICE_ID"), "entries": batch},
+                                namespace="/agent", timeout=20), loop)
+                res = fut.result(timeout=25)
+                ok = isinstance(res, dict) and res.get("ok")
+            except Exception:
+                ok = False
+            if not ok:
+                for e in reversed(batch):
+                    _LOGSHIP["q"].appendleft(e)
+                _logship_spool_save(); dirty = False
+                time.sleep(25)
+            else:
+                dirty = True
+        except Exception:
+            time.sleep(10)
+
+
+def start_log_shipping() -> None:
+    if _LOGSHIP.get("thread"):
+        return
+    # Known side-process logs (only what exists on this system matters)
+    here = Path(__file__).resolve().parent
+    watch_log_file("update", "/var/log/bytera-agent-update.log")
+    watch_log_file("update", r"C:\ProgramData\ByteraRmmAgent-update.log")
+    watch_log_file("crash", here / "last_crash.txt", from_start=True)
+    for name in ("node.log", "node/node.log", "provision.log"):
+        watch_log_file("node" if "node" in name else "provision", here / name)
+    t = threading.Thread(target=_logship_loop, name="logship", daemon=True)
+    _LOGSHIP["thread"] = t
+    t.start()
 
 
 # Optional libraries for Remote Screen. The agent works without them too
@@ -7055,7 +7276,7 @@ def main():
     # not moving the mouse) ended the control channel - and with it the whole
     # helper: the image froze after a few dozen frames.
     sock.settimeout(None)
-    send(sock, json.dumps({"key": key, "pid": os.getpid()}).encode())
+    send(sock, json.dumps({"key": key, "pid": os.getpid(), "log": LOG}).encode())
     log("connected to the agent on port %s" % port)
 
     state = {"quality": 60, "fps": 10, "monitor": 1, "audio": False, "width": 0,
@@ -7423,10 +7644,30 @@ def capture(sock, state):
     # dashboard is filtered by the AGENT (suppress comparison).
     clip = {"last": None, "ts": 0.0, "first": True}
     def _clip_read():
+        # IMPORTANT: handles and pointers are 64 bit. ctypes returns a plain
+        # 32-bit int by default - GetClipboardData/GlobalLock then delivered a
+        # TRUNCATED address and reading the text crashed the whole helper with
+        # an access violation (no Python exception, process simply gone). That
+        # happened at the first clipboard poll after the stream started, as
+        # soon as the clipboard held text: helper gone -> agent restarts it ->
+        # session window pops up and vanishes every ~3 s -> dashboard timeout.
         import ctypes
+        from ctypes import wintypes
         u32 = ctypes.windll.user32
         k32 = ctypes.windll.kernel32
-        if not u32.OpenClipboard(0):
+        u32.OpenClipboard.argtypes = [wintypes.HWND]
+        u32.OpenClipboard.restype = wintypes.BOOL
+        u32.GetClipboardData.argtypes = [wintypes.UINT]
+        u32.GetClipboardData.restype = wintypes.HANDLE
+        u32.IsClipboardFormatAvailable.argtypes = [wintypes.UINT]
+        u32.IsClipboardFormatAvailable.restype = wintypes.BOOL
+        k32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+        k32.GlobalLock.restype = ctypes.c_void_p
+        k32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+        k32.GlobalUnlock.restype = wintypes.BOOL
+        if not u32.IsClipboardFormatAvailable(13):
+            return ""
+        if not u32.OpenClipboard(None):
             return None
         try:
             h = u32.GetClipboardData(13)       # CF_UNICODETEXT
@@ -7609,6 +7850,9 @@ def _win_console_session_id() -> int:
     except Exception:
         return -1
 
+
+# Log file of the running helper (reported in its hello; lives in the user's TEMP).
+_HELPER_LOG = [None]
 
 # Session in which a helper was last started. The start runs across several
 # functions (process start, then socket accept), so it is stored here instead
@@ -7984,12 +8228,19 @@ class _ScreenHelper:
             conn, _addr = server.accept()
         except Exception as e:
             _print(f"[screen-helper] helper did not report in: {e}")
+            if _HELPER_LOG[0]:
+                ship_file_tail("screen-helper", _HELPER_LOG[0], reason="helper did not report in")
             server.close()
             return None
         conn.settimeout(20.0)
         try:
             hello = _sock_recv(conn)
-            if not hello or json.loads(hello.decode()).get("key") != key:
+            _hello = json.loads(hello.decode()) if hello else {}
+            if _hello.get("log"):
+                # the helper's own log (user TEMP): errors are shipped to the backend
+                _HELPER_LOG[0] = str(_hello["log"])
+                watch_log_file("screen-helper", _HELPER_LOG[0])
+            if not hello or _hello.get("key") != key:
                 _print("[screen-helper] wrong key - connection discarded")
                 conn.close()
                 server.close()
@@ -8285,6 +8536,11 @@ def _screen_capture_loop(loop):
             if not died or not _screen_stream["active"]:
                 return
             restarts += 1
+            # The helper process is gone: ship its log (incl. faulthandler
+            # stack of a hard crash) to the backend right away.
+            if _HELPER_LOG[0]:
+                ship_file_tail("screen-helper", _HELPER_LOG[0],
+                               reason=f"screen helper lost during the session (restart {restarts}/3)")
             if restarts > 3:
                 _notify_screen_error(loop, "The screen helper in the user session stopped repeatedly.",
                                      code="agent_err_helper_lost", params={})
@@ -10261,6 +10517,43 @@ def _legacy_rebrand_cleanup() -> None:
         _print(f"[agent] rename: cleanup of the old installation failed: {e}")
 
 
+def _install_going_down_signal() -> None:
+    """On SIGTERM (system shutdown/reboot, service stop) tell the backend
+    BEFORE the connection drops, so the dashboards (topology, sidebar, panel)
+    show the device offline at once instead of after the grace period.
+    Then exit as before."""
+    try:
+        import signal as _signal
+    except Exception:
+        return
+    if IS_WINDOWS or not hasattr(_signal, "SIGTERM"):
+        return
+    loop = asyncio.get_event_loop()
+
+    async def _announce_and_exit():
+        reason = "stopping"
+        try:
+            # systemd sets the target while the system goes down
+            r = _run(["systemctl", "is-system-running"], timeout=2)
+            if "stopping" in (r.stdout or ""):
+                reason = "shutting_down"
+        except Exception:
+            pass
+        try:
+            if sio.connected:
+                await asyncio.wait_for(sio.emit("agent-going-down", {"id": DEVICE_ID, "reason": reason},
+                                                namespace="/agent"), 2)
+                await asyncio.sleep(0.3)
+        except Exception:
+            pass
+        os._exit(0)
+
+    try:
+        loop.add_signal_handler(_signal.SIGTERM, lambda: loop.create_task(_announce_and_exit()))
+    except Exception as e:
+        _print(f"[agent] SIGTERM handler not installed: {e}")
+
+
 async def main():
     _install_exception_logging()
     _print(f"[agent] {_at('log_device_name', name=DEVICE_NAME)}")
@@ -10284,6 +10577,8 @@ async def main():
     # Install diagnostics BEFORE anything else starts - everything that goes
     # wrong afterwards should already land in the buffer.
     _diag_install()
+    start_log_shipping()                    # errors of agent + side processes -> backend/logs/agents
+    _install_going_down_signal()            # SIGTERM (shutdown/service stop) -> backend shows offline at once
     _e2e_ensure_lib()                       # encryption library (older installations)
     _node_cfg_sync()                        # installed node: same pinned key
     # Keep monitoring temp-user expiry (survives agent restarts).
