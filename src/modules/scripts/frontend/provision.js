@@ -7,7 +7,7 @@
 import { state } from "/js/app/state.js";
 import { moduleRequest } from "/js/app/modules.js";
 import { watchJobs } from "/js/app/bgjobs.js";
-import { esc, uiConfirm } from "/js/app/utils.js";
+import { esc, uiConfirm, modalFromHtml } from "/js/app/utils.js";
 import { icon } from "./icons.js";
 
 const req = (p, o = {}) => moduleRequest("/api/scripts/provision" + p, o);
@@ -21,9 +21,9 @@ export function renderProvision(body, win) {
       <div style="padding:12px 12px 8px"><b style="font-size:15px;display:flex;align-items:center;gap:6px">${icon("kit", 16)} Provisioning</b>
         <div style="font-size:11.5px;color:var(--subtext);margin-top:2px">Presets for new clients</div></div>
       <div style="padding:0 10px 8px;display:flex;gap:6px">
-        <button class="btn-primary" data-new-win style="flex:1;font-size:12px">+ Windows</button>
-        <button class="btn-primary" data-new-lin style="flex:1;font-size:12px">+ Linux</button></div>
-      <div data-list style="flex:1;overflow:auto;padding:0 8px 10px"></div></div>
+        <button class="btn-primary" data-new-win style="flex:1">+ Windows</button>
+        <button class="btn-primary" data-new-lin style="flex:1">+ Linux</button></div>
+      <div data-list style="flex:1;overflow:auto;padding:0 8px 10px"></div></aside>
     <main data-main style="flex:1;overflow:auto;min-height:0;position:relative"></main></div>`;
   const listEl = body.querySelector("[data-list]"), main = body.querySelector("[data-main]");
 
@@ -85,13 +85,13 @@ export function renderProvision(body, win) {
   const drawEditor = (name, desc) => {
     main.innerHTML = `<div style="position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--border);padding:12px 18px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
         <span style="display:flex">${selOs === "windows" ? icon("windows", 18) : icon("linux", 18)}</span>
-        <input data-name value="${esc(name)}" placeholder="Preset name" style="font-size:15px;font-weight:600;min-width:200px;flex:1">
+        <input data-name value="${esc(name)}" placeholder="Preset name" style="min-width:200px;flex:1">
         <input data-desc value="${esc(desc)}" placeholder="Description (optional)" style="flex:2;min-width:160px">
         <button class="btn" data-preview>${icon("eye", 14)} Preview</button>
         <button class="btn" data-download ${sel ? "" : "disabled"} title="${sel ? "Download script" : "Save first"}">${icon("download", 14)} Script</button>
         <button class="btn-primary" data-save>${icon("save", 14)} Save</button>
         <button class="btn" data-run ${sel ? "" : "disabled"} title="${sel ? "Roll out to clients" : "Save first"}">${icon("rocket", 14)} Roll out</button>
-        ${sel ? `<button class="btn" data-del style="color:var(--danger)">${icon("trash", 14)}</button>` : ""}
+        ${sel ? `<button class="btn btn-danger btn-icon" data-del title="Delete">${icon("trash", 14)}</button>` : ""}
       </div>
       <div data-form style="padding:16px 18px;max-width:1000px"></div>`;
     const form = main.querySelector("[data-form]");
@@ -159,7 +159,7 @@ export function renderProvision(body, win) {
             <label style="padding-top:5px">Extra switches</label><textarea data-custom="w11d_extra" rows="1" placeholder="e.g. DisableBingSearch – without a dash, one per line" style="font-family:monospace">${esc((cfg.w11d.extra || []).join("\n"))}</textarea></div></div>`)
       + sectionBox("Optimizer (hellzerg)", "downloads the latest Optimizer.exe and applies a template silently", `<label style="display:flex;gap:7px;font-size:12.5px;margin-bottom:8px"><input type="checkbox" data-opt-en${cfg.optimizer.enabled ? " checked" : ""}> Run Optimizer with a template</label>
         <div data-opt style="${cfg.optimizer.enabled ? "" : "opacity:.5;pointer-events:none"}">
-          <textarea data-opt-tpl rows="8" style="width:100%;font-family:monospace;font-size:12px" spellcheck="false">${esc(cfg.optimizer.template || "")}</textarea>
+          <textarea data-opt-tpl rows="8" style="width:100%;font-family:monospace" spellcheck="false">${esc(cfg.optimizer.template || "")}</textarea>
           <div style="font-size:11px;color:var(--subtext);margin-top:4px">JSON as in the Optimizer automation docs. WindowsVersion must match (10/11). Note: Optimizer is discontinued (successor: OptimizerNXT).</div></div>`)
       + sectionBox("Windows features", "optional components (DISM feature names)", `<div style="display:grid;grid-template-columns:150px 1fr;gap:8px 12px;align-items:start">
         <label style="padding-top:5px">Enable</label><textarea data-feat="enable" rows="2" placeholder="e.g. Microsoft-Windows-Subsystem-Linux – one per line" style="font-family:monospace">${esc((cfg.features.enable || []).join("\n"))}</textarea>
@@ -246,9 +246,8 @@ export function renderProvision(body, win) {
   async function preview() {
     try {
       const { script } = await req("/render", { method: "POST", body: JSON.stringify({ os: selOs, config: cfg }) });
-      overlay(`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-          <b>Script preview (${selOs === "windows" ? "PowerShell" : "Bash"})</b>
-          <button class="btn" data-copy>Copy</button></div>
+      overlay(`<h3>Script preview (${selOs === "windows" ? "PowerShell" : "Bash"})</h3>
+        <div class="ui-modal-foot" style="margin:0 0 8px"><button class="btn" data-copy>${icon("copy", 14)} Copy</button></div>
         <pre style="background:var(--panel-2,#111);border:1px solid var(--border);border-radius:8px;padding:12px;overflow:auto;max-height:70vh;font-size:12px;white-space:pre-wrap">${esc(script)}</pre>`, 900,
         (ov) => ov.querySelector("[data-copy]").addEventListener("click", () => { navigator.clipboard?.writeText(script); toast("Copied"); }));
     } catch (e) { toast(e.message, "error", 6000); }
@@ -263,12 +262,12 @@ export function renderProvision(body, win) {
   function runDialog() {
     const clients = (state.clients || []).filter((c) => pvOs(c) === selOs);
     const online = clients.filter((c) => c.online);
-    const ov = overlay(`<h3 style="margin:0 0 4px;display:flex;align-items:center;gap:6px">${icon("rocket", 16)} Roll out "${esc(body2().name)}"</h3>
+    const ov = overlay(`<h3>${icon("rocket", 16)} Roll out "${esc(body2().name)}"</h3>
       <div style="font-size:12px;color:var(--subtext);margin-bottom:10px">${selOs === "windows" ? "Windows" : "Linux"} clients only. ${online.length} online, ${clients.length - online.length} offline.</div>
       <div style="display:flex;gap:8px;margin-bottom:6px"><input data-q placeholder="Filter …" style="flex:1"><label style="display:flex;gap:5px;align-items:center;font-size:12.5px"><input type="checkbox" data-all> all</label></div>
       <div data-cl style="max-height:300px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:6px"></div>
       <label style="display:flex;gap:6px;align-items:center;font-size:12.5px;margin-top:8px"><input type="checkbox" data-queue checked> Queue offline clients (run when they next come online)</label>
-      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-go>Roll out</button></div>`, 560);
+      <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-go>Roll out</button></div>`, 560);
     const clEl = ov.querySelector("[data-cl]"), q = ov.querySelector("[data-q]");
     const paint = () => {
       const f = q.value.trim().toLowerCase();
@@ -291,10 +290,11 @@ export function renderProvision(body, win) {
 
   function runProgress(ids, queue) {
     const b = {}; b[selOs === "windows" ? "preset_windows" : "preset_linux"] = sel;
-    const ov = overlay(`<div style="display:flex;justify-content:space-between;align-items:center"><b style="display:flex;align-items:center;gap:6px">${icon("rocket", 15)} Rolling out …</b><button class="btn" data-x>Close</button></div>
+    const ov = overlay(`<h3>${icon("rocket", 15)} Rolling out …</h3>
       <div data-bar style="height:8px;background:var(--panel-2,#222);border-radius:5px;margin:10px 0;overflow:hidden"><div data-fill style="height:100%;width:0;background:var(--accent);transition:width .3s"></div></div>
       <div data-info style="font-size:12.5px;color:var(--subtext);margin-bottom:6px">started …</div>
-      <pre data-log style="background:var(--panel-2,#111);border:1px solid var(--border);border-radius:8px;padding:10px;overflow:auto;height:300px;font-size:11.5px;margin:0"></pre>`, 760);
+      <pre data-log style="background:var(--panel-2,#111);border:1px solid var(--border);border-radius:8px;padding:10px;overflow:auto;height:300px;font-size:11.5px;margin:0"></pre>
+      <div class="ui-modal-foot"><button class="btn" data-x>Close</button></div>`, 760);
     const fill = ov.querySelector("[data-fill]"), info = ov.querySelector("[data-info]"), logEl = ov.querySelector("[data-log]");
     const onUpd = (job) => {
       if (!job) return;
@@ -311,13 +311,7 @@ export function renderProvision(body, win) {
 
   // ---- Overlay helper
   function overlay(html, width = 620, after) {
-    const ov = document.createElement("div");
-    ov.style.cssText = "position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:14px";
-    ov.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px 18px;width:${width}px;max-width:100%;max-height:calc(100dvh - 28px);overflow:auto;font-size:13px">${html}</div>`;
-    const close = () => { ov.dispatchEvent(new Event("remove")); ov.remove(); };
-    document.body.appendChild(ov);
-    ov.addEventListener("click", (e) => { if (e.target === ov) close(); });
-    ov.querySelector("[data-x]")?.addEventListener("click", close);
+    const ov = modalFromHtml(html, { width });   // core dialog: same look everywhere
     after?.(ov);
     return ov;
   }

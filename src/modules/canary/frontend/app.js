@@ -6,7 +6,7 @@
 //   Aufruf schlägt Alarm (Dashboard + optional Webhook/E-Mail über „Benachrichtigungen“).
 
 import { getToken } from "/js/app/api.js";
-import { esc, uiConfirm } from "/js/app/utils.js";
+import { esc, uiConfirm, uiModal } from "/js/app/utils.js";
 
 async function cq(path, opts = {}) {
   const headers = { Authorization: "Bearer " + (getToken() || "") };
@@ -39,17 +39,12 @@ function hitRow(h) {
 async function showHits(ref, title) {
   let data;
   try { data = await cq(`/hits?ref=${encodeURIComponent(ref)}`); } catch (e) { window.notify?.(e.message, "error"); return; }
-  const ov = document.createElement("div");
-  ov.style.cssText = "position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:12px";
-  ov.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;width:min(1000px,100%);max-height:calc(100dvh - 24px);overflow:auto;padding:16px 18px">
-    <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><b style="font-size:15px;flex:1">Treffer – ${esc(title)}</b>
-      <button class="btn btn-sm btn-danger" data-clear>Treffer löschen</button><button class="btn btn-sm" data-x>Schließen</button></div>
+  const ov = uiModal(`Treffer – ${esc(title)}`, `
     ${data.hits.length ? `<table class="data-table" style="width:100%;font-size:12.5px">
       <thead><tr><th style="text-align:left">Zeit</th><th style="text-align:left">IP</th><th style="text-align:left">Standort / Netz</th><th style="text-align:left">System</th><th style="text-align:left">Weiteres</th></tr></thead>
-      <tbody>${data.hits.map(hitRow).join("")}</tbody></table>` : `<div style="color:var(--subtext)">Noch keine Treffer.</div>`}</div>`;
-  document.body.appendChild(ov);
-  ov.querySelector("[data-x]").addEventListener("click", () => ov.remove());
-  ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
+      <tbody>${data.hits.map(hitRow).join("")}</tbody></table>` : `<div style="color:var(--subtext)">Noch keine Treffer.</div>`}
+    <div class="ui-modal-foot"><button class="btn btn-danger" data-clear style="margin-right:auto">Treffer löschen</button><button class="btn" data-x>Schließen</button></div>`,
+    { width: 1000 }).overlay;
   ov.querySelector("[data-clear]").addEventListener("click", async () => {
     if (!(await uiConfirm("Alle Treffer dieses Eintrags löschen?", { okText: "Löschen", danger: true }))) return;
     try { await cq(`/hits?ref=${encodeURIComponent(ref)}`, { method: "DELETE" }); ov.remove(); } catch (e) { window.notify?.(e.message, "error"); }

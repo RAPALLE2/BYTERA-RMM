@@ -488,7 +488,7 @@ export function renderTowerDefense(body, win) {
       </p>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;max-width:560px;width:100%">
         ${MAPS.map((m) => `
-          <button data-map="${m.id}" style="text-align:left;background:var(--panel-2);border:1px solid ${m.id === map.id ? "#4da6ff" : "var(--border)"};border-radius:10px;padding:12px;cursor:pointer;color:var(--text)">
+          <button class="btn btn-tile btn-tile-left${m.id === map.id ? " active" : ""}" data-map="${m.id}" style="padding:12px">
             <div style="font-size:24px">${m.icon}</div>
             <div style="font-weight:700;margin:4px 0 2px">${m.name}</div>
             <div style="color:#9fb3c8;font-size:11px;line-height:1.35">${m.desc}</div>

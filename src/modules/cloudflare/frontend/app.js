@@ -6,7 +6,7 @@
 import { getToken } from "/js/app/api.js";
 import { withBackground, resolveJob } from "/js/app/bgjobs.js";
 import { state } from "/js/app/state.js";
-import { esc, uiConfirm } from "/js/app/utils.js";
+import { esc, uiConfirm, modalFromHtml } from "/js/app/utils.js";
 import { initSubjectPicker, readSubjectPicker, subjectPickerHtml } from "/js/app/subjectpicker.js";
 import { icon, dot } from "./icons.js";
 
@@ -145,22 +145,22 @@ function drawConnect(pane, S, redraw) {
       <p style="color:var(--subtext);font-size:12px;margin:4px 0 8px">Recommended: <b>API token</b> (Cloudflare → My Profile → API Tokens → Create Token) with the permissions from "Help".
         Alternatively the Global API Key with the account email. Stored encrypted.</p>
       <div style="display:flex;gap:14px;margin-bottom:8px">
-        <label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="radio" name="cfat" value="token" ${a.type !== "key" ? "checked" : ""} style="appearance:auto;width:15px;height:15px"> API-Token</label>
-        <label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="radio" name="cfat" value="key" ${a.type === "key" ? "checked" : ""} style="appearance:auto;width:15px;height:15px"> Global API Key</label>
+        <label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="radio" name="cfat" value="token" ${a.type !== "key" ? "checked" : ""}> API-Token</label>
+        <label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="radio" name="cfat" value="key" ${a.type === "key" ? "checked" : ""}> Global API Key</label>
       </div>
       <div data-tok><input type="password" data-token placeholder="${a.configured && a.type !== "key" ? "•••••••• (stored – leave empty to keep)" : "API token"}" style="width:100%;max-width:520px"></div>
       <div data-key style="display:none;gap:8px;flex-wrap:wrap">
         <input type="email" data-email placeholder="Email of the Cloudflare account" value="${esc(a.email || "")}" style="width:260px">
         <input type="password" data-keyv placeholder="${a.configured && a.type === "key" ? "•••••••• (stored)" : "Global API Key"}" style="width:260px">
       </div>
-      <div style="margin-top:8px"><button class="btn-primary btn-sm" data-auth>Check &amp; save</button>
+      <div style="margin-top:8px"><button class="btn-primary" data-auth>Check &amp; save</button>
         <span data-authmsg style="margin-left:8px;font-size:12px;color:var(--subtext)">${a.configured ? icon("check", 13) + " configured" : ""}</span></div>`)}
     ${box(`<b>2. Account and public RMM address</b>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
         <select data-acc style="min-width:260px">${S.account.id ? `<option value="${esc(S.account.id)}">${esc(S.account.name)}</option>` : `<option value="">– check access first –</option>`}</select>
         <input data-pub placeholder="https://rmm.company.com" value="${esc(S.public_base || "")}" style="width:280px" title="Public address of the RMM (for the RMM login at Cloudflare Access)">
-        <button class="btn-primary btn-sm" data-accsave>Apply</button>
-        <button class="btn btn-sm" data-refresh ${S.account.id ? "" : "disabled"}>Reload zones</button>
+        <button class="btn-primary" data-accsave>Apply</button>
+        <button class="btn" data-refresh ${S.account.id ? "" : "disabled"}>Reload zones</button>
       </div>
       <p style="color:var(--subtext);font-size:12px;margin:8px 0 0">You need the public RMM address for the "RMM login" protection: Cloudflare sends the sign-in there
         (<code>/cf-oidc/…</code>). The easiest way is to create an "RMM dashboard" route and enter its address here.</p>
@@ -172,7 +172,7 @@ function drawConnect(pane, S, redraw) {
         (until end of use, minutes, permanent) is chosen when connecting.</p>
       <div style="display:flex;gap:8px;align-items:center"><select data-rzone style="min-width:220px">
         ${S.zones.map((z) => `<option value="${esc(z.name)}" ${z.name === (S.remote?.zone || S.zones[0]?.name) ? "selected" : ""}>${esc(z.name)}</option>`).join("") || "<option value=''>– keine Zone –</option>"}
-      </select><button class="btn btn-sm" data-rsave ${S.zones.length ? "" : "disabled"}>Save</button></div>`)}
+      </select><button class="btn" data-rsave ${S.zones.length ? "" : "disabled"}>Save</button></div>`)}
     ${box(`<b>Remove everything</b>
       <p style="color:var(--subtext);font-size:12px;margin:4px 0 8px">Deletes all routes, DNS records, Access applications, logins, tunnels (also on the nodes) and the stored access.</p>
       <button class="btn btn-sm btn-danger" data-reset ${a.configured ? "" : "disabled"}>Remove everything</button>`)}`;
@@ -273,12 +273,9 @@ async function routeDialog(S, r, redraw) {
   const zoneOf = (h) => zones.find((z) => h === z.name || h.endsWith("." + z.name));
   const z0 = zoneOf(r.hostname || "") || zones[0];
   const sub0 = r.hostname && z0 ? (r.hostname === z0.name ? "" : r.hostname.slice(0, -(z0.name.length + 1))) : "";
-  const ov = document.createElement("div");
-  ov.style.cssText = "position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:12px";
   const cat = S.catalog || {};
   const clients = [...(state.clients || [])].sort((a, b) => (a.hostname || "").localeCompare(b.hostname || ""));
-  ov.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px 18px;width:620px;max-width:100%;max-height:calc(100dvh - 24px);overflow:auto;font-size:13px">
-    <b style="font-size:15px">${ed ? "Edit route" : "New route"}</b>
+  const ov = modalFromHtml(`<b style="font-size:15px">${ed ? "Edit route" : "New route"}</b>
     <div style="display:grid;grid-template-columns:150px 1fr;gap:8px 10px;align-items:center;margin-top:12px">
       <label>Name</label><input data-f="name" value="${esc(r.name)}" placeholder="e.g. Dashboard">
       <label>What?</label><select data-f="kind">${Object.entries(KIND).map(([k, l]) => `<option value="${k}" ${k === r.kind ? "selected" : ""}>${l}</option>`).join("")}</select>
@@ -303,8 +300,7 @@ async function routeDialog(S, r, redraw) {
       <label data-row="otp" style="align-self:start">Email addresses</label><textarea data-row="otp" data-f="emails" rows="3" placeholder="one per line">${esc((r.emails || []).join("\n"))}</textarea>
     </div>
     <div data-note style="font-size:12px;color:var(--subtext);margin-top:10px"></div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>${ed ? "Save" : "Create"}</button></div></div>`;
-  document.body.appendChild(ov);
+    <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>${ed ? "Save" : "Create"}</button></div>`, { width: 620 });
   initSubjectPicker(ov.querySelector("[data-pick]"));
   const $ = (s) => ov.querySelector(s);
   const ref = () => {
@@ -398,12 +394,8 @@ function howTo(r) {
       ${r.access !== "none" ? "On the first connection the browser opens for sign-in." : ""}</p>
       ${cmds.map((c) => `<pre style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:8px;font-size:12px;white-space:pre-wrap;user-select:all">${esc(c)}</pre>`).join("")}`;
   }
-  const ov = document.createElement("div");
-  ov.style.cssText = "position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:12px";
-  ov.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px 18px;width:560px;max-width:100%;font-size:13px">
-    <b style="font-size:15px">Connect: ${esc(r.name)}</b>${html}
-    <div style="text-align:right;margin-top:10px"><button class="btn" data-x>Close</button></div></div>`;
-  document.body.appendChild(ov);
+  const ov = modalFromHtml(`<b style="font-size:15px">Connect: ${esc(r.name)}</b>${html}
+    <div class="ui-modal-foot"><button class="btn" data-x>Close</button></div>`, { width: 560 });
   ov.querySelector("[data-x]").addEventListener("click", () => ov.remove());
 }
 

@@ -77,7 +77,7 @@ export function renderInventory(body, win) {
         <div id="iv-foot" style="padding:6px 10px;border-top:1px solid var(--border);font-size:12px;color:var(--subtext)"></div>
       </div>
       <div id="iv-detail" style="width:340px;flex-shrink:0;border-left:1px solid var(--border);overflow:auto;display:none"></div>
-      <div id="iv-dlg" style="display:none;position:absolute;inset:0;background:rgba(0,0,0,0.55);align-items:center;justify-content:center;z-index:5"></div>
+      <div id="iv-dlg" data-ui-dialog style="display:none;position:absolute;inset:0;background:rgba(0,0,0,0.5);align-items:center;justify-content:center;z-index:5"></div>
     </div>`;
 
   const $ = (s) => body.querySelector(s);
@@ -207,7 +207,7 @@ export function renderInventory(body, win) {
     ]) {
       if (!list.length && !data.can_manage) continue;
       html += head(`${title} (${list.length})`, data.can_manage
-        ? `<button class="btn btn-sm iv-side-pl" title="Büros &amp; Abteilungen verwalten" style="padding:0 6px">⚙</button>` : "");
+        ? `<button class="btn btn-sm btn-icon iv-side-pl" title="Büros &amp; Abteilungen verwalten">⚙</button>` : "");
       html += list.length
         ? list.map((p) => row(kind, p.id, `${ico} ${esc(p.name)}`, inUse.filter((i) => i[field] === p.id).length)).join("")
           + (inUse.some((i) => !i[field]) ? row(kind, "", `<i>ohne ${kind === "office" ? "Büro" : "Abteilung"}</i>`, inUse.filter((i) => !i[field]).length, 0) : "")
@@ -216,7 +216,7 @@ export function renderInventory(body, win) {
 
     // Lager + Regale
     html += head("Lager", data.can_manage
-      ? `<button class="btn btn-sm" id="iv-side-wh" title="Lager verwalten" style="padding:0 6px">⚙</button>` : "");
+      ? `<button class="btn btn-sm btn-icon" id="iv-side-wh" title="Lager verwalten">⚙</button>` : "");
     if (!data.warehouses.length) {
       html += `<div style="padding:4px 8px;color:var(--subtext);font-size:12px">Noch kein Lager angelegt.</div>`;
     }
@@ -404,9 +404,8 @@ export function renderInventory(body, win) {
   // ---------------- Dialog-Hilfen ----------------
   function showDialog(title, inner, width = 460) {
     dlgEl.style.display = "flex";
-    dlgEl.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:18px;
-      width:${width}px;max-width:94%;max-height:92%;overflow:auto">
-      <h3 style="margin:0 0 12px">${title}</h3>${inner}</div>`;
+    dlgEl.innerHTML = `<div class="ui-modal-box" style="width:${width}px">
+      <h3>${title}</h3>${inner}</div>`;
     return dlgEl;
   }
   const closeDialog = () => { dlgEl.style.display = "none"; dlgEl.innerHTML = ""; };
@@ -479,7 +478,7 @@ export function renderInventory(body, win) {
           <textarea id="ive-notes" rows="4" style="width:100%">${v("notes")}</textarea></div>
       </div>
       <div class="form-error hidden" id="ive-err"></div>
-      <div style="display:flex;gap:8px;justify-content:flex-end">
+      <div class="ui-modal-foot">
         <button class="btn" id="ive-cancel">Abbrechen</button>
         <button class="btn-primary" id="ive-save">${isEdit ? "Speichern" : "Anlegen"}</button>
       </div>`, 560);
@@ -535,7 +534,7 @@ export function renderInventory(body, win) {
       <div class="form-row"><label>Notiz (optional, landet im Verlauf)</label>
         <input id="iva-note" placeholder="z. B. Übergabe mit Netzteil + Tasche" /></div>
       <div class="form-error hidden" id="iva-err"></div>
-      <div style="display:flex;gap:8px;justify-content:flex-end">
+      <div class="ui-modal-foot">
         <button class="btn" id="iva-cancel">Abbrechen</button>
         <button class="btn-primary" id="iva-ok">👤 Übergeben</button>
       </div>`);
@@ -567,7 +566,7 @@ export function renderInventory(body, win) {
       <div class="form-row"><label>Notiz (optional, landet im Verlauf)</label>
         <input id="ivs-note" placeholder="z. B. zurückgegeben, Akku schwach" /></div>
       <div class="form-error hidden" id="ivs-err"></div>
-      <div style="display:flex;gap:8px;justify-content:flex-end">
+      <div class="ui-modal-foot">
         <button class="btn" id="ivs-cancel">Abbrechen</button>
         <button class="btn-primary" id="ivs-ok">📦 Einlagern</button>
       </div>`);
@@ -679,7 +678,7 @@ export function renderInventory(body, win) {
         ${block("office", data.offices, "Büros", "🏢", "office_id", "z. B. Büro Bielefeld 2. OG")}
         ${block("department", data.departments, "Abteilungen", "👥", "department_id", "z. B. Buchhaltung")}
       </div>
-      <div style="display:flex;justify-content:flex-end"><button class="btn" id="ivp-close">Fertig</button></div>`, 480);
+      <div class="ui-modal-foot"><button class="btn" id="ivp-close">Fertig</button></div>`, 480);
     d.querySelector("#ivp-close").onclick = closeDialog;
     const refresh = async () => { await load(); openPlaceManager(); };
     const guarded = async (fn) => { try { await fn(); await refresh(); } catch (e) { notify(e.message, "error"); } };

@@ -149,11 +149,10 @@ export function renderAudioPlayer(body, win) {
       </style>
 
       <div style="display:flex;gap:8px;padding:12px 14px;align-items:center">
-        <button class="ap-btn" id="ap-menu" title="Bibliothek ein-/ausblenden"
-          style="width:38px;height:38px;border-radius:11px;font-size:16px;flex:none">☰</button>
+        <button class="btn btn-icon" id="ap-menu" title="Bibliothek ein-/ausblenden" style="flex:none">☰</button>
         <span style="font-size:20px">🎵</span>
         <input id="ap-url" placeholder="${t("u_youtube_video_playlist_spotify_lin")}"
-          style="flex:1;outline:none" />
+          style="flex:1" />
         <button class="btn-primary" id="ap-load">Laden</button>
         <button class="btn" id="ap-save" style="display:none;white-space:nowrap"
           title="Aktuelle Quelle in der Bibliothek merken">⭐ Merken</button>
@@ -184,7 +183,8 @@ export function renderAudioPlayer(body, win) {
         <span id="ap-dur" style="font-size:11px;color:#8ea2c6;min-width:34px">0:00</span>
       </div>
 
-      <div id="ap-controls" style="display:none;align-items:center;justify-content:center;gap:14px;padding:12px 20px 16px">
+      <!-- media transport keys (round play/skip buttons) are the player's own controls -->
+      <div id="ap-controls" data-ui-raw style="display:none;align-items:center;justify-content:center;gap:14px;padding:12px 20px 16px">
         <button class="ap-btn" id="ap-shuffle" title="Shuffle">🔀</button>
         <button class="ap-btn" id="ap-prev" title="${t("exp_back")}">⏮</button>
         <button class="ap-btn big" id="ap-play" title="Play/Pause">▶</button>
@@ -260,21 +260,21 @@ export function renderAudioPlayer(body, win) {
       ${actions}
     </div>`;
 
-  const delBtn = (id) => `<button class="ap-btn" data-libdel="${esc(id)}" title="Aus der Bibliothek entfernen"
-    style="width:24px;height:24px;font-size:11px;flex:none">🗑</button>`;
+  const delBtn = (id) => `<button class="btn btn-sm btn-icon btn-danger" data-libdel="${esc(id)}" title="Aus der Bibliothek entfernen"
+    style="flex:none">🗑</button>`;
 
   // Eigene Einträge lassen sich für alle Benutzer freigeben (oder wieder
   // privat schalten). Fremde Einträge zeigen den Schalter nicht.
-  const shareBtn = (it) => `<button class="ap-btn" data-libshare="${esc(it.id)}"
+  const shareBtn = (it) => `<button class="btn btn-sm btn-icon${it.shared ? " active" : ""}" data-libshare="${esc(it.id)}"
     title="${it.shared ? "Für alle freigegeben – Klick: wieder privat" : t("u_nur_fur_mich_klick_fur_alle_freige")}"
-    style="width:24px;height:24px;font-size:11px;flex:none;${it.shared ? "background:rgba(62,207,142,.28);border-color:#3ecf8e" : ""}">
+    style="flex:none">
     ${it.shared ? "🌍" : "🔒"}</button>`;
 
   // Stern: markiert einen Eintrag als Favorit. Das darf JEDER, der ihn sehen
   // darf - auch bei fremden, freigegebenen Einträgen.
-  const favBtn = (it) => `<button class="ap-btn" data-libfav="${esc(it.id)}"
+  const favBtn = (it) => `<button class="btn btn-sm btn-icon${it.favorite ? " active" : ""}" data-libfav="${esc(it.id)}"
     title="${it.favorite ? "Favorit – Klick entfernt den Stern" : "Als Favorit merken"}"
-    style="width:24px;height:24px;font-size:12px;flex:none;${it.favorite ? "background:rgba(245,197,66,.3);border-color:#f5c542" : ""}">
+    style="flex:none">
     ${it.favorite ? "★" : "☆"}</button>`;
 
   // Aktions-Buttons eines Bibliotheks-Eintrags. Der Stern immer, Freigabe und
@@ -317,8 +317,8 @@ export function renderAudioPlayer(body, win) {
         <div style="font-size:11px;color:#8ea2c6;margin:4px 2px">Wiedergabelisten</div>
         ${lists.map((pl) => `<div data-playlist="${esc(pl.id)}">${libRow("🗂", pl.name,
           `${pl.count} Einträge${pl.shared ? " · geteilt" : ""}`,
-          `<button class="ap-btn" data-plfav="${esc(pl.id)}" title="Stern entfernen"
-             style="width:24px;height:24px;font-size:12px;flex:none;background:rgba(245,197,66,.3);border-color:#f5c542">★</button>`)}</div>`).join("")}` : ""}
+          `<button class="btn btn-sm btn-icon active" data-plfav="${esc(pl.id)}" title="Stern entfernen"
+             style="flex:none">★</button>`)}</div>`).join("")}` : ""}
       ${items.length ? `
         <div style="font-size:11px;color:#8ea2c6;margin:10px 2px 4px">Einzelne Titel & Sender</div>
         ${items.map((it) => `<div data-favplay="${esc(it.id)}">${libRow(
@@ -369,12 +369,12 @@ export function renderAudioPlayer(body, win) {
       ${playlists.length ? playlists.map((pl) => `
         <div data-playlist="${esc(pl.id)}">${libRow("🗂", pl.name,
           `${t("dw_entries", { n: pl.count })} · ${pl.owner_name}${pl.shared ? " · " + t("ap_shared") : ""}`,
-          `<button class="ap-btn" data-plfav="${esc(pl.id)}" title="${t("ap_favorite")}"
-             style="width:24px;height:24px;font-size:12px;flex:none;${pl.favorite ? "background:rgba(245,197,66,.3);border-color:#f5c542" : ""}">${pl.favorite ? "★" : "☆"}</button>` +
-          (pl.can_edit ? `<button class="ap-btn" data-pledit="${esc(pl.id)}" title="${t("ap_pick_items")}"
-             style="width:24px;height:24px;font-size:11px;flex:none">✎</button>
-            <button class="ap-btn" data-pldel="${esc(pl.id)}" title="${t("ap_del_list")}"
-             style="width:24px;height:24px;font-size:11px;flex:none">🗑</button>` : ""))}</div>`).join("")
+          `<button class="btn btn-sm btn-icon${pl.favorite ? " active" : ""}" data-plfav="${esc(pl.id)}" title="${t("ap_favorite")}"
+             style="flex:none">${pl.favorite ? "★" : "☆"}</button>` +
+          (pl.can_edit ? `<button class="btn btn-sm btn-icon" data-pledit="${esc(pl.id)}" title="${t("ap_pick_items")}"
+             style="flex:none">✎</button>
+            <button class="btn btn-sm btn-icon btn-danger" data-pldel="${esc(pl.id)}" title="${t("ap_del_list")}"
+             style="flex:none">🗑</button>` : ""))}</div>`).join("")
         : `<div style="font-size:11.5px;color:#8ea2c6;padding:2px 4px">${t("ap_no_lists")}</div>`}
       <button class="btn btn-sm" id="ap-add-list" style="width:100%;margin-top:8px">
         ＋ ${t("ap_new_list")}</button>
@@ -1419,8 +1419,8 @@ export function renderAudioPlayer(body, win) {
           <div style="display:flex;gap:6px;align-items:center">
             <code id="ap-sp-uri" style="flex:1;padding:5px 8px;background:rgba(0,0,0,.35);
               border-radius:6px;overflow-wrap:anywhere">${esc(uri)}</code>
-            <button class="ap-btn" id="ap-sp-copy" title="${t("copy")}"
-              style="width:30px;height:30px;font-size:13px;flex:none">📋</button>
+            <button class="btn btn-icon" id="ap-sp-copy" title="${t("copy")}"
+              style="flex:none">📋</button>
           </div>
           ${diag.altUri ? `
           <div style="color:#8ea2c6;font-size:11.5px;margin:8px 0 4px">
@@ -1428,8 +1428,8 @@ export function renderAudioPlayer(body, win) {
           <div style="display:flex;gap:6px;align-items:center">
             <code style="flex:1;padding:5px 8px;background:rgba(0,0,0,.35);
               border-radius:6px;overflow-wrap:anywhere">${esc(diag.altUri)}</code>
-            <button class="ap-btn" id="ap-sp-copy2" title="Kopieren"
-              style="width:30px;height:30px;font-size:13px;flex:none">📋</button>
+            <button class="btn btn-icon" id="ap-sp-copy2" title="Kopieren"
+              style="flex:none">📋</button>
           </div>` : ""}
         </div>
         <ol style="margin:0 0 12px 18px;padding:0;color:#c9d6ee">

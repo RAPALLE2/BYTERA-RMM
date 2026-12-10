@@ -40,16 +40,35 @@ _lock = threading.RLock()
 
 
 def _lang_dirs() -> list:
-    """All lang folders: core first, then modules (backend + frontend)."""
+    """All lang folders: core first, then modules (backend + frontend + node).
+
+    Current layout is modules/<id>/{backend,frontend,node}/lang. The old layout
+    modules/{backend,frontend,node}/<id>/lang is still read, so nothing is lost
+    on installations that were not migrated yet. Before this fix only the old
+    layout was searched - every module string (tk_*, ai_*, sso_* …) was missing
+    and the dialogs showed the raw keys."""
     dirs = [CORE_LANG_DIR]
-    for area in ("backend", "frontend", "node"):
+    seen = set()
+    def _add(ld):
+        try:
+            key = ld.resolve()
+        except OSError:
+            key = ld
+        if ld.is_dir() and key not in seen:
+            seen.add(key)
+            dirs.append(ld)
+    if MODULES_DIR.is_dir():
+        for mod in sorted(MODULES_DIR.iterdir()):
+            if not mod.is_dir():
+                continue
+            for area in ("backend", "frontend", "node"):
+                _add(mod / area / "lang")
+    for area in ("backend", "frontend", "node"):           # old layout
         base = MODULES_DIR / area
         if not base.is_dir():
             continue
         for mod in sorted(base.iterdir()):
-            ld = mod / "lang"
-            if ld.is_dir():
-                dirs.append(ld)
+            _add(mod / "lang")
     return dirs
 
 

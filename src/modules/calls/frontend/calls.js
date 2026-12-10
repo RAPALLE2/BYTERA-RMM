@@ -193,6 +193,10 @@ export function renderCalls(body, win) {
     $("#cl-mic").textContent = micOn ? "🎙️ An" : "🔇 Aus";
     $("#cl-cam").textContent = camOn ? "📷 An" : "📷 Aus";
     $("#cl-share").textContent = shareOn ? "🖥️ Stopp" : "🖥️ Teilen";
+    // toggles show their state the same way as everywhere else (.active)
+    $("#cl-mic").classList.toggle("active", micOn);
+    $("#cl-cam").classList.toggle("active", camOn);
+    $("#cl-share").classList.toggle("active", shareOn);
   }
 
   $("#cl-mic").addEventListener("click", () => {

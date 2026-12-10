@@ -15,7 +15,7 @@ export function renderGeo(body, win) {
 
   body.innerHTML = `<div style="display:flex;height:100%;min-height:0;font-size:13px">
     <aside style="width:260px;flex:0 0 260px;border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0">
-      <div style="padding:12px;display:flex;align-items:center;gap:8px"><b style="flex:1;display:flex;align-items:center;gap:6px">${icon("pin")} Tracked devices</b><button class="btn" data-reload title="Reload">${icon("refresh")}</button></div>
+      <div style="padding:12px;display:flex;align-items:center;gap:8px"><b style="flex:1;display:flex;align-items:center;gap:6px">${icon("pin")} Tracked devices</b><button class="btn btn-icon" data-reload title="Reload">${icon("refresh")}</button></div>
       <div data-list style="flex:1;overflow:auto;padding:0 8px 10px"></div></aside>
     <main data-main style="flex:1;display:flex;flex-direction:column;min-height:0"></main></div>`;
   const listEl = body.querySelector("[data-list]"), main = body.querySelector("[data-main]");
@@ -45,7 +45,7 @@ export function renderGeo(body, win) {
     main.innerHTML = `<div style="padding:12px 16px;border-bottom:1px solid var(--border);display:flex;gap:10px;align-items:center;flex-wrap:wrap">
         <b style="font-size:16px;flex:1;display:flex;align-items:center;gap:6px">${icon("device")} ${esc(c.hostname || cid)}</b>
         <button class="btn-primary" data-locate>${icon("locate")} Locate now</button>
-        ${canManage() ? `<button class="btn" data-clear style="color:var(--danger)">${icon("trash")} Clear history</button>` : ""}</div>
+        ${canManage() ? `<button class="btn btn-danger" data-clear>${icon("trash")} Clear history</button>` : ""}</div>
       <div style="flex:1;display:flex;min-height:0">
         <div data-map style="flex:1;background:var(--panel-2,#0e1726)"></div>
         <div style="width:300px;flex:0 0 300px;border-left:1px solid var(--border);overflow:auto" data-hist></div></div>`;

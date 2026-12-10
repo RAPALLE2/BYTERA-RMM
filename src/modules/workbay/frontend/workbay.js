@@ -77,12 +77,12 @@ const setFavs = (a) => localStorage.setItem(FAV_KEY, JSON.stringify(a));
 export function renderWorkbay(body, win) {
   body.innerHTML = `
     <div class="wb-root" style="display:flex;flex-direction:column;height:100%;min-height:0;font-size:13px">
-      <div class="wb-tabs" style="display:flex;gap:3px;padding:6px 6px 0;flex-wrap:wrap">
-        <button class="btn btn-sm wb-tab" data-tab="note" title="Note">📝</button>
-        <button class="btn btn-sm wb-tab" data-tab="clip" title="Clipboard">📋</button>
-        <button class="btn btn-sm wb-tab" data-tab="files" title="Files">📎</button>
-        <button class="btn btn-sm wb-tab" data-tab="favs" title="Favorites">⭐</button>
-        <button class="btn btn-sm wb-tab" data-tab="apps" title="Parked apps">🗃️ <span class="wb-badge" style="display:none;background:var(--accent);color:#fff;border-radius:8px;padding:0 5px;font-size:11px"></span></button>
+      <div class="tab-bar wb-tabs" style="padding:6px 6px 0">
+        <button class="tab-btn wb-tab" data-tab="note" title="Note">📝</button>
+        <button class="tab-btn wb-tab" data-tab="clip" title="Clipboard">📋</button>
+        <button class="tab-btn wb-tab" data-tab="files" title="Files">📎</button>
+        <button class="tab-btn wb-tab" data-tab="favs" title="Favorites">⭐</button>
+        <button class="tab-btn wb-tab" data-tab="apps" title="Parked apps">🗃️ <span class="wb-badge" style="display:none;background:var(--accent);color:#fff;border-radius:8px;padding:0 5px;font-size:11px"></span></button>
       </div>
       <div class="wb-body" style="flex:1;min-height:0;padding:6px;display:flex;flex-direction:column"></div>
     </div>`;
@@ -95,7 +95,7 @@ export function renderWorkbay(body, win) {
   let saveTimer = null;
 
   const setActiveTabStyle = () => tabsEl.querySelectorAll(".wb-tab")
-    .forEach((b) => b.classList.toggle("btn-primary", b.dataset.tab === tab));
+    .forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
 
   // ---- note / clipboard editor backed by a scratch note ----
   function noteEditor(ref, extraTop) {
@@ -124,7 +124,7 @@ export function renderWorkbay(body, win) {
     bodyEl.innerHTML = "";
     const bar = document.createElement("div");
     bar.style.cssText = "display:flex;gap:6px";
-    bar.innerHTML = `<button class="btn btn-sm" id="wb-copy">📋 Copy</button><button class="btn btn-sm" id="wb-paste">📥 Paste</button>`;
+    bar.innerHTML = `<button class="btn" id="wb-copy">📋 Copy</button><button class="btn" id="wb-paste">📥 Paste</button>`;
     const { wrap, ta } = noteEditor(clipRef, bar);
     bodyEl.appendChild(wrap);
     if (!clipRef) { try { clipRef = await ensureNote(CLIP_TITLE); ta.disabled = false; ta.placeholder = ""; ta.value = clipRef.text || ""; } catch { ta.placeholder = "Notepad module not available."; } }
@@ -161,8 +161,8 @@ export function renderWorkbay(body, win) {
           row.innerHTML = `<span>📄</span>
             <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(f.name)}">${esc(f.name)}</span>
             <span style="color:var(--subtext);font-size:11px">${fmtSize(f.size || 0)}</span>
-            <button class="btn btn-sm wb-dl" title="Download">⬇️</button>
-            <button class="btn btn-sm wb-rm" title="Remove">✕</button>`;
+            <button class="btn btn-sm btn-icon wb-dl" title="Download">⬇️</button>
+            <button class="btn btn-sm btn-icon btn-danger wb-rm" title="Remove">✕</button>`;
           row.querySelector(".wb-dl").onclick = () => downloadShelf(f.name);
           row.querySelector(".wb-rm").onclick = async () => { try { await deleteShelf(f.name); refresh(); } catch (e) { window.notify?.(esc(e.message), "error"); } };
           list.appendChild(row);
@@ -194,10 +194,10 @@ export function renderWorkbay(body, win) {
       const c = catalogEntry(id);
       if (!c) continue;
       const tile = document.createElement("button");
-      tile.className = "btn"; tile.title = c.label;
-      tile.style.cssText = "display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 4px;position:relative";
+      tile.className = "btn btn-tile"; tile.title = c.label;
+      tile.style.cssText = "position:relative;min-width:0";
       tile.innerHTML = `<span style="font-size:20px">${c.icon || "📦"}</span>
-        <span style="font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%">${esc(c.label)}</span>
+        <span style="font-size:var(--ui-fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%">${esc(c.label)}</span>
         <span class="wb-fav-x" title="Remove favorite" style="position:absolute;top:1px;right:3px;font-size:11px;opacity:.6">✕</span>`;
       tile.querySelector(".wb-fav-x").onclick = (e) => { e.stopPropagation(); setFavs(favs().filter((x) => x !== id)); renderFavs(); };
       tile.addEventListener("click", () => openMenuApp(id));
@@ -242,8 +242,8 @@ export function renderWorkbay(body, win) {
       row.title = "Click to bring it back";
       row.innerHTML = `${w.clientColor ? `<span style="width:9px;height:9px;border-radius:50%;flex:none;background:${esc(w.clientColor)}"></span>` : "<span>🗔</span>"}
         <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(w.title)}</span>
-        <button class="btn btn-sm wb-eject" title="Bring back">⏏</button>
-        <button class="btn btn-sm wb-close" title="Close">✕</button>`;
+        <button class="btn btn-sm btn-icon wb-eject" title="Bring back">⏏</button>
+        <button class="btn btn-sm btn-icon btn-danger wb-close" title="Close">✕</button>`;
       const back = () => unparkWindow(w.key);
       row.addEventListener("click", (e) => { if (e.target.closest(".wb-close")) return; back(); });
       row.querySelector(".wb-eject").addEventListener("click", (e) => { e.stopPropagation(); back(); });

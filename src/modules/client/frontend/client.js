@@ -7,7 +7,7 @@
 // Backend: client_routes.py (/api/client)
 
 import { getToken } from "/js/app/api.js";
-import { esc, uiConfirm, uiPrompt } from "/js/app/utils.js";
+import { esc, uiConfirm, uiPrompt, modalFromHtml } from "/js/app/utils.js";
 import { withBackground, resolveJob } from "/js/app/bgjobs.js";
 
 async function creq(path, opts = {}) {
@@ -287,22 +287,18 @@ async function drawBuild(box, onDone) {
 }
 
 function askVersion(box, b, onDone) {
-  const ov = document.createElement("div");
-  ov.style.cssText = "position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px";
-  ov.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:18px;width:460px;max-width:100%;font-size:13px">
-      <b style="font-size:15px">Client-Pakete bauen</b>
+  const ov = modalFromHtml(`<b style="font-size:15px">Client-Pakete bauen</b>
       <p style="color:var(--subtext);margin:6px 0 12px">Welche Version sollen die neuen Pakete bekommen?</p>
       <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:10px;cursor:pointer">
-        <input type="radio" name="bv" value="replace" checked style="width:16px;height:16px;appearance:auto;margin-top:2px">
+        <input type="radio" name="bv" value="replace" checked style="margin-top:2px">
         <span><b>Version ${esc(b.version)} beibehalten</b><br><span style="color:var(--subtext)">Die vorhandenen ${esc(b.version)}-Pakete
           werden ersetzt. Bereits installierte Apps aktualisieren sich NICHT automatisch (gleiche Versionsnummer).</span></span></label>
       <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:12px;cursor:pointer">
-        <input type="radio" name="bv" value="new" style="width:16px;height:16px;appearance:auto;margin-top:2px">
-        <span><b>Neue Version</b> <input data-ver value="${esc(b.suggested)}" style="width:90px;height:24px;margin-left:4px"><br>
+        <input type="radio" name="bv" value="new" style="margin-top:2px">
+        <span><b>Neue Version</b> <input class="input-sm" data-ver value="${esc(b.suggested)}" style="width:90px;margin-left:4px"><br>
           <span style="color:var(--subtext)">Ältere Pakete werden entfernt; installierte Apps holen sich das Update automatisch.</span></span></label>
       <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-x>Abbrechen</button>
-        <button class="btn-primary" data-ok>Bauen</button></div></div>`;
-  document.body.appendChild(ov);
+        <button class="btn-primary" data-ok>Bauen</button></div>`, { width: 460 });
   ov.querySelector("[data-ver]").addEventListener("focus", () => { ov.querySelector('input[value="new"]').checked = true; });
   ov.querySelector("[data-x]").addEventListener("click", () => ov.remove());
   ov.querySelector("[data-ok]").addEventListener("click", async () => {

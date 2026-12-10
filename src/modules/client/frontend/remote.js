@@ -15,7 +15,7 @@
 
 import { getToken } from "/js/app/api.js";
 import { withBackground, resolveJob } from "/js/app/bgjobs.js";
-import { esc, uiConfirm } from "/js/app/utils.js";
+import { esc, uiConfirm, modalFromHtml } from "/js/app/utils.js";
 
 const PROTO = {
   rdp: { label: "Remotedesktop (RDP)", port: 3389 },
@@ -141,21 +141,17 @@ async function dialog(action, client, remembered) {
   try { vpnOn = (await import("/js/app/modules.js")).isModuleOn("vpn"); } catch { /* egal */ }
   const kinds = action === "terminal" ? ["ssh", "shell"] : action === "all" ? ["rdp", "vnc", "ssh", "shell"] : ["rdp", "vnc"];
   let kind = kinds.includes(remembered) ? remembered : kinds[0];
-  const ov = document.createElement("div");
-  ov.style.cssText = "position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:12px";
-  ov.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px 18px;width:500px;max-width:100%;max-height:calc(100dvh - 24px);overflow:auto;font-size:13px">
-    <b style="font-size:15px">${action === "terminal" ? "Terminal" : action === "all" ? "In PC-App öffnen" : "Fernbild"} – ${esc(client.hostname)}</b>
+  const ov = modalFromHtml(`<b style="font-size:15px">${action === "terminal" ? "Terminal" : action === "all" ? "In PC-App öffnen" : "Fernbild"} – ${esc(client.hostname)}</b>
     <div style="color:var(--subtext);font-size:12px;margin:2px 0 10px">Wird mit der Client-App lokal geöffnet.</div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px" data-kinds>
-      ${kinds.map((k) => `<button class="btn btn-sm" data-kind="${k}">${PROTO[k].label}</button>`).join("")}</div>
+    <div class="tab-bar" style="margin-bottom:10px" data-kinds>
+      ${kinds.map((k) => `<button class="tab-btn" data-kind="${k}">${PROTO[k].label}</button>`).join("")}</div>
     <div data-body></div>
     <label style="display:flex;gap:8px;align-items:center;margin-top:10px;cursor:pointer;font-size:12.5px;color:var(--subtext)">
       <input type="checkbox" data-remember> Für dieses Gerät merken und künftig direkt öffnen</label>
-    <div style="display:flex;gap:8px;justify-content:space-between;align-items:center;margin-top:14px;flex-wrap:wrap">
-      <button class="btn btn-sm" data-web>Im Browser öffnen</button>
-      <span><button class="btn" data-x>Abbrechen</button> <button class="btn-primary" data-ok>Öffnen</button></span>
-    </div></div>`;
-  document.body.appendChild(ov);
+    <div class="ui-modal-foot">
+      <button class="btn" data-web style="margin-right:auto">Im Browser öffnen</button>
+      <button class="btn" data-x>Abbrechen</button><button class="btn-primary" data-ok>Öffnen</button>
+    </div>`, { width: 500 });
   const $ = (s) => ov.querySelector(s);
   const close = () => ov.remove();
   $("[data-x]").addEventListener("click", close);
@@ -167,7 +163,7 @@ async function dialog(action, client, remembered) {
   });
   let info = null;
   const drawBody = async () => {
-    ov.querySelectorAll("[data-kind]").forEach((b) => b.classList.toggle("btn-primary", b.dataset.kind === kind));
+    ov.querySelectorAll("[data-kind]").forEach((b) => b.classList.toggle("active", b.dataset.kind === kind));
     const body = $("[data-body]");
     if (kind === "shell") {
       info = null;
@@ -180,7 +176,7 @@ async function dialog(action, client, remembered) {
     const d = info.default || {};
     const std = PROTO[kind].port;
     const opt = (v, label, extra = "", dis = false, title = "") => `<label style="display:flex;gap:8px;align-items:center;margin:4px 0;cursor:${dis ? "not-allowed" : "pointer"};opacity:${dis ? 0.55 : 1}" title="${esc(title)}">
-        <input type="radio" name="tgt" value="${v}" ${d.host_mode === v ? "checked" : ""} ${dis ? "disabled" : ""} style="appearance:auto;width:15px;height:15px">${label}${extra}</label>`;
+        <input type="radio" name="tgt" value="${v}" ${d.host_mode === v ? "checked" : ""} ${dis ? "disabled" : ""}>${label}${extra}</label>`;
     body.innerHTML = `
       <div style="font-weight:600;font-size:12.5px;margin-bottom:2px">Ziel</div>
       ${opt("local", `Lokale IP <code>${esc(info.local_ip || "–")}</code>`, "", !info.local_ip, info.local_ip ? "" : "Agent hat keine lokale IP gemeldet")}

@@ -75,9 +75,9 @@ export function renderGamingHub(body, win) {
         </div>
         <div style="flex:1;overflow:auto;padding:12px 18px;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;align-content:start">
           ${GAMES.map((g) => `
-            <button data-game="${g.id}" style="text-align:left;background:var(--panel-2);border:1px solid var(--border);border-radius:10px;padding:14px;cursor:pointer;color:var(--text)">
+            <button class="btn btn-tile btn-tile-left" data-game="${g.id}" style="padding:14px">
               <div style="font-size:30px;margin-bottom:6px">${g.icon}</div>
-              <div style="font-weight:700;margin-bottom:4px">${g.title}</div>
+              <div style="font-weight:700;font-size:13px;margin-bottom:4px">${g.title}</div>
               <div style="color:var(--subtext);font-size:12px;line-height:1.4">${g.desc}</div>
             </button>
           `).join("")}

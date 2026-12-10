@@ -82,7 +82,7 @@ export function renderUsbguard(body) {
         <span style="flex:1">${esc(i.label)}</span>
         <code>${esc(i.vid)}:${esc(i.pid || "*")}</code>
         <span style="font-size:11px;color:var(--subtext);min-width:90px">${esc(i.serial || "any serial")}</span>
-        <button class="action-btn btn-danger" data-rmid="${esc(i.id)}">${icon("close", 13)}</button>
+        <button class="btn btn-sm btn-icon btn-danger" data-rmid="${esc(i.id)}" title="Remove">${icon("close", 13)}</button>
       </div>`).join("") : `<div style="font-size:12px;color:var(--subtext)">No entries.</div>`;
     $("#ug-keys").innerHTML = d.keys.length ? d.keys.map((k) => `
       <div style="display:flex;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--border);font-size:13px;${k.revoked ? "opacity:.5" : ""}">
@@ -91,7 +91,7 @@ export function renderUsbguard(body) {
         <span style="font-size:11px;color:var(--subtext)">${esc(k.serial)}</span>
         <span style="font-size:11px;color:var(--subtext)">${new Date(k.created).toLocaleDateString()}</span>
         ${k.revoked ? `<span style="font-size:11px;color:var(--danger)">revoked</span>`
-          : `<button class="action-btn btn-danger" data-revoke="${esc(k.kid)}" title="Invalidate the file">Revoke</button>`}
+          : `<button class="btn btn-sm btn-danger" data-revoke="${esc(k.kid)}" title="Invalidate the file">Revoke</button>`}
       </div>`).join("") : `<div style="font-size:12px;color:var(--subtext)">No key files yet.</div>`;
 
     body.querySelectorAll("[data-rmid]").forEach((b) => b.addEventListener("click", async () => {

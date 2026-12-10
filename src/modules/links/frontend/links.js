@@ -112,7 +112,7 @@ export function renderLinks(body, win) {
         <button class="btn btn-sm" data-copy="${esc(l.code)}" title="Kurzlink kopieren">📋</button>
         <button class="btn btn-sm" data-qr="${esc(l.code)}" title="QR-Code für diesen Kurzlink (läuft über das RMM)">⬛ QR</button>
         <button class="btn btn-sm" data-edit="${esc(l.code)}" title="Ziel ändern">✏️</button>
-        <button class="action-btn btn-danger" data-del="${esc(l.code)}" title="Löschen">✕</button>
+        <button class="btn btn-sm btn-danger" data-del="${esc(l.code)}" title="Löschen">✕</button>
       </div>`).join("");
 
     box.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () => {

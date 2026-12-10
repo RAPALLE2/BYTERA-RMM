@@ -109,7 +109,7 @@ function renderBackendLog(panel) {
       <div style="display:flex;gap:6px;padding:6px 8px;border-bottom:1px solid var(--border);align-items:center">
         <span style="font-size:11px;color:var(--subtext)">Backend-Ausgabe (folgt automatisch der neuesten Zeile)</span>
         <span style="flex:1"></span>
-        <select class="input-sm" id="src-log-fmt" title="Export-Format"
+        <select id="src-log-fmt" title="Export-Format" style="width:auto"
 >
           <option value="json">JSON</option>
           <option value="xml">XML</option>

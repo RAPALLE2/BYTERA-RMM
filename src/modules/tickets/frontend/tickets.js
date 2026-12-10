@@ -129,7 +129,7 @@ export function renderTickets(body, win) {
         <div id="tk-list" style="flex:1;overflow:auto"></div>
       </div>
       <div id="tk-detail" style="flex:1;overflow:auto;min-width:0"></div>
-      <div id="tk-editor" style="display:none;position:absolute;inset:0;background:rgba(0,0,0,0.55);align-items:center;justify-content:center;z-index:5"></div>
+      <div id="tk-editor" data-ui-dialog style="display:none;position:absolute;inset:0;background:rgba(0,0,0,0.5);align-items:center;justify-content:center;z-index:5"></div>
     </div>
   `;
   const listEl = body.querySelector("#tk-list");
@@ -148,8 +148,8 @@ export function renderTickets(body, win) {
     catch (e) { window.notify?.(e.message, "error"); return; }
     editorEl.style.display = "flex";
     editorEl.innerHTML = `
-      <div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:18px;width:460px;max-height:90%;overflow:auto">
-        <h3 style="margin:0 0 10px;display:flex;align-items:center;gap:7px">${icon("globe", 18)} Ticket portal</h3>
+      <div class="ui-modal-box" style="width:460px">
+        <h3 style="display:flex;align-items:center;gap:7px">${icon("globe", 16)} Ticket portal</h3>
         <p style="font-size:12px;color:var(--subtext);margin:0 0 10px">
           Public page at <code>${esc(window.location.origin)}/web/tickets</code> where
           (with or without login, depending on the setting) tickets can be created.
@@ -161,7 +161,7 @@ export function renderTickets(body, win) {
         <div class="form-row"><label><input type="checkbox" id="tp-login" ${cfg.require_login ? "checked" : ""}/> Login required (RMM account)</label></div>
         <div class="form-row"><label>Title</label><input id="tp-title" value="${esc(cfg.title || "")}"/></div>
         <div class="form-row"><label>Welcome text</label><textarea id="tp-intro" rows="3" style="width:100%">${esc(cfg.intro || "")}</textarea></div>
-        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+        <div class="ui-modal-foot">
           <button class="btn" id="tp-cancel">${tr("cancel")}</button>
           <button class="btn-primary" id="tp-save">${tr("save")}</button>
         </div>
@@ -490,8 +490,8 @@ export function renderTickets(body, win) {
           ${isChecked("group", g.id) ? "checked" : ""}/> ${esc(g.label || g.name)}</label>`).join("");
     editorEl.style.display = "flex";
     editorEl.innerHTML = `
-      <div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:18px;width:380px;max-height:90%;overflow:auto">
-        <h3 style="margin:0 0 10px">${tr("tk_assign_title")}</h3>
+      <div class="ui-modal-box" style="width:380px">
+        <h3>${tr("tk_assign_title")}</h3>
         <div style="border:1px solid var(--border);border-radius:8px;padding:8px;max-height:280px;overflow:auto;font-size:12px">
           <div style="font-weight:700;margin-bottom:4px">${tr("tab_users")}</div>
           ${subjects.users.map((u) => `<label style="display:flex;gap:6px;align-items:center;cursor:pointer">
@@ -506,7 +506,7 @@ export function renderTickets(body, win) {
               <div style="margin-top:4px">${groupRow(unmanagedGroups)}</div>
             </details>` : ""}
         </div>
-        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+        <div class="ui-modal-foot">
           <button class="btn" id="tka-cancel">${tr("cancel")}</button>
           <button class="btn-primary" id="tka-save">${tr("save")}</button>
         </div>
@@ -530,8 +530,8 @@ export function renderTickets(body, win) {
     const cliChecked = (cid) => existing?.clients?.includes(cid);
     editorEl.style.display = "flex";
     editorEl.innerHTML = `
-      <div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:18px;width:480px;max-height:92%;overflow:auto">
-        <h3 style="margin:0 0 12px">${isEdit ? tr("tk_edit") : tr("tk_new")}</h3>
+      <div class="ui-modal-box" style="width:480px">
+        <h3>${isEdit ? tr("tk_edit") : tr("tk_new")}</h3>
         <div class="form-row"><label>${tr("tk_title_label")}</label>
           <input id="tke-title" value="${esc(existing?.title || "")}" placeholder="${tr("tk_title_ph")}" /></div>
         <div class="form-row"><label>${tr("tk_description")}</label>
@@ -587,7 +587,7 @@ export function renderTickets(body, win) {
           })()}
         </div>` : ""}
         <div id="tke-error" class="hidden" style="color:var(--danger);font-size:12px;margin-top:8px"></div>
-        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+        <div class="ui-modal-foot">
           <button class="btn" id="tke-cancel">${tr("cancel")}</button>
           <button class="btn-primary" id="tke-save">${isEdit ? tr("save") : tr("tk_create")}</button>
         </div>

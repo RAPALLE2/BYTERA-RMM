@@ -11,7 +11,7 @@
 
 import { getToken } from "/js/app/api.js";
 import { withBackground, resolveJob } from "/js/app/bgjobs.js";
-import { esc, uiConfirm, uiPrompt, uiChoice, saveUrlAs } from "/js/app/utils.js";
+import { esc, uiConfirm, uiPrompt, uiChoice, saveUrlAs, uiModal } from "/js/app/utils.js";
 
 // ------------------------------------------------------------------ HTTP
 export async function sreq(path, opts = {}) {
@@ -67,19 +67,9 @@ export async function uploadAttachment(file, area = "chat") {
 }
 
 // ------------------------------------------------------------------ Dialog-Hilfe
+// All dialogs use the core dialog (same look in every module).
 function modal(title, html, { wide = false } = {}) {
-  const ov = document.createElement("div");
-  ov.style.cssText = "position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px";
-  ov.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:10px;width:${wide ? 720 : 480}px;max-width:100%;
-      max-height:90vh;display:flex;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,.5);font-size:13px">
-    <div style="display:flex;align-items:center;padding:12px 14px;border-bottom:1px solid var(--border)">
-      <b style="flex:1">${esc(title)}</b><button class="btn-tool" data-x>✕</button></div>
-    <div data-body style="padding:14px;overflow:auto">${html}</div></div>`;
-  const close = () => ov.remove();
-  ov.querySelector("[data-x]").addEventListener("click", close);
-  ov.addEventListener("mousedown", (e) => { if (e.target === ov) close(); });
-  document.body.appendChild(ov);
-  return { el: ov.querySelector("[data-body]"), close };
+  return uiModal(esc(title), html, { width: wide ? 720 : 480 });
 }
 
 let _dir = null;
@@ -471,7 +461,7 @@ export async function renderSpacesBrowser(root, opts = {}) {
     if (isText(e.name) && e.size < 2_000_000) {
       const res = await fetch(`/api/spaces/fs/download?path=${q(p)}&inline=1`, { headers: { Authorization: "Bearer " + getToken() } });
       const text = await res.text();
-      const m = modal(e.name, `<textarea data-t spellcheck="false" style="width:100%;height:55vh;font-family:ui-monospace,monospace;font-size:12.5px"
+      const m = modal(e.name, `<textarea data-t spellcheck="false" style="width:100%;height:55vh;font-family:ui-monospace,monospace"
           ${info.writable ? "" : "readonly"}></textarea>
         ${info.writable ? `<div style="margin-top:8px"><button class="btn-primary" data-save>Speichern</button></div>` : ""}`, { wide: true });
       m.el.querySelector("[data-t]").value = text;

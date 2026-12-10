@@ -107,6 +107,7 @@ async function _showRing(env) {
       <button class="btn-primary" data-acc style="flex:1">✅ Annehmen</button>
       <button class="btn btn-danger" data-dec style="flex:1">✖ Ablehnen</button>
     </div>`;
+  box.setAttribute("data-ui-dialog", "");
   document.body.appendChild(box);
   const to = setTimeout(_stopRing, 45000);
   box.querySelector("[data-dec]").addEventListener("click", async () => {

@@ -7,7 +7,7 @@
 
 import { getToken } from "/js/app/api.js";
 import { initSubjectPicker, readSubjectPicker, subjectPickerHtml } from "/js/app/subjectpicker.js";
-import { esc, uiConfirm, uiPrompt } from "/js/app/utils.js";
+import { esc, uiConfirm, uiPrompt, modalFromHtml } from "/js/app/utils.js";
 import { renderFileManager } from "./files.js";
 import { icon } from "./icons.js";
 
@@ -95,10 +95,10 @@ export function renderWebserver(body) {
     pane.innerHTML = `
       <div class="form-row"><label>Title</label><input data-f="title" value="${esc(s.title || "")}"></div>
       <label style="display:flex;gap:8px;align-items:center;margin:8px 0;cursor:pointer">
-        <input type="checkbox" data-f="public" ${s.public ? "checked" : ""} style="width:16px;height:16px;appearance:auto">
+        <input type="checkbox" data-f="public" ${s.public ? "checked" : ""}>
         <span><b>Publicly reachable</b> at <code>/${esc(s.name)}/</code> – <b>without login</b>. Only enable it if there is nothing confidential in the folder.</span></label>
       <label style="display:flex;gap:8px;align-items:center;margin:8px 0;cursor:pointer">
-        <input type="checkbox" data-f="listing" ${s.listing ? "checked" : ""} style="width:16px;height:16px;appearance:auto">
+        <input type="checkbox" data-f="listing" ${s.listing ? "checked" : ""}>
         <span>Automatic file listing for folders without <code>index.html</code></span></label>
       <h4 style="margin:14px 0 6px">Members <span style="font-weight:400;color:var(--subtext);font-size:12px">– see the website folder in the app and in the Explorer/relay under "Websites"</span></h4>
       <div data-mem></div>
@@ -121,13 +121,9 @@ export function renderWebserver(body) {
     };
     drawMem();
     pane.querySelector("[data-add]").addEventListener("click", () => {
-      const ov = document.createElement("div");
-      ov.style.cssText = "position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px";
-      ov.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:16px;width:440px;max-width:100%;max-height:85vh;display:flex;flex-direction:column">
-          <b style="margin-bottom:8px">Add members</b>
-          <div data-pick style="flex:1;overflow:auto">${subjectPickerHtml(dir, [], { name: "wsm" })}</div>
-          <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Add</button></div></div>`;
-      document.body.appendChild(ov);
+      const ov = modalFromHtml(`<b>Add members</b>
+          <div data-pick style="max-height:55vh;overflow:auto">${subjectPickerHtml(dir, [], { name: "wsm" })}</div>
+          <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Add</button></div>`, { width: 440 });
       initSubjectPicker(ov.querySelector("[data-pick]"));
       ov.querySelector("[data-x]").addEventListener("click", () => ov.remove());
       ov.querySelector("[data-ok]").addEventListener("click", () => {

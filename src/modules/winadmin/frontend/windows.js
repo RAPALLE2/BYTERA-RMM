@@ -6,7 +6,7 @@
 
 import { dashboardSocket } from "/js/app/socket.js";
 import { state, hasClientPerm } from "/js/app/state.js";
-import { esc, uiConfirm } from "/js/app/utils.js";
+import { esc, uiConfirm, modalFromHtml } from "/js/app/utils.js";
 import { isModuleOn } from "/js/app/modules.js";
 import { registerCleanup } from "/js/app/windowmanager.js";
 
@@ -18,12 +18,7 @@ const clientOf = (win) => {
 
 // kleiner Dialog INNERHALB des Fensters (Wert bearbeiten) - bleibt am Fenster
 function innerDialog(host, html, w = 440) {
-  const ov = document.createElement("div");
-  ov.style.cssText = "position:absolute;inset:0;z-index:20;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px";
-  ov.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:16px 18px;width:${w}px;max-width:100%;max-height:100%;overflow:auto;font-size:13px">${html}</div>`;
-  host.appendChild(ov);
-  ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
-  return ov;
+  return modalFromHtml(html, { width: w, inside: host });   // core dialog, only over this window
 }
 
 // ============================================================ Registry
@@ -100,7 +95,7 @@ export function renderRegistry(body, win) {
         <label>Typ</label><select data-t>${["REG_SZ", "REG_EXPAND_SZ", "REG_DWORD", "REG_QWORD", "REG_MULTI_SZ", "REG_BINARY"].map((x) => `<option ${x === type ? "selected" : ""}>${x}</option>`).join("")}</select>
         <label>Daten</label><input data-d value="${esc(val)}"></div>
       <div style="font-size:11px;color:var(--subtext);margin-top:8px">DWORD/QWORD: Zahl · MULTI_SZ: Zeilen mit \\n · BINARY: Hex</div>
-      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x2>Abbrechen</button><button class="btn btn-primary" data-ok>Speichern</button></div>`);
+      <div class="ui-modal-foot"><button class="btn" data-x2>Abbrechen</button><button class="btn btn-primary" data-ok>Speichern</button></div>`);
     d2.querySelector("[data-x2]").addEventListener("click", () => d2.remove());
     d2.querySelector("[data-ok]").addEventListener("click", async () => {
       const r = await call("set", { name: d2.querySelector("[data-n]").value.trim(), type: d2.querySelector("[data-t]").value, data: d2.querySelector("[data-d]").value });

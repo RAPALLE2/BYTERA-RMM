@@ -133,7 +133,7 @@ export function renderAiChat(body, win) {
           <button class="btn-primary" id="ai-send">Senden</button>
         </div>
       </div>
-      <div id="ai-editor" style="display:none;position:absolute;inset:0;background:rgba(0,0,0,0.55);align-items:center;justify-content:center;z-index:5"></div>
+      <div id="ai-editor" data-ui-dialog style="display:none;position:absolute;inset:0;background:rgba(0,0,0,0.5);align-items:center;justify-content:center;z-index:5"></div>
     </div>
   `;
   // Editor-Overlay braucht position:relative am Wurzel-Element.
@@ -275,8 +275,8 @@ export function renderAiChat(body, win) {
     const isChecked = (type, id) => sh.some((s) => s.subject_type === type && s.subject_id === id);
     editorEl.style.display = "flex";
     editorEl.innerHTML = `
-      <div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:18px;width:440px;max-height:90%;overflow:auto">
-        <h3 style="margin:0 0 12px">${isEdit ? t("u_verbindung_bearbeiten") : t("u_neue_ai_verbindung")}</h3>
+      <div class="ui-modal-box" style="width:440px">
+        <h3>${isEdit ? t("u_verbindung_bearbeiten") : t("u_neue_ai_verbindung")}</h3>
         <div class="form-row"><label>Name</label>
           <input id="aie-name" value="${esc(existing?.name || "")}" placeholder="z.B. GPT-4o Firmenkonto" /></div>
         <div class="form-row"><label>API-URL</label>
@@ -303,7 +303,7 @@ export function renderAiChat(body, win) {
           || `<div style="color:var(--subtext)">${t("set_no_groups")}</div>`}
         </div>
         <div id="aie-error" class="hidden" style="color:var(--danger);font-size:12px;margin-top:8px"></div>
-        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+        <div class="ui-modal-foot">
           <button class="btn" id="aie-cancel">${t("cancel")}</button>
           <button class="btn-primary" id="aie-save">${isEdit ? t("save") : t("ai_create")}</button>
         </div>

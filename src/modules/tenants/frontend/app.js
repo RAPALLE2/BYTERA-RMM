@@ -10,7 +10,7 @@
 import { nodeHint } from "/js/app/nodechoice.js";
 import { getToken, api } from "/js/app/api.js";
 import { state } from "/js/app/state.js";
-import { esc, uiConfirm, uiPrompt } from "/js/app/utils.js";
+import { esc, uiConfirm, uiPrompt, modalFromHtml } from "/js/app/utils.js";
 import { hasGlobalPerm } from "/js/app/state.js";
 import { registerCleanup } from "/js/app/windowmanager.js";
 import { icon } from "./icons.js";
@@ -201,7 +201,7 @@ function credDialog(t, done) {
 // ------------------------------------------------------------------ tenant files (spaces)
 async function spacesDialog(t, path = "") {
   const ov = overlay(`<b style="font-size:15px">Files – ${esc(t.name)}</b><div data-body style="margin-top:10px;min-height:120px">Loading …</div>
-    <div style="text-align:right;margin-top:12px"><button class="btn" data-x>Close</button></div>`, 680);
+    <div class="ui-modal-foot"><button class="btn" data-x>Close</button></div>`, 680);
   ov.querySelector("[data-x]").addEventListener("click", () => ov.remove());
   const b = ov.querySelector("[data-body]");
   const nav = async (p) => {
@@ -226,9 +226,10 @@ async function spacesDialog(t, path = "") {
 async function adminDialog(done) {
   let ts = [], dir = { users: [], groups: [] };
   try { ts = (await tq("/admin")).tenants; dir = await tq("/directory"); } catch (e) { window.notify?.(e.message, "error"); return; }
-  const ov = overlay(`<div style="display:flex;align-items:center;gap:8px"><b style="font-size:15px;flex:1">Tenant administration</b>
-      <button class="btn-primary btn-sm" data-add>+ Tenant</button><button class="btn btn-sm" data-x>Close</button></div>
-    <div data-list style="margin-top:12px"></div>`, 760);
+  const ov = overlay(`<h3>Tenant administration</h3>
+    <div style="display:flex;gap:8px"><button class="btn-primary" data-add>+ Tenant</button></div>
+    <div data-list style="margin-top:12px"></div>
+    <div class="ui-modal-foot"><button class="btn" data-x>Close</button></div>`, 760);
   ov.querySelector("[data-x]").addEventListener("click", () => { ov.remove(); done(); });
   const list = ov.querySelector("[data-list]");
   const draw = () => {
@@ -278,7 +279,7 @@ function tenantForm(t, dir, done) {
     <div style="font-weight:600;margin:12px 0 4px;font-size:12.5px">Visible to (empty = everyone)</div>
     <div style="display:flex;gap:6px;margin-bottom:6px"><input data-filter placeholder="Filter users/groups" style="flex:1"></div>
     <div data-allow style="max-height:200px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:6px"></div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>${ed ? "Save" : "Create"}</button></div>`, 620);
+    <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>${ed ? "Save" : "Create"}</button></div>`, 620);
   const $ = (s) => ov.querySelector(s);
   const drawAllow = () => {
     const f = $("[data-filter]").value.toLowerCase();
@@ -352,11 +353,7 @@ function tenantForm(t, dir, done) {
 }
 
 // ------------------------------------------------------------------ helpers
+// All dialogs use the core dialog (same look in every module).
 function overlay(html, width = 520) {
-  const ov = document.createElement("div");
-  ov.style.cssText = "position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:12px";
-  ov.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px 18px;width:${width}px;max-width:100%;max-height:calc(100dvh - 24px);overflow:auto;font-size:13px">${html}</div>`;
-  document.body.appendChild(ov);
-  ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
-  return ov;
+  return modalFromHtml(html, { width });
 }

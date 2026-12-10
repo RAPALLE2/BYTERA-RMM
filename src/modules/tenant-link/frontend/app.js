@@ -6,7 +6,7 @@
 // approves an incoming request. Active pairings drive the frame-ancestors header.
 
 import { getToken } from "/js/app/api.js";
-import { esc, uiConfirm, uiPrompt } from "/js/app/utils.js";
+import { esc, uiConfirm, uiPrompt, uiModal } from "/js/app/utils.js";
 import { icon } from "./icons.js";
 
 async function tq(path, opts = {}) {
@@ -45,8 +45,8 @@ export async function renderTenantLink(body) {
         <b style="font-size:15px;display:inline-flex;align-items:center;gap:7px">${icon("shield", 17)} Tenant Sharing</b>
         <span data-name style="font-size:12px;color:var(--subtext)"></span>
         <span style="flex:1"></span>
-        <button class="btn btn-sm" data-refresh title="Refresh">${icon("refresh", 13)}</button>
-        <button class="btn-primary btn-sm" data-add>${icon("plus", 13)} New pairing code</button>
+        <button class="btn btn-icon" data-refresh title="Refresh">${icon("refresh", 14)}</button>
+        <button class="btn-primary" data-add>${icon("plus", 14)} New pairing code</button>
       </div>
       <div data-status style="padding:10px 14px;border-bottom:1px solid var(--border);font-size:12px;color:var(--subtext)"></div>
       <div data-list style="flex:1;min-height:0;overflow:auto;padding:12px 14px"></div>
@@ -120,25 +120,15 @@ export async function renderTenantLink(body) {
     catch (e) { window.notify?.(e.message, "error"); return; }
     const code = r.pairing.code || "";
     const grouped = (code.match(/.{1,4}/g) || [code]).join("-");
-    const ov = overlay(`<b style="font-size:15px;display:flex;align-items:center;gap:7px">${icon("link", 16)} Pairing code created</b>
-      <div style="font-size:12px;color:var(--subtext);margin:8px 0 12px">Open the <b>Tenants</b> app in your main RMM, add this backend, and paste this code to pair. The code is valid for about 30 minutes and can be used once.</div>
+    const dlg = uiModal(`${icon("link", 16)} Pairing code created`, `
+      <div style="font-size:12px;color:var(--subtext);margin:0 0 12px">Open the <b>Tenants</b> app in your main RMM, add this backend, and paste this code to pair. The code is valid for about 30 minutes and can be used once.</div>
       <div style="display:flex;align-items:center;gap:10px;background:var(--panel-2);border-radius:10px;padding:14px 16px;justify-content:center">
         <code style="font-size:24px;letter-spacing:4px;font-weight:800">${esc(grouped)}</code>
         <button class="btn btn-sm" data-copy>${icon("copy", 13)} Copy</button></div>
-      <div style="text-align:right;margin-top:14px"><button class="btn-primary" data-x>Done</button></div>`);
-    ov.querySelector("[data-copy]").addEventListener("click", () => copyText(code));
-    ov.querySelector("[data-x]").addEventListener("click", () => { ov.remove(); load(); });
+      <div class="ui-modal-foot"><button class="btn-primary" data-x>Done</button></div>`, { width: 480, onClose: load });
+    dlg.el.querySelector("[data-copy]").addEventListener("click", () => copyText(code));
     load();
   });
 
   load();
-}
-
-function overlay(html, width = 480) {
-  const ov = document.createElement("div");
-  ov.style.cssText = "position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:12px";
-  ov.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px 18px;width:${width}px;max-width:100%;max-height:calc(100dvh - 24px);overflow:auto;font-size:13px">${html}</div>`;
-  document.body.appendChild(ov);
-  ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
-  return ov;
 }

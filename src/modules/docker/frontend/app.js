@@ -7,7 +7,7 @@
 
 import { getToken } from "/js/app/api.js";
 import { initSubjectPicker, readSubjectPicker, subjectPickerHtml } from "/js/app/subjectpicker.js";
-import { esc, uiConfirm } from "/js/app/utils.js";
+import { esc, uiConfirm, modalFromHtml } from "/js/app/utils.js";
 
 // Aendernde Aufrufe (Deploy, Pull, Start/Stop, Exec, Image laden ...) laufen als
 // BACKEND-JOB (app/bgjobs.py): ?background=1 -> Job sofort zurueck, hier wird auf
@@ -42,13 +42,9 @@ const stateDot = (s) => `<span title="${esc(s || "")}" style="display:inline-blo
 const ROLE = { viewer: "Ansehen", operator: "Bedienen", admin: "Admin" };
 const enc = encodeURIComponent;
 
+// All dialogs use the core dialog (same look in every module).
 function overlay(html, width = 640) {
-  const ov = document.createElement("div");
-  ov.style.cssText = "position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px";
-  ov.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:16px;width:${width}px;max-width:100%;
-      max-height:92vh;display:flex;flex-direction:column;font-size:13px;min-height:0">${html}</div>`;
-  document.body.appendChild(ov);
-  return ov;
+  return modalFromHtml(html, { width });
 }
 const logBox = (lines) => `<pre style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:8px;max-height:260px;
   overflow:auto;font-size:11.5px;margin:0;white-space:pre-wrap">${esc((lines || []).join("\n") || "–")}</pre>`;
@@ -194,16 +190,16 @@ export function renderDocker(body) {
     }).catch(() => {});
     main.querySelector("[data-down]")?.addEventListener("click", async () => {
       const ov = overlay(`<b>Stack herunterfahren?</b><p style="color:var(--subtext)">Alle Container und das Netzwerk des Stacks werden entfernt. Der Stack selbst bleibt und kann wieder bereitgestellt werden.</p>
-        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-vol style="width:16px;height:16px;appearance:auto"> auch die Volumes löschen (<b>Daten weg!</b>)</label>
-        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" data-x>Abbrechen</button><button class="btn-primary" data-ok>Herunterfahren</button></div>`, 440);
+        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-vol> auch die Volumes löschen (<b>Daten weg!</b>)</label>
+        <div class="ui-modal-foot"><button class="btn" data-x>Abbrechen</button><button class="btn-primary" data-ok>Herunterfahren</button></div>`, 440);
       ov.querySelector("[data-x]").onclick = () => ov.remove();
       ov.querySelector("[data-ok]").onclick = () => { const v = ov.querySelector("[data-vol]").checked; ov.remove();
         runAct(`/stacks/${id}/down`, { method: "POST", body: { volumes: v } }, "Herunterfahren"); };
     });
     main.querySelector("[data-del]")?.addEventListener("click", async () => {
       const ov = overlay(`<b>Stack „${esc(st.name)}“ löschen?</b><p style="color:var(--subtext)">Container und Netzwerk werden entfernt und der Stack aus der Liste gelöscht.</p>
-        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-vol style="width:16px;height:16px;appearance:auto"> auch die Volumes löschen (<b>Daten weg!</b>)</label>
-        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" data-x>Abbrechen</button><button class="btn btn-danger" data-ok>Endgültig löschen</button></div>`, 440);
+        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-vol> auch die Volumes löschen (<b>Daten weg!</b>)</label>
+        <div class="ui-modal-foot"><button class="btn" data-x>Abbrechen</button><button class="btn btn-danger" data-ok>Endgültig löschen</button></div>`, 440);
       ov.querySelector("[data-x]").onclick = () => ov.remove();
       ov.querySelector("[data-ok]").onclick = async () => {
         const v = ov.querySelector("[data-vol]").checked; ov.remove();
@@ -246,9 +242,9 @@ export function renderDocker(body) {
         ${lv >= 3 ? (svcs.length ? `<div style="border:1px solid var(--border);border-radius:8px;padding:10px">
           <b>Neu veröffentlichen</b>
           <div style="display:flex;gap:16px;margin:8px 0;flex-wrap:wrap">
-            <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="pbm" value="path" checked style="width:16px;height:16px;appearance:auto">
+            <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="pbm" value="path" checked>
               Unterpfad <code>${esc(location.host)}/&lt;name&gt;/</code></label>
-            <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="pbm" value="port" style="width:16px;height:16px;appearance:auto">
+            <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="pbm" value="port">
               Eigener Port <code>${pb.target === "local" ? esc(location.hostname) : "Node-IP"}:&lt;port&gt;</code></label></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
             <div><label style="font-size:12px;color:var(--subtext)">Dienst</label><select data-svc style="width:auto">${svcs.map((x) => `<option>${esc(x)}</option>`).join("")}</select></div>
@@ -301,7 +297,7 @@ export function renderDocker(body) {
         pane.querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", () => { members.splice(+b.dataset.rm, 1); draw(); }));
         pane.querySelector("[data-add]").addEventListener("click", () => {
           const ov = overlay(`<b style="margin-bottom:8px">Mitglieder hinzufügen</b><div data-pick style="flex:1;overflow:auto">${subjectPickerHtml(dir, [], { name: "dkm" })}</div>
-            <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn" data-x>Abbrechen</button><button class="btn-primary" data-ok>Hinzufügen</button></div>`, 440);
+            <div class="ui-modal-foot"><button class="btn" data-x>Abbrechen</button><button class="btn-primary" data-ok>Hinzufügen</button></div>`, 440);
           initSubjectPicker(ov.querySelector("[data-pick]"));
           ov.querySelector("[data-x]").onclick = () => ov.remove();
           ov.querySelector("[data-ok]").onclick = () => {
@@ -370,12 +366,12 @@ export function renderDocker(body) {
   // ------------------------------------------------------------ Container-Fenster
   function openContainer(target, cid, after) {
     const base = `/containers/${enc(target)}/${enc(cid)}`;
-    const ov = overlay(`
-      <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><b data-title style="flex:1;font-size:15px">Container</b>
-        <span data-acts style="display:flex;gap:4px"></span><button class="btn-tool" data-x title="Schließen">✕</button></div>
+    const ov = overlay(`<h3><span data-title>Container</span></h3>
+      <div data-acts style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"></div>
       <div class="tab-bar" style="margin-bottom:8px">${[["logs", "📜 Logs"], ["stats", "📈 Statistik"], ["exec", "⌨ Konsole"], ["inspect", "🔍 Details"]]
         .map(([k, l], i) => `<button class="tab-btn ${i ? "" : "active"}" data-t="${k}">${l}</button>`).join("")}</div>
-      <div data-p style="flex:1;min-height:0;overflow:auto"></div>`, 900);
+      <div data-p style="flex:1;min-height:0;overflow:auto"></div>
+      <div class="ui-modal-foot"><button class="btn" data-x>Schließen</button></div>`, 900);
     let timer = null;
     const stop = () => { clearInterval(timer); timer = null; if (typeof closeTty === "function") closeTty(); };
     const close = () => { stop(); ov.remove(); after?.(); };
@@ -400,7 +396,7 @@ export function renderDocker(body) {
     const tabs = {
       async logs() {
         p.innerHTML = `<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><label style="display:flex;gap:6px;align-items:center">
-            <input type="checkbox" data-live checked style="width:16px;height:16px;appearance:auto"> live</label>
+            <input type="checkbox" data-live checked> live</label>
           <select data-tail style="width:auto"><option>200</option><option selected>500</option><option>2000</option></select></div>
           <pre data-log style="background:#0b0e12;color:#d6e2ee;border-radius:8px;padding:8px;height:420px;overflow:auto;font-size:11.5px;margin:0;white-space:pre-wrap"></pre>`;
         const pre = p.querySelector("[data-log]");
@@ -496,28 +492,27 @@ export function renderDocker(body) {
 
   // ------------------------------------------------------------ Neuer Stack
   body.querySelector("[data-new]").addEventListener("click", async () => {
-    const ov = overlay(`
-      <div style="display:flex;align-items:center;margin-bottom:8px"><b style="flex:1;font-size:15px">Neuer Stack</b><button class="btn-tool" data-x>✕</button></div>
+    const ov = overlay(`<h3>Neuer Stack</h3>
       <div class="tab-bar" style="margin-bottom:8px"><button class="tab-btn active" data-src="compose">📝 Compose</button>
         <button class="tab-btn" data-src="catalog">🧩 Katalog</button><button class="tab-btn" data-src="hub">🔎 Docker Hub</button></div>
-      <div data-srcp style="flex:1;min-height:0;overflow:auto"></div>
+      <div data-srcp style="max-height:52vh;overflow:auto"></div>
       <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-top:10px;border-top:1px solid var(--border);padding-top:10px">
-        <div style="flex:1;min-width:160px"><label style="font-size:12px;color:var(--subtext)">Name</label><input data-name placeholder="z. B. wiki"></div>
-        <div><label style="font-size:12px;color:var(--subtext)">Ziel</label><select data-target style="width:auto">${targets.map((t) =>
+        <div class="form-row" style="flex:1;min-width:160px;margin:0"><label>Name</label><input data-name placeholder="z. B. wiki" style="width:100%"></div>
+        <div class="form-row" style="margin:0"><label>Ziel</label><select data-target style="width:auto">${targets.map((t) =>
           `<option value="${esc(t.target)}" ${t.ok ? "" : "disabled"}>${t.target === "local" ? "🖥 Backend – " : "🖧 "}${esc(t.name)}${t.ok ? "" : t.module_installed === false ? " (Modul nicht aktiviert)" : " (nicht bereit)"}</option>`).join("")}</select></div>
-        <div><label style="font-size:12px;color:var(--subtext)">Compose-Quelle</label>
+        <div class="form-row" style="margin:0"><label>Compose-Quelle</label>
           <select data-source style="width:auto"><option value="inline">Eigene Compose (im RMM bearbeiten)</option><option value="file">Compose-Datei (im Projektordner)</option></select></div>
-        <div data-filewrap style="display:none"><label style="font-size:12px;color:var(--subtext)">Datei im Projektordner</label>
+        <div class="form-row" data-filewrap style="display:none;margin:0"><label>Datei im Projektordner</label>
           <input data-cfile value="docker-compose.yml" style="width:170px"></div>
-        <label style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input type="checkbox" data-dep checked style="width:16px;height:16px;appearance:auto"> sofort bereitstellen</label>
+        <label style="display:flex;gap:6px;align-items:center;height:var(--ui-h)"><input type="checkbox" data-dep checked> sofort bereitstellen</label>
         <button class="btn-primary" data-create>Anlegen</button></div>
       <div data-proot style="font-size:11.5px;color:var(--subtext);margin-top:6px"></div>
       <div data-out style="margin-top:8px"></div>`, 880);
-    ov.querySelector("[data-x]").onclick = () => ov.remove();
+    ov.querySelector("[data-x]")?.addEventListener("click", () => ov.remove());
     const sp = ov.querySelector("[data-srcp]");
     let yml = "services:\n  app:\n    image: nginx:alpine\n    restart: unless-stopped\n    ports:\n      - \"8080:80\"\n";
     const editor = () => {
-      sp.innerHTML = `<textarea data-yml spellcheck="false" style="width:100%;height:330px;font-family:ui-monospace,monospace;font-size:12px;line-height:1.45;white-space:pre;tab-size:2">${esc(yml)}</textarea>
+      sp.innerHTML = `<textarea data-yml spellcheck="false" style="width:100%;height:330px;font-family:ui-monospace,monospace;white-space:pre;tab-size:2">${esc(yml)}</textarea>
         <div style="font-size:11.5px;color:var(--subtext);margin-top:4px">Unterstützt: image, ports, environment, volumes (benannt/absolut), restart, command, depends_on, networks, labels … – kein build/env_file.</div>`;
       const ta = sp.querySelector("[data-yml]");
       ta.addEventListener("input", () => { yml = ta.value; });

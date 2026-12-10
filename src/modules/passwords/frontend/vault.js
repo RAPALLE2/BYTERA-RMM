@@ -1,6 +1,7 @@
 // vault.js (module "passwords") - the whole password-manager UI.
 // Called by app.js with a context + helpers. All crypto in the browser.
 import { getToken } from "/js/app/api.js";
+import { modalFromHtml } from "/js/app/utils.js";
 import { icon } from "./icons.js";
 
 export function mount(root, ctx, H) {
@@ -104,16 +105,16 @@ export function mount(root, ctx, H) {
       <aside style="width:250px;flex:0 0 250px;border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0">
         <div style="padding:10px 12px;display:flex;align-items:center;gap:8px">
           <b style="flex:1;display:flex;align-items:center;gap:6px">${icon("key")} Vaults</b>
-          <button class="btn" data-newvault title="New vault">${icon("plus")}</button>
-          <button class="btn" data-lock title="Lock">${icon("lock")}</button></div>
+          <button class="btn btn-icon" data-newvault title="New vault">${icon("plus")}</button>
+          <button class="btn btn-icon" data-lock title="Lock">${icon("lock")}</button></div>
         <div data-tree style="flex:1;overflow:auto;padding:0 8px 10px"></div>
         <div style="padding:8px 10px;border-top:1px solid var(--border);display:flex;gap:6px;flex-wrap:wrap">
-          <button class="btn" data-import style="font-size:11.5px">${icon("import", 14)} Import</button>
-          <button class="btn" data-export style="font-size:11.5px">${icon("export", 14)} Export</button>
-          <button class="btn" data-master style="font-size:11.5px">Change master</button></div></aside>
+          <button class="btn btn-sm" data-import>${icon("import", 14)} Import</button>
+          <button class="btn btn-sm" data-export>${icon("export", 14)} Export</button>
+          <button class="btn btn-sm" data-master>Change master</button></div></aside>
       <section style="width:300px;flex:0 0 300px;border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0">
         <div style="padding:10px 12px;display:flex;gap:8px;align-items:center">
-          <input data-q placeholder="Search …" style="flex:1"><button class="btn-primary" data-newentry title="New entry">${icon("plus")}</button></div>
+          <input data-q placeholder="Search …" style="flex:1"><button class="btn-primary btn-icon" data-newentry title="New entry">${icon("plus")}</button></div>
         <div data-list style="flex:1;overflow:auto"></div></section>
       <main data-detail style="flex:1;overflow:auto;min-height:0"></main></div>`;
     root.querySelector("[data-lock]").addEventListener("click", lock);
@@ -175,7 +176,7 @@ export function mount(root, ctx, H) {
         <span style="display:flex">${e.client_id ? icon("device", 18) : icon("key", 18)}</span>
         <span style="flex:1;min-width:0"><div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(d.name || "(no name)")}</div>
           <div style="font-size:11px;color:var(--subtext);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(sub)}</div></span>
-        <button class="btn" data-copyp="${esc(e.id)}" title="Copy password" style="padding:2px 7px">${icon("copy", 14)}</button></a>`;
+        <button class="btn btn-sm btn-icon" data-copyp="${esc(e.id)}" title="Copy password">${icon("copy", 14)}</button></a>`;
     }).join("") || `<div style="padding:14px;color:var(--subtext)">${filter ? "No matches." : "No entries. Create one with +."}</div>`;
     el.querySelectorAll("[data-e]").forEach((a) => a.addEventListener("click", () => { curEntry = a.dataset.e; drawList(root.querySelector("[data-q]").value.trim().toLowerCase()); renderDetail(); }));
     el.querySelectorAll("[data-copyp]").forEach((b) => b.addEventListener("click", (ev) => { ev.stopPropagation(); const e = data.entries.find((x) => x.id === b.dataset.copyp); copy(e._d.password, "Password"); }));
@@ -190,16 +191,16 @@ export function mount(root, ctx, H) {
     const cl = e.client_id ? findClient(e.client_id) : null;
     const field = (label, val, copyLabel, mono) => val ? `<div style="margin-bottom:12px"><div style="font-size:11px;color:var(--subtext)">${esc(label)}</div>
       <div style="display:flex;gap:6px;align-items:center"><div style="flex:1;${mono ? "font-family:monospace;" : ""}word-break:break-all">${esc(val)}</div>
-      <button class="btn" data-copy="${esc(copyLabel)}" style="padding:2px 7px">${icon("copy", 14)}</button></div></div>` : "";
+      <button class="btn btn-sm btn-icon" data-copy="${esc(copyLabel)}" title="Copy">${icon("copy", 14)}</button></div></div>` : "";
     el.innerHTML = `<div style="padding:18px 22px;max-width:620px">
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px">
         <span style="display:flex">${e.client_id ? icon("device", 22) : icon("key", 22)}</span><h2 style="margin:0;font-size:19px;flex:1">${esc(d.name || "(no name)")}</h2>
-        <button class="btn" data-edit>${icon("edit", 14)} Edit</button><button class="btn" data-del style="color:var(--danger)">${icon("trash", 14)}</button></div>
+        <button class="btn" data-edit>${icon("edit", 14)} Edit</button><button class="btn btn-danger btn-icon" data-del title="Delete">${icon("trash", 14)}</button></div>
       ${field("Username", d.username, "user", false)}
       <div style="margin-bottom:12px"><div style="font-size:11px;color:var(--subtext)">Password</div>
         <div style="display:flex;gap:6px;align-items:center"><div data-pw style="flex:1;font-family:monospace;letter-spacing:1px">••••••••••</div>
-          <button class="btn" data-reveal style="padding:2px 7px">${icon("eye", 14)}</button><button class="btn" data-copyp style="padding:2px 7px">${icon("copy", 14)}</button>
-          <button class="btn" data-fill title="Insert into the focused field / RMM dialog" style="padding:2px 7px">${icon("fill", 14)}</button></div></div>
+          <button class="btn btn-sm btn-icon" data-reveal title="Show">${icon("eye", 14)}</button><button class="btn btn-sm btn-icon" data-copyp title="Copy password">${icon("copy", 14)}</button>
+          <button class="btn btn-sm btn-icon" data-fill title="Insert into the focused field / RMM dialog">${icon("fill", 14)}</button></div></div>
       ${field("URL", d.url, "url", true)}
       ${cl ? `<div style="margin-bottom:12px"><div style="font-size:11px;color:var(--subtext)">Linked client</div><div style="display:flex;gap:6px;align-items:center">${icon("device", 15)} ${esc(cl.hostname || e.client_id)}</div></div>` : ""}
       ${e.service ? field("Service", e.service, "service", false) : ""}
@@ -227,7 +228,7 @@ export function mount(root, ctx, H) {
       <div style="display:grid;grid-template-columns:120px 1fr;gap:8px 10px;align-items:center">
         <label>Name</label><input data-f="name" value="${esc(d.name || "")}" placeholder="e.g. Office router">
         <label>Username</label><input data-f="username" value="${esc(d.username || "")}">
-        <label>Password</label><div style="display:flex;gap:6px"><input data-f="password" type="text" value="${esc(d.password || "")}" style="flex:1;font-family:monospace"><button class="btn" data-gen title="Generate">${icon("dice", 15)}</button></div>
+        <label>Password</label><div style="display:flex;gap:6px"><input data-f="password" type="text" value="${esc(d.password || "")}" style="flex:1;font-family:monospace"><button class="btn btn-icon" data-gen title="Generate">${icon("dice", 15)}</button></div>
         <label>URL</label><input data-f="url" value="${esc(d.url || "")}" placeholder="https://…">
         <label>Linked client</label><select data-f="client_id"><option value="">— none —</option>${clients.map((c) => `<option value="${esc(c.id)}" ${e && e.client_id === c.id ? "selected" : ""}>${esc(c.hostname || c.id)}</option>`).join("")}</select>
         <label>Service</label><input data-f="service" value="${esc((e && e.service) || "")}" placeholder="e.g. SSH, RDP, web admin">
@@ -235,10 +236,10 @@ export function mount(root, ctx, H) {
         <label style="align-self:start">Folder</label><select data-f="group_id">${groupOptions(e ? e.group_id : curGroup)}</select>
       </div>
       <div style="margin-top:12px"><div style="font-size:11px;color:var(--subtext);margin-bottom:4px">Custom fields</div><div data-custom></div>
-        <button class="btn" data-addf style="margin-top:6px;font-size:12px">${icon("plus", 13)} Field</button></div>
-      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>${e ? "Save" : "Create"}</button></div>`, 560);
+        <button class="btn btn-sm" data-addf style="margin-top:6px">${icon("plus", 13)} Field</button></div>
+      <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>${e ? "Save" : "Create"}</button></div>`, 560);
     const cwrap = ov.querySelector("[data-custom]");
-    const addField = (k = "", v = "") => { const row = document.createElement("div"); row.style.cssText = "display:flex;gap:6px;margin-bottom:5px"; row.innerHTML = `<input placeholder="Field name" value="${esc(k)}" data-ck style="width:40%"><input placeholder="Value" value="${esc(v)}" data-cv style="flex:1;font-family:monospace"><button class="btn" data-rm style="color:var(--danger)">${icon("close", 14)}</button>`; row.querySelector("[data-rm]").addEventListener("click", () => row.remove()); cwrap.appendChild(row); };
+    const addField = (k = "", v = "") => { const row = document.createElement("div"); row.style.cssText = "display:flex;gap:6px;margin-bottom:5px"; row.innerHTML = `<input placeholder="Field name" value="${esc(k)}" data-ck style="width:40%"><input placeholder="Value" value="${esc(v)}" data-cv style="flex:1;font-family:monospace"><button class="btn btn-danger" data-rm >${icon("close", 14)}</button>`; row.querySelector("[data-rm]").addEventListener("click", () => row.remove()); cwrap.appendChild(row); };
     customRows.forEach(([k, v]) => addField(k, v));
     ov.querySelector("[data-addf]").addEventListener("click", () => addField());
     ov.querySelector("[data-gen]").addEventListener("click", () => generatorDialog((pw) => { ov.querySelector('[data-f="password"]').value = pw; }));
@@ -293,9 +294,9 @@ export function mount(root, ctx, H) {
       <div style="display:flex;flex-direction:column;gap:8px">
         <button class="btn" data-rename>${icon("edit", 14)} Rename</button>
         ${owner ? `<button class="btn" data-share>${icon("users", 14)} Share / members</button>` : ""}
-        ${curGroup ? `<button class="btn" data-delgroup style="color:var(--danger)">${icon("folder", 14)} Delete folder</button>` : ""}
-        ${owner ? `<button class="btn" data-delete style="color:var(--danger)">${icon("trash", 14)} Delete vault</button>`
-                : `<button class="btn" data-leave style="color:var(--danger)">Leave vault</button>`}</div>`, 360);
+        ${curGroup ? `<button class="btn btn-danger" data-delgroup>${icon("folder", 14)} Delete folder</button>` : ""}
+        ${owner ? `<button class="btn btn-danger" data-delete>${icon("trash", 14)} Delete vault</button>`
+                : `<button class="btn btn-danger" data-leave>Leave vault</button>`}</div>`, 360);
     ov.querySelector("[data-rename]").addEventListener("click", async () => { const n = await uiPrompt("New name:", { value: v.name }); if (!n) return; try { await api(`/vaults/${vid}`, { method: "PUT", body: JSON.stringify({ name_enc: await C.encText(vkey(vid), n) }) }); ov.remove(); await loadVaults(); renderMain(); if (curVault) openVault(curVault); } catch (e) { toast(e.message, "error"); } });
     ov.querySelector("[data-share]")?.addEventListener("click", () => { ov.remove(); shareDialog(v); });
     ov.querySelector("[data-delgroup]")?.addEventListener("click", async () => { if (await uiConfirm("Delete folder? Entries move to the vault root.")) { try { await api(`/vaults/${vid}/groups/${curGroup}`, { method: "DELETE" }); curGroup = ""; ov.remove(); openVault(vid); } catch (e) { toast(e.message, "error"); } } });
@@ -314,8 +315,8 @@ export function mount(root, ctx, H) {
       <div data-mem style="margin-bottom:12px"></div>
       <div style="display:flex;gap:6px"><select data-pick style="flex:1"><option value="">Pick a user …</option>${dir.filter((u) => !mem.some((m) => m.user_id === u.user_id)).map((u) => `<option value="${esc(u.user_id)}">${esc(u.username)}</option>`).join("")}</select>
         <button class="btn-primary" data-add>Add</button></div>
-      <div style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Close</button></div>`, 460);
-    const drawMem = () => { ov.querySelector("[data-mem]").innerHTML = mem.map((m) => `<div style="display:flex;gap:8px;align-items:center;padding:4px 0"><span style="flex:1;display:flex;align-items:center;gap:6px">${m.role === "owner" ? icon("crown", 15) : icon("user", 15)} ${esc(m.username)}</span>${m.role !== "owner" ? `<button class="btn" data-rm="${esc(m.user_id)}" style="color:var(--danger);padding:2px 7px">remove</button>` : ""}</div>`).join(""); ov.querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", async () => { try { await api(`/vaults/${v.id}/members/${b.dataset.rm}`, { method: "DELETE" }); mem = mem.filter((m) => m.user_id !== b.dataset.rm); drawMem(); } catch (e) { toast(e.message, "error"); } })); };
+      <div class="ui-modal-foot"><button class="btn" data-x>Close</button></div>`, 460);
+    const drawMem = () => { ov.querySelector("[data-mem]").innerHTML = mem.map((m) => `<div style="display:flex;gap:8px;align-items:center;padding:4px 0"><span style="flex:1;display:flex;align-items:center;gap:6px">${m.role === "owner" ? icon("crown", 15) : icon("user", 15)} ${esc(m.username)}</span>${m.role !== "owner" ? `<button class="btn btn-sm btn-icon btn-danger" data-rm="${esc(m.user_id)}">remove</button>` : ""}</div>`).join(""); ov.querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", async () => { try { await api(`/vaults/${v.id}/members/${b.dataset.rm}`, { method: "DELETE" }); mem = mem.filter((m) => m.user_id !== b.dataset.rm); drawMem(); } catch (e) { toast(e.message, "error"); } })); };
     drawMem();
     ov.querySelector("[data-add]").addEventListener("click", async () => {
       const uid = ov.querySelector("[data-pick]").value; if (!uid) return;
@@ -338,7 +339,7 @@ export function mount(root, ctx, H) {
         <label>New password</label><input type="password" data-n1>
         <label>Repeat</label><input type="password" data-n2></div>
       <div data-msg style="color:var(--danger);font-size:12px;margin-top:8px"></div>
-      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Change</button></div>`, 440);
+      <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Change</button></div>`, 440);
     ov.querySelector("[data-ok]").addEventListener("click", async () => {
       const msg = ov.querySelector("[data-msg]");
       const cur = ov.querySelector("[data-cur]").value, n1 = ov.querySelector("[data-n1]").value, n2 = ov.querySelector("[data-n2]").value;
@@ -357,17 +358,18 @@ export function mount(root, ctx, H) {
   // ============================================================ Generator
   function generatorDialog(onUse) {
     const ov = overlay(`<h3 style="margin:0 0 12px;display:flex;align-items:center;gap:6px">${icon("dice", 16)} Generate password</h3>
-      <div style="display:flex;gap:6px;align-items:center;margin-bottom:10px"><input data-out readonly style="flex:1;font-family:monospace;font-size:14px"><button class="btn" data-re title="Regenerate">${icon("refresh", 15)}</button><button class="btn" data-cp title="Copy">${icon("copy", 15)}</button></div>
-      <div style="display:flex;gap:6px;margin-bottom:10px"><button class="btn" data-mode="pw" style="flex:1">Characters</button><button class="btn" data-mode="phrase" style="flex:1">Words</button></div>
+      <div style="display:flex;gap:6px;align-items:center;margin-bottom:10px"><input data-out readonly style="flex:1;font-family:monospace"><button class="btn btn-icon" data-re title="Regenerate">${icon("refresh", 15)}</button><button class="btn btn-icon" data-cp title="Copy">${icon("copy", 15)}</button></div>
+      <div class="tab-bar" style="margin-bottom:10px"><button class="tab-btn" data-mode="pw" style="flex:1">Characters</button><button class="tab-btn" data-mode="phrase" style="flex:1">Words</button></div>
       <div data-opts></div>
-      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Close</button>${onUse ? `<button class="btn-primary" data-use>Use</button>` : ""}</div>`, 420);
+      <div class="ui-modal-foot"><button class="btn" data-x>Close</button>${onUse ? `<button class="btn-primary" data-use>Use</button>` : ""}</div>`, 420);
     let mode = "pw", len = 20, words = 5, o = { lower: true, upper: true, digits: true, symbols: true, avoidAmbiguous: true };
     const out = ov.querySelector("[data-out]");
     const gen = () => { out.value = mode === "pw" ? C.generatePassword({ length: len, ...o }) : C.generatePassphrase(words); };
     const drawOpts = () => {
+      ov.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
       const el = ov.querySelector("[data-opts]");
       if (mode === "pw") el.innerHTML = `<label style="display:block;margin-bottom:6px">Length: <b data-l>${len}</b><input type="range" min="8" max="64" value="${len}" data-len style="width:100%"></label>
-        ${["lower:Lowercase", "upper:Uppercase", "digits:Digits", "symbols:Symbols", "avoidAmbiguous:Avoid ambiguous"].map((s) => { const [k, l] = s.split(":"); return `<label style="display:block;font-size:12.5px"><input type="checkbox" data-o="${k}" ${o[k] ? "checked" : ""}> ${l}</label>`; }).join("")}`;
+        ${["lower:Lowercase", "upper:Uppercase", "digits:Digits", "symbols:Symbols", "avoidAmbiguous:Avoid ambiguous"].map((s) => { const [k, l] = s.split(":"); return `<label style="display:flex;font-size:12.5px;margin:3px 0"><input type="checkbox" data-o="${k}" ${o[k] ? "checked" : ""}> ${l}</label>`; }).join("")}`;
       else el.innerHTML = `<label style="display:block">Words: <b data-l>${words}</b><input type="range" min="3" max="8" value="${words}" data-words style="width:100%"></label>`;
       el.querySelector("[data-len]")?.addEventListener("input", (e) => { len = +e.target.value; el.querySelector("[data-l]").textContent = len; gen(); });
       el.querySelector("[data-words]")?.addEventListener("input", (e) => { words = +e.target.value; el.querySelector("[data-l]").textContent = words; gen(); });
@@ -390,7 +392,7 @@ export function mount(root, ctx, H) {
         <label>Target vault</label><select data-vault>${ctx.vaults.map((v) => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join("")}</select>
         <label></label><label style="font-size:12.5px"><input type="checkbox" data-sync> Sync instead of add (skip existing)</label></div>
       <div data-prog style="font-size:12px;color:var(--subtext);margin-top:10px"></div>
-      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Import</button></div>`, 480);
+      <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Import</button></div>`, 480);
     ov.querySelector("[data-ok]").addEventListener("click", async () => {
       const f = ov.querySelector("[data-file]").files[0]; const vid = ov.querySelector("[data-vault]").value;
       if (!f || !vid) { toast("Pick a file and a vault", "error"); return; }
@@ -443,7 +445,7 @@ export function mount(root, ctx, H) {
       <div style="display:grid;grid-template-columns:120px 1fr;gap:8px 10px;align-items:center">
         <label>Vault</label><select data-vault>${ctx.vaults.map((v) => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join("")}</select>
         <label>KeePass password</label><input type="password" data-pw></div>
-      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Export</button></div>`, 460);
+      <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Export</button></div>`, 460);
     ov.querySelector("[data-ok]").addEventListener("click", async () => {
       const vid = ov.querySelector("[data-vault]").value; const pw = ov.querySelector("[data-pw]").value;
       if (!pw) { toast("Set a password for the file", "error"); return; }
@@ -497,15 +499,11 @@ export function mount(root, ctx, H) {
     if (clip) clearTimeout(clip);
     clip = setTimeout(() => { navigator.clipboard.writeText("").catch(() => {}); clip = null; }, 30000);
   }
+  // All dialogs use the core dialog (same look in every module).
   function overlay(html, width = 520) {
-    const ov = document.createElement("div");
-    ov.style.cssText = "position:fixed;inset:0;z-index:9600;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:14px";
-    ov.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px 18px;width:${width}px;max-width:100%;max-height:calc(100dvh - 28px);overflow:auto;font-size:13px">${html}</div>`;
-    document.body.appendChild(ov);
-    ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
-    ov.querySelector("[data-x]")?.addEventListener("click", () => ov.remove());
-    return ov;
+    return modalFromHtml(html, { width });
   }
+
   const err = (e) => `<div style="padding:16px;color:var(--danger);white-space:pre-wrap">${esc(e.message || e)}</div>`;
 
   boot();

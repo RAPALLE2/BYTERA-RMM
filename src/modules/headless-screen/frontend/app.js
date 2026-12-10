@@ -29,7 +29,7 @@ export function renderHeadless(body) {
         <div style="font-weight:600;margin-bottom:4px">Agent wählen (Windows)</div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <select data-client style="min-width:260px"></select>
-          <button class="btn btn-sm" data-refresh>Status abrufen</button>
+          <button class="btn" data-refresh>Status abrufen</button>
         </div>
       </div>
       <div data-status style="border:1px solid var(--border);border-radius:10px;padding:12px;min-height:60px">

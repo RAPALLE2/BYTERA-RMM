@@ -241,11 +241,12 @@ export function renderCalculator(body) {
   }
 
   function keypad(keys, cols) {
-    const h = tab === "sci" ? 34 : 44;          // Erweitert: kompaktere Tasten, damit alles ins Fenster passt
+    // Standard: large keys (.btn-lg); extended: normal size so everything fits
+    const size = tab === "sci" ? "" : " btn-lg";
     return `<div style="display:grid;grid-template-columns:repeat(${cols},1fr);gap:${tab === "sci" ? 5 : 6}px">
       ${keys.map(([label, k, kind]) => {
         const cls = kind === "primary" ? "btn-primary" : kind === "warn" ? "btn btn-warn" : kind === "op" || kind === "on" ? "btn active" : "btn";
-        return `<button class="${cls}" data-k="${esc(k)}" style="min-height:${h}px;font-size:${tab === "sci" ? 14 : 15}px">${esc(label)}</button>`;
+        return `<button class="${cls}${size}" data-k="${esc(k)}">${esc(label)}</button>`;
       }).join("")}
     </div>`;
   }

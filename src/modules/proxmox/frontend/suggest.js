@@ -11,7 +11,7 @@
 //     pve1 guests stay with pve1). After that, a per-row change is an exception for that guest only.
 // "Do not ask again" permanently hides the current suggestions (per user, synced);
 // they remain reachable in the Proxmox dashboard (tab "Mapping").
-import { esc } from "/js/app/utils.js";
+import { esc, uiModal } from "/js/app/utils.js";
 import { state } from "/js/app/state.js";
 import { preq } from "./common.js";
 import { icon } from "./icons.js";
@@ -57,28 +57,23 @@ export function maybeShowBanner(suggestions, onChange, extra = {}) {
 }
 
 export function openSuggestDialog(suggestions, onChange, extra = {}) {
-  const ov = document.createElement("div");
-  ov.style.cssText = "position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px";
-  ov.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:16px 18px;width:760px;max-width:100%;
-      max-height:90vh;display:flex;flex-direction:column;font-size:13px;box-sizing:border-box">
-    <div style="display:flex;align-items:center;margin-bottom:6px"><b style="flex:1;font-size:15px;display:flex;align-items:center;gap:6px">${icon("cluster", 16)} Agents detected in Proxmox</b><button class="btn-tool" data-x>${icon("close", 15)}</button></div>
+  const ov = uiModal(`${icon("cluster", 16)} Agents detected in Proxmox`, `
     <p style="color:var(--subtext);margin:0 0 10px">Per Proxmox, these agents run in a VM or container. Accepting marks them as
       <b>VM</b>/<b>CT</b> and subordinates them to the <b>head</b> - the agent of the Proxmox node the guest runs on.
       The agent panel then shows "Open in Proxmox".</p>
     <div data-heads></div>
-    <div data-list style="flex:1;overflow:auto;min-height:80px"></div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap">
+    <div data-list style="max-height:52vh;overflow:auto;min-height:80px"></div>
+    <div class="ui-modal-foot">
       <button class="btn btn-ghost" data-never style="margin-right:auto">Do not ask again</button>
-      <button class="btn" data-x2>Close</button>
-      <button class="btn btn-primary" data-all>Accept all</button></div></div>`;
-  document.body.appendChild(ov);
+      <button class="btn" data-x data-x2>Close</button>
+      <button class="btn btn-primary" data-all>Accept all</button></div>`, { width: 760 }).overlay;
   let list = [...suggestions];
   let cands = extra.candidates || [];
   const override = {};                       // client_id -> head (exception for this guest only)
   const setNodes = new Set();                // "host|node" whose head has already been set here
   const nodeKey = (s) => `${s.host}|${s.node}`;
-  const close = () => { ov.remove(); onChange?.(); };
-  ov.querySelector("[data-x]").onclick = close;
+  let _closed = false;
+  const close = () => { ov.remove(); if (!_closed) { _closed = true; onChange?.(); } };
   ov.querySelector("[data-x2]").onclick = close;
   ov.querySelector("[data-never]").onclick = () => {
     addNever(list);

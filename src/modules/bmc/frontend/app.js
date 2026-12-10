@@ -5,7 +5,7 @@
 // raw Redfish explorer (everything the BMC can do).
 import { state, hasGlobalPerm, isAdmin } from "/js/app/state.js";
 import { moduleRequest } from "/js/app/modules.js";
-import { esc, uiConfirm } from "/js/app/utils.js";
+import { esc, uiConfirm, uiModal } from "/js/app/utils.js";
 import { icon } from "./icons.js";
 
 const api = (p, o = {}) => moduleRequest("/api/bmc" + p, o);
@@ -26,8 +26,8 @@ export function renderBmc(body, win) {
       <div style="padding:12px 12px 8px;display:flex;align-items:center;gap:9px">
         <div style="width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,var(--accent),var(--accent-2,#38bdf8));display:grid;place-items:center;color:#fff">${icon("server", 18)}</div>
         <div><div style="font-weight:800">iLO / iDRAC</div><div style="font-size:11px;color:var(--subtext)">Redfish management</div></div></div>
-      <div style="padding:0 10px 8px"><button class="btn-primary" data-new style="width:100%;font-size:12px">+ Add BMC</button></div>
-      <div data-list style="flex:1;overflow:auto;padding:0 8px 10px"></div></div>
+      <div style="padding:0 10px 8px"><button class="btn-primary btn-block" data-new>+ Add BMC</button></div>
+      <div data-list style="flex:1;overflow:auto;padding:0 8px 10px"></div></aside>
     <main data-main style="flex:1;overflow:auto;min-height:0;position:relative"></main></div>`;
   const listEl = body.querySelector("[data-list]"), main = body.querySelector("[data-main]");
   const canManage = () => isAdmin() || hasGlobalPerm("manage_bmc");
@@ -67,10 +67,10 @@ export function renderBmc(body, win) {
           <b style="font-size:17px">${esc(c.name || c.host)}</b>
           <span style="font-size:11.5px;color:var(--subtext)">${esc(c.vendor || "Redfish")} · ${esc(c.host)}${c.via ? " · via node" : ""}</span>
           <span data-power></span><span style="flex:1"></span>
-          ${canManage() ? `<button class="btn" data-edit>${icon("edit")} Edit</button><button class="btn" data-del style="color:var(--danger)">${icon("trash")}</button>` : ""}
+          ${canManage() ? `<button class="btn" data-edit>${icon("edit")} Edit</button><button class="btn btn-danger btn-icon" data-del title="Remove">${icon("trash")}</button>` : ""}
           <button class="btn" data-test>${icon("refresh")} Test</button></div>
-        <div style="display:flex;gap:2px;flex-wrap:wrap;margin-top:10px" data-tabs>
-          ${TABS.map(([k, ic, l]) => `<a data-t="${k}" style="display:flex;align-items:center;gap:6px;padding:7px 11px;cursor:pointer;border-bottom:2px solid transparent;font-size:12.5px;${TAB === k ? "border-bottom-color:var(--accent);font-weight:700" : ""}">${icon(ic)} ${l}</a>`).join("")}</div></div>
+        <div class="tab-bar" style="margin-top:10px" data-tabs>
+          ${TABS.map(([k, ic, l]) => `<button class="tab-btn${TAB === k ? " active" : ""}" data-t="${k}">${icon(ic)} ${l}</button>`).join("")}</div></div>
       <div data-content style="padding:16px 18px"></div>`;
     main.querySelector("[data-edit]")?.addEventListener("click", () => connDialog(c));
     main.querySelector("[data-del]")?.addEventListener("click", () => delConn(c));
@@ -159,7 +159,7 @@ export function renderBmc(body, win) {
     if (!d.services.length) { el.innerHTML = `<div style="color:var(--subtext)">No log services found.</div>`; return; }
     el.innerHTML = `<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
       <select data-svc>${d.services.map((s) => `<option value="${esc(s.uri)}" data-clear="${s.clearable ? 1 : 0}">${esc(s.name || s.id)}</option>`).join("")}</select>
-      <button class="btn" data-reload>${icon("refresh")}</button><button class="btn" data-clear style="color:var(--danger)">${icon("trash")} Clear log</button></div>
+      <button class="btn btn-icon" data-reload title="Reload">${icon("refresh")}</button><button class="btn btn-danger" data-clear>${icon("trash")} Clear log</button></div>
       <div data-entries></div>`;
     const svc = el.querySelector("[data-svc]"), entries = el.querySelector("[data-entries]");
     const loadE = async () => {
@@ -250,7 +250,7 @@ export function renderBmc(body, win) {
         <select data-m style="width:100px"><option>GET</option><option>POST</option><option>PATCH</option><option>DELETE</option></select>
         <input data-path value="/redfish/v1/" style="flex:1;font-family:monospace">
         <button class="btn-primary" data-go>Send</button></div>
-      <textarea data-body rows="4" placeholder='JSON body (for POST/PATCH), e.g. {"ResetType":"On"}' style="width:100%;font-family:monospace;font-size:12px;margin-bottom:8px"></textarea>
+      <textarea data-body rows="4" placeholder='JSON body (for POST/PATCH), e.g. {"ResetType":"On"}' style="width:100%;font-family:monospace;margin-bottom:8px"></textarea>
       <pre data-out style="background:var(--panel-2,#111);border:1px solid var(--border);border-radius:8px;padding:12px;overflow:auto;max-height:46vh;font-size:12px;margin:0;white-space:pre-wrap"></pre></div>`;
     el.querySelector("[data-go]").addEventListener("click", async () => {
       const out = el.querySelector("[data-out]"); out.textContent = "…";
@@ -267,7 +267,7 @@ export function renderBmc(body, win) {
   function connDialog(c) {
     const ed = !!c;
     const clientOpts = [`<option value="">— not linked —</option>`].concat((state.clients || []).slice().sort((a, b) => (a.hostname || "").localeCompare(b.hostname || "")).map((x) => `<option value="${esc(x.id)}" ${ed && c.client_id === x.id ? "selected" : ""}>${esc(x.hostname || x.id)}</option>`));
-    const ov = overlay(`<h3 style="margin:0 0 12px">${ed ? "Edit BMC" : "Add BMC"}</h3>
+    const dlg = uiModal(ed ? "Edit BMC" : "Add BMC", `
       <div style="display:grid;grid-template-columns:150px 1fr;gap:8px 12px;align-items:center">
         <label>Name</label><input data-f="name" value="${esc(ed ? c.name : "")}" placeholder="e.g. srv01 iDRAC">
         <label>Address (host/IP)</label><input data-f="host" value="${esc(ed ? c.host : "")}" placeholder="10.0.0.9">
@@ -280,7 +280,8 @@ export function renderBmc(body, win) {
         <label>Fingerprint (SHA-256)</label><input data-f="fingerprint" value="${esc(ed ? c.fingerprint || "" : "")}" placeholder="optional, for self-signed certificates" style="font-family:monospace">
         <label></label><label style="font-size:12.5px"><input type="checkbox" data-f="insecure_http" ${ed && c.insecure_http ? "checked" : ""}> HTTP only (no TLS) – not recommended</label>
       </div>
-      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>${ed ? "Save" : "Add"}</button></div>`, 620);
+      <div class="ui-modal-foot"><button class="btn" data-cancel>Cancel</button><button class="btn-primary" data-ok>${ed ? "Save" : "Add"}</button></div>`, { width: 620 });
+    const ov = dlg.el;
     // load nodes
     api("/nodes").then((d) => {
       const sel2 = ov.querySelector('[data-f="via"]');
@@ -296,7 +297,7 @@ export function renderBmc(body, win) {
       try {
         if (ed) await api(`/connections/${c.id}`, { method: "PUT", body: JSON.stringify(payload) });
         else { const n = await api("/connections", { method: "POST", body: JSON.stringify(payload) }); sel = n.id; }
-        ov.remove(); toast("Saved"); await load();
+        dlg.close(); toast("Saved"); await load();
       } catch (e) { toast(e.message, "error", 7000); }
     });
   }
@@ -304,16 +305,6 @@ export function renderBmc(body, win) {
   async function delConn(c) {
     if (!(await uiConfirm(`Remove BMC “${c.name || c.host}”?`))) return;
     try { await api(`/connections/${c.id}`, { method: "DELETE" }); sel = null; toast("Removed"); await load(); } catch (e) { toast(e.message, "error", 6000); }
-  }
-
-  function overlay(html, width = 620) {
-    const ov = document.createElement("div");
-    ov.style.cssText = "position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:14px";
-    ov.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px 18px;width:${width}px;max-width:100%;max-height:calc(100dvh - 28px);overflow:auto;font-size:13px">${html}</div>`;
-    document.body.appendChild(ov);
-    ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
-    ov.querySelector("[data-x]")?.addEventListener("click", () => ov.remove());
-    return ov;
   }
 
   body.querySelector("[data-new]").addEventListener("click", () => { if (canManage()) connDialog(null); else toast("No permission to add", "error"); });

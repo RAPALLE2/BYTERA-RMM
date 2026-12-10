@@ -44,9 +44,9 @@ function injectCss() {
   st.textContent = `
 .fxb{--fx-bg:var(--panel-2,#f0f0f4);--fx-tab:var(--panel,#fff);--fx-field:var(--panel,#fff);--fx-hover:rgba(127,127,140,.18);
   --fx-line:var(--border,#d7d7db);--fx-sub:var(--subtext,#5b5b66);--fx-acc:var(--accent,#0061e0);
-  display:flex;flex-direction:column;height:100%;min-height:0;background:var(--fx-bg);color:var(--text);font:13px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;position:relative;user-select:none}
+  display:flex;flex-direction:column;height:100%;min-height:0;background:var(--fx-bg);color:var(--text);font-size:var(--ui-fs,12.5px);line-height:1.3;position:relative;user-select:none}
 .fxb [hidden]{display:none!important}
-.fxb button{font:inherit;color:inherit}
+.fxb button{font:inherit;font-weight:500;color:inherit}
 .fxb-tabs{display:flex;align-items:flex-end;gap:2px;padding:5px 6px 0;min-height:38px;overflow:hidden}
 .fxb-tablist{display:flex;gap:2px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
 .fxb-tablist::-webkit-scrollbar{display:none}
@@ -57,22 +57,26 @@ function injectCss() {
 .fxb-tab .ttl{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;-webkit-mask-image:linear-gradient(90deg,#000 85%,transparent)}
 .fxb-tab .ico{width:16px;height:16px;flex:0 0 16px;display:flex;align-items:center;justify-content:center;font-size:13px}
 .fxb-tab .ico img{width:16px;height:16px}
-.fxb-tab .x{width:22px;height:22px;border:0;background:none;border-radius:4px;display:flex;align-items:center;justify-content:center;opacity:.75;flex:0 0 22px}
+.fxb-tab .x{width:var(--ui-h-sm);height:var(--ui-h-sm);border:1px solid transparent;background:none;border-radius:var(--ui-radius);display:flex;align-items:center;justify-content:center;opacity:.75;flex:0 0 22px}
 .fxb-tab .x:hover{background:var(--fx-hover);opacity:1}
 .fxb-tab .net{position:absolute;left:8px;right:8px;bottom:1px;height:2px;border-radius:2px}
 .fxb-tab.sleep .ttl{opacity:.65;font-style:italic}
 .fxb-tab.drag{opacity:.4}
 .fxb-spin{width:12px;height:12px;border:2px solid var(--fx-acc);border-right-color:transparent;border-radius:50%;animation:fxspin .8s linear infinite}
 @keyframes fxspin{to{transform:rotate(360deg)}}
-.fxb-ib{width:30px;height:30px;border:0;background:none;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;font-size:15px;flex:0 0 30px;cursor:default}
-.fxb-ib:hover:not(:disabled){background:var(--fx-hover)}
+/* toolbar icon buttons = design-system ghost icon buttons (.btn-ghost.btn-icon metrics) */
+.fxb-ib{box-sizing:border-box;width:var(--ui-h);height:var(--ui-h);border:1px solid transparent;background:none;border-radius:var(--ui-radius);display:inline-flex;align-items:center;justify-content:center;font-size:14px;flex:0 0 var(--ui-h);cursor:pointer;color:var(--subtext)}
+.fxb-ib:hover:not(:disabled){background:rgba(255,255,255,0.06);color:var(--text)}
+.fxb-ib:focus-visible,.fxb-tab .x:focus-visible,.fxb-mark:focus-visible,.fxb-ident:focus-visible{outline:none;box-shadow:var(--ui-ring)}
+.fxb-ib.fxb-ib-sm{width:var(--ui-h-sm);height:var(--ui-h-sm);flex-basis:var(--ui-h-sm);font-size:var(--ui-fs-sm)}
 .fxb-ib:disabled{opacity:.35}
 .fxb-ib .badge{position:absolute;top:2px;right:2px;min-width:14px;height:14px;border-radius:7px;background:var(--fx-acc);color:#fff;font-size:9px;line-height:14px}
 .fxb-bar{display:flex;align-items:center;gap:2px;padding:4px 6px;background:var(--fx-tab);border-bottom:1px solid var(--fx-line)}
-.fxb-url{flex:1;display:flex;align-items:center;gap:4px;height:32px;margin:0 6px;padding:0 4px 0 6px;border-radius:5px;background:var(--fx-bg);border:1px solid transparent;position:relative}
-.fxb-url:focus-within{background:var(--fx-field);border-color:var(--fx-acc);box-shadow:0 0 0 1px var(--fx-acc)}
-.fxb-url input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--text);font:14px system-ui,sans-serif;padding:0 4px;user-select:text}
-.fxb-ident{display:flex;align-items:center;gap:4px;height:24px;padding:0 6px;border-radius:4px;font-size:12px;color:var(--fx-sub);border:0;background:none;white-space:nowrap;max-width:200px;overflow:hidden}
+.fxb-url{box-sizing:border-box;flex:1;display:flex;align-items:center;gap:4px;height:var(--ui-h);margin:0 6px;padding:0 2px 0 3px;border-radius:var(--ui-radius);background:var(--panel-2);border:1px solid var(--border);position:relative}
+.fxb-url:hover:not(:focus-within){border-color:rgba(var(--accent-rgb),.45)}
+.fxb-url:focus-within{border-color:var(--accent);box-shadow:var(--ui-ring)}
+.fxb .fxb-url input{flex:1;min-width:0;height:auto;border:0;outline:0;box-shadow:none;background:transparent;color:var(--text);font:inherit;font-size:var(--ui-fs);padding:0 4px;user-select:text}
+.fxb-ident{display:flex;align-items:center;gap:4px;height:var(--ui-h-sm);padding:0 6px;border-radius:var(--ui-radius);font-size:var(--ui-fs-sm);color:var(--fx-sub);border:1px solid transparent;background:none;white-space:nowrap;max-width:200px;overflow:hidden}
 .fxb-ident:hover{background:var(--fx-hover)}
 .fxb-ident .dot{width:8px;height:8px;border-radius:50%}
 .fxb-sugg{position:absolute;left:-1px;right:-1px;top:34px;background:var(--fx-field);border:1px solid var(--fx-line);border-radius:0 0 6px 6px;box-shadow:0 6px 18px rgba(0,0,0,.18);z-index:30;padding:4px 0;max-height:380px;overflow:auto}
@@ -80,7 +84,7 @@ function injectCss() {
 .fxb-sugg div.sel,.fxb-sugg div:hover{background:var(--fx-hover)}
 .fxb-sugg .u{color:var(--fx-acc);font-size:12px;overflow:hidden;text-overflow:ellipsis}
 .fxb-marks{display:flex;align-items:center;gap:2px;padding:2px 6px;min-height:28px;background:var(--fx-tab);border-bottom:1px solid var(--fx-line);overflow:hidden}
-.fxb-mark{display:flex;align-items:center;gap:5px;height:24px;padding:0 7px;border:0;background:none;border-radius:4px;max-width:170px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.fxb-mark{display:flex;align-items:center;gap:5px;height:var(--ui-h-sm);padding:0 var(--ui-px-sm);border:1px solid transparent;background:none;border-radius:var(--ui-radius);max-width:170px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--ui-fs-sm);cursor:pointer}
 .fxb-mark:hover{background:var(--fx-hover)}
 .fxb-mark img{width:14px;height:14px}
 .fxb-view{position:relative;flex:1;min-height:0;overflow:hidden;background:#fff}
@@ -95,16 +99,15 @@ function injectCss() {
 .fxb-menu .sep{height:1px;background:var(--fx-line);margin:4px 0}
 .fxb-menu .hd{padding:6px 14px 2px;color:var(--fx-sub);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
 .fxb-menu .zoomrow{display:flex;align-items:center;gap:6px;padding:4px 14px}
-.fxb-menu .zoomrow button{border:1px solid var(--fx-line);background:none;border-radius:4px;min-width:30px;height:26px}
+.fxb-menu .zoomrow button{box-sizing:border-box;border:1px solid var(--border);background:var(--panel-2);color:var(--text);border-radius:var(--ui-radius);min-width:var(--ui-h);height:var(--ui-h-sm);font-size:var(--ui-fs-sm);cursor:pointer}
+.fxb-menu .zoomrow button:hover{border-color:var(--accent);color:var(--accent)}
 .fxb-overlay{position:absolute;inset:0;z-index:40;display:flex;align-items:flex-start;justify-content:center;background:rgba(0,0,0,.25);padding-top:60px}
-.fxb-dlg{background:var(--fx-field);color:var(--text);border:1px solid var(--fx-line);border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.3);padding:16px 18px;min-width:340px;max-width:560px;user-select:text}
+.fxb-dlg{background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.5);padding:16px;min-width:340px;max-width:560px;user-select:text}
 .fxb-dlg .row{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
 .fxb-dlg input[type=text],.fxb-dlg select{width:100%;box-sizing:border-box}
 .fxb-panel{position:absolute;top:0;right:0;bottom:0;width:min(440px,100%);z-index:45;background:var(--fx-field);color:var(--text);border-left:1px solid var(--fx-line);box-shadow:-6px 0 20px rgba(0,0,0,.18);display:flex;flex-direction:column;user-select:text}
 .fxb-panel .ph{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--fx-line)}
-.fxb-panel .ph .tabs{display:flex;gap:4px;flex:1}
-.fxb-panel .ph .tabs button{border:0;background:none;padding:5px 10px;border-radius:4px}
-.fxb-panel .ph .tabs button.on{background:var(--fx-hover);font-weight:600}
+.fxb-panel .ph .tabs{flex:1}
 .fxb-panel .pb{flex:1;overflow:auto;padding:6px 0}
 .fxb-panel .it{display:flex;gap:10px;align-items:center;padding:6px 14px}
 .fxb-panel .it:hover{background:var(--fx-hover)}
@@ -114,7 +117,7 @@ function injectCss() {
 .fxb-newtab{position:absolute;inset:0;z-index:4;overflow:auto;background:var(--fx-bg);display:flex;flex-direction:column;align-items:center;padding:8vh 20px 30px;user-select:none}
 .fxb-newtab .logo{font-size:44px;margin-bottom:6px}
 .fxb-newtab .srch{width:min(640px,92%);display:flex;align-items:center;gap:8px;height:48px;padding:0 16px;border-radius:8px;background:var(--fx-field);box-shadow:0 2px 10px rgba(0,0,0,.12);margin:14px 0 30px}
-.fxb-newtab .srch input{flex:1;border:0;outline:0;background:none;color:var(--text);font-size:16px;user-select:text}
+.fxb .fxb-newtab .srch input{flex:1;height:auto;border:0;outline:0;box-shadow:none;background:none;color:var(--text);font-size:15px;user-select:text}
 .fxb-newtab .tiles{display:grid;grid-template-columns:repeat(auto-fill,96px);gap:18px 22px;justify-content:center;width:min(760px,96%)}
 .fxb-newtab .tile{display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;text-align:center}
 .fxb-newtab .tile .sq{width:72px;height:72px;border-radius:10px;background:var(--fx-field);box-shadow:0 2px 8px rgba(0,0,0,.12);display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:600;color:var(--fx-acc)}
@@ -225,8 +228,8 @@ class FxBrowser {
         <button class="fxb-ib" data-a="home" title="Home page">⌂</button>
         <div class="fxb-url">
           <button class="fxb-ident" data-a="ident" title="Network of this tab"></button>
-          <input spellcheck="false" autocomplete="off" placeholder="Search with ${"DuckDuckGo"} or enter address">
-          <button class="fxb-ib" data-a="star" title="Bookmark this page (Ctrl+D)" style="width:26px;height:26px;flex-basis:26px">☆</button>
+          <input class="ui-raw" spellcheck="false" autocomplete="off" placeholder="Search with ${"DuckDuckGo"} or enter address">
+          <button class="fxb-ib fxb-ib-sm" data-a="star" title="Bookmark this page (Ctrl+D)">☆</button>
           <div class="fxb-sugg" hidden></div>
         </div>
         <button class="fxb-ib" data-a="downloads" title="Downloads" style="position:relative">⬇<span class="badge" hidden></span></button>
@@ -385,7 +388,7 @@ class FxBrowser {
     bar.className = "fxb-bar2";
     bar.dataset.tab = t.id;
     bar.innerHTML = `<span>⚠️ ${esc(text)}</span><button class="btn btn-sm btn-primary" data-s>Open in stream mode</button>
-      <span style="flex:1"></span><button class="fxb-ib" data-x title="Close" style="width:22px;height:22px">✕</button>`;
+      <span style="flex:1"></span><button class="fxb-ib fxb-ib-sm" data-x title="Close">✕</button>`;
     bar.querySelector("[data-s]").onclick = () => { bar.remove(); this.send({ cmd: "mode", tab: t.id, mode: "stream" }); };
     bar.querySelector("[data-x]").onclick = () => bar.remove();
     this.el.view.appendChild(bar);
@@ -989,7 +992,7 @@ class FxBrowser {
       <div style="font-weight:600;margin-bottom:8px">${esc(host || "This page")} says</div>
       <div style="white-space:pre-wrap;max-height:300px;overflow:auto">${esc(m.message)}</div>
       ${m.type === "prompt" ? `<input type="text" style="margin-top:10px" value="${esc(m.default)}">` : ""}
-      <div class="row">${m.type !== "alert" ? `<button class="btn" data-no>Cancel</button>` : ""}<button class="btn btn-primary" data-yes>OK</button></div></div>`;
+      <div class="row ui-modal-foot">${m.type !== "alert" ? `<button class="btn" data-no>Cancel</button>` : ""}<button class="btn btn-primary" data-yes>OK</button></div></div>`;
     this.el.view.appendChild(ov);
     const inp = ov.querySelector("input");
     const done = (accept) => { this.send({ cmd: "dialog", id: m.id, accept, text: inp?.value || "" }); ov.remove(); this.el.sink.focus(); };
@@ -1007,7 +1010,7 @@ class FxBrowser {
       <div style="color:var(--fx-sub);margin-bottom:10px">The page wants ${m.multiple ? "one or more files" : "a file"}. The selected files are sent to the page through the server.</div>
       <input type="file" ${m.multiple ? "multiple" : ""}>
       <div data-st style="margin-top:8px;font-size:12px"></div>
-      <div class="row"><button class="btn" data-no>Cancel</button><button class="btn btn-primary" data-yes>Upload</button></div></div>`;
+      <div class="row ui-modal-foot"><button class="btn" data-no>Cancel</button><button class="btn btn-primary" data-yes>Upload</button></div></div>`;
     this.el.view.appendChild(ov);
     const fi = ov.querySelector("input");
     ov.querySelector("[data-no]").onclick = () => { this.send({ cmd: "chooser-cancel", id: m.id }); ov.remove(); };
@@ -1085,7 +1088,7 @@ class FxBrowser {
     const tiles = this.bookmarks.items.slice(0, 24);
     const eng = this.engines.find((x) => x.id === this.settings.search)?.name || "DuckDuckGo";
     el.innerHTML = `<div class="logo">🧭</div>
-      <div class="srch"><span>🔍</span><input placeholder="Search with ${esc(eng)} or enter address"></div>
+      <div class="srch"><span>🔍</span><input class="ui-raw" placeholder="Search with ${esc(eng)} or enter address"></div>
       <div class="tiles">${tiles.map((b) => `<div class="tile" data-u="${esc(b.url)}" title="${esc(b.url)}">
           <div class="sq"><img src="${esc(this.faviconFor(b.url))}" alt="" onerror="this.replaceWith(document.createTextNode('${esc((b.title || hostOf(b.url) || "?").trim()[0] || "?").toUpperCase().replace(/'/g, "")}'))"></div>
           <div class="nm">${esc(b.title || hostOf(b.url))}</div></div>`).join("")}</div>
@@ -1190,13 +1193,13 @@ class FxBrowser {
     const ov = document.createElement("div");
     ov.className = "fxb-overlay";
     ov.innerHTML = `<div class="fxb-dlg" style="min-width:380px">
-      <div style="font-weight:600;font-size:15px;margin-bottom:12px">${isNew ? "Bookmark added" : "Edit bookmark"}</div>
+      <div style="font-weight:600;font-size:14px;margin-bottom:12px">${isNew ? "Bookmark added" : "Edit bookmark"}</div>
       <label style="font-size:12px;color:var(--fx-sub)">Name</label><input type="text" data-n value="${esc(b.title)}">
       <label style="font-size:12px;color:var(--fx-sub);display:block;margin-top:8px">URL</label><input type="text" data-u value="${esc(b.url)}">
       <label style="font-size:12px;color:var(--fx-sub);display:block;margin-top:8px">Folder</label>
       <select data-f>${folders.map((f) => `<option value="${esc(f)}" ${f === b.folder ? "selected" : ""}>${esc(label(f))}</option>`).join("")}
         <option value="__new">New folder …</option></select>
-      <div class="row"><button class="btn btn-danger" data-del style="margin-right:auto">Remove bookmark</button>
+      <div class="row ui-modal-foot"><button class="btn btn-danger" data-del style="margin-right:auto">Remove bookmark</button>
         <button class="btn" data-no>Cancel</button><button class="btn btn-primary" data-yes>Save</button></div></div>`;
     this.root.appendChild(ov);
     const sel = ov.querySelector("[data-f]");
@@ -1230,14 +1233,14 @@ class FxBrowser {
     const p = document.createElement("div");
     p.className = "fxb-panel";
     p.dataset.kind = kind;
-    p.innerHTML = `<div class="ph"><div class="tabs">
-        <button data-k="history" class="${kind === "history" ? "on" : ""}">🕘 History</button>
-        <button data-k="bookmarks" class="${kind === "bookmarks" ? "on" : ""}">★ Bookmarks</button>
-        <button data-k="downloads" class="${kind === "downloads" ? "on" : ""}">⬇ Downloads</button></div>
+    p.innerHTML = `<div class="ph"><div class="tabs tab-bar">
+        <button data-k="history" class="tab-btn${kind === "history" ? " active" : ""}">🕘 History</button>
+        <button data-k="bookmarks" class="tab-btn${kind === "bookmarks" ? " active" : ""}">★ Bookmarks</button>
+        <button data-k="downloads" class="tab-btn${kind === "downloads" ? " active" : ""}">⬇ Downloads</button></div>
         <button class="fxb-ib" data-close title="Close">✕</button></div>
       <div style="padding:8px 12px;display:flex;gap:6px"><input type="text" data-q placeholder="Search" style="flex:1">
-        ${kind === "history" ? `<button class="btn btn-sm" data-clear>Clear history</button>` : ""}
-        ${kind === "bookmarks" ? `<button class="btn btn-sm" data-folder>New folder</button>` : ""}</div>
+        ${kind === "history" ? `<button class="btn" data-clear>Clear history</button>` : ""}
+        ${kind === "bookmarks" ? `<button class="btn" data-folder>New folder</button>` : ""}</div>
       <div class="pb">Loading …</div>`;
     this.root.appendChild(p);
     this.panel = p;
@@ -1268,7 +1271,7 @@ class FxBrowser {
           const list = items.filter((b) => b.folder === fo);
           if (!list.length && f) return "";
           return `<div style="padding:8px 14px 2px;color:var(--fx-sub);font-size:11px;display:flex;align-items:center">📁 ${esc(label(fo))}
-            ${fo !== "toolbar" && fo !== "menu" ? `<button class="fxb-ib" data-delf="${esc(fo)}" title="Delete folder" style="margin-left:auto;width:22px;height:22px">🗑</button>` : ""}</div>`
+            ${fo !== "toolbar" && fo !== "menu" ? `<button class="fxb-ib fxb-ib-sm" data-delf="${esc(fo)}" title="Delete folder" style="margin-left:auto">🗑</button>` : ""}</div>`
             + (list.map((b) => `<div class="it" data-b="${esc(b.id)}"><div class="m"><div>${esc(b.title || b.url)}</div><div class="s">${esc(b.url)}</div></div>
               <button class="fxb-ib" data-edit="${esc(b.id)}" title="Edit">✎</button><button class="fxb-ib" data-del="${esc(b.id)}" title="Delete">🗑</button></div>`).join("")
               || `<div class="s" style="padding:2px 14px 6px;color:var(--fx-sub);font-size:12px">(empty)</div>`);
@@ -1327,7 +1330,7 @@ class FxBrowser {
     const ov = document.createElement("div");
     ov.className = "fxb-overlay";
     ov.innerHTML = `<div class="fxb-dlg" style="min-width:420px">
-      <div style="font-weight:600;font-size:15px;margin-bottom:12px">⚙ Browser settings</div>
+      <div style="font-weight:600;font-size:14px;margin-bottom:12px">⚙ Browser settings</div>
       <div style="display:grid;grid-template-columns:150px 1fr;gap:10px;align-items:center">
         <label>Home page</label><input type="text" data-home value="${s.homepage === NEWTAB ? "" : esc(s.homepage)}" placeholder="empty = New Tab page">
         <label>Search engine</label><select data-search>${d.engines.map((e) => `<option value="${esc(e.id)}" ${e.id === s.search ? "selected" : ""}>${esc(e.name)}</option>`).join("")}</select>
@@ -1340,7 +1343,7 @@ class FxBrowser {
       </div>
       <div style="color:var(--fx-sub);font-size:12px;margin-top:12px">The browser runs on the RMM server and keeps running while this window is closed.
         Cookies and logins are stored encrypted per network on the server.</div>
-      <div class="row"><button class="btn" data-no>Cancel</button><button class="btn btn-primary" data-yes>Save</button></div></div>`;
+      <div class="row ui-modal-foot"><button class="btn" data-no>Cancel</button><button class="btn btn-primary" data-yes>Save</button></div></div>`;
     this.root.appendChild(ov);
     const close = () => ov.remove();
     ov.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") close(); });

@@ -75,7 +75,6 @@ export function renderTopology(body, win) {
       <style>
         .tp-root .tp-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 8px}
         .tp-root .tp-sep{width:1px;height:22px;background:var(--border);margin:0 2px}
-        .tp-root .btn.active{background:var(--accent);color:#fff;border-color:var(--accent)}
         .tp-root .tp-legend{position:absolute;left:10px;bottom:10px;z-index:20;background:rgba(15,23,42,.82);
           border:1px solid var(--border);border-radius:8px;padding:6px 8px;font-size:12px;max-width:260px;backdrop-filter:blur(4px)}
         .tp-root .tp-legend .row{display:flex;align-items:center;gap:6px;padding:2px 4px;border-radius:5px;cursor:pointer;user-select:none}
@@ -91,9 +90,9 @@ export function renderTopology(body, win) {
       </style>
       <div class="tp-bar explorer-toolbar">
         <select id="tp-map" title="Map / canvas – independent networks, e.g. one per subnet" style="max-width:180px"></select>
-        <button class="btn btn-sm" id="tp-map-new" title="New map">➕</button>
-        <button class="btn btn-sm" id="tp-map-ren" title="Rename this map" style="display:none">✏️</button>
-        <button class="btn btn-sm" id="tp-map-del" title="Delete this map" style="display:none">🗑️</button>
+        <button class="btn btn-icon" id="tp-map-new" title="New map">➕</button>
+        <button class="btn btn-icon" id="tp-map-ren" title="Rename this map" style="display:none">✏️</button>
+        <button class="btn btn-icon btn-danger" id="tp-map-del" title="Delete this map" style="display:none">🗑️</button>
         <span class="tp-sep"></span>
         <select id="tp-via" title="Discover from where?" style="max-width:200px"><option value="">🖥 From the backend</option></select>
         <input type="text" id="tp-target" placeholder="Target: empty = own network · 192.168.1. · 10.10.0.0/16" style="flex:1;min-width:160px">
@@ -1121,7 +1120,7 @@ export function renderTopology(body, win) {
   // ---------------------------------------------------------------- dialogs
   function openDlg(html) { hideTip(); dlg.innerHTML = html; dlg.style.display = "block"; }
   function closeDialog() { dlg.style.display = "none"; setTimeout(maybeReload, 0); wrap.focus({ preventScroll: true }); }
-  const palette = (cur, name) => `<div class="tp-pal" data-pal="${name}">${PALETTE.map((c) =>
+  const palette = (cur, name) => `<div class="tp-pal" data-ui-raw data-pal="${name}">${PALETTE.map((c) =>
     `<button type="button" data-c="${c}" class="${c === cur ? "on" : ""}" style="background:${c}"></button>`).join("")}
     <input type="color" data-cc="${name}" value="${cur || "#35c26a"}" style="width:28px;height:22px;padding:0;border:0;background:none" title="Own colour"></div>`;
   function wirePalette(name, onPick) {

@@ -31,8 +31,8 @@ export function renderSoftware(body, win) {
           <span id="sw-selpkg" style="font-size:12px;color:var(--subtext)"></span></div>
         <div style="padding:8px 14px;display:flex;gap:6px">
           <input id="sw-filter" placeholder="Filter (name, tag, OS)…" style="flex:1">
-          <button class="btn btn-sm" id="sw-all">All</button>
-          <button class="btn btn-sm" id="sw-none">None</button>
+          <button class="btn" id="sw-all">All</button>
+          <button class="btn" id="sw-none">None</button>
         </div>
         <div id="sw-clients" style="flex:1;overflow:auto;padding:0 14px"></div>
         <div style="padding:10px 14px;border-top:1px solid var(--border);display:flex;gap:8px;align-items:center">
@@ -63,8 +63,8 @@ export function renderSoftware(body, win) {
       <div class="panel" style="padding:8px 10px;margin-bottom:6px;border:1px solid ${selPkg === p.id ? "var(--accent)" : "var(--border)"}">
         <div style="display:flex;gap:8px;align-items:center;cursor:pointer" data-sel="${esc(p.id)}">
           <b style="flex:1">${icon("package", 14)} ${esc(p.name)}</b>
-          <button class="btn btn-sm" data-edit="${esc(p.id)}">${icon("edit", 13)}</button>
-          <button class="action-btn btn-danger" data-del="${esc(p.id)}">${icon("close", 13)}</button>
+          <button class="btn btn-sm btn-icon" data-edit="${esc(p.id)}" title="Edit">${icon("edit", 13)}</button>
+          <button class="btn btn-sm btn-icon btn-danger" data-del="${esc(p.id)}" title="Delete">${icon("close", 13)}</button>
         </div>
         <div style="font-size:11.5px;color:var(--subtext);margin-top:3px">
           ${(p.files || []).map((f) => `<span style="margin-right:8px">${icon("file", 12)} ${esc(f.name)} (${fmtSize(f.size || 0)})
@@ -115,22 +115,31 @@ export function renderSoftware(body, win) {
     }));
   }
 
+  // One form dialog (core uiModal) instead of three prompts in a row.
   async function editPackage(pkg) {
-    const { uiPrompt } = await import("/js/app/utils.js");
-    const name = await uiPrompt(pkg ? "Package name" : "Name of the new package", { value: pkg?.name || "" });
-    if (!name) return;
-    const cmdWin = await uiPrompt("Installation command WINDOWS ({file}=file, {dir}=folder; empty = silent automatic)",
-      { value: pkg?.commands?.win || "" });
-    if (cmdWin === null) return;
-    const cmdLin = await uiPrompt("Installation command LINUX ({file}, {dir}; empty = automatic)",
-      { value: pkg?.commands?.linux || "" });
-    if (cmdLin === null) return;
-    const bodyData = { name, commands: { win: cmdWin || "", linux: cmdLin || "" }, note: pkg?.note || "" };
-    try {
-      if (pkg) await moduleRequest(`/api/software/packages/${pkg.id}`, { method: "PUT", noJob: true, body: JSON.stringify(bodyData) });
-      else await moduleRequest("/api/software/packages", { method: "POST", noJob: true, body: JSON.stringify(bodyData) });
-      load();
-    } catch (e) { window.notify?.(e.message, "error"); }
+    const { uiModal } = await import("/js/app/utils.js");
+    const m = uiModal(pkg ? `Edit package` : "New package", `
+      <div class="form-row"><label>Name</label><input id="swp-name" style="width:100%" value="${esc(pkg?.name || "")}"></div>
+      <div class="form-row"><label>Installation command Windows ({file} = file, {dir} = folder; empty = silent automatic)</label>
+        <input id="swp-win" style="width:100%;font-family:monospace" value="${esc(pkg?.commands?.win || "")}"></div>
+      <div class="form-row"><label>Installation command Linux ({file}, {dir}; empty = automatic)</label>
+        <input id="swp-lin" style="width:100%;font-family:monospace" value="${esc(pkg?.commands?.linux || "")}"></div>
+      <div class="form-row"><label>Note (optional)</label><input id="swp-note" style="width:100%" value="${esc(pkg?.note || "")}"></div>
+      <div id="swp-err" class="form-error hidden"></div>
+      <div class="ui-modal-foot"><button class="btn" data-cancel>Cancel</button>
+        <button class="btn-primary" id="swp-ok">${pkg ? "Save" : "Create"}</button></div>`, { width: 560 });
+    const v = (id) => m.el.querySelector(id).value.trim();
+    m.el.querySelector("#swp-ok").addEventListener("click", async () => {
+      const name = v("#swp-name");
+      const err = m.el.querySelector("#swp-err");
+      if (!name) { err.textContent = "Name is required"; err.classList.remove("hidden"); return; }
+      const bodyData = { name, commands: { win: v("#swp-win"), linux: v("#swp-lin") }, note: v("#swp-note") };
+      try {
+        if (pkg) await moduleRequest(`/api/software/packages/${pkg.id}`, { method: "PUT", noJob: true, body: JSON.stringify(bodyData) });
+        else await moduleRequest("/api/software/packages", { method: "POST", noJob: true, body: JSON.stringify(bodyData) });
+        m.close(); load();
+      } catch (e) { err.textContent = e.message; err.classList.remove("hidden"); }
+    });
   }
   $("#sw-new").addEventListener("click", () => editPackage(null));
 

@@ -24,7 +24,6 @@ export function renderGameOfLife(body, win) {
           background:linear-gradient(90deg,#4da6ff,#3ecf8e,#ffd166) }
         .gol-speed-val { min-width:64px;text-align:center;font-variant-numeric:tabular-nums;
           font-weight:700;color:#3ecf8e;font-size:12px }
-        .gol-speed-preset { font-size:11px;padding:1px 8px }
       </style>
       <div style="display:flex;gap:8px;align-items:center;padding:8px 12px;background:var(--panel-2);font-size:13px;flex-wrap:wrap">
         <button class="btn-primary" id="gol-play">▶ Start</button>

@@ -4,7 +4,8 @@
 
 import { moduleRequest } from "/js/app/modules.js";
 import { state } from "/js/app/state.js";
-import { esc, uiConfirm } from "/js/app/utils.js";
+import { esc, uiConfirm, uiModal } from "/js/app/utils.js";
+import { t } from "/js/app/i18n.js";
 import { displayName, osIcon } from "/js/app/deviceicons.js";
 
 const COMP = { none: "Keine", fast: "Schnell (wie LZO)", good: "Gut (wie GZIP)", zstd: "Schnell & gut (ZSTD)" };
@@ -21,17 +22,12 @@ const fmtSize = (n) => (n == null ? "" : n > 1073741824 ? `${(n / 1073741824).to
 const fmtTime = (ms) => (ms ? new Date(ms).toLocaleString() : "");
 const clientName = (id) => { const c = (state.clients || []).find((x) => x.id === id); return c ? displayName(c) : id; };
 
+// All dialogs use the core dialog (same look as every other module).
 function modal(title, html, { width = 560 } = {}) {
-  const ov = document.createElement("div");
-  ov.style.cssText = "position:fixed;inset:0;z-index:11000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center";
-  ov.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;width:${width}px;max-width:95vw;max-height:90vh;overflow:auto;padding:16px">
-    <div style="display:flex;align-items:center;margin-bottom:10px"><h3 style="margin:0;flex:1">${title}</h3>
-    <button class="btn" data-x>✕</button></div><div data-body>${html}</div></div>`;
-  document.body.appendChild(ov);
-  const close = () => ov.remove();
-  ov.querySelector("[data-x]").addEventListener("click", close);
-  return { el: ov.querySelector("[data-body]"), close };
+  return uiModal(title, html, { width });
 }
+const foot = (okId, okText) => `<div class="ui-modal-foot"><button class="btn" data-cancel>${esc(t("cancel"))}</button>
+  <button class="btn-primary" id="${okId}">${okText}</button></div>`;
 
 function scheduleText(s) {
   if (!s || s.type === "manual") return "manuell";
@@ -48,11 +44,11 @@ export function renderBackup(body, win) {
 
   body.innerHTML = `
     <div style="display:flex;flex-direction:column;height:100%;background:var(--panel)">
-      <div style="display:flex;gap:4px;padding:8px 12px;border-bottom:1px solid var(--border);align-items:center;flex-wrap:wrap">
-        <button class="btn" data-tab="backups">💾 Backups</button>
-        <button class="btn" data-tab="snapshots">📸 Snapshots</button>
-        <button class="btn" data-tab="jobs">🗓️ Backup-Jobs</button>
-        <button class="btn" data-tab="storage">🗄️ Speicher</button>
+      <div class="tab-bar" style="padding:8px 12px;border-bottom:1px solid var(--border)">
+        <button class="tab-btn" data-tab="backups">💾 Backups</button>
+        <button class="tab-btn" data-tab="snapshots">📸 Snapshots</button>
+        <button class="tab-btn" data-tab="jobs">🗓️ Backup-Jobs</button>
+        <button class="tab-btn" data-tab="storage">🗄️ Speicher</button>
         <span style="flex:1"></span>
         <select id="bk-client" style="min-width:220px"></select>
       </div>
@@ -78,7 +74,7 @@ export function renderBackup(body, win) {
 
   function render() {
     body.querySelectorAll("[data-tab]").forEach((b) => {
-      b.className = b.dataset.tab === tab ? "btn-primary" : "btn";
+      b.classList.toggle("active", b.dataset.tab === tab);
       if (["jobs", "storage"].includes(b.dataset.tab)) b.style.display = isAdmin ? "" : "none";
     });
     drawClientSel();
@@ -96,7 +92,7 @@ export function renderBackup(body, win) {
     main.innerHTML = `
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
         <button class="btn-primary" id="bk-now">💾 Jetzt sichern</button>
-        ${usedStorages.map((s) => `<button class="btn btn-sm" data-refresh="${esc(s)}" title="Liste vom Speicherziel neu einlesen (Client muss online sein)">⟳ ${esc(s)}</button>`).join("")}
+        ${usedStorages.map((s) => `<button class="btn" data-refresh="${esc(s)}" title="Liste vom Speicherziel neu einlesen (Client muss online sein)">⟳ ${esc(s)}</button>`).join("")}
         <span style="flex:1"></span>
         ${d.pve ? `<span style="font-size:12px;color:var(--subtext)">🟧 Proxmox-${d.pve.type === "qemu" ? "VM" : "LXC"} ${esc(String(d.pve.vmid))} auf ${esc(d.pve.node)}</span>` : ""}
       </div>
@@ -117,7 +113,7 @@ export function renderBackup(body, win) {
               ${b.engine === "restic" && b.mode !== "image" ? `<button class="btn btn-sm" data-browse="${i}" title="Dateien ansehen">📂</button>` : ""}
               <button class="btn btn-sm" data-edit="${i}" title="Name / Notizen">✏️</button>
               <button class="btn btn-sm" data-protect="${i}" title="${b.protected ? "Schutz aufheben" : "Schützen (wird von der Aufbewahrung nie gelöscht)"}">${b.protected ? "🔓" : "🔒"}</button>
-              <button class="action-btn btn-danger" data-del="${i}" title="Löschen">✕</button>
+              <button class="btn btn-sm btn-danger" data-del="${i}" title="Löschen">✕</button>
             </td></tr>`).join("") || `<tr><td colspan="7" style="color:var(--subtext);padding:10px 4px">Noch keine Backups.</td></tr>`}
         </tbody></table>`;
 
@@ -187,8 +183,7 @@ export function renderBackup(body, win) {
         <div class="form-row" style="flex:1"><label>Komprimierung</label><select id="bn-pvecomp" style="width:100%">${compOptions()}</select></div></div>
       </div>
       <div class="form-row"><label>Name</label><input id="bn-name" style="width:100%" placeholder="z.B. vor Update"></div>
-      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px">
-        <button class="btn-primary" id="bn-go">Sichern</button></div>`);
+      ${foot("bn-go", "Sichern")}`);
     const $ = (s) => m.el.querySelector(s);
     const syncRoute = () => { $("#bn-route").innerHTML = routeOptions($("#bn-storage").value); };
     syncRoute();
@@ -244,7 +239,7 @@ export function renderBackup(body, win) {
             <option value="path">In einen Ordner</option></select></div>
           <div class="form-row" id="rs-pathrow" style="display:none"><label>Zielordner</label><input id="rs-path" style="width:100%"></div>
           ${include.length ? `<p style="font-size:12px">Nur ausgewählt: <code>${include.map(esc).join("</code>, <code>")}</code></p>` : ""}`}`}
-      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px"><button class="btn-primary" id="rs-go">Wiederherstellen</button></div>`);
+      ${foot("rs-go", "Wiederherstellen")}`);
     const $ = (s) => m.el.querySelector(s);
     $("#rs-target")?.addEventListener("change", () => { $("#rs-pathrow").style.display = $("#rs-target").value === "path" ? "" : "none"; });
     $("#rs-go").addEventListener("click", async () => {
@@ -267,8 +262,8 @@ export function renderBackup(body, win) {
   function browseDialog(b, d) {
     const m = modal(`📂 Dateien - ${esc(fmtTime(b.time))}`, `<div id="br-path" style="font-family:monospace;font-size:12px;margin-bottom:6px"></div>
       <div id="br-list" style="max-height:52vh;overflow:auto;font-size:13px"></div>
-      <div style="display:flex;gap:8px;margin-top:10px;align-items:center"><span id="br-count" style="flex:1;font-size:12px;color:var(--subtext)"></span>
-      <button class="btn-primary" id="br-go" disabled>↩ Auswahl wiederherstellen</button></div>`, { width: 680 });
+      <div class="ui-modal-foot"><span id="br-count" style="flex:1;font-size:12px;color:var(--subtext)"></span>
+      <button class="btn" data-cancel>${esc(t("cancel"))}</button><button class="btn-primary" id="br-go" disabled>↩ Auswahl wiederherstellen</button></div>`, { width: 680 });
     const chosen = new Set();
     const $ = (s) => m.el.querySelector(s);
     async function go(path) {
@@ -297,7 +292,7 @@ export function renderBackup(body, win) {
     const m = modal("✏️ Name & Notizen", `
       <div class="form-row"><label>Name</label><input id="em-name" style="width:100%" value="${esc(b.name || "")}"></div>
       <div class="form-row"><label>Notizen</label><textarea id="em-notes" rows="3" style="width:100%">${esc(b.notes || "")}</textarea></div>
-      <div style="display:flex;justify-content:flex-end"><button class="btn-primary" id="em-go">Speichern</button></div>`);
+      ${foot("em-go", "Speichern")}`);
     m.el.querySelector("#em-go").addEventListener("click", async () => {
       try {
         await moduleRequest(`/api/backup/clients/${cid}/backups`, { method: "PATCH", noJob: true,
@@ -330,7 +325,7 @@ export function renderBackup(body, win) {
           <td style="text-align:right;white-space:nowrap">
             ${canRollback ? `<button class="btn btn-sm" data-rb="${i}">⏪ Zurücksetzen</button>` : ""}
             ${!pve ? `<button class="btn btn-sm" data-rp="${i}" title="Datei/Ordner aus dem Snapshot zurückholen">↩ Datei</button>` : ""}
-            <button class="action-btn btn-danger" data-sdel="${i}">✕</button></td></tr>`).join("")
+            <button class="btn btn-sm btn-danger" data-sdel="${i}">✕</button></td></tr>`).join("")
           || `<tr><td colspan="5" style="color:var(--subtext);padding:10px 4px">Keine Snapshots.</td></tr>`}</tbody></table>`;
     const act = async (s, action, extra = {}) => {
       try {
@@ -345,7 +340,7 @@ export function renderBackup(body, win) {
         ${pve ? `<div class="form-row"><label>Beschreibung</label><input id="sn-notes" style="width:100%"></div>
           ${d.pve.type === "qemu" ? `<label style="font-size:13px"><input type="checkbox" id="sn-ram"> RAM einschließen</label>` : ""}`
         : d.kind === "vss" ? `<div class="form-row"><label>Laufwerk</label><input id="sn-vol" style="width:100%" value="C:"></div>` : ""}
-        <div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn-primary" id="sn-go">Erstellen</button></div>`);
+        ${foot("sn-go", "Erstellen")}`);
       m.el.querySelector("#sn-go").addEventListener("click", async () => {
         const v = (s) => m.el.querySelector(s);
         try {
@@ -365,7 +360,7 @@ export function renderBackup(body, win) {
       const m = modal("↩ Datei/Ordner aus Snapshot", `
         <div class="form-row"><label>Pfad (wie er auf dem Gerät heißt)</label><input id="rp-path" style="width:100%" placeholder="${d.kind === "vss" ? "C:\\Users\\max\\Dokumente" : "/etc/nginx"}"></div>
         <div class="form-row"><label>Ziel (leer = Originalort überschreiben)</label><input id="rp-dest" style="width:100%"></div>
-        <div style="display:flex;justify-content:flex-end"><button class="btn-primary" id="rp-go">Zurückholen</button></div>`);
+        ${foot("rp-go", "Zurückholen")}`);
       m.el.querySelector("#rp-go").addEventListener("click", () => {
         const path = m.el.querySelector("#rp-path").value.trim();
         const dest = m.el.querySelector("#rp-dest").value.trim();
@@ -397,7 +392,7 @@ export function renderBackup(body, win) {
           <td style="font-size:12px">${esc(Object.entries(j.retention || {}).filter(([, v]) => +v).map(([k, v]) => `${k.replace("keep_", "")}=${v}`).join(", ") || "alle")}</td>
           <td style="font-size:12px">${esc(fmtTime(j.last_run))}<div style="color:${(j.last_status || "").startsWith("ok") ? "var(--online)" : "var(--danger)"}">${esc(j.last_status || "")}</div></td>
           <td style="text-align:right;white-space:nowrap"><button class="btn btn-sm" data-run="${i}">▶ Jetzt</button>
-            <button class="btn btn-sm" data-jedit="${i}">✏️</button><button class="action-btn btn-danger" data-jdel="${i}">✕</button></td></tr>`).join("")
+            <button class="btn btn-sm" data-jedit="${i}">✏️</button><button class="btn btn-sm btn-danger" data-jdel="${i}">✕</button></td></tr>`).join("")
           || `<tr><td colspan="8" style="color:var(--subtext);padding:10px 4px">Noch keine Backup-Jobs.</td></tr>`}</tbody></table>`;
     main.querySelector("#jb-new").addEventListener("click", () => jobDialog(null));
     main.querySelectorAll("[data-jedit]").forEach((b) => b.addEventListener("click", () => jobDialog(jobs[+b.dataset.jedit])));
@@ -471,7 +466,7 @@ export function renderBackup(body, win) {
         <input type="number" min="0" data-keep="${k}" value="${esc(String((j.retention || {})[k] || ""))}" style="width:100%"></div>`).join("")}</div>
       <div class="form-row"><label>Namensvorlage ({{client}}, {{hostname}}, {{date}}, {{time}}, {{job}})</label><input id="jf-tpl" style="width:100%" value="${esc(j.name_template || "")}"></div>
       <div id="jf-err" class="form-error hidden"></div>
-      <div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn-primary" id="jf-go">Speichern</button></div>`, { width: 680 });
+      ${foot("jf-go", "Speichern")}`, { width: 680 });
     const $ = (s) => m.el.querySelector(s);
     const syncRoute = () => { $("#jf-route").innerHTML = routeOptions($("#jf-storage").value, j.route); };
     const syncEngine = () => {
@@ -533,7 +528,7 @@ export function renderBackup(body, win) {
             : `${s.host}:${s.port || ""}${s.path || ""}`)}</td>
           <td style="font-size:12px">${(ROUTES_FOR[s.type] || []).map((r) => ROUTE[r]).join(", ")}</td>
           <td style="text-align:right;white-space:nowrap"><button class="btn btn-sm" data-test="${i}">🔌 Testen</button>
-            ${s.type !== "backend" ? `<button class="btn btn-sm" data-sedit="${i}">✏️</button><button class="action-btn btn-danger" data-sdel="${i}">✕</button>` : ""}</td></tr>`).join("")}</tbody></table>
+            ${s.type !== "backend" ? `<button class="btn btn-sm" data-sedit="${i}">✏️</button><button class="btn btn-sm btn-danger" data-sdel="${i}">✕</button>` : ""}</td></tr>`).join("")}</tbody></table>
       <p style="font-size:12px;color:var(--subtext);margin-top:10px;line-height:1.5">
         <b>Wege:</b> <i>Direkt</i> - der Client schreibt selbst aufs NAS (SMB: Windows per UNC, Linux per CIFS-Mount; SFTP mit Schlüssel; PBS mit proxmox-backup-client, nur Linux).
         <i>Aufs Backend</i> - Daten liegen am Backend. <i>Über das Backend</i> - der Client spricht nur mit dem Backend, das die Daten aufs NAS legt (auch FTP).
@@ -578,12 +573,12 @@ export function renderBackup(body, win) {
       <div data-t="smb sftp ftp">${f("password", "Passwort", "", "password")}</div>
       <div data-t="pbs">${f("secret", "Passwort / Token-Secret", "", "password")}</div>
       <div data-t="sftp" style="font-size:12px;color:var(--subtext)">
-        ${s.public_key ? `Öffentlicher Schlüssel (in ~/.ssh/authorized_keys auf dem NAS eintragen):<textarea readonly rows="3" style="width:100%;font-size:11px">${esc(s.public_key)}</textarea>` : ""}
+        ${s.public_key ? `Öffentlicher Schlüssel (in ~/.ssh/authorized_keys auf dem NAS eintragen):<textarea readonly rows="3" style="width:100%;font-family:monospace">${esc(s.public_key)}</textarea>` : ""}
         ${isNew ? "Nach dem Anlegen einen SSH-Schlüssel erzeugen - der direkte Weg (restic) braucht Schlüssel-Login." :
           `<button class="btn btn-sm" id="sf-key">🔑 ${s.public_key ? "Neuen " : ""}SSH-Schlüssel erzeugen</button>`}</div>
       <label style="font-size:13px"><input type="checkbox" id="sf-on" ${s.enabled !== false ? "checked" : ""}> Aktiv</label>
       <div id="sf-err" class="form-error hidden"></div>
-      <div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn-primary" id="sf-go">Speichern</button></div>`);
+      ${foot("sf-go", "Speichern")}`);
     const $ = (q) => m.el.querySelector(q);
     const sync = () => {
       const t = $("#sf-type").value;

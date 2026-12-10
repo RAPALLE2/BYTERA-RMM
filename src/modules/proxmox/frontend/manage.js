@@ -1,20 +1,15 @@
 // manage.js (module "proxmox") - advanced management: create VM/CT,
 // migrate, clone, convert to template, grow disk, ISOs/templates.
 // Dialogs; backend manage_routes.py. Called from dashboard.js.
-import { esc, uiConfirm, uiPrompt } from "/js/app/utils.js";
+import { esc, uiConfirm, uiPrompt, modalFromHtml } from "/js/app/utils.js";
 import { preq, fmtBytes } from "./common.js";
 import { icon } from "./icons.js";
 
 const toast = (m, t = "success", ms = 2200) => window.notify?.(m, t, ms);
 
+// All dialogs use the core dialog (same look in every module).
 function overlay(html, width = 560) {
-  const ov = document.createElement("div");
-  ov.style.cssText = "position:fixed;inset:0;z-index:9600;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:14px";
-  ov.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px 18px;width:${width}px;max-width:100%;max-height:calc(100dvh - 28px);overflow:auto;font-size:13px">${html}</div>`;
-  document.body.appendChild(ov);
-  ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
-  ov.querySelector("[data-x]")?.addEventListener("click", () => ov.remove());
-  return ov;
+  return modalFromHtml(html, { width });
 }
 const opt = (arr, cur) => arr.map((v) => `<option value="${esc(v.value ?? v)}" ${(v.value ?? v) === cur ? "selected" : ""}>${esc(v.label ?? v)}</option>`).join("");
 
@@ -39,7 +34,7 @@ export async function createDialog(C, type, after) {
     <details style="margin-top:10px"><summary style="cursor:pointer;color:var(--subtext)">Advanced (raw parameters)</summary>
       <textarea data-extra rows="2" placeholder='JSON, e.g. {"onboot":1}' style="width:100%;font-family:monospace;margin-top:6px"></textarea></details>
     <label style="display:flex;gap:6px;align-items:center;margin-top:10px;font-size:12.5px"><input type="checkbox" data-start> Start after creating</label>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Create</button></div>`, 600);
+    <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Create</button></div>`, 600);
   const body = ov.querySelector("[data-body]");
   const nodeSel = ov.querySelector('[data-f="node"]');
 
@@ -134,7 +129,7 @@ async function migrateDialog(C, g, after) {
       <label>Target node</label><select data-target>${opt(nodes, nodes[0])}</select>
       <label></label><label style="font-size:12.5px"><input type="checkbox" data-online checked> ${g.type === "qemu" ? "Live migration (stays running)" : "Restart migration"}</label>
       ${g.type === "qemu" ? `<label></label><label style="font-size:12.5px"><input type="checkbox" data-local checked> Bring local disks</label>` : ""}</div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Migrate</button></div>`, 440);
+    <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Migrate</button></div>`, 440);
   ov.querySelector("[data-ok]").addEventListener("click", async () => {
     const b = ov.querySelector("[data-ok]"); b.disabled = true; b.textContent = "Migrating …";
     try {
@@ -154,7 +149,7 @@ async function cloneDialog(C, g, after) {
       <label>Name</label><input data-name placeholder="name of the clone">
       <label>Target node</label><select data-target>${opt(nodes, g.node)}</select>
       <label>Mode</label><select data-full>${opt([["1","Full clone"],["0","Linked clone (template only)"]].map((x)=>({value:x[0],label:x[1]})),"1")}</select></div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Clone</button></div>`, 440);
+    <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Clone</button></div>`, 440);
   ov.querySelector("[data-ok]").addEventListener("click", async () => {
     const b = ov.querySelector("[data-ok]"); b.disabled = true; b.textContent = "Cloning …";
     try {
@@ -176,7 +171,7 @@ async function resizeDialog(C, g, base, after) {
       <label>Disk</label><select data-disk>${opt(disks.length ? disks : ["rootfs"], disks[0])}</select>
       <label>Grow by</label><input data-size placeholder="e.g. +8G (growing only)"></div>
     <div style="font-size:11.5px;color:var(--subtext);margin-top:8px">Proxmox can only grow disks, not shrink them.</div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Grow</button></div>`, 440);
+    <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Grow</button></div>`, 440);
   ov.querySelector("[data-ok]").addEventListener("click", async () => {
     try { await preq(`${base}/resize`, { method: "PUT", body: { disk: ov.querySelector("[data-disk]").value, size: ov.querySelector("[data-size]").value.trim() } });
       ov.remove(); toast("Disk grown"); after?.(); } catch (e) { toast(e.message, "error", 6000); }
@@ -213,7 +208,7 @@ function downloadDialog(C, node, store, storeContent, after) {
       <label>File name</label><input data-f="filename" placeholder="empty = from URL">
       <label>Checksum</label><input data-f="checksum" placeholder="optional (sha256)"></div>
     <div style="font-size:11.5px;color:var(--subtext);margin-top:8px">Proxmox downloads directly - even large ISOs, without going through the dashboard.</div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Download</button></div>`, 520);
+    <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Download</button></div>`, 520);
   ov.querySelector("[data-ok]").addEventListener("click", async () => {
     const g = (k) => ov.querySelector(`[data-f="${k}"]`).value.trim();
     if (!g("url")) { toast("URL is missing", "error"); return; }

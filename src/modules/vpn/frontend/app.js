@@ -67,7 +67,7 @@ export function renderVpn(body, win) {
     root.innerHTML = `
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
         <h2 style="margin:0;flex:1;font-size:20px">🛡️ VPN-Tunnel</h2>
-        ${d.can_create ? `<button class="btn btn-sm" data-script title="Skript für Linux-Host, Proxmox-CT oder Docker-Host">⬇ Host-Einrichtungsskript</button>
+        ${d.can_create ? `<button class="btn" data-script title="Skript für Linux-Host, Proxmox-CT oder Docker-Host">⬇ Host-Einrichtungsskript</button>
           <button class="btn btn-primary" data-new>＋ Neuer Tunnel</button>` : ""}
       </div>
       <p style="color:var(--subtext);margin:0 0 14px">WireGuard-Tunnel mit Benutzern, Agents, Nodes und dem Backend. Host ist das Backend oder eine Node.

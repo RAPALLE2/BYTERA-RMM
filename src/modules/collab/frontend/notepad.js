@@ -163,10 +163,10 @@ export async function renderNotepad(body, win) {
       <div style="display:flex;gap:8px;align-items:center;padding:10px;border-bottom:1px solid var(--border);flex-wrap:wrap">
         <input type="text" id="np-title" placeholder="${esc(isAutoTitle(n.title) ? n.title : "Titel")}" style="flex:1;min-width:120px"
           value="${esc(isAutoTitle(n.title) ? "" : (n.title || ""))}">
-        <button class="btn btn-sm" id="np-move">${n.folder_id ? "📁 Verschieben" : "💾 In Ordner speichern"}</button>
-        <button class="btn btn-sm btn-danger btn-icon" id="np-del" title="Notiz löschen">🗑️</button>
+        <button class="btn" id="np-move">${n.folder_id ? "📁 Verschieben" : "💾 In Ordner speichern"}</button>
+        <button class="btn btn-danger btn-icon" id="np-del" title="Notiz löschen">🗑️</button>
       </div>
-      <textarea id="np-text" spellcheck="true" placeholder="Hier schreiben …"
+      <textarea id="np-text" class="ui-raw" spellcheck="true" placeholder="Hier schreiben …"
         style="flex:1;border:0;border-radius:0;resize:none;padding:12px;font-size:13.5px;line-height:1.55;background:transparent;box-shadow:none"></textarea>
       <div style="display:flex;justify-content:space-between;padding:4px 10px;font-size:11px;color:var(--subtext);border-top:1px solid var(--border)">
         <span>${n.folder_id ? `📁 ${esc(folderName || "")}` : "🗒️ temporär"}</span><span id="np-state">✓ gespeichert</span>

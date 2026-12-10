@@ -134,6 +134,7 @@ export function ring(title, text, { snooze = false } = {}) {
   document.querySelector(".clock-ring")?.remove();
   const ov = document.createElement("div");
   ov.className = "clock-ring";
+  ov.setAttribute("data-ui-dialog", "");
   ov.style.cssText = "position:fixed;inset:0;z-index:9600;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center";
   ov.innerHTML = `
     <div style="background:var(--panel);border:1px solid var(--accent);border-radius:12px;padding:22px 26px;min-width:280px;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.5)">

@@ -9,7 +9,7 @@
 
 import { getToken } from "/js/app/api.js";
 import { withBackground, resolveJob } from "/js/app/bgjobs.js";
-import { esc, uiConfirm } from "/js/app/utils.js";
+import { esc, uiConfirm, modalFromHtml } from "/js/app/utils.js";
 import { icon } from "./icons.js";
 
 async function req(path, opts = {}) {
@@ -24,14 +24,9 @@ const toast = (m, t = "success", ms = 1800) => window.notify?.(m, t, ms);
 const errBox = (e) => `<div style="padding:14px;color:var(--danger);white-space:pre-wrap">${esc(e.message || e)}</div>`;
 const card = "background:var(--panel);border:1px solid var(--border);border-radius:12px";
 
+// All dialogs use the core dialog (same look in every module).
 function overlay(html, width = 640) {
-  const ov = document.createElement("div");
-  ov.style.cssText = "position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:12px";
-  ov.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px 18px;width:${width}px;max-width:100%;max-height:calc(100dvh - 24px);overflow:auto;font-size:13px">${html}</div>`;
-  document.body.appendChild(ov);
-  ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
-  ov.querySelector("[data-x]")?.addEventListener("click", () => ov.remove());
-  return ov;
+  return modalFromHtml(html, { width });
 }
 
 // ------------------------------------------------------------ Execution path
@@ -113,7 +108,7 @@ export async function drawDns(pane, conn) {
         <td><span style="font-size:11px;font-weight:700;padding:2px 7px;border-radius:6px;background:color-mix(in srgb,var(--accent) 14%,transparent)">${esc(r.type)}</span></td>
         <td style="font-family:monospace;word-break:break-all">${esc(recText(r))}${r.static ? "" : ` <span title="dynamically registered" style="color:var(--subtext);font-size:11px">(dyn.)</span>`}</td>
         <td>${r.ttl}</td>
-        <td style="white-space:nowrap;text-align:right">${TYPES.includes(r.type) ? `<button class="btn" data-ed="${recs.indexOf(r)}">${icon("edit", 13)}</button> <button class="btn" data-del="${recs.indexOf(r)}" style="color:var(--danger)">${icon("trash", 13)}</button>` : ""}</td></tr>`).join("")
+        <td style="white-space:nowrap;text-align:right">${TYPES.includes(r.type) ? `<button class="btn" data-ed="${recs.indexOf(r)}">${icon("edit", 13)}</button> <button class="btn btn-danger" data-del="${recs.indexOf(r)}">${icon("trash", 13)}</button>` : ""}</td></tr>`).join("")
         || `<tr><td colspan="5" style="padding:10px;color:var(--subtext)">No matches</td></tr>`;
       body.querySelectorAll("[data-ed]").forEach((b) => b.addEventListener("click", () => recDialog(conn, cur, recs[+b.dataset.ed], loadRecs)));
       body.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
@@ -141,7 +136,7 @@ function recDialog(conn, zone, rec, after) {
       <div data-fields style="display:contents"></div>
       <label>TTL (seconds)</label><input data-ttl type="number" min="0" value="${ed ? rec.ttl : 3600}">
     </div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>${ed ? "Save" : "Create"}</button></div>`, 560);
+    <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>${ed ? "Save" : "Create"}</button></div>`, 560);
   const fEl = ov.querySelector("[data-fields]");
   const paint = () => {
     fEl.innerHTML = FIELDS[type].map(([k, l, ph]) => `<label>${esc(l)}</label><input data-v="${k}" placeholder="${esc(ph)}" value="${esc(ed && rec.value[k] != null ? rec.value[k] : "")}">`).join("");
@@ -174,7 +169,7 @@ export async function drawGpo(pane, conn) {
   pane.innerHTML = `<div style="padding:20px 26px;max-width:1300px;margin:0 auto">
     <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px">
       <h2 style="margin:0;font-size:20px;display:flex;align-items:center;gap:8px">${icon("scroll", 20)} Group Policy</h2><span style="flex:1"></span><span data-exec></span>
-      <button class="btn" data-tab="targets">Links &amp; inheritance</button><button class="btn" data-tab="list">GPO list</button>
+      <div class="tab-bar"><button class="tab-btn" data-tab="targets">Links &amp; inheritance</button><button class="tab-btn active" data-tab="list">GPO list</button></div>
       <button class="btn-primary" data-new>+ New GPO</button></div>
     <div data-main><div style="color:var(--subtext)">Loading …</div></div></div>`;
   execBar(pane.querySelector("[data-exec]"), conn);
@@ -211,7 +206,7 @@ export async function drawGpo(pane, conn) {
           <label style="font-size:12px;margin-left:8px"><input type="checkbox" data-enf="${ti}|${l.guid}" ${l.enforced ? "checked" : ""}> enforced</label>
           <button class="btn" data-up="${ti}|${l.guid}|${l.order}" ${l.order <= 1 ? "disabled" : ""} title="higher priority">▲</button>
           <button class="btn" data-down="${ti}|${l.guid}|${l.order}" ${l.order >= t.links.length ? "disabled" : ""} title="lower priority">▼</button>
-          <button class="btn" data-unl="${ti}|${l.guid}" style="color:var(--danger)" title="Remove link">${icon("close", 13)}</button></td></tr>`).join("")}</tbody></table>`
+          <button class="btn btn-danger" data-unl="${ti}|${l.guid}" title="Remove link">${icon("close", 13)}</button></td></tr>`).join("")}</tbody></table>`
         : `<div style="font-size:12px;color:var(--subtext);margin-top:4px">No linked GPOs</div>`}</div>`).join("");
     const act = async (fn) => { try { await fn(); await load(); } catch (e) { toast(e.message, "error", 6000); } };
     const sp = (s) => { const [ti, guid, o] = s.split("|"); return [data.targets[+ti].dn, guid, +o]; };
@@ -226,11 +221,15 @@ export async function drawGpo(pane, conn) {
     }));
     main.querySelectorAll("[data-link]").forEach((b) => b.addEventListener("click", () => linkDialog(conn, data, data.targets[+b.dataset.link].dn, null, load)));
   };
-  pane.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => { tab = b.dataset.tab; data ? (tab === "list" ? drawList() : drawTargets()) : load(); }));
+  pane.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => {
+    tab = b.dataset.tab;
+    pane.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("active", x === b));
+    data ? (tab === "list" ? drawList() : drawTargets()) : load();
+  }));
   pane.querySelector("[data-new]").addEventListener("click", async () => {
     const ov = overlay(`<h3 style="margin:0 0 12px">New group policy</h3>
       <input data-n placeholder="Name, e.g. Company desktop wallpaper" style="width:100%">
-      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Create</button></div>`, 460);
+      <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Create</button></div>`, 460);
     ov.querySelector("[data-n]").focus();
     ov.querySelector("[data-ok]").addEventListener("click", async () => {
       try { await core(conn, "gpo_create", { name: ov.querySelector("[data-n]").value.trim() }); ov.remove(); toast("GPO created"); load(); }
@@ -247,7 +246,7 @@ function linkDialog(conn, data, targetDn, guid, after) {
       <label>Target</label><select data-t ${targetDn ? "disabled" : ""}>${data.targets.map((t) => `<option value="${esc(t.dn)}" ${t.dn === targetDn ? "selected" : ""}>${esc(t.dn)}</option>`).join("")}</select>
       <label></label><label style="font-size:12.5px"><input type="checkbox" data-enf> Enforced</label>
     </div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Link</button></div>`, 620);
+    <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Link</button></div>`, 620);
   ov.querySelector("[data-ok]").addEventListener("click", async () => {
     try {
       await core(conn, "gpo_link", { guid: ov.querySelector("[data-g]").value, target_dn: ov.querySelector("[data-t]").value, enforced: ov.querySelector("[data-enf]").checked });
@@ -258,18 +257,17 @@ function linkDialog(conn, data, targetDn, guid, after) {
 
 // ------------------------------------------------------------ GPO-Detail
 function gpoDetail(conn, gpo, data, reloadList) {
-  const ov = overlay(`<div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
-      <h3 style="margin:0;font-size:17px;display:flex;align-items:center;gap:6px">${icon("scroll", 17)} <span data-title>${esc(gpo.name)}</span></h3><span style="font-size:11px;color:var(--subtext);font-family:monospace">${esc(gpo.guid)}</span>
-      <span style="flex:1"></span><button class="btn" data-x>Close</button></div>
-    <div style="display:flex;gap:4px;border-bottom:1px solid var(--border);margin-bottom:12px;flex-wrap:wrap" data-tabs>
+  const ov = overlay(`<h3>${icon("scroll", 16)} <span data-title>${esc(gpo.name)}</span> <span style="font-size:11px;font-weight:400;color:var(--subtext);font-family:monospace">${esc(gpo.guid)}</span></h3>
+    <div class="tab-bar" style="padding-bottom:8px;border-bottom:1px solid var(--border);margin-bottom:12px" data-tabs>
       ${[["admx", "Administrative templates"], ["report", "Configured settings"], ["reg", "Registry values"], ["sec", "Security settings"], ["scope", "Scope & filtering"], ["gen", "General"]]
-        .map(([k, l]) => `<a data-t="${k}" style="padding:8px 12px;cursor:pointer;border-bottom:2px solid transparent">${l}</a>`).join("")}</div>
-    <div data-body style="min-height:420px"></div>`, 1180);
+        .map(([k, l]) => `<button class="tab-btn" data-t="${k}">${l}</button>`).join("")}</div>
+    <div data-body style="min-height:420px"></div>
+    <div class="ui-modal-foot"><button class="btn" data-x>Close</button></div>`, 1180);
   const body = ov.querySelector("[data-body]");
   const close = ov.querySelector("[data-x]");
   close.addEventListener("click", () => reloadList());
   const show = (k) => {
-    ov.querySelectorAll("[data-t]").forEach((a) => { a.style.borderBottomColor = a.dataset.t === k ? "var(--accent)" : "transparent"; a.style.fontWeight = a.dataset.t === k ? "700" : ""; });
+    ov.querySelectorAll("[data-t]").forEach((a) => a.classList.toggle("active", a.dataset.t === k));
     ({ admx: tabAdmx, report: tabReport, reg: tabReg, sec: tabSec, scope: tabScope, gen: tabGen })[k](body, conn, gpo, data, { ov, reloadList, show });
   };
   ov.querySelectorAll("[data-t]").forEach((a) => a.addEventListener("click", () => show(a.dataset.t)));
@@ -371,12 +369,12 @@ function readElement(el, inp) {
 
 async function policyDialog(conn, gpo, pid, side, after) {
   const ov = overlay(`<div style="color:var(--subtext)">Loading policy …</div>`, 900);
-  const box = ov.firstElementChild;
+  const box = ov.querySelector(".ui-modal-body");
   let d; try { d = await core(conn, "admx_policy", { guid: gpo.guid, pid }); } catch (e) { box.innerHTML = errBox(e) + `<div style="text-align:right"><button class="btn" data-x2>Close</button></div>`; box.querySelector("[data-x2]").onclick = () => ov.remove(); return; }
   const p = d.policy, st = d.states[side] || Object.values(d.states)[0];
   if (!d.states[side]) side = Object.keys(d.states)[0];
-  box.innerHTML = `<h3 style="margin:0 0 4px">${esc(p.name)}</h3>
-    <div style="font-size:11.5px;color:var(--subtext);margin-bottom:12px">${side === "Machine" ? "Computer configuration" : "User configuration"} · ${esc(p.file)}.admx · ${esc(p.key)}${p.valueName ? "\\" + esc(p.valueName) : ""}</div>
+  ov.querySelector(".ui-modal-title").innerHTML = esc(p.name);
+  box.innerHTML = `<div style="font-size:11.5px;color:var(--subtext);margin-bottom:12px">${side === "Machine" ? "Computer configuration" : "User configuration"} · ${esc(p.file)}.admx · ${esc(p.key)}${p.valueName ? "\\" + esc(p.valueName) : ""}</div>
     <div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">
       <div style="flex:1;min-width:300px">
         <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:12px">
@@ -390,7 +388,7 @@ async function policyDialog(conn, gpo, pid, side, after) {
       </div>
       <div style="flex:1;min-width:280px;max-height:52vh;overflow:auto;white-space:pre-wrap;font-size:12.5px;line-height:1.5;border-left:1px solid var(--border);padding-left:14px">${esc(p.explain || "No description.")}</div>
     </div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Apply</button></div>`;
+    <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Apply</button></div>`;
   const opts = box.querySelector("[data-opts]");
   const sync = () => { if (opts) { const on = box.querySelector('input[name="st"]:checked').value === "enabled"; opts.style.opacity = on ? "1" : ".5"; opts.querySelectorAll("input,select,textarea").forEach((i) => { i.disabled = !on; }); } };
   box.querySelectorAll('input[name="st"]').forEach((r) => r.addEventListener("change", sync)); sync();
@@ -433,7 +431,7 @@ async function tabReg(body, conn, gpo, _d, ctx) {
     <table style="width:100%;border-collapse:collapse;font-size:12.5px"><tbody>${r[side].map((e, i) => `<tr style="border-top:1px solid var(--border)">
       <td style="padding:5px;font-family:monospace;word-break:break-all">${esc(e.key)}</td><td style="font-family:monospace">${esc(e.name)}</td><td>${esc(e.type)}</td>
       <td style="font-family:monospace;word-break:break-all">${esc(fmt(e.value))}</td>
-      <td style="text-align:right;white-space:nowrap"><button class="btn" data-e="${side}|${i}">${icon("edit", 13)}</button> <button class="btn" data-d="${side}|${i}" style="color:var(--danger)">${icon("trash", 13)}</button></td></tr>`).join("")
+      <td style="text-align:right;white-space:nowrap"><button class="btn" data-e="${side}|${i}">${icon("edit", 13)}</button> <button class="btn btn-danger" data-d="${side}|${i}">${icon("trash", 13)}</button></td></tr>`).join("")
       || `<tr><td style="padding:6px;color:var(--subtext)">No values</td></tr>`}</tbody></table>`;
   body.innerHTML = `<div style="display:flex;gap:8px;align-items:center"><span style="font-size:12px;color:var(--subtext);flex:1">Custom registry values (e.g. for programs without ADMX). <code>**del.Name</code> = delete a value, <code>**delvals.</code> = delete all values of the key.</span>
     <button class="btn-primary" data-add>+ Value</button></div>${table("Machine")}${table("User")}`;
@@ -445,7 +443,7 @@ async function tabReg(body, conn, gpo, _d, ctx) {
         <label>Value name</label><input data-n value="${esc(e?.name || "")}" ${e ? "disabled" : ""}>
         <label>Type</label><select data-t>${["REG_SZ", "REG_EXPAND_SZ", "REG_DWORD", "REG_QWORD", "REG_MULTI_SZ", "REG_BINARY"].map((t) => `<option ${e?.type === t ? "selected" : ""}>${t}</option>`).join("")}</select>
         <label>Value</label><textarea data-v rows="3" placeholder="MULTI_SZ: one line per value · BINARY: hex">${esc(e ? (Array.isArray(e.value) ? e.value.join("\n") : String(e.value)) : "")}</textarea>
-      </div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Save</button></div>`, 620);
+      </div><div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Save</button></div>`, 620);
     ov.querySelector("[data-s]").value = side;
     ov.querySelector("[data-ok]").addEventListener("click", async () => {
       const typ = ov.querySelector("[data-t]").value; let v = ov.querySelector("[data-v]").value;
@@ -482,7 +480,7 @@ async function tabSec(body, conn, gpo, _d, ctx) {
     ${sections.length ? sections.map((sec) => `<div style="border:1px solid var(--border);border-radius:10px;padding:8px 12px;margin-bottom:8px"><b>[${esc(sec)}]</b>
       <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px"><tbody>${Object.entries(s[sec]).map(([k, v]) => `<tr style="border-top:1px solid var(--border)">
         <td style="padding:4px;font-family:monospace;word-break:break-all">${esc(k)}</td><td style="font-family:monospace;word-break:break-all">${esc(v)}</td>
-        <td style="text-align:right;white-space:nowrap"><button class="btn" data-e="${esc(sec)}|${esc(k)}">${icon("edit", 13)}</button> <button class="btn" data-d="${esc(sec)}|${esc(k)}" style="color:var(--danger)">${icon("trash", 13)}</button></td></tr>`).join("")}</tbody></table></div>`).join("")
+        <td style="text-align:right;white-space:nowrap"><button class="btn" data-e="${esc(sec)}|${esc(k)}">${icon("edit", 13)}</button> <button class="btn btn-danger" data-d="${esc(sec)}|${esc(k)}">${icon("trash", 13)}</button></td></tr>`).join("")}</tbody></table></div>`).join("")
       : `<div style="color:var(--subtext)">No security settings in this GPO.</div>`}`;
   const edit = (sec, key, val) => {
     const ov = overlay(`<h3 style="margin:0 0 12px">Security setting</h3>
@@ -490,7 +488,7 @@ async function tabSec(body, conn, gpo, _d, ctx) {
         <label>Section</label><input data-s list="gpo-sec-s" value="${esc(sec || "System Access")}"><datalist id="gpo-sec-s">${Object.keys(SEC_HINTS).map((k) => `<option value="${esc(k)}">`).join("")}</datalist>
         <label>Name</label><input data-k list="gpo-sec-k" value="${esc(key || "")}"><datalist id="gpo-sec-k"></datalist>
         <label>Value</label><input data-v value="${esc(val ?? "")}">
-      </div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Save</button></div>`, 640);
+      </div><div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Save</button></div>`, 640);
     const fill = () => { ov.querySelector("#gpo-sec-k").innerHTML = (SEC_HINTS[ov.querySelector("[data-s]").value] || []).map((k) => `<option value="${esc(k)}">`).join(""); };
     ov.querySelector("[data-s]").addEventListener("input", fill); fill();
     ov.querySelector("[data-ok]").addEventListener("click", async () => {
@@ -517,7 +515,7 @@ async function tabScope(body, conn, gpo, data, ctx) {
     <button class="btn" data-link style="margin-top:4px">+ Link</button>
     <h4 style="margin:18px 0 6px">Security filtering</h4>
     <div style="font-size:12px;color:var(--subtext);margin-bottom:6px">The GPO applies only to these users, groups and computers (right "Apply Group Policy").</div>
-    <div data-flt>${flt ? (flt.map((f) => `<div style="display:flex;gap:8px;align-items:center;padding:5px 10px;border:1px solid var(--border);border-radius:8px;margin-bottom:4px"><span style="flex:1;display:inline-flex;align-items:center;gap:6px">${icon("users", 14)} ${esc(f.name)} <span style="font-size:11px;color:var(--subtext)">${esc(f.sid)}</span></span><button class="btn" data-rm="${esc(f.sid)}" style="color:var(--danger)">Remove</button></div>`).join("") || `<div style="color:var(--warning,#d97706);font-size:12px">Nobody – the GPO is not applied to any object.</div>`) : ""}</div>
+    <div data-flt>${flt ? (flt.map((f) => `<div style="display:flex;gap:8px;align-items:center;padding:5px 10px;border:1px solid var(--border);border-radius:8px;margin-bottom:4px"><span style="flex:1;display:inline-flex;align-items:center;gap:6px">${icon("users", 14)} ${esc(f.name)} <span style="font-size:11px;color:var(--subtext)">${esc(f.sid)}</span></span><button class="btn btn-danger" data-rm="${esc(f.sid)}">Remove</button></div>`).join("") || `<div style="color:var(--warning,#d97706);font-size:12px">Nobody – the GPO is not applied to any object.</div>`) : ""}</div>
     <div style="display:flex;gap:6px;margin-top:6px"><input data-p placeholder="sAMAccountName (group, user, PC$) or SID" style="flex:1"><button class="btn-primary" data-addf>Add</button></div>`;
   body.querySelector("[data-link]").addEventListener("click", () => linkDialog(conn, data, null, gpo.guid, async () => { const d = await core(conn, "gpo_list"); Object.assign(data, d); ctx.show("scope"); }));
   const set = async (principal, apply) => { try { await core(conn, "gpo_filter_set", { guid: gpo.guid, principal, apply }); toast("Security filter changed"); ctx.show("scope"); } catch (e) { toast(e.message, "error", 7000); } };
@@ -534,7 +532,7 @@ function tabGen(body, conn, gpo, _d, ctx) {
       <label>Created</label><div>${esc(gpo.created || "")}</div>
       <label>Unique ID</label><code>${esc(gpo.guid)}</code>
     </div>
-    <div style="margin-top:24px;padding-top:14px;border-top:1px solid var(--border)"><button class="btn" data-del style="color:var(--danger)">${icon("trash", 13)} Delete GPO</button>
+    <div style="margin-top:24px;padding-top:14px;border-top:1px solid var(--border)"><button class="btn btn-danger" data-del>${icon("trash", 13)} Delete GPO</button>
       <span style="font-size:12px;color:var(--subtext);margin-left:8px">Removes all links, the AD object and the SYSVOL folder.</span></div>`;
   body.querySelector("[data-ren]").addEventListener("click", async () => {
     const n = body.querySelector("[data-n]").value.trim();

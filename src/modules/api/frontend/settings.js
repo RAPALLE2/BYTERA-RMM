@@ -4,7 +4,7 @@
 // Backend: /api/modules/api/settings (Einstellungen), /api/apimod/* (Tokens, Protokoll)
 
 import { getToken } from "/js/app/api.js";
-import { esc, uiConfirm } from "/js/app/utils.js";
+import { esc, uiConfirm, modalFromHtml } from "/js/app/utils.js";
 
 async function req(path, opts = {}) {
   const token = getToken() || "";
@@ -110,16 +110,11 @@ curl -b jar.txt ${b}/clients`
 
   // ---------------------------------------------------------------- API-Konten
   function showKey(username, key) {
-    const ov = document.createElement("div");
-    ov.style.cssText = "position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px";
-    ov.innerHTML = `<div style="background:var(--panel);border:1px solid var(--accent);border-radius:10px;padding:16px;width:620px;max-width:100%;font-size:13px">
-      <b>Neuer API-Schlüssel für ${esc(username)}</b>
-      <p style="color:var(--subtext);margin:6px 0 10px">Wird nur jetzt angezeigt. Der alte Schlüssel und alle Anmeldungen dieses Kontos sind ab sofort ungültig.</p>
-      <textarea readonly rows="4" style="width:100%;font-family:ui-monospace,monospace;font-size:12px">${esc(key)}</textarea>
-      <div style="display:flex;gap:8px;margin-top:10px"><button class="btn-primary" data-c>Kopieren</button><button class="btn" data-x>Schließen</button></div></div>`;
+    const ov = modalFromHtml(`<b>Neuer API-Schlüssel für ${esc(username)}</b>
+      <p style="color:var(--subtext);margin:0 0 10px">Wird nur jetzt angezeigt. Der alte Schlüssel und alle Anmeldungen dieses Kontos sind ab sofort ungültig.</p>
+      <textarea readonly rows="4" style="width:100%;font-family:ui-monospace,monospace">${esc(key)}</textarea>
+      <div class="ui-modal-foot"><button class="btn" data-x>Schließen</button><button class="btn-primary" data-c>Kopieren</button></div>`, { width: 620 });
     ov.querySelector("[data-c]").addEventListener("click", () => { navigator.clipboard?.writeText(key); window.notify?.("Kopiert", "success"); });
-    ov.querySelector("[data-x]").addEventListener("click", () => ov.remove());
-    document.body.appendChild(ov);
   }
 
   async function drawAccounts() {

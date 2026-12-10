@@ -300,12 +300,12 @@ export function renderTodos(body, win) {
   function openEditor(todo) {
     if (!todo) return;
     const overlay = document.createElement("div");
-    overlay.style.cssText = `position:absolute;inset:0;background:rgba(0,0,0,0.45);
+    overlay.setAttribute("data-ui-dialog", "");
+    overlay.style.cssText = `position:absolute;inset:0;background:rgba(0,0,0,0.5);
       display:flex;align-items:center;justify-content:center;z-index:50`;
     overlay.innerHTML = `
-      <div style="background:var(--panel);border:1px solid var(--border);border-radius:10px;
-           padding:14px;width:min(380px,92%);display:flex;flex-direction:column;gap:9px">
-        <strong style="font-size:13px">${t("todo_edit")}</strong>
+      <div class="ui-modal-box" style="width:min(380px,92%);display:flex;flex-direction:column;gap:9px">
+        <strong style="margin:0">${t("todo_edit")}</strong>
         <input id="ed-title" value="${esc(todo.title)}">
         <textarea id="ed-notes" rows="4" placeholder="${t("todo_note")}" style="resize:vertical">${esc(todo.notes || "")}</textarea>
         <label style="font-size:11px;color:var(--subtext)">${t("todo_category").replace("+ ", "")}</label>
@@ -319,7 +319,7 @@ export function renderTodos(body, win) {
           <input type="checkbox" id="ed-rec" ${todo.recurring ? "checked" : ""}>
           ${t("todo_recurring")}
         </label>
-        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:4px">
+        <div class="ui-modal-foot" style="margin-top:4px">
           <button class="btn" id="ed-cancel">${t("cancel")}</button>
           <button class="btn-primary" id="ed-save">${t("save")}</button>
         </div>

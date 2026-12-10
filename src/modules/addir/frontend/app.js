@@ -7,7 +7,8 @@
 
 import { getToken } from "/js/app/api.js";
 import { withBackground, resolveJob } from "/js/app/bgjobs.js";
-import { esc, uiConfirm } from "/js/app/utils.js";
+import { esc, uiConfirm, modalFromHtml } from "/js/app/utils.js";
+import { showContextMenu } from "/js/app/contextmenu.js";
 import { icon, dot } from "./icons.js";
 import { drawDns, drawGpo } from "./gpodns.js";
 
@@ -187,7 +188,7 @@ function connDialog(c, done) {
         <input type="checkbox" data-f="pw_requires_tls" ${c.pw_requires_tls ? "checked" : ""}> Allow password changes only over an encrypted connection (recommended)</label>
     </div>
     <div data-msg style="font-size:12px;margin-top:8px;color:var(--subtext)"></div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+    <div class="ui-modal-foot">
       <button class="btn" data-test>Test</button><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>${ed ? "Save" : "Create"}</button></div>`);
   const $ = (s) => ov.querySelector(s);
   const read = () => ({ name: $('[data-f="name"]').value.trim(), server: $('[data-f="server"]').value.trim(),
@@ -413,17 +414,16 @@ function wireRows(res) {
 function int(v) { return parseInt(v || 0, 10) || 0; }
 function refreshBrowse(res) { res.closest("[data-pane]").querySelector("[data-go]")?.click(); }
 
+// Uses the core context menu (same look as every other menu in the RMM).
 function moreMenu(btn, dn, after) {
-  const menu = document.createElement("div");
-  menu.style.cssText = "position:fixed;z-index:9600;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:4px;box-shadow:0 8px 24px rgba(0,0,0,.4)";
-  const r = btn.getBoundingClientRect(); menu.style.left = Math.max(8, r.right - 170) + "px"; menu.style.top = r.bottom + 4 + "px";
-  const item = (label, fn) => { const el = document.createElement("button"); el.className = "btn"; el.style.cssText = "display:block;width:160px;text-align:left;margin:2px 0;padding:6px 8px"; el.textContent = label; el.addEventListener("click", () => { menu.remove(); fn(); }); menu.appendChild(el); };
+  const r = btn.getBoundingClientRect();
+  const items = [];
+  const item = (label, fn) => items.push({ label, onClick: fn, danger: label === "Delete" });
   item("Unlock", async () => { try { await aq(`/${CONN}/user/unlock`, { method: "POST", body: { dn } }); window.notify?.("Unlocked", "success"); after(); } catch (e) { window.notify?.(e.message, "error"); } });
   item("Expiry date …", () => expiryDialog(dn, after));
   item("Assign groups …", () => assignGroupDialog(dn, after));
   item("Delete", async () => { if (await uiConfirm(`Delete "${rdnName(dn)}"?`, { okText: "Delete", danger: true })) { try { await aq(`/${CONN}/object?dn=${encodeURIComponent(dn)}`, { method: "DELETE" }); after(); } catch (e) { window.notify?.(e.message, "error"); } } });
-  document.body.appendChild(menu);
-  setTimeout(() => document.addEventListener("click", function h() { menu.remove(); document.removeEventListener("click", h); }, { once: true }), 0);
+  showContextMenu(r.left, r.bottom + 4, items);
 }
 
 // ---- Dialoge
@@ -449,7 +449,7 @@ async function userDialog(dn, after) {
       ${ed ? "" : `<label>Password</label><input data-f="password" type="password" placeholder="optional – otherwise created disabled">
       <label></label><label style="display:flex;gap:6px;align-items:center;font-size:12.5px"><input type="checkbox" data-f="must_change"> Must change password at next logon</label>`}
     </div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>${ed ? "Save" : "Create"}</button></div>`);
+    <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>${ed ? "Save" : "Create"}</button></div>`);
   const $ = (s) => ov.querySelector(s);
   $("[data-x]").addEventListener("click", () => ov.remove());
   $("[data-ok]").addEventListener("click", async () => {
@@ -469,7 +469,7 @@ function pwDialog(dn, after) {
   const ov = overlay(`<b style="font-size:15px">Set password – ${esc(rdnName(dn))}</b>
     <div style="margin-top:12px"><input data-pw type="password" placeholder="New password" style="width:100%"></div>
     <label style="display:flex;gap:6px;align-items:center;margin-top:8px;font-size:12.5px"><input type="checkbox" data-mc> Must change password at next logon</label>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Set</button></div>`);
+    <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Set</button></div>`);
   ov.querySelector("[data-x]").addEventListener("click", () => ov.remove());
   ov.querySelector("[data-ok]").addEventListener("click", async () => {
     const pw = ov.querySelector("[data-pw]").value;
@@ -482,7 +482,7 @@ function moveDialog(dn, after) {
   const ov = overlay(`<b style="font-size:15px">Move – ${esc(rdnName(dn))}</b>
     <div style="margin-top:12px;display:grid;grid-template-columns:120px 1fr;gap:8px;align-items:center">
       <label>Target OU</label><select data-ou>${ouOptions()}</select></div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Move</button></div>`);
+    <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Move</button></div>`);
   ov.querySelector("[data-x]").addEventListener("click", () => ov.remove());
   ov.querySelector("[data-ok]").addEventListener("click", async () => {
     try { await aq(`/${CONN}/move`, { method: "POST", body: { dn, new_parent: ov.querySelector("[data-ou]").value } }); ov.remove(); after(); window.notify?.("Moved", "success"); } catch (e) { window.notify?.(e.message, "error"); }
@@ -494,7 +494,7 @@ function expiryDialog(dn, after) {
     <div style="margin-top:12px;display:flex;gap:8px;align-items:center">
       <label style="display:flex;gap:5px;align-items:center"><input type="radio" name="ex" value="never" checked> Never</label>
       <label style="display:flex;gap:5px;align-items:center"><input type="radio" name="ex" value="date"> On <input type="date" data-d></label></div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Set</button></div>`);
+    <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Set</button></div>`);
   ov.querySelector("[data-x]").addEventListener("click", () => ov.remove());
   ov.querySelector("[data-ok]").addEventListener("click", async () => {
     const mode = ov.querySelector('input[name="ex"]:checked').value;
@@ -512,7 +512,7 @@ function groupDialog(after) {
       <label>Scope</label><select data-scope><option value="global">Global</option><option value="domainlocal">Domain local</option><option value="universal">Universal</option></select>
       <label>Type</label><select data-sec><option value="1">Security</option><option value="0">Distribution</option></select>
       <label>Description</label><input data-desc></div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Create</button></div>`);
+    <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Create</button></div>`);
   ov.querySelector("[data-x]").addEventListener("click", () => ov.remove());
   ov.querySelector("[data-ok]").addEventListener("click", async () => {
     try { await aq(`/${CONN}/groups`, { method: "POST", body: { ou_dn: ov.querySelector("[data-ou]").value, name: ov.querySelector("[data-name]").value.trim(), scope: ov.querySelector("[data-scope]").value, security: ov.querySelector("[data-sec]").value === "1", description: ov.querySelector("[data-desc]").value.trim() } }); ov.remove(); after(); window.notify?.("Group created", "success"); } catch (e) { window.notify?.(e.message, "error"); }
@@ -525,7 +525,7 @@ function ouDialog(after) {
       <label>Parent</label><select data-parent>${ouOptions()}</select>
       <label>Name</label><input data-name placeholder="e.g. Sales">
       <label>Description</label><input data-desc></div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Create</button></div>`);
+    <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-ok>Create</button></div>`);
   ov.querySelector("[data-x]").addEventListener("click", () => ov.remove());
   ov.querySelector("[data-ok]").addEventListener("click", async () => {
     try { await aq(`/${CONN}/ous`, { method: "POST", body: { parent_dn: ov.querySelector("[data-parent]").value, name: ov.querySelector("[data-name]").value.trim(), description: ov.querySelector("[data-desc]").value.trim() } }); ov.remove(); TREE = []; after(); window.notify?.("OU created", "success"); } catch (e) { window.notify?.(e.message, "error"); }
@@ -540,7 +540,7 @@ async function membersDialog(groupDn, after) {
     <div data-cands style="max-height:140px;overflow:auto;font-size:12px"></div>
     <div style="font-weight:600;margin:10px 0 4px">Current members (${members.length})</div>
     <div data-list style="max-height:200px;overflow:auto"></div>
-    <div style="text-align:right;margin-top:12px"><button class="btn" data-x>Close</button></div>`, 560);
+    <div class="ui-modal-foot"><button class="btn" data-x>Close</button></div>`, 560);
   const $ = (s) => ov.querySelector(s);
   const drawList = () => { $("[data-list]").innerHTML = members.length ? members.map((m) => `<div style="display:flex;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--border)"><span style="flex:1">${esc(m.name)} <span style="color:var(--subtext);font-size:11px">${esc(m.sam || "")}</span></span><button class="btn btn-sm btn-danger" data-rm="${esc(m.dn)}">Remove</button></div>`).join("") : `<div style="color:var(--subtext)">No members.</div>`; wireList(); };
   const wireList = () => $("[data-list]").querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", async () => { try { await aq(`/${CONN}/group/member`, { method: "POST", body: { group_dn: groupDn, member_dn: b.dataset.rm, add: false } }); members = members.filter((m) => m.dn !== b.dataset.rm); drawList(); after(); } catch (e) { window.notify?.(e.message, "error"); } }));
@@ -560,7 +560,7 @@ async function assignGroupDialog(userDn, after) {
   const ov = overlay(`<b style="font-size:15px">Assign groups – ${esc(rdnName(userDn))}</b>
     <div style="display:flex;gap:6px;margin:12px 0"><input data-q placeholder="Search groups" style="flex:1"><button class="btn btn-sm" data-search>Search</button></div>
     <div data-res style="max-height:260px;overflow:auto;font-size:12.5px"></div>
-    <div style="text-align:right;margin-top:12px"><button class="btn" data-x>Close</button></div>`, 520);
+    <div class="ui-modal-foot"><button class="btn" data-x>Close</button></div>`, 520);
   const $ = (s) => ov.querySelector(s);
   $("[data-x]").addEventListener("click", () => ov.remove());
   const run = async () => { try { const r = await aq(`/${CONN}/search?kind=group&q=${encodeURIComponent($("[data-q]").value.trim())}`);
@@ -581,7 +581,7 @@ function drawBulk(pane) {
     <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
       <label style="font-size:12px;color:var(--subtext)">Default OU</label><select data-ou style="min-width:240px">${ouOptions()}</select>
       <label style="font-size:12.5px;display:flex;gap:5px;align-items:center"><input type="checkbox" data-en checked> create enabled</label></div>
-    <textarea data-csv rows="10" style="width:100%;box-sizing:border-box;font-family:var(--mono,monospace);font-size:12px" placeholder="sam,displayName,givenName,sn,mail,password&#10;mmuster,Max Muster,Max,Muster,max@firma.de,Start!2026&#10;eschmidt,Eva Schmidt,Eva,Schmidt,eva@firma.de,Start!2026"></textarea>
+    <textarea data-csv rows="10" style="width:100%;box-sizing:border-box;font-family:var(--mono,monospace)" placeholder="sam,displayName,givenName,sn,mail,password&#10;mmuster,Max Muster,Max,Muster,max@firma.de,Start!2026&#10;eschmidt,Eva Schmidt,Eva,Schmidt,eva@firma.de,Start!2026"></textarea>
     <div style="margin-top:10px"><button class="btn btn-primary btn-sm" data-go>Start import</button></div>
     <div data-res style="margin-top:10px;font-size:12.5px"></div></div>`;
   pane.querySelector("[data-go]").addEventListener("click", async () => {
@@ -595,11 +595,7 @@ function drawBulk(pane) {
 }
 
 // ============================================================ Helpers
+// All dialogs use the core dialog (same look in every module).
 function overlay(html, width = 620) {
-  const ov = document.createElement("div");
-  ov.style.cssText = "position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:12px";
-  ov.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px 18px;width:${width}px;max-width:100%;max-height:calc(100dvh - 24px);overflow:auto;font-size:13px">${html}</div>`;
-  document.body.appendChild(ov);
-  ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
-  return ov;
+  return modalFromHtml(html, { width });
 }

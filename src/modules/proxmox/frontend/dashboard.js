@@ -466,7 +466,7 @@ async function renderDashboard(root, cid, initialGuest = null) {
         <button class="btn-primary" data-go>Send</button></div>
       <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px">${["version", "nodes", "cluster/resources", "cluster/status", "access/users", "storage", "pools", "cluster/ha/resources"]
         .map((p) => `<button class="btn btn-sm" data-quick="${p}">${p}</button>`).join("")}</div>
-      <textarea data-b rows="3" placeholder='Parameters as JSON, e.g. {"vmid": 105, "name": "test"}' style="width:100%;font-family:ui-monospace,monospace;font-size:12px"></textarea>
+      <textarea data-b rows="3" placeholder='Parameters as JSON, e.g. {"vmid": 105, "name": "test"}' style="width:100%;font-family:ui-monospace,monospace"></textarea>
       <pre data-out style="margin-top:8px;background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:10px;max-height:420px;overflow:auto;font-size:11.5px">–</pre>`;
     const out = pane.querySelector("[data-out]");
     const send = async () => {

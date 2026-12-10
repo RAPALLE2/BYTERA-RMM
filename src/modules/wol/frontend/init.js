@@ -8,7 +8,7 @@ import { nodeHint } from "/js/app/nodechoice.js";
 import { registerClientAction, getModuleApi } from "/js/app/modules.js";
 import { getToken } from "/js/app/api.js";
 import { hasClientPerm } from "/js/app/state.js";
-import { esc } from "/js/app/utils.js";
+import { esc, modalFromHtml } from "/js/app/utils.js";
 import { icon } from "./icons.js";
 
 async function wq(path, opts = {}) {
@@ -41,10 +41,7 @@ async function wolDialog(client) {
   const px = st.proxmox;                         // mapping to a Proxmox VM/CT or null
   const pxOk = !!(px && px.may_start);
   const defVia = pxOk && (cfg.via === "auto" || !cfg.via) ? "auto" : cfg.via;
-  const ov = document.createElement("div");
-  ov.style.cssText = "position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:12px";
-  ov.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px 18px;width:460px;max-width:100%;font-size:13px">
-    <b style="font-size:15px">${icon("power", 17)} Power on - ${esc(client.hostname || client.id)}</b>
+  const ov = modalFromHtml(`<b style="font-size:15px">${icon("power", 17)} Power on - ${esc(client.hostname || client.id)}</b>
     ${px ? `<div style="border:1px solid var(--accent);border-radius:8px;padding:8px 10px;margin:8px 0 10px;font-size:12.5px">
       ${icon("network", 14)} Running as <b>${px.type === "qemu" ? "VM" : "CT"} ${esc(String(px.vmid))}</b>${px.name ? ` "${esc(px.name)}"` : ""} on <b>${esc(px.host_name)}</b> (node ${esc(px.node)}).
       ${pxOk ? "Will be started directly via Proxmox - Wake-on-LAN is not needed for this."
@@ -73,8 +70,7 @@ async function wolDialog(client) {
     <div style="display:flex;gap:8px;justify-content:flex-end">
       <button class="btn" data-x>Close</button>
       <button class="btn" data-save>Save</button>
-      <button class="btn btn-primary" data-wake>${icon("power", 15)} ${pxOk ? "Start now" : "Wake now"}</button></div></div>`;
-  document.body.appendChild(ov);
+      <button class="btn btn-primary" data-wake>${icon("power", 15)} ${pxOk ? "Start now" : "Wake now"}</button></div>`, { width: 460 });
   const $ = (s) => ov.querySelector(s);
   ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
   $("[data-x]").addEventListener("click", () => ov.remove());

@@ -39,8 +39,6 @@ function injectCss() {
 .mod-wrap.split .mod-card .mod-desc{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .mod-search{display:flex;gap:8px;align-items:center;margin:4px 0 10px}
 .mod-search input{flex:1;min-width:0}
-.mod-chip{font-size:11px;padding:3px 9px;border-radius:99px;border:1px solid var(--border);background:none;color:var(--subtext);cursor:pointer}
-.mod-chip.on{border-color:var(--accent,#3b82f6);color:var(--text)}
 mark.mod-hit{background:rgba(245,165,36,.35);color:inherit;border-radius:2px}`;
   document.head.appendChild(s);
 }
@@ -189,9 +187,9 @@ export function renderModules(body, win) {
       <div class="mod-search">
         <input id="mod-q" type="search" placeholder="Search modules, apps, descriptions …" value="${esc(query)}" autocomplete="off">
       </div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+      <div class="tab-bar" style="margin-bottom:10px">
         ${[["all", "All"], ["active", "Active"], ["off", "Off"], ["problems", `Problems${problems ? ` (${problems})` : ""}`]].map(([k, l]) =>
-          `<button class="mod-chip ${filter === k ? "on" : ""}" data-filter="${k}">${l}</button>`).join("")}
+          `<button class="tab-btn mod-chip${filter === k ? " active" : ""}" data-filter="${k}">${l}</button>`).join("")}
       </div>
       ${openId ? "" : `<p style="margin:0 0 12px;color:var(--subtext);font-size:12px;line-height:1.5">The RMM runs without any module; all modules are off by default.
         If a module crashes it is disabled automatically and a crash report is stored – everything else keeps running.

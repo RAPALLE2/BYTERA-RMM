@@ -4,7 +4,7 @@
 // user + password), certificate (fingerprint / verification), test, remove.
 // The help icon opens the guide on what to set up in Proxmox.
 
-import { esc, uiConfirm } from "/js/app/utils.js";
+import { esc, uiConfirm, uiModal } from "/js/app/utils.js";
 import { preq } from "./common.js";
 import { icon } from "./icons.js";
 
@@ -43,13 +43,8 @@ export const HELP_HTML = `
     certificate (e.g. Let's Encrypt).</p>`;
 
 export function showHelp() {
-  const ov = document.createElement("div");
-  ov.style.cssText = "position:fixed;inset:0;z-index:9600;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px";
-  ov.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:18px;width:640px;
-      max-width:100%;max-height:90vh;overflow:auto;font-size:13px">${HELP_HTML}
-    <div style="text-align:right;margin-top:12px"><button class="btn-primary" data-x>Got it</button></div></div>`;
-  ov.addEventListener("click", (e) => { if (e.target === ov || e.target.dataset.x !== undefined) ov.remove(); });
-  document.body.appendChild(ov);
+  uiModal("Proxmox setup guide", `${HELP_HTML}
+    <div class="ui-modal-foot"><button class="btn-primary" data-x>Got it</button></div>`, { width: 640 });
 }
 
 /** Connection dialog for an agent. onDone(connected:boolean) */
@@ -58,19 +53,8 @@ export async function openConnectionDialog(client, onDone) {
   try { info = await preq(`/${encodeURIComponent(client.id)}/connection`); }
   catch (e) { window.notify?.(e.message, "error"); return; }
   const c = info.connection || { addr_mode: "local", port: 8006, auth: "token", relay_host: "127.0.0.1", verify_tls: false };
-  const ov = document.createElement("div");
-  ov.style.cssText = "position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px";
-  ov.innerHTML = `<style>.pxchk{display:flex;align-items:center;gap:8px;margin:5px 0;flex-wrap:wrap;cursor:pointer}
-      .pxchk input[type=radio],.pxchk input[type=checkbox]{appearance:auto;-webkit-appearance:auto;width:16px;height:16px;min-height:0;
-        margin:0;padding:0;flex:0 0 auto;accent-color:var(--accent)}
-      .pxchk input[type=text],.pxchk input:not([type]){height:var(--ui-h-sm,26px)}</style>
-    <div style="background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:18px;width:560px;max-width:100%;
-                max-height:92vh;overflow:auto;font-size:13px">
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
-        <b style="font-size:15px;flex:1;display:flex;align-items:center;gap:6px">${icon("cluster", 16)} Proxmox – ${esc(info.hostname || client.hostname || "")}</b>
-        <button class="btn-tool" data-help title="Guide: what do I set up in Proxmox?">${icon("help", 15)}</button>
-        <button class="btn-tool" data-close title="Close">${icon("close", 15)}</button>
-      </div>
+  const dlg = uiModal(`${icon("cluster", 16)} Proxmox – ${esc(info.hostname || client.hostname || "")}`, `<style>.pxchk{display:flex;align-items:center;gap:8px;margin:5px 0;flex-wrap:wrap;cursor:pointer}</style>
+      <div style="display:flex;justify-content:flex-end;margin-top:-4px"><button class="btn btn-sm" data-help title="Guide: what do I set up in Proxmox?">${icon("help", 14)} Guide</button></div>
       <div class="form-row"><label>Label (optional)</label><input data-f="label" value="${esc(c.label || "")}" placeholder="e.g. Office cluster"></div>
       <label style="font-weight:600;display:block;margin:6px 0 4px">Address</label>
       <label class="pxchk"><input type="radio" name="pxa" value="local"> Local address of the agent: <b>${esc(info.agent_ip || "unknown")}</b></label>
@@ -92,17 +76,17 @@ export async function openConnectionDialog(client, onDone) {
       </div>
       <label style="font-weight:600;display:block;margin:6px 0 4px">Certificate</label>
       <div class="form-row"><label>SHA-256 fingerprint (self-signed certificate)</label>
-        <input data-f="fingerprint" value="${esc(c.fingerprint || "")}" placeholder="AB:CD:…" style="font-family:ui-monospace,monospace;font-size:11.5px"></div>
-      <div style="margin:-2px 0 6px"><button class="btn btn-sm" data-fp ${info.connection ? "" : "disabled"}
+        <input data-f="fingerprint" value="${esc(c.fingerprint || "")}" placeholder="AB:CD:…" style="font-family:ui-monospace,monospace"></div>
+      <div style="margin:-2px 0 6px"><button class="btn" data-fp ${info.connection ? "" : "disabled"}
         title="${info.connection ? "Fetch the certificate over the configured address" : "Save first"}">${icon("lock", 14)} Fetch fingerprint</button></div>
       <label class="pxchk"><input type="checkbox" data-f="verify_tls" ${c.verify_tls ? "checked" : ""}> Verify certificate (only with a valid certificate)</label>
       <div data-status style="min-height:18px;margin:10px 0;color:var(--subtext)"></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <div class="ui-modal-foot">
+        ${info.connection ? `<button class="btn btn-danger" data-del style="margin-right:auto">Remove connection</button>` : ""}
+        <button class="btn" data-close data-x>Close</button>
         <button class="btn-primary" data-save>Save &amp; test</button>
-        ${info.connection ? `<button class="btn btn-danger" data-del>Remove connection</button>` : ""}
-      </div>
-    </div>`;
-  document.body.appendChild(ov);
+      </div>`, { width: 560 });
+  const ov = dlg.overlay;
   const $ = (s) => ov.querySelector(s);
   const f = (k) => ov.querySelector(`[data-f="${k}"]`);
   const status = (t, err) => { $("[data-status]").innerHTML = t; $("[data-status]").style.color = err ? "var(--danger)" : "var(--subtext)"; };
@@ -117,7 +101,8 @@ export async function openConnectionDialog(client, onDone) {
   f("host").addEventListener("focus", () => { ov.querySelector('input[name="pxa"][value="custom"]').checked = true; });
   f("relay_host").addEventListener("focus", () => { ov.querySelector('input[name="pxa"][value="relay"]').checked = true; });
   let changed = false;
-  const close = () => { ov.remove(); onDone?.(changed); };
+  let _done = false;
+  const close = () => { ov.remove(); if (!_done) { _done = true; onDone?.(changed); } };
   $("[data-close]").addEventListener("click", close);
   $("[data-help]").addEventListener("click", showHelp);
 

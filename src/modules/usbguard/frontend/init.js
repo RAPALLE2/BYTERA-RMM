@@ -35,9 +35,10 @@ function _ask(ev) {
       <button class="btn btn-danger" data-deny style="flex:1">${icon("ban", 14)} Block</button>
     </div>
     ${ev.vid ? `<div style="display:flex;gap:6px;margin-top:6px">
-      <button class="btn btn-sm" data-trust style="flex:1" title="Always allow this device (incl. serial) from now on and allow it now">${icon("star", 13)} Always trust</button>
-      ${ev.storage && ev.serial ? `<button class="btn btn-sm" data-keyfile style="flex:1" title="Generate a signed key file for this stick">${icon("file", 13)} Key file</button>` : ""}
+      <button class="btn" data-trust style="flex:1" title="Always allow this device (incl. serial) from now on and allow it now">${icon("star", 13)} Always trust</button>
+      ${ev.storage && ev.serial ? `<button class="btn" data-keyfile style="flex:1" title="Generate a signed key file for this stick">${icon("file", 13)} Key file</button>` : ""}
     </div>` : ""}`;
+  box.setAttribute("data-ui-dialog", "");
   document.body.appendChild(box);
   box._iv = setInterval(() => {
     left -= 1;

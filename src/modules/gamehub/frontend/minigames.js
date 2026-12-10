@@ -104,7 +104,7 @@ export function renderWordle(body) {
 
   function drawKbd() {
     kbdEl.innerHTML = KEY_ROWS.map((row, i) => `
-      <div style="display:flex;gap:4px">
+      <div data-ui-raw style="display:flex;gap:4px">
         ${i === 2 ? `<button data-k="ENTER" class="btn btn-sm">⏎</button>` : ""}
         ${row.split("").map((k) => `
           <button data-k="${k}" class="btn" style="width:34px;padding:8px 0;font-weight:700;

@@ -320,6 +320,76 @@ function _uiDialog({ title, description = "", input = null, okText = "OK",
   });
 }
 
+// ------------------------------------------------------------------
+// uiModal - THE dialog for modules (same look everywhere, see ui.css
+// "DIALOG"). Returns { el (body), box, overlay, close }.
+//   const m = uiModal("Add BMC", `<div class="form-row">…</div>
+//     <div class="ui-modal-foot"><button class="btn" data-cancel>Cancel</button>
+//     <button class="btn-primary" data-ok>Save</button></div>`, { width: 620 });
+// Options: width (px), inside (element -> dialog only over that box),
+//          onClose (callback), backdropClose (default true).
+// Buttons with [data-cancel] or [data-x] close the dialog automatically.
+// modalFromHtml(html, opts) does the same for markup that starts with its
+// own <h3>title</h3> (older module dialogs) and returns the overlay element.
+// `title` is HTML (callers escape user text themselves, as before).
+// ------------------------------------------------------------------
+const _X_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+const _openModals = [];
+export function uiModal(title, html = "", { width = 560, inside = null, onClose = null, backdropClose = true } = {}) {
+  const ov = document.createElement("div");
+  ov.className = "ui-modal-overlay" + (inside ? " ui-modal-inside" : "");
+  ov.setAttribute("data-ui-dialog", "");
+  ov.innerHTML = `<div class="ui-modal" role="dialog" aria-modal="true">
+      <div class="ui-modal-head"><h3 class="ui-modal-title"></h3>
+        <button type="button" class="btn btn-ghost btn-icon btn-sm ui-modal-x" title="${esc(tr("close") || "Close")}">${_X_ICON}</button></div>
+      <div class="ui-modal-body"></div></div>`;
+  const box = ov.querySelector(".ui-modal");
+  box.style.width = typeof width === "number" ? `${width}px` : String(width || "560px");
+  ov.querySelector(".ui-modal-title").innerHTML = title || "";
+  const body = ov.querySelector(".ui-modal-body");
+  body.innerHTML = html;
+  if (inside && getComputedStyle(inside).position === "static") inside.style.position = "relative";
+  (inside || document.body).appendChild(ov);
+  let closed = false;
+  const onKey = (e) => {
+    if (e.key === "Escape" && _openModals[_openModals.length - 1] === api) { e.stopPropagation(); requestClose(); }
+  };
+  // X / Escape / backdrop: if the content has its own Close/Cancel button,
+  // "press" it so the caller's clean-up (timers, reload …) runs as before.
+  function requestClose() {
+    const own = body.querySelector("[data-x]") || body.querySelector("[data-cancel]");
+    if (own && !own.disabled) own.click();
+    close();
+  }
+  function close() {
+    if (closed) return; closed = true;
+    try { ov.dispatchEvent(new CustomEvent("ui-modal-close")); } catch { /* ignore */ }
+    Element.prototype.remove.call(ov); document.removeEventListener("keydown", onKey, true);
+    const i = _openModals.indexOf(api); if (i >= 0) _openModals.splice(i, 1);
+    try { onClose?.(); } catch { /* ignore */ }
+  }
+  const api = { el: body, box, overlay: ov, close };
+  ov.remove = close;            // old code that holds the overlay and calls remove() closes cleanly
+  _openModals.push(api);
+  document.addEventListener("keydown", onKey, true);
+  ov.querySelector(".ui-modal-x").addEventListener("click", requestClose);
+  body.addEventListener("click", (e) => { if (e.target.closest("[data-cancel],[data-x]")) close(); });
+  if (backdropClose) {
+    let downOnBackdrop = false;
+    ov.addEventListener("mousedown", (e) => { downOnBackdrop = e.target === ov; });
+    ov.addEventListener("click", (e) => { if (e.target === ov && downOnBackdrop) requestClose(); });
+  }
+  setTimeout(() => body.querySelector("input:not([type=hidden]):not([disabled]), select, textarea")?.focus?.(), 30);
+  return api;
+}
+
+export function modalFromHtml(html, opts = {}) {
+  // leading <h3>Title</h3> or <b …>Title</b> becomes the dialog title
+  const mt = String(html).match(/^\s*<h3[^>]*>([\s\S]*?)<\/h3>/) || String(html).match(/^\s*<b(?:\s[^>]*)?>([\s\S]*?)<\/b>/);
+  const m = uiModal(mt ? mt[1] : "", mt ? String(html).slice(mt[0].length) : html, opts);
+  return m.overlay;
+}
+
 export function uiConfirm(title, opts = {}) {
   return _uiDialog({ title, description: opts.description || "",
     okText: opts.okText || tr("u_bestatigen"), cancelText: opts.cancelText || tr("cancel"),

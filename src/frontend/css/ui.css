@@ -19,6 +19,8 @@
      .btn-sm            kompakte Größe (Tabellenzeilen, Listen)
      .btn-icon          quadratisch, nur ein Symbol
      .btn-block         volle Breite
+     .btn-lg            große Taste (Tastenfelder, z.B. Rechner) - 44 px
+     .btn-tile          Kachel: Symbol + Beschriftung untereinander (App-/Spiel-Kacheln)
      .active            ausgewählt / eingerastet (Umschalter, Sortierung)
 
    REGISTER / TABS
@@ -163,6 +165,12 @@
 .btn-icon { padding: 0; min-width: var(--ui-h); width: var(--ui-h); }
 .btn-icon.btn-sm { min-width: var(--ui-h-sm); width: var(--ui-h-sm); }
 .btn-block { display: flex; width: 100%; }
+.btn-lg { min-height: 44px; font-size: 15px; padding: 0 14px; }
+.btn-tile {
+  flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  min-height: 64px; padding: 10px 8px; white-space: normal; text-align: center; line-height: 1.25;
+}
+.btn-tile.btn-tile-left { align-items: flex-start; justify-content: flex-start; text-align: left; }
 
 /* Listen-/Auswahl-Knöpfe: Text linksbündig, mehrzeilig erlaubt */
 .uic-opt, .btn-list {
@@ -433,8 +441,8 @@ label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) {
   border-radius: var(--ui-radius);
 }
 /* Knöpfe ohne jede Klasse und ohne eigenes Inline-Aussehen: wie .btn */
-:where(.rmm-window-body, .uid-box, [data-ui-dialog]) button:not([class]):not([style]),
-:where(.rmm-window-body, .uid-box, [data-ui-dialog]) button[class=""]:not([style]),
+:where(.rmm-window-body, .uid-box, [data-ui-dialog]) button:not([class]):not([style]):not(.sub-nav *),
+:where(.rmm-window-body, .uid-box, [data-ui-dialog]) button[class=""]:not([style]):not(.sub-nav *),
 :where(.rmm-window-body, .uid-box, [data-ui-dialog]) input:is([type="button"], [type="submit"], [type="reset"]):not([class]):not([style]) {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--ui-gap);
   box-sizing: border-box; min-height: var(--ui-h); padding: 0 var(--ui-px); margin: 0;
@@ -444,11 +452,11 @@ label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) {
   white-space: nowrap; cursor: pointer;
   transition: background .15s ease, border-color .15s ease, color .15s ease;
 }
-:where(.rmm-window-body, .uid-box, [data-ui-dialog]) button:not([class]):not([style]):hover:not(:disabled) {
+:where(.rmm-window-body, .uid-box, [data-ui-dialog]) button:not([class]):not([style]):not(.sub-nav *):hover:not(:disabled) {
   border-color: var(--accent); color: var(--accent);
 }
 /* Alle Knopf-Varianten: gleiche Schrift und Rundung, egal was ein Modul-CSS sagt */
-:is(.rmm-window-body, .uid-box, [data-ui-dialog]) :is(.btn, .btn-primary, .btn-danger, .btn-warn, .btn-ghost, .action-btn):not(.ui-raw):not([style*="font-size"]) {
+:is(.rmm-window-body, .uid-box, [data-ui-dialog]) :is(.btn, .btn-primary, .btn-danger, .btn-warn, .btn-ghost, .action-btn):not(.ui-raw):not(.btn-lg):not([style*="font-size"]) {
   font-size: var(--ui-fs);
   border-radius: var(--ui-radius);
 }
@@ -458,3 +466,77 @@ label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) {
 }
 /* Werkzeug-Knöpfe in Kopfzeilen: überall gleiche Symbolgröße */
 .btn-tool { font-size: var(--ui-fs); }
+
+/* ==========================================================================
+   DIALOG (uiModal in /js/app/utils.js)
+   --------------------------------------------------------------------------
+   ONE look for every module dialog: same backdrop, box, title row, close
+   button, padding and footer. Modules no longer build their own overlay -
+   they call uiModal(title, html, { width }) and get { el, close }.
+     .ui-modal-overlay   backdrop (fixed; .ui-modal-inside = only over a box)
+     .ui-modal           the dialog box
+     .ui-modal-head      title row (h3.ui-modal-title + close button)
+     .ui-modal-body      content (forms use .form-row as everywhere)
+     .ui-modal-foot      button row, right aligned (Cancel left of OK)
+   ========================================================================== */
+.ui-modal-overlay {
+  position: fixed; inset: 0; z-index: 9500;
+  display: flex; align-items: center; justify-content: center;
+  padding: 14px; box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.5);
+}
+.ui-modal-overlay.ui-modal-inside { position: absolute; z-index: 60; }
+.ui-modal {
+  box-sizing: border-box;
+  display: flex; flex-direction: column;
+  width: 560px; max-width: 100%; max-height: calc(100dvh - 28px);
+  background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+  font-size: 13px;
+}
+.ui-modal-inside > .ui-modal { max-height: calc(100% - 28px); }
+.ui-modal-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 14px 16px 10px;
+}
+.ui-modal-title {
+  flex: 1; min-width: 0; margin: 0;
+  font-size: 14px; font-weight: 600; line-height: 1.3;
+  display: flex; align-items: center; gap: 6px;
+}
+.ui-modal-title:empty { visibility: hidden; }
+.ui-modal-body { padding: 0 16px 16px; overflow: auto; min-height: 0; }
+.ui-modal-foot, .ui-modal-body .ui-modal-foot {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
+  gap: 8px; margin-top: 14px;
+}
+
+/* ==========================================================================
+   FILTER CHIPS / SEGMENTS  (small toggle groups such as "All | Active | Off")
+   Same size and look as .btn-sm, the selected one carries .active.
+   ========================================================================== */
+.btn-group { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+
+/* Buttons that are links (<a class="btn">) must not underline or change colour */
+a.btn, a.btn-primary, a.btn-danger, a.btn-warn, a.btn-ghost { text-decoration: none; }
+
+/* Range sliders: accent colour like checkboxes (no browser-blue) */
+input[type="range"] { accent-color: var(--accent); cursor: pointer; }
+input[type="range"]:disabled { opacity: .5; cursor: not-allowed; }
+/* Checkbox/radio labels that a module forced to display:block still keep the gap */
+label[style*="display:block"] > input[type="checkbox"]:first-child,
+label[style*="display:block"] > input[type="radio"]:first-child { margin-right: 8px; }
+
+/* Single-block dialog box (in-window editors that render their own content):
+   same look as .ui-modal, content directly inside with the standard padding. */
+.ui-modal-box {
+  box-sizing: border-box; max-width: 94%; max-height: 92%; overflow: auto;
+  background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+  padding: 14px 16px 16px; font-size: 13px;
+}
+.ui-modal-box > :is(h3, strong, b):first-child {
+  display: block; margin: 0 0 12px; font-size: 14px; font-weight: 600; line-height: 1.3;
+}
