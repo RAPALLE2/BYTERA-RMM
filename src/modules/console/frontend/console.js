@@ -13,7 +13,8 @@ export function renderConsole(body, win) {
       <div style="display:flex;gap:8px;align-items:center;padding:5px 10px;background:var(--panel);border-bottom:1px solid var(--border);font-size:12px">
         <span data-st style="flex:1;color:var(--subtext)">Verbinde …</span>
         <span data-ssh style="color:var(--subtext)"></span>
-        <button class="btn btn-sm" data-re title="Neu verbinden">⟳</button>
+        <button class="btn btn-sm" data-tui title="Full-screen dashboard in the terminal (devices, jobs, modules, audit)">TUI</button>
+        <button class="btn btn-sm" data-re title="Reconnect">⟳</button>
       </div>
       <div data-term style="flex:1;min-height:0"></div>
     </div>`;
@@ -62,6 +63,9 @@ export function renderConsole(body, win) {
     };
   }
   body.querySelector("[data-re]").addEventListener("click", connect);
+  body.querySelector("[data-tui]").addEventListener("click", () => {
+    if (ws?.readyState === 1) { ws.send(JSON.stringify({ t: "i", d: "tui\r" })); term?.focus(); }
+  });
   connect();
   return () => { try { ws?.close(); } catch { /* egal */ } try { term?.dispose(); } catch { /* egal */ } };
 }

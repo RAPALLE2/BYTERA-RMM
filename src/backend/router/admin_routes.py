@@ -516,6 +516,8 @@ class SettingsBody(BaseModel):
     recording_enabled: str | None = None
     screen_record_quality: int | None = None
     screen_record_fps: int | None = None
+    screen_live_fps_max: int | None = None
+    screen_live_fps_idle: int | None = None
     guac_record_quality: int | None = None
     guac_record_fps: int | None = None
     guac_record_scale: float | None = None

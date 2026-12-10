@@ -179,6 +179,24 @@ async def _session(process):
     done = asyncio.Event()
     con = Console(user, out, done.set, cols or 80, rows or 24, ip=server.ip, via="SSH")
     await con.start()
+    # "ssh -t user@host -p 2222 tui" (or any other console command): run it
+    # right away and end the session when it is done.
+    cmd_line = (process.command or "").strip()
+    if cmd_line:
+        await con.run_line(cmd_line)
+
+        async def _end_after():
+            if con.task:
+                try:
+                    await con.task
+                except BaseException:
+                    pass
+            done.set()
+            try:
+                process.exit(0)          # also ends the pending stdin read below
+            except Exception:
+                pass
+        asyncio.create_task(_end_after())
     try:
         while not done.is_set():
             try:

@@ -2072,19 +2072,57 @@ async def on_blackbox_snap(sid, data):
         pass   # blackbox is best effort - never disturb the agent connection
 
 
+# Who is watching which client's screen: client_id -> {dashboard sid}.
+# Frames go ONLY to these connections. Previously every frame (up to 60/s,
+# 50-200 KB each) went to EVERY open dashboard - every additional open tab
+# slowed the line down for the person actually watching.
+_screen_watchers: dict[str, set] = {}
+# Recording rate per client (frames/s) and the time of the last recorded frame:
+# the live view may run at up to 60 fps, the replay keeps its own rate.
+_rec_rate: dict[str, float] = {}
+_rec_last: dict[str, float] = {}
+
+
+def _watch_screen(client_id: str, sid: str) -> None:
+    if client_id and sid:
+        _screen_watchers.setdefault(client_id, set()).add(sid)
+
+
+def _unwatch_screen(client_id: str | None, sid: str) -> None:
+    for cid in ([client_id] if client_id else list(_screen_watchers)):
+        w = _screen_watchers.get(cid)
+        if w:
+            w.discard(sid)
+            if not w:
+                _screen_watchers.pop(cid, None)
+
+
 @sio.on("screen-frame", namespace="/agent")
 async def on_screen_frame(sid, payload):
     """
-    An agent sends a screen frame. We forward it to all dashboard clients AND
-    record it if a recording is currently running for this client.
+    An agent sends a screen frame. We forward it to the dashboards watching
+    this client AND record it if a recording is currently running.
+    The handler returns quickly: its return is the agent's acknowledgement
+    (flow control) - a slow handler would throttle the stream.
     """
-    recording.record_frame(
-        payload.get("id"),
-        payload.get("image", ""),
-        payload.get("width", 0),
-        payload.get("height", 0),
-    )
-    await sio.emit("screen-frame", payload, namespace="/dashboard")
+    cid = payload.get("id")
+    now = time.time()
+    rate = _rec_rate.get(cid, 5.0)
+    if now - _rec_last.get(cid, 0.0) >= 1.0 / max(1.0, rate):
+        _rec_last[cid] = now
+        recording.record_frame(
+            cid,
+            payload.get("image", ""),
+            payload.get("width", 0),
+            payload.get("height", 0),
+        )
+    watchers = _screen_watchers.get(cid)
+    if watchers:
+        for w in list(watchers):
+            await sio.emit("screen-frame", payload, to=w, namespace="/dashboard")
+    else:
+        # Nobody registered (e.g. a dashboard from before this change): as before.
+        await sio.emit("screen-frame", payload, namespace="/dashboard")
 
 
 @sio.on("screen-error", namespace="/agent")
@@ -2286,6 +2324,9 @@ async def dashboard_connect(sid, environ, auth):
 
 @sio.on("disconnect", namespace="/dashboard")
 async def dashboard_disconnect(sid):
+    _unwatch_screen(None, sid)
+    for k in [k for k in _input_perm if k[0] == sid]:
+        _input_perm.pop(k, None)
     # If this client had subscribed to the backend output, unsubscribe.
     try:
         from app.loghub import hub as _h
@@ -2329,7 +2370,14 @@ async def dashboard_screen_start(sid, data):
     # produces the frames accordingly (better/worse quality, more/fewer
     # images). The agent uses these values for the JPEG encoding & the send rate.
     quality = await _db.call(_db.get_int_setting, "screen_record_quality") or 40
-    fps = await _db.call(_db.get_int_setting, "screen_record_fps") or 5
+    rec_fps = await _db.call(_db.get_int_setting, "screen_record_fps") or 5
+    # Live view: up to fps_max while the screen changes or someone works on
+    # it, only fps_idle on a still screen (saves data). The recording keeps
+    # its own (lower) rate, see on_screen_frame.
+    fps = await _db.call(_db.get_int_setting, "screen_live_fps_max") or 60
+    fps_idle = await _db.call(_db.get_int_setting, "screen_live_fps_idle") or 5
+    _rec_rate[client_id] = float(max(1, min(30, rec_fps)))
+    _watch_screen(client_id, sid)
 
     # Consent on the device: physical devices AND VMs get a prompt shown (e.g.
     # when someone works in the VM via RDP) - the screen starts only after
@@ -2365,7 +2413,7 @@ async def dashboard_screen_start(sid, data):
           f"device_type={client.get('device_type') if client else '?'} -> require_consent={needs_consent}")
 
     await send_to_agent(client_id, "screen-start", {
-        "quality": quality, "fps": fps,
+        "quality": quality, "fps": max(1, min(60, fps)), "fps_idle": max(1, min(30, fps_idle)),
         "require_consent": needs_consent,
         "requested_by": data.get("username", ""),
         # Multi-user (Windows): the user session chosen by the dashboard whose
@@ -2407,6 +2455,20 @@ async def _log_session_end(client_id: str | None, by: str) -> None:
                    details=f"{by};{secs}")
 
 
+@sio.on("screen-watch", namespace="/dashboard")
+async def dashboard_screen_watch(sid, data):
+    """A viewer (re)attaches to a running stream - after a reconnect of the
+    dashboard socket (new sid) or when its image stalled. Registers it as a
+    watcher and asks the agent for a fresh frame right away."""
+    client_id = (data or {}).get("clientId")
+    if not client_id:
+        return
+    if not await _ws_user_may((data or {}).get("username"), "use_screen", client_id):
+        return
+    _watch_screen(client_id, sid)
+    await send_to_agent(client_id, "screen-refresh", {})
+
+
 @sio.on("screen-stop", namespace="/dashboard")
 async def dashboard_screen_stop(sid, data):
     """Dashboard closed the VNC window -> stop streaming + recording."""
@@ -2414,6 +2476,9 @@ async def dashboard_screen_stop(sid, data):
     # Anyone with view rights may stop (no harm; only prevents watching).
     if not await _ws_user_may(data.get("username"), "c_screen_view", client_id):
         return
+    _unwatch_screen(client_id, sid)
+    if _screen_watchers.get(client_id):
+        return            # someone else is still watching this screen - keep it running
     await send_to_agent(client_id, "screen-stop", {})
     recording.stop_recording(client_id)
     await _log_session_end(client_id, "admin")
@@ -2448,9 +2513,28 @@ async def dashboard_screen_input(sid, data):
     username = data.pop("username", None)
     if not client_id:
         return
-    if not await _ws_user_may(username, "use_screen", client_id):
-        return
-    await send_to_agent(client_id, "screen-input", data)
+    # ORDER matters (down before up, letters in sequence). Socket.IO runs every
+    # event as its own task; with a database lookup per event, a later event
+    # could overtake an earlier one. The per-client lock is FIFO, and the
+    # permission is cached briefly, so input goes out in order and without a
+    # database round trip per mouse move.
+    lock = _input_locks.setdefault(client_id, asyncio.Lock())
+    async with lock:
+        key = (sid, client_id, username)
+        hit = _input_perm.get(key)
+        now = time.time()
+        if hit is None or hit[1] < now:
+            ok = await _ws_user_may(username, "use_screen", client_id)
+            _input_perm[key] = (ok, now + 30.0)
+        elif not hit[0]:
+            return
+        if not _input_perm[key][0]:
+            return
+        await send_to_agent(client_id, "screen-input", data)
+
+
+_input_locks: dict[str, asyncio.Lock] = {}
+_input_perm: dict[tuple, tuple] = {}      # (sid, client, user) -> (allowed, valid_until)
 
 
 @sio.on("screen-clipboard-get", namespace="/dashboard")
@@ -2665,7 +2749,7 @@ async def dashboard_screen_config(sid, data):
         return
     out = {}
     if data.get("fps") is not None:
-        try: out["fps"] = max(1, min(30, int(data["fps"])))
+        try: out["fps"] = max(1, min(60, int(data["fps"])))
         except Exception: pass
     if data.get("quality") is not None:
         try: out["quality"] = max(10, min(95, int(data["quality"])))
@@ -2719,6 +2803,29 @@ def _vdisplay_pkg():
     return {"url": "", "sha256": ""}
 
 
+def _vdisplay_err() -> str:
+    try:
+        from app import modules as _m
+        return _m.use("headless-screen", "vdriver").status().get("error") or ""
+    except Exception:
+        return ""
+
+
+async def _vdisplay_pkg_ready() -> dict:
+    """Like _vdisplay_pkg(), but first makes sure the package is cached on the
+    server (download in a worker thread), so the agent loads it from the RMM
+    with its token instead of from an outside source."""
+    try:
+        from app import modules as _m
+        if _m.is_enabled("headless-screen"):
+            vd = _m.use("headless-screen", "vdriver")
+            if hasattr(vd, "prepare"):
+                return await asyncio.get_running_loop().run_in_executor(None, vd.prepare)
+    except Exception as e:
+        print(f"[vdisplay] package preparation failed: {e}")
+    return _vdisplay_pkg()
+
+
 @sio.on("vdisplay-status", namespace="/dashboard")
 async def dashboard_vdisplay_status(sid, data):
     client_id = data.get("clientId")
@@ -2735,10 +2842,11 @@ async def dashboard_vdisplay_install(sid, data):
         await sio.emit("vdisplay-result", {"id": client_id, "action": "install", "ok": False,
                        "error": "No permission (manage_headless_screen)."}, namespace="/dashboard")
         return
-    pkg = _vdisplay_pkg()
+    pkg = await _vdisplay_pkg_ready()
     if not pkg.get("url"):
         await sio.emit("vdisplay-result", {"id": client_id, "action": "install", "ok": False,
-                       "error": "No driver package on the server. Enable the module \"Headless screen\"."},
+                       "error": "No driver package on the server: " + (_vdisplay_err() or
+                                 "enable the module \"Headless screen\".")},
                        namespace="/dashboard")
         return
     await _db.call(_db.add_audit_entry, data.get("username", "?"), "headless.vdisplay_install",

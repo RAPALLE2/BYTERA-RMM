@@ -2128,7 +2128,7 @@ def collect_metrics() -> dict:
     disk_path = "C:\\" if IS_WINDOWS else "/"
     disk = psutil.disk_usage(disk_path)
 
-    # --- Netzwerk-Durchsatz berechnen ---
+    # --- compute network throughput ---
     # psutil returns total counters (bytes since system start). The throughput
     # is the difference from the last measurement divided by the elapsed time.
     net = psutil.net_io_counters()
@@ -6266,7 +6266,18 @@ async def on_proc_kill(data):
 # receive the frames differently, the rest would stay the same.
 
 _screen_stream = {"active": False, "thread": None, "sid_loop": None,
-                  "quality": 55, "fps": 10,
+                  # fps = MAXIMUM rate while the screen changes or someone types
+                  # / clicks; fps_idle = sampling rate of a still screen.
+                  "quality": 55, "fps": 60, "fps_idle": 5,
+                  # Adaptive rate: until boost_until the loop samples at the
+                  # full rate. Set by every detected change and every input.
+                  "boost_until": 0.0,
+                  # Priority frame after an input: capture right after
+                  # input_at (+ a few ms so the UI can react), send it past the
+                  # flow-control window.
+                  "prio": False, "input_at": 0.0,
+                  # wakes the capture loop out of its pause (input, refresh)
+                  "wake": threading.Event(),
                   "monitor": 1,          # selected screen (1 = primary)
                   "mon_left": 0, "mon_top": 0,   # offset of the selected screen
                   # connection to the capture helper in the user session
@@ -6298,8 +6309,12 @@ _screen_stream = {"active": False, "thread": None, "sid_loop": None,
 # there is room. The measured round-trip time additionally drives a quality
 # level (0 = as configured, 3 = strongly reduced).
 class _FrameFlow:
-    WINDOW = 2
-    ACK_TIMEOUT = 5.0          # without an ACK this long -> free slots (ACK lost)
+    WINDOW = 3                 # frames in flight at once (normal frames)
+    PRIO_EXTRA = 2             # extra slots that only priority frames may use
+    # Without an ACK this long -> free the slots (ACK lost). Was 5 s: one lost
+    # acknowledgement froze the image for 5 s and then everything came at once
+    # ("frames arrive in bursts").
+    ACK_TIMEOUT = 1.5
 
     def __init__(self):
         self.lock = threading.Lock()
@@ -6354,16 +6369,22 @@ class _FrameFlow:
             return configured_w
         return min(configured_w, cap) if configured_w else cap
 
-    def offer(self, payload: dict) -> bool:
-        """Offer a frame. True = sent immediately, False = remembered as 'newest'."""
+    def offer(self, payload: dict, priority: bool = False) -> bool:
+        """Offer a frame. True = sent immediately, False = remembered as 'newest'.
+
+        priority=True (the first image after a click/key press) may use extra
+        slots: it overtakes frames still waiting and goes out at once, so the
+        reaction to an input shows up immediately even on a busy line."""
         with self.lock:
             now = time.time()
             if self.sent_ts and now - self.sent_ts[0] > self.ACK_TIMEOUT:
                 self.sent_ts.clear()             # acknowledgements lost -> free up
                 self._adapt(now, slow=True)
-            if len(self.sent_ts) >= self.WINDOW:
+            limit = self.WINDOW + (self.PRIO_EXTRA if priority else 0)
+            if len(self.sent_ts) >= limit:
                 self.pending = payload
                 return False
+            self.pending = None                  # an older waiting frame is outdated now
             self._emit_locked(payload, now)
             return True
 
@@ -7279,8 +7300,18 @@ def main():
     send(sock, json.dumps({"key": key, "pid": os.getpid(), "log": LOG}).encode())
     log("connected to the agent on port %s" % port)
 
-    state = {"quality": 60, "fps": 10, "monitor": 1, "audio": False, "width": 0,
-             "left": 0, "top": 0, "stream": False, "stop": False, "sesswin": None}
+    state = {"quality": 60, "fps": 60, "fps_idle": 5, "monitor": 1, "audio": False, "width": 0,
+             "left": 0, "top": 0, "stream": False, "stop": False, "sesswin": None,
+             # adaptive rate + priority frame after an input (as in the agent)
+             "boost_until": 0.0, "prio": False, "input_at": 0.0,
+             "wake": threading.Event()}
+
+    def kick():
+        now = time.time()
+        state["input_at"] = now
+        state["prio"] = True
+        state["boost_until"] = now + 1.5
+        state["wake"].set()
 
     state["files"] = {}
 
@@ -7331,15 +7362,24 @@ def main():
     # mouse themselves, the remote mouse commands are briefly ignored. We tell
     # our OWN remote movement (mouse.position = ...) from a real movement by
     # remembering the last position we set.
-    user_mouse = {"last_local": 0.0, "set_pos": None, "set_at": 0.0}
-    PRIORITY_WINDOW = 1.2          # s, how long the user counts as "active"
+    user_mouse = {"last_local": 0.0, "set_pos": None, "set_at": 0.0, "recent": []}
+    PRIORITY_WINDOW = 0.8          # s, how long the user counts as "active"
 
     def _on_local_move(x, y):
         now = time.time()
-        sp = user_mouse["set_pos"]
-        # Did this movement come from US (last remote-set position, fresh)? -> ignore.
-        if sp is not None and abs(x - sp[0]) <= 2 and abs(y - sp[1]) <= 2 and (now - user_mouse["set_at"]) < 0.5:
-            return
+        # Did this movement come from US? Compare with ALL positions set in the
+        # last moment, not only the newest one: during fast remote moves the
+        # system reports the events of earlier positions late. Comparing only
+        # with the newest made our own moves look like the user at the PC -
+        # and the following click/release was thrown away ("clicks do not
+        # work"). The tolerance covers rounding with display scaling.
+        recent = [r for r in user_mouse["recent"] if now - r[2] < 0.6]
+        user_mouse["recent"] = recent
+        for rx, ry, _t in recent:
+            if abs(x - rx) <= 4 and abs(y - ry) <= 4:
+                return
+        if recent and now - recent[-1][2] < 0.12:
+            return                     # inside a remote move burst: not the user
         user_mouse["last_local"] = now
 
     try:
@@ -7371,6 +7411,11 @@ def main():
             "Control": KK.ctrl, "Alt": KK.alt, "Shift": KK.shift,
             "Meta": KK.cmd,
         }
+        for bn, pn in (("Insert", "insert"), ("CapsLock", "caps_lock"), ("PrintScreen", "print_screen"),
+                       ("ContextMenu", "menu"), ("NumLock", "num_lock"), ("ScrollLock", "scroll_lock"),
+                       ("Pause", "pause"), ("AltGraph", "alt_gr"), ("OS", "cmd")):
+            if getattr(KK, pn, None) is not None:
+                SPECIAL[bn] = getattr(KK, pn)
 
     def to_key(name):
         # Browser name -> pynput key. Single characters stay characters.
@@ -7425,7 +7470,9 @@ def main():
             return
         # User priority: if the person is moving the mouse themselves right now,
         # we leave their movement alone and drop the remote mouse action.
-        if k in ("move", "click", "down", "up", "double", "dblclick", "scroll") and user_active():
+        # A release ("up") is never dropped - otherwise a button would stay
+        # pressed on the PC.
+        if k in ("move", "click", "down", "double", "dblclick", "scroll") and user_active():
             return
         ox, oy = state["left"], state["top"]
         def pos(x):
@@ -7434,9 +7481,14 @@ def main():
             d.get("button", "left"), "left")
         b = getattr(MB, btn)
         def _set(p):
+            now = time.time()
+            rec = user_mouse["recent"]
+            rec.append((p[0], p[1], now))
+            if len(rec) > 64:
+                del rec[:-64]
             mouse.position = p
             user_mouse["set_pos"] = p
-            user_mouse["set_at"] = time.time()
+            user_mouse["set_at"] = now
         if k == "move":
             _set(pos(d))
         elif k == "click":
@@ -7450,7 +7502,7 @@ def main():
             # "dblclick", so a double click never arrived.
             _set(pos(d)); mouse.click(MB.left, 2)
         elif k == "scroll":
-            mouse.scroll(0, int(d.get("dy", 0)))
+            mouse.scroll(int(d.get("dx", 0) or 0), int(d.get("dy", 0) or 0))
 
     def control():
         while not state["stop"]:
@@ -7470,14 +7522,19 @@ def main():
             if c == "config":
                 state["quality"] = int(o.get("quality", state["quality"]))
                 state["fps"] = int(o.get("fps", state["fps"]))
+                state["fps_idle"] = int(o.get("fps_idle", state["fps_idle"]))
                 state["monitor"] = int(o.get("monitor", state["monitor"]))
                 state["width"] = int(o.get("width", state.get("width", 0)) or 0)
                 state["stream"] = bool(o.get("stream", state["stream"]))
             elif c == "refresh":
                 state["force"] = True          # next frame even without a change
+                state["wake"].set()
             elif c == "input":
-                try: do_input(o.get("data") or {})
+                d = o.get("data") or {}
+                try: do_input(d)
                 except Exception as e: log("input: %s" % e)
+                if d.get("type") not in ("move", "clipboard-set"):
+                    kick()                     # priority frame with the reaction
             elif c == "consent":
                 ok = False
                 try:
@@ -7705,12 +7762,28 @@ def capture(sock, state):
                 except Exception:
                     pass
 
+    next_due = 0.0
     while not state["stop"]:
         if not state["stream"]:
             _keepalive()
-            time.sleep(0.15)
+            state["wake"].wait(0.15)
+            state["wake"].clear()
             continue
         _clip_poll()
+        # Pacing (same rule as in the agent): full rate while the screen
+        # changes or right after an input, otherwise fps_idle. The wait is an
+        # event, so a click/key press wakes the loop at once.
+        now = time.time()
+        prio = bool(state.get("prio"))
+        if prio:
+            lag = state.get("input_at", 0) + 0.03 - now
+            if lag > 0:
+                time.sleep(min(lag, 0.03))
+        elif now < next_due:
+            _keepalive()
+            state["wake"].wait(next_due - now)
+            state["wake"].clear()
+            continue
         try:
             if sct is None:
                 sct = mss.mss()
@@ -7719,17 +7792,26 @@ def capture(sock, state):
             idx = state["monitor"] if 0 <= state["monitor"] <= count else 1
             mon = mons[idx]
             state["left"], state["top"] = mon.get("left", 0), mon.get("top", 0)
+            t0 = time.time()
             shot = sct.grab(mon)
             errors = 0
             if paused:
                 paused = False
                 _status("live")
-            # Do not resend an unchanged frame (one every 3 s anyway).
+            fps_max = max(1, min(60, int(state.get("fps") or 60)))
+            fps_idle = max(1, min(fps_max, int(state.get("fps_idle") or 5)))
+            state["prio"] = False
             crc = zlib.crc32(shot.bgra)
             now = time.time()
-            if crc == last_crc and not state.get("force") and now - last_frame < 3.0:
+            changed = crc != last_crc
+            if changed:
+                state["boost_until"] = max(state.get("boost_until", 0), now + 1.0)
+            rate = fps_max if now < state.get("boost_until", 0) else fps_idle
+            next_due = max(t0 + 1.0 / rate, now)
+            # Do not resend an unchanged frame (one every 3 s anyway) - except
+            # the priority frame after an input.
+            if not changed and not state.get("force") and not prio and now - last_frame < 3.0:
                 _keepalive()
-                time.sleep(1.0 / max(1, min(30, state["fps"])))
                 continue
             state["force"] = False
             img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
@@ -7740,13 +7822,14 @@ def capture(sock, state):
             max_width = _fw if _fw > 0 else (1920 if q >= 70 else 1280)
             if img.width > max_width:
                 ratio = max_width / img.width
-                img = img.resize((max_width, int(img.height * ratio)))
+                img = img.resize((max_width, int(img.height * ratio)), Image.BILINEAR, reducing_gap=2.0)
             buf = io.BytesIO()
             img.save(buf, "JPEG", quality=q)
             # The REAL screen size is reported (not that of the shrunk JPEG):
             # the dashboard uses it to map mouse clicks back.
             meta = {"width": shot.width, "height": shot.height, "index": idx,
-                    "count": count, "left": state["left"], "top": state["top"]}
+                    "count": count, "left": state["left"], "top": state["top"],
+                    "prio": prio}
             payload = b"F" + json.dumps(meta).encode() + b"\0" + buf.getvalue()
             last_crc = crc
             last_frame = now
@@ -7787,7 +7870,6 @@ def capture(sock, state):
             log("connection to the agent lost: %s" % e)
             state["stop"] = True
             break
-        time.sleep(1.0 / max(1, min(30, state["fps"])))
     try:
         if sct is not None:
             sct.close()
@@ -8388,14 +8470,15 @@ def _screen_helper_loop(loop, helper) -> bool:
     control's quality level."""
     def _cfg_tuple():
         return (_FLOW.quality(int(_screen_stream.get("quality", 60))),
-                int(_screen_stream.get("fps", 10)),
+                int(_screen_stream.get("fps", 60)),
                 int(_screen_stream.get("monitor", 1) or 1),
-                _FLOW.max_width(int(_screen_stream.get("width", 0) or 0)))
+                _FLOW.max_width(int(_screen_stream.get("width", 0) or 0)),
+                int(_screen_stream.get("fps_idle", 5)))
 
     def _hcfg(cfg):
-        q, fps, mon, w = cfg
+        q, fps, mon, w, idle = cfg
         return {"cmd": "config", "stream": True, "quality": q, "fps": fps,
-                "monitor": mon, "width": w}
+                "monitor": mon, "width": w, "fps_idle": idle}
 
     _FLOW.reset()
     last_cfg = _cfg_tuple()
@@ -8451,7 +8534,7 @@ def _screen_helper_loop(loop, helper) -> bool:
             "width": meta.get("width"), "height": meta.get("height"),
             "monitor_index": meta.get("index", 0),
             "monitor_count": meta.get("count", 1),
-        })
+        }, priority=bool(meta.get("prio")))
     died = bool(_screen_stream["active"] and not helper.alive)
     if not died:
         _screen_stream["active"] = False
@@ -8602,6 +8685,7 @@ def _screen_capture_loop(loop):
     paused = False
     last_crc = None
     last_sent = 0.0
+    next_due = 0.0
     _FLOW.reset()
     import zlib as _zlib
 
@@ -8616,9 +8700,26 @@ def _screen_capture_loop(loop):
                 _FLOW.reset()
                 time.sleep(0.5)
                 continue
-            # Line full? Then do not keep encoding pointlessly - wait briefly.
-            if _FLOW.congested():
-                time.sleep(0.05)
+            # Pacing: full rate (fps) while the screen changes or right after
+            # an input, otherwise only fps_idle (default 5) - a still screen
+            # costs almost nothing. The loop waits on an event, so a click or
+            # key press wakes it at once instead of after the rest of a pause.
+            now = time.time()
+            prio = bool(_screen_stream.get("prio"))
+            if prio:
+                # Give the remote UI a few ms to react to the click/key.
+                lag = _screen_stream.get("input_at", 0) + 0.03 - now
+                if lag > 0:
+                    time.sleep(min(lag, 0.03))
+            elif now < next_due:
+                _screen_stream["wake"].wait(next_due - now)
+                _screen_stream["wake"].clear()
+                continue
+            # Line full? Do not keep encoding pointlessly - except for a
+            # priority frame, which may use the extra slots.
+            if not prio and _FLOW.congested():
+                _screen_stream["wake"].wait(0.02)
+                _screen_stream["wake"].clear()
                 continue
 
             # Live switch: did the dashboard choose a different monitor?
@@ -8631,20 +8732,31 @@ def _screen_capture_loop(loop):
                 sct = mss.mss()
                 mon_count = max(1, len(sct.monitors) - 1)
                 _select_monitor(min(cur_idx if cur_idx >= 0 else 1, mon_count))
+            t0 = time.time()
             raw = sct.grab(monitor)
             consecutive_errors = 0  # success -> reset the error counter
             if paused:
                 paused = False
                 _screen_status(loop, "live")
 
-            # Do not resend an unchanged frame (saves almost all bandwidth on
-            # quiet screens). One every 3 s anyway, so the dashboard sees that
-            # the session is alive.
+            fps_max = max(1, min(int(_screen_stream.get("fps", 60) or 60), 60))
+            fps_idle = max(1, min(int(_screen_stream.get("fps_idle", 5) or 5), fps_max))
+            _screen_stream["prio"] = False
             crc = _zlib.crc32(raw.bgra)
             now = time.time()
+            changed = crc != last_crc
+            if changed:
+                _screen_stream["boost_until"] = max(_screen_stream.get("boost_until", 0), now + 1.0)
+            boosted = now < _screen_stream.get("boost_until", 0)
+            rate = fps_max if boosted else fps_idle
+            # Deadline pacing (no drift, no bursts): the next capture is due
+            # one period after THIS one started, not after the work is done.
+            next_due = max(t0 + 1.0 / rate, now)
             force = bool(_screen_stream.get("force"))
-            if crc == last_crc and not force and now - last_sent < 3.0:
-                time.sleep(1.0 / max(1, min(int(_screen_stream.get("fps", 10)), 30)))
+            # Do not resend an unchanged frame (saves almost all bandwidth on
+            # quiet screens). One every 3 s anyway, so the dashboard sees that
+            # the session is alive - and always the priority frame after an input.
+            if not changed and not force and not prio and now - last_sent < 3.0:
                 continue
             _screen_stream["force"] = False
 
@@ -8658,7 +8770,11 @@ def _screen_capture_loop(loop):
             max_width = _FLOW.max_width(max_width)
             if img.width > max_width:
                 ratio = max_width / img.width
-                img = img.resize((max_width, int(img.height * ratio)))
+                # BILINEAR + reducing_gap: several times faster than the
+                # default filter at practically the same sharpness - the
+                # encode time is what limits the frame rate.
+                img = img.resize((max_width, int(img.height * ratio)),
+                                 Image.BILINEAR, reducing_gap=2.0)
 
             buffer = io.BytesIO()
             img.save(buffer, format="JPEG", quality=_FLOW.quality(_q_conf))
@@ -8671,13 +8787,10 @@ def _screen_capture_loop(loop):
                 "height": screen_h,
                 "monitor_index": cur_idx,      # currently streamed monitor
                 "monitor_count": mon_count,    # number of available monitors
-            })
+            }, priority=prio)
             last_crc = crc
             last_sent = now
             frames_ok += 1
-            _fps = int(_screen_stream.get("fps", 10))
-            _fps = max(1, min(_fps, 30))
-            time.sleep(1.0 / _fps)
         except Exception as e:
             consecutive_errors += 1
             msg = str(e)
@@ -8872,7 +8985,12 @@ def _vdisplay_install(url: str, sha256: str = "") -> dict:
         if full.startswith(BACKEND_URL.rstrip("/") + "/"):   # own server: token, encrypted
             blob = _backend_fetch("/" + full[len(BACKEND_URL.rstrip("/")):].lstrip("/"), timeout=180)
         else:
-            with urllib.request.urlopen(urllib.request.Request(full), timeout=120) as resp:
+            # Outside source (only if the server could not cache the package).
+            # A browser user agent: many hosts answer Python's default with 403.
+            req = urllib.request.Request(full, headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) BYTERA-RMM-Agent",
+                "Accept": "*/*"})
+            with urllib.request.urlopen(req, timeout=120) as resp:
                 blob = resp.read()
         if sha256 and hashlib.sha256(blob).hexdigest().lower() != sha256.lower():
             return {"ok": False, "error": "Driver package checksum does not match - aborting."}
@@ -8905,7 +9023,12 @@ def _vdisplay_install(url: str, sha256: str = "") -> dict:
                     f"Details: {log.strip()[:300]}"}
         return {"ok": True, "detail": "Virtual display installed.", **st}
     except Exception as e:
-        return {"ok": False, "error": f"Installation failed: {e}"}
+        msg = str(e)
+        if "403" in msg:
+            msg += (" - the download was refused. Place the driver ZIP on the server "
+                    "(storage/headless-screen/driver.zip) or set another driver_url "
+                    "in the module settings; the server then serves it to the agents itself.")
+        return {"ok": False, "error": f"Installation failed: {msg}"}
 
 
 def _vdisplay_remove() -> dict:
@@ -9576,7 +9699,9 @@ async def on_screen_start(data):
         if data.get("quality"):
             _screen_stream["quality"] = int(data["quality"])
         if data.get("fps"):
-            _screen_stream["fps"] = int(data["fps"])
+            _screen_stream["fps"] = max(1, min(60, int(data["fps"])))
+        if data.get("fps_idle"):
+            _screen_stream["fps_idle"] = max(1, min(30, int(data["fps_idle"])))
 
     # Without screen-capture packages there is nothing to stream. But first try
     # to repair them ONCE - usually the packages are not gone but broken.
@@ -9850,7 +9975,7 @@ async def on_screen_config(data):
         return
     try:
         if data.get("fps") is not None:
-            _screen_stream["fps"] = max(1, min(30, int(data["fps"])))
+            _screen_stream["fps"] = max(1, min(60, int(data["fps"])))
         if data.get("quality") is not None:
             _screen_stream["quality"] = max(10, min(95, int(data["quality"])))
         if data.get("width") is not None:
@@ -9865,6 +9990,7 @@ async def on_screen_refresh(data=None):
     """Dashboard (reconnected / watchdog) wants a current frame immediately -
     even if nothing changed on the screen."""
     _screen_stream["force"] = True
+    _screen_stream["wake"].set()
     _FLOW.reset()                     # discard possibly lost acknowledgements
     h = _screen_stream.get("helper")
     if h is not None and h.alive and _screen_stream.get("active"):
@@ -9984,6 +10110,23 @@ if _INPUT_AVAILABLE:
         "Control": KeyboardKey.ctrl, "Alt": KeyboardKey.alt, "Shift": KeyboardKey.shift,
         "Meta": KeyboardKey.cmd,
     }
+    for _bn, _pn in (("Insert", "insert"), ("CapsLock", "caps_lock"), ("PrintScreen", "print_screen"),
+                     ("ContextMenu", "menu"), ("NumLock", "num_lock"), ("ScrollLock", "scroll_lock"),
+                     ("Pause", "pause"), ("AltGraph", "alt_gr"), ("OS", "cmd")):
+        if getattr(KeyboardKey, _pn, None) is not None:
+            _SPECIAL_KEYS[_bn] = getattr(KeyboardKey, _pn)
+
+
+def _resolve_key(name):
+    """Browser key name -> pynput key (single characters stay characters,
+    F1..F24 and other names pynput knows by their lowercase name)."""
+    if not name:
+        return None
+    if name in _SPECIAL_KEYS:
+        return _SPECIAL_KEYS[name]
+    if len(name) == 1:
+        return name
+    return getattr(KeyboardKey, name.lower(), None) if _INPUT_AVAILABLE else None
 
 
 @sio.on("update-agent", namespace="/agent")
@@ -10322,6 +10465,8 @@ async def on_screen_input(data):
         return
     # Is a helper running in the user session? Then the input MUST be performed
     # there - from session 0 no click reaches the desktop.
+    if kind not in ("move", "clipboard-set"):
+        _screen_kick()               # a reaction is coming -> priority frame
     helper = _screen_stream.get("helper")
     if helper is not None and helper.alive:
         helper.send({"cmd": "input", "data": data})
@@ -10329,10 +10474,54 @@ async def on_screen_input(data):
 
     if not _INPUT_AVAILABLE:
         return
+    # Input simulation is blocking -> ONE worker thread in arrival order.
+    # Previously every event went to the shared thread pool: "down" and "up"
+    # or two typed letters could overtake each other there, so clicks landed
+    # as drags and typed text came out scrambled.
+    _input_queue_put(data)
 
-    loop = asyncio.get_event_loop()
-    # Input simulation is blocking -> offload to a thread
-    await loop.run_in_executor(None, _apply_input, data)
+
+def _screen_kick() -> None:
+    """Someone clicked/typed: capture a priority frame right away and keep the
+    full frame rate for a moment (the reaction usually takes a few frames)."""
+    now = time.time()
+    _screen_stream["input_at"] = now
+    _screen_stream["prio"] = True
+    _screen_stream["boost_until"] = now + 1.5
+    _screen_stream["wake"].set()
+
+
+_INPUT_Q: "_queue_mod.Queue | None" = None
+
+
+def _input_queue_put(data) -> None:
+    global _INPUT_Q
+    import queue as _queue_mod
+    if _INPUT_Q is None:
+        _INPUT_Q = _queue_mod.Queue()
+        threading.Thread(target=_input_worker, name="screen-input", daemon=True).start()
+    _INPUT_Q.put(data)
+
+
+def _input_worker() -> None:
+    import queue as _queue_mod
+    while True:
+        data = _INPUT_Q.get()
+        # Pure mouse moves pile up when the line stutters: only the last one
+        # counts, intermediate positions are skipped (clicks/keys never are).
+        if data.get("type") == "move":
+            while True:
+                try:
+                    nxt = _INPUT_Q.get_nowait()
+                except _queue_mod.Empty:
+                    break
+                if nxt.get("type") == "move":
+                    data = nxt
+                    continue
+                _apply_input(data)
+                data = nxt
+                break
+        _apply_input(data)
 
 
 def _apply_input(data):
@@ -10349,25 +10538,26 @@ def _apply_input(data):
         def _pos(d):
             return (int(d["x"]) + ox, int(d["y"]) + oy)
 
+        def _btn(d):
+            return {"right": MouseButton.right, "middle": MouseButton.middle}.get(
+                d.get("button"), MouseButton.left)
+
         if kind == "move":
             _mouse.position = _pos(data)
 
         elif kind == "click":
             _mouse.position = _pos(data)
-            button = MouseButton.right if data.get("button") == "right" else MouseButton.left
-            _mouse.click(button, 1)
+            _mouse.click(_btn(data), 1)
 
         elif kind == "down":
             # PRESS the mouse button and hold it (start of a drag)
             _mouse.position = _pos(data)
-            button = MouseButton.right if data.get("button") == "right" else MouseButton.left
-            _mouse.press(button)
+            _mouse.press(_btn(data))
 
         elif kind == "up":
             # RELEASE the mouse button (end of a drag)
             _mouse.position = _pos(data)
-            button = MouseButton.right if data.get("button") == "right" else MouseButton.left
-            _mouse.release(button)
+            _mouse.release(_btn(data))
 
         elif kind == "double":
             # double click
@@ -10375,7 +10565,7 @@ def _apply_input(data):
             _mouse.click(MouseButton.left, 2)
 
         elif kind == "scroll":
-            _mouse.scroll(0, int(data.get("dy", 0)))
+            _mouse.scroll(int(data.get("dx", 0) or 0), int(data.get("dy", 0) or 0))
 
         elif kind == "text":
             # type a single character / short text
@@ -10383,7 +10573,7 @@ def _apply_input(data):
 
         elif kind == "key":
             # a special key (Enter, Backspace, arrows, ...)
-            key = _SPECIAL_KEYS.get(data.get("key"))
+            key = _resolve_key(data.get("key"))
             if key:
                 _keyboard.press(key)
                 _keyboard.release(key)
@@ -10395,7 +10585,7 @@ def _apply_input(data):
         elif kind == "combo":
             # key combination, e.g. Ctrl+C: data.keys = ["Control", "c"]
             keys = data.get("keys", [])
-            resolved = [_SPECIAL_KEYS.get(k, k) for k in keys]
+            resolved = [r for r in (_resolve_key(k) for k in keys) if r is not None]
             for k in resolved:
                 _keyboard.press(k)
             for k in reversed(resolved):
@@ -10921,7 +11111,7 @@ def _scan_windows_os() -> dict:
             continue
         out.append({
             "uid": uid,
-            "name": u.get("name") or "Unbenannte Aktualisierung",
+            "name": u.get("name") or "Unnamed update",
             "current_version": "",
             "available_version": u.get("version") or "",
             "source": "windows-update",

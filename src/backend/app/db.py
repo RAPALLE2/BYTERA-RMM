@@ -415,7 +415,7 @@ def _apply_pending_migration() -> None:
                 continue
             target = pathlib.Path(MODULES_DIR) / item.name
             if target.exists():
-                continue  # Standard-/vorhandenes Modul: Code des neuen Stands behalten
+                continue  # default/existing module: keep the code of the new version
             try:
                 shutil.move(str(item), str(target))
                 print(f"[migration] Custom module taken over: {item.name}")
@@ -3721,6 +3721,10 @@ DEFAULT_SETTINGS = {
     # Screen-agent replay: JPEG quality (1-100) and max. frames/second.
     "screen_record_quality": "40",
     "screen_record_fps": "5",
+    # Live remote screen: max. frames/second while the screen changes or
+    # someone types/clicks, and the rate of a still screen (saves data).
+    "screen_live_fps_max": "60",
+    "screen_live_fps_idle": "5",
     # Guacamole replay (RDP/VNC/SSH/Telnet): quality, FPS, resolution scaling.
     # scale 1.0 = full resolution; 0.5 = half (smaller files).
     "guac_record_quality": "50",

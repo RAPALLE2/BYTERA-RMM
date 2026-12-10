@@ -1,50 +1,50 @@
 /* ==========================================================================
-   BYTERA RMM - EINHEITLICHE BEDIENELEMENTE (Design-System)
+   BYTERA RMM - UNIFORM CONTROLS (design system)
    --------------------------------------------------------------------------
-   Diese Datei ist die EINZIGE Stelle, an der Aussehen und Größe von
-   Buttons, Tabs ("Register"), Eingabefeldern, Dropdowns, Checkboxen und
-   Radio-Buttons festgelegt werden. Sie wird NACH style.css geladen.
+   This file is the ONLY place where the look and size of
+   buttons, tabs, input fields, dropdowns, checkboxes and
+   radio buttons are defined. It is loaded AFTER style.css.
 
-   Bitte in JS/HTML KEINE Inline-Styles für Farbe, Größe, Rahmen oder
-   Innenabstand an diesen Elementen mehr setzen - nur noch die Klassen:
+   Please do NOT set inline styles for colour, size, border or
+   padding on these elements in JS/HTML any more - only the classes:
 
    BUTTONS
-     .btn               Standard-Knopf (sekundär, neutral)
-     .btn-primary       Hauptaktion (Akzentfarbe) - funktioniert auch allein
-     .btn-danger        gefährliche Aktion (Löschen, Entfernen, Stoppen)
-     .btn-warn          Warnung / heikle Aktion
-     .btn-ghost         ohne Rahmen/Hintergrund (z.B. in Leisten)
-     .btn-tool          kleiner Icon-Knopf in Kopfzeilen von Widgets
-   Modifikatoren
-     .btn-sm            kompakte Größe (Tabellenzeilen, Listen)
-     .btn-icon          quadratisch, nur ein Symbol
-     .btn-block         volle Breite
-     .btn-lg            große Taste (Tastenfelder, z.B. Rechner) - 44 px
-     .btn-tile          Kachel: Symbol + Beschriftung untereinander (App-/Spiel-Kacheln)
-     .active            ausgewählt / eingerastet (Umschalter, Sortierung)
+     .btn               standard button (secondary, neutral)
+     .btn-primary       main action (accent colour) - also works alone
+     .btn-danger        dangerous action (delete, remove, stop)
+     .btn-warn          warning / delicate action
+     .btn-ghost         without border/background (e.g. in bars)
+     .btn-tool          small icon button in widget headers
+   Modifiers
+     .btn-sm            compact size (table rows, lists)
+     .btn-icon          square, only a symbol
+     .btn-block         full width
+     .btn-lg            large key (key pads, e.g. calculator) - 44 px
+     .btn-tile          tile: symbol + label below each other (app/game tiles)
+     .active            selected / engaged (toggles, sorting)
 
-   REGISTER / TABS
+   TABS
      <div class="tab-bar"> <button class="tab-btn active">…</button> … </div>
-     (.sub-nav aus subtabs.js sieht automatisch identisch aus)
+     (.sub-nav from subtabs.js automatically looks identical)
 
-   FELDER
-     input (Text, Zahl, Passwort, Datum, …), select, textarea -> automatisch
-     .input-sm          kompakte Größe für Felder/Dropdowns in Leisten
+   FIELDS
+     input (text, number, password, date, …), select, textarea -> automatic
+     .input-sm          compact size for fields/dropdowns in bars
 
-   CHECKBOX / RADIO     -> automatisch, keine Klasse nötig
+   CHECKBOX / RADIO     -> automatic, no class needed
    ========================================================================== */
 
 :root {
-  --ui-h: 30px;            /* Höhe von Buttons, Feldern, Dropdowns */
-  --ui-h-sm: 24px;         /* kompakte Höhe */
-  --ui-h-tab: 28px;        /* Höhe der Register-Knöpfe */
+  --ui-h: 30px;            /* height of buttons, fields, dropdowns */
+  --ui-h-sm: 24px;         /* compact height */
+  --ui-h-tab: 28px;        /* height of the tab buttons */
   --ui-radius: 6px;
   --ui-fs: 12.5px;
   --ui-fs-sm: 11.5px;
-  --ui-px: 12px;           /* horizontaler Innenabstand */
+  --ui-px: 12px;           /* horizontal padding */
   --ui-px-sm: 8px;
   --ui-gap: 6px;
-  --ui-on-accent: #0c1420; /* Schriftfarbe auf Akzent-Hintergrund */
+  --ui-on-accent: #0c1420; /* text colour on accent background */
   --ui-ring: 0 0 0 3px rgba(var(--accent-rgb), 0.18);
   --ui-danger-rgb: 247, 92, 92;
   --ui-warn-rgb: 245, 165, 36;
@@ -52,8 +52,8 @@
 
 /* ==========================================================================
    BUTTONS
-   :where() hält die Spezifität bei 0 - Varianten (.btn-primary …) und
-   Modifikatoren (.btn-sm …) überschreiben die Basis damit immer sauber.
+   :where() keeps the specificity at 0 - variants (.btn-primary …) and
+   modifiers (.btn-sm …) therefore always override the base cleanly.
    ========================================================================== */
 :where(
   .btn, .btn-primary, .btn-danger, .btn-warn, .btn-ghost,
@@ -103,7 +103,7 @@
   box-shadow: var(--ui-ring);
 }
 
-/* --- Varianten ------------------------------------------------------------ */
+/* --- Variants ------------------------------------------------------------ */
 .btn-primary {
   background: var(--accent);
   border-color: var(--accent);
@@ -133,14 +133,14 @@
 .btn-ghost { background: transparent; border-color: transparent; color: var(--subtext); }
 .btn-ghost:hover:not(:disabled) { background: rgba(255,255,255,0.06); color: var(--text); }
 
-/* Ausgewählt / eingerastet (Sortier-Knöpfe, Umschalter) */
+/* Selected / engaged (sort buttons, toggles) */
 .btn.active, .tm-sort-btn.active, .dash-edit-toggle.on, .action-btn.active {
   background: rgba(var(--accent-rgb), 0.14);
   border-color: var(--accent);
   color: var(--accent);
 }
 
-/* --- Kleine Icon-Knöpfe in Widget-/Panel-Köpfen --------------------------- */
+/* --- Small icon buttons in widget/panel headers --------------------------- */
 .btn-tool, .dash-w-btn, .dash-lp-btn {
   display: inline-flex; align-items: center; justify-content: center;
   min-width: var(--ui-h-sm); height: var(--ui-h-sm);
@@ -155,7 +155,7 @@
   background: rgba(255,255,255,0.08); color: var(--text);
 }
 
-/* --- Modifikatoren -------------------------------------------------------- */
+/* --- Modifiers -------------------------------------------------------- */
 .btn-sm {
   min-height: var(--ui-h-sm);
   padding: 0 var(--ui-px-sm);
@@ -172,13 +172,13 @@
 }
 .btn-tile.btn-tile-left { align-items: flex-start; justify-content: flex-start; text-align: left; }
 
-/* Listen-/Auswahl-Knöpfe: Text linksbündig, mehrzeilig erlaubt */
+/* List/selection buttons: text left-aligned, multiple lines allowed */
 .uic-opt, .btn-list {
   justify-content: flex-start; text-align: left;
   white-space: normal; padding-top: 6px; padding-bottom: 6px;
 }
 
-/* --- Gesperrt ------------------------------------------------------------- */
+/* --- Disabled ------------------------------------------------------------- */
 :where(
   .btn, .btn-primary, .btn-danger, .btn-warn, .btn-ghost, .btn-tool,
   .action-btn, .quick-actions button, .explorer-toolbar button,
@@ -192,7 +192,7 @@
 }
 
 /* ==========================================================================
-   REGISTER / TABS  (Einstellungen, Module, Patching, Übersicht, Sub-Tabs …)
+   TABS  (settings, modules, patching, overview, sub tabs …)
    ========================================================================== */
 .tab-bar, .sub-nav {
   display: flex;
@@ -230,8 +230,8 @@
 }
 
 /* ==========================================================================
-   EINGABEFELDER & DROPDOWNS
-   :where() -> kontextbezogene Regeln (Terminal-Zeile, Login …) gewinnen.
+   INPUT FIELDS & DROPDOWNS
+   :where() -> context-specific rules (terminal line, login …) win.
    ========================================================================== */
 :where(
   input:not([type]), input[type="text"], input[type="password"], input[type="email"],
@@ -321,7 +321,7 @@
 select option { background: var(--panel-2); color: var(--text); }
 select option:checked { background: rgba(var(--accent-rgb), .35); color: #fff; }
 
-/* --- Kompakte Felder ------------------------------------------------------ */
+/* --- Compact fields ------------------------------------------------------ */
 .input-sm { height: var(--ui-h-sm) !important; font-size: var(--ui-fs-sm) !important; padding-left: 7px; }
 select.input-sm { padding-right: 24px; background-position: right 7px center; }
 
@@ -402,23 +402,23 @@ label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) {
   cursor: pointer;
 }
 
-/* Schnellaktionen im Client-Panel: Symbol + Text linksbündig */
+/* Quick actions in the client panel: symbol + text left-aligned */
 .quick-actions .btn, .quick-actions button { justify-content: flex-start; }
 
 /* ==========================================================================
-   SCHUTZSCHICHT: EINHEITLICH IN JEDEM FENSTER UND DIALOG
+   PROTECTION LAYER: UNIFORM IN EVERY WINDOW AND DIALOG
    --------------------------------------------------------------------------
-   Die Regeln oben haben bewusst Spezifität 0 (:where). Ein Modul mit eigener
-   Klassenregel (.mein-feld { height: 26px }) konnte sie dadurch ungewollt
-   überstimmen - dann sah genau dieses Feld anders aus als alle anderen.
-   Diese Schicht legt Höhe, Schrift, Rahmen und Rundung für ALLE Felder,
-   Auswahlmenüs und Knöpfe in Fenstern und Dialogen verbindlich fest.
+   The rules above deliberately have specificity 0 (:where). A module with its own
+   class rule (.my-field { height: 26px }) could unintentionally
+   override them - then exactly this field looked different from all the others.
+   This layer fixes height, font, border and rounding for ALL fields,
+   dropdowns and buttons in windows and dialogs.
 
-   Bewusst ausgenommen (eigene Optik gewollt):
-     .ui-raw / [data-ui-raw]   Element selbst oder ein Vorfahre
-     .input-sm, .btn-sm        kompakte Größe (bleibt 24 px)
-     Terminal-/Editor-Felder   (monospace, randlos - setzen ihr Aussehen inline)
-   Inline-Styles (style="…") gewinnen weiterhin - dort ist die Abweichung Absicht.
+   Deliberately excluded (own look wanted):
+     .ui-raw / [data-ui-raw]   the element itself or an ancestor
+     .input-sm, .btn-sm        compact size (stays 24 px)
+     terminal/editor fields    (monospace, borderless - set their look inline)
+   Inline styles (style="…") still win - there the deviation is intended.
    ========================================================================== */
 :is(.rmm-window-body, .uid-box, [data-ui-dialog]) :is(
   input:not([type]), input[type="text"], input[type="password"], input[type="email"],
@@ -440,7 +440,7 @@ label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) {
   box-sizing: border-box;
   border-radius: var(--ui-radius);
 }
-/* Knöpfe ohne jede Klasse und ohne eigenes Inline-Aussehen: wie .btn */
+/* Buttons without any class and without own inline look: like .btn */
 :where(.rmm-window-body, .uid-box, [data-ui-dialog]) button:not([class]):not([style]):not(.sub-nav *),
 :where(.rmm-window-body, .uid-box, [data-ui-dialog]) button[class=""]:not([style]):not(.sub-nav *),
 :where(.rmm-window-body, .uid-box, [data-ui-dialog]) input:is([type="button"], [type="submit"], [type="reset"]):not([class]):not([style]) {
@@ -455,7 +455,7 @@ label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) {
 :where(.rmm-window-body, .uid-box, [data-ui-dialog]) button:not([class]):not([style]):not(.sub-nav *):hover:not(:disabled) {
   border-color: var(--accent); color: var(--accent);
 }
-/* Alle Knopf-Varianten: gleiche Schrift und Rundung, egal was ein Modul-CSS sagt */
+/* All button variants: same font and rounding, whatever a module CSS says */
 :is(.rmm-window-body, .uid-box, [data-ui-dialog]) :is(.btn, .btn-primary, .btn-danger, .btn-warn, .btn-ghost, .action-btn):not(.ui-raw):not(.btn-lg):not([style*="font-size"]) {
   font-size: var(--ui-fs);
   border-radius: var(--ui-radius);
@@ -464,7 +464,7 @@ label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) {
   font-size: var(--ui-fs-sm);
   min-height: var(--ui-h-sm);
 }
-/* Werkzeug-Knöpfe in Kopfzeilen: überall gleiche Symbolgröße */
+/* Tool buttons in header bars: the same symbol size everywhere */
 .btn-tool { font-size: var(--ui-fs); }
 
 /* ==========================================================================
@@ -552,3 +552,28 @@ label[style*="display:block"] > input[type="radio"]:first-child { margin-right: 
 .wb-ghost { position: fixed; z-index: 9999; pointer-events: none; padding: 6px 10px; border-radius: 8px;
   background: var(--panel); border: 1px solid var(--accent); box-shadow: 0 8px 28px rgba(0,0,0,.35);
   font-size: 12.5px; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- Start menu: quick search (apps, modules, agents) ---- */
+.sm-search { margin: -4px 0 16px; }
+.sm-search-input {
+  width: 100%; box-sizing: border-box; padding: 10px 14px; font-size: 14px;
+  border-radius: 10px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
+  outline: none;
+}
+.sm-search-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.sm-search-results { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; }
+.sm-search-results.hidden { display: none; }
+.sm-search-group { font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--subtext); margin: 10px 4px 4px; }
+.sm-search-group:first-child { margin-top: 0; }
+.sm-search-row {
+  display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 9px; cursor: pointer;
+  border: 1px solid transparent;
+}
+.sm-search-row.sel { background: var(--hover); border-color: var(--border); }
+.sm-search-icon { width: 24px; flex: none; display: inline-flex; align-items: center; justify-content: center; font-size: 18px; }
+.sm-search-icon svg { width: 20px; height: 20px; }
+.sm-search-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sm-search-label { font-size: 13.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-search-sub { font-size: 11.5px; color: var(--subtext); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-search-acts { display: inline-flex; gap: 4px; flex: none; }
+.sm-search-empty { color: var(--subtext); font-size: 13px; padding: 14px 6px; }

@@ -1,30 +1,30 @@
 // terminalemu.js
 // --------------
-// ECHTER Terminal-Emulator für alle Shell-/Konsolen-Fenster des Dashboards.
+// REAL terminal emulator for all shell/console windows of the dashboard.
 //
-// Unter der Haube läuft xterm.js - LOKAL gebündelt unter /js/vendor/xterm/
-// (kein CDN, funktioniert also weiter im abgeschotteten LAN ohne Internet).
-// Damit funktioniert alles, was ein richtiges Terminal kann:
-//   * Farben: 16/256 Farben UND Truecolor (htop, ls --color, vim-Themes ...)
-//   * Alle Tasten: Pfeile, Pos1/Ende, Bild auf/ab, F1-F12, Entf, Einfg,
-//     Alt-/Strg-Kombinationen - 1:1 wie in einem echten xterm
-//   * MAUS: Klicks, Scrollrad und Ziehen werden an Programme gemeldet, die
-//     Maus-Unterstützung anfordern (htop, mc, tmux, vim :set mouse=a ...)
-//   * Alternate Screen, Scrollback, Cursor-Formen, Bracketed Paste usw.
+// Under the hood runs xterm.js - bundled LOCALLY under /js/vendor/xterm/
+// (no CDN, so it keeps working in an isolated LAN without internet).
+// So everything a real terminal can do works:
+//   * colours: 16/256 colours AND truecolor (htop, ls --color, vim themes ...)
+//   * all keys: arrows, Home/End, PageUp/PageDown, F1-F12, Del, Ins,
+//     Alt/Ctrl combinations - 1:1 like in a real xterm
+//   * MOUSE: clicks, scroll wheel and dragging are reported to programs that
+//     request mouse support (htop, mc, tmux, vim :set mouse=a ...)
+//   * alternate screen, scrollback, cursor shapes, bracketed paste etc.
 //
-// Zwischenablage: Markieren per Maus; Strg+Shift+C kopiert, Strg+V /
-// Strg+Shift+V fügt ein (Strg+C bleibt frei für SIGINT in der Shell).
-// Hat ein Programm die Maus übernommen (htop, mc ...), markiert man mit
-// GEDRÜCKTER Shift-Taste - exakt wie in xterm/gnome-terminal.
+// Clipboard: select with the mouse; Ctrl+Shift+C copies, Ctrl+V /
+// Ctrl+Shift+V pastes (Ctrl+C stays free for SIGINT in the shell).
+// If a program took over the mouse (htop, mc ...), select with the
+// Shift key PRESSED - exactly like in xterm/gnome-terminal.
 //
-// Die Klasse ist ein Drop-in-Ersatz für den alten MiniTerm (gleiche API:
+// The class is a drop-in replacement for the old MiniTerm (same API:
 // new Term(host, { onData, onResize }) / write / fit / focus / dispose /
-// cols / rows). xterm.js lädt asynchron; bis dahin wird write() gepuffert.
-// Lässt sich xterm.js nicht laden (z.B. halb eingespieltes Update ohne die
-// vendor-Dateien), springt automatisch der alte MiniTerm ein - das Terminal
-// bleibt in jedem Fall benutzbar.
+// cols / rows). xterm.js loads asynchronously; until then write() is buffered.
+// If xterm.js cannot be loaded (e.g. a half installed update without the
+// vendor files), the old MiniTerm steps in automatically - the terminal
+// stays usable in any case.
 
-// Farbschema = die bisherigen MiniTerm-Farben (Tokyo-Night-Palette).
+// Colour scheme = the previous MiniTerm colours (Tokyo Night palette).
 const THEME = {
   background: "#0b0f14", foreground: "#c0caf5",
   cursor: "#c0caf5", cursorAccent: "#0b0f14",
@@ -40,7 +40,7 @@ let _libPromise = null;
 function _loadLib() {
   if (!_libPromise) {
     _libPromise = (async () => {
-      // Stylesheet von xterm.js einmalig einbinden.
+      // Include the xterm.js stylesheet once.
       if (!document.getElementById("xterm-vendor-css")) {
         const link = document.createElement("link");
         link.id = "xterm-vendor-css";
@@ -52,10 +52,10 @@ function _loadLib() {
         import("/js/vendor/xterm/xterm.js"),
         import("/js/vendor/xterm/addon-fit.js"),
       ]);
-      if (!x?.Terminal || !f?.FitAddon) throw new Error("xterm-Vendor-Dateien unvollständig");
+      if (!x?.Terminal || !f?.FitAddon) throw new Error("xterm vendor files incomplete");
       return { Terminal: x.Terminal, FitAddon: f.FitAddon };
     })();
-    // Fehlgeschlagenes Laden nicht einfrieren - nächster Versuch darf neu laden.
+    // Do not freeze a failed load - the next attempt may load again.
     _libPromise.catch(() => { _libPromise = null; });
   }
   return _libPromise;
@@ -68,12 +68,24 @@ export class Term {
     this.onResize = opts.onResize || (() => {});
     this.cols = 80;
     this.rows = 24;
-    this._buf = [];          // write()-Puffer, bis xterm bereit ist
+    this._buf = [];          // write() buffer until xterm is ready
     this._dead = false;
     this._wantFocus = false;
-    this._term = null;       // xterm.js-Instanz
+    this._term = null;       // xterm.js instance
     this._fitAddon = null;
-    this._fallback = null;   // alter MiniTerm, falls xterm nicht ladbar
+    this._fallback = null;   // old MiniTerm if xterm cannot be loaded
+    // Refit whenever the host element changes size (window maximized,
+    // resized, tiled ...). Without this, full-screen programs (htop, the
+    // console TUI) kept the size the window had when they started.
+    this._ro = null;
+    if (typeof ResizeObserver === "function") {
+      let raf = 0;
+      this._ro = new ResizeObserver(() => {
+        if (raf) return;
+        raf = requestAnimationFrame(() => { raf = 0; if (!this._dead && host.offsetWidth) this.fit(); });
+      });
+      try { this._ro.observe(host); } catch { /* never mind */ }
+    }
     this._init();
   }
 
@@ -82,12 +94,12 @@ export class Term {
     try {
       lib = await _loadLib();
     } catch (e) {
-      console.warn("[terminal] xterm.js nicht ladbar - benutze MiniTerm-Fallback:", e);
+      console.warn("[terminal] xterm.js cannot be loaded - using the MiniTerm fallback:", e);
     }
     if (this._dead) return;
 
     if (!lib) {
-      // ---- Fallback: alter, eingebauter MiniTerm ----
+      // ---- fallback: old built-in MiniTerm ----
       const { MiniTerm } = await import("./miniterm.js");
       if (this._dead) return;
       this._fallback = new MiniTerm(this.host, {
@@ -102,7 +114,7 @@ export class Term {
       return;
     }
 
-    // ---- Normalfall: xterm.js ----
+    // ---- normal case: xterm.js ----
     const { Terminal, FitAddon } = lib;
     const term = new Terminal({
       allowProposedApi: true,
@@ -117,9 +129,9 @@ export class Term {
     this.host.style.background = THEME.background;
     term.open(this.host);
 
-    // Strg+Shift+C kopiert die Markierung (Strg+C geht als SIGINT an die
-    // Shell), Strg+Shift+V fügt ein. Strg+V läuft über das normale
-    // Browser-Paste-Event, das xterm.js selbst behandelt.
+    // Ctrl+Shift+C copies the selection (Ctrl+C goes to the shell as SIGINT),
+    // Ctrl+Shift+V pastes. Ctrl+V runs via the normal
+    // browser paste event that xterm.js handles itself.
     term.attachCustomKeyEventHandler((ev) => {
       if (ev.type !== "keydown") return true;
       if (ev.ctrlKey && ev.shiftKey && (ev.key === "C" || ev.key === "c")) {
@@ -137,7 +149,7 @@ export class Term {
     });
 
     term.onData((d) => this.onData(d));
-    // Maus-Reports u.ä. kommen teils binär - 1:1 durchreichen.
+    // Mouse reports and similar partly come in binary - pass them through 1:1.
     term.onBinary((d) => this.onData(d));
     term.onResize(({ cols, rows }) => {
       this.cols = cols; this.rows = rows;
@@ -151,20 +163,20 @@ export class Term {
     if (this._wantFocus) term.focus();
   }
 
-  /** Ausgabe vom Server einspeisen. */
+  /** Feed output from the server. */
   write(data) {
     if (this._buf) { this._buf.push(data); return; }
     if (this._fallback) { this._fallback.write(data); return; }
     this._term?.write(data);
   }
 
-  /** Terminal an die Größe des Hosts anpassen (löst onResize aus). */
+  /** Fit the terminal to the size of the host (triggers onResize). */
   fit() {
-    if (this._fallback) { try { this._fallback.fit(); } catch { /* egal */ } return; }
+    if (this._fallback) { try { this._fallback.fit(); } catch { /* never mind */ } return; }
     if (!this._term || !this._fitAddon) return;
-    // Unsichtbare/0-Pixel-Hosts überspringen - FitAddon rechnet sonst mit NaN.
+    // Skip invisible/0-pixel hosts - otherwise FitAddon computes with NaN.
     if (!this.host.clientWidth || !this.host.clientHeight) return;
-    try { this._fitAddon.fit(); } catch { /* egal */ }
+    try { this._fitAddon.fit(); } catch { /* never mind */ }
   }
 
   focus() {
@@ -173,7 +185,7 @@ export class Term {
     else this._term?.focus();
   }
 
-  /** Kompletten Zelleninhalt löschen (für Replays/Logs). */
+  /** Clear the complete cell content (for replays/logs). */
   clear() {
     if (this._fallback) { this._fallback.write("\x1b[2J\x1b[H"); return; }
     if (this._buf) { this._buf.length = 0; return; }
@@ -182,13 +194,14 @@ export class Term {
 
   dispose() {
     this._dead = true;
-    try { this._fallback?.dispose(); } catch { /* egal */ }
-    try { this._term?.dispose(); } catch { /* egal */ }
+    try { this._ro?.disconnect(); } catch { /* never mind */ }
+    try { this._fallback?.dispose(); } catch { /* never mind */ }
+    try { this._term?.dispose(); } catch { /* never mind */ }
     this._fallback = null;
     this._term = null;
   }
 }
 
-// Drop-in-Alias: Aufrufer, die bisher `MiniTerm` importiert haben, können
-// einfach den Import-Pfad auf diese Datei ändern.
+// Drop-in alias: callers that imported `MiniTerm` so far can
+// simply change the import path to this file.
 export { Term as MiniTerm };

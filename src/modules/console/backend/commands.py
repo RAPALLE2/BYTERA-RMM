@@ -609,3 +609,4 @@ async def _docker(con, argv):
 from . import admin_cmds  # noqa: E402,F401
 from . import cli_extra  # noqa: E402,F401  (Gruppen, cd/pwd, spaces, edit)
 from . import cli_cmd  # noqa: E402,F401  (Arg-Parser, open, user, group, settings)
+from . import tui_cmd  # noqa: E402,F401  (full-screen TUI with Textual)

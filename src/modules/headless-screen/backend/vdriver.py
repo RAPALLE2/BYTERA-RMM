@@ -1,37 +1,50 @@
-# vdriver.py (Modul "headless-screen") - Treiberpaket fuer den virtuellen Bildschirm
+# vdriver.py (module "headless-screen") - driver package for the virtual display
 # ---------------------------------------------------------------------------------
-# Stellt das ZIP mit dem "Indirect Display Driver" (IDD) bereit, das der Agent als
-# SYSTEM mit pnputil installiert. Das RMM liefert KEINE Treiber-Binaerdaten mit:
-# - Ist in den Modul-Einstellungen eine eigene driver_url gesetzt, wird sie direkt
-#   (zusammen mit der SHA256) an den Agenten durchgereicht.
-# - Sonst versucht das Modul beim Aktivieren, ein Paket herunterzuladen und unter
-#   storage/headless-screen/ abzulegen ("dafuer sind Module da"); der Agent holt es
-#   dann vom RMM selbst (/api/headless-screen/driver.zip).
-# Ohne verfuegbares Paket wird nichts installiert - der Agent meldet das klar.
+# Provides the ZIP with the "Indirect Display Driver" (IDD) that the agent
+# installs as SYSTEM with pnputil. The RMM ships NO driver binaries itself:
+# - If the module settings contain an own driver_url, the BACKEND downloads it
+#   once (checked against driver_sha256 if set) and keeps it under
+#   storage/headless-screen/.
+# - Otherwise the module downloads the current release of the open-source,
+#   signed "Virtual Display Driver" when it is enabled.
+# In both cases the agent fetches the package from the RMM itself
+# (/api/headless-screen/driver.zip, with the agent token). Previously an own
+# URL was handed to every agent to download directly - which failed with
+# "HTTP Error 403: Forbidden" whenever the source blocks scripts (GitHub rate
+# limit, Cloudflare/CDNs reject the Python user agent) or the device has no
+# internet access. Only if the backend itself cannot get the package does the
+# agent still try the source directly, as a last resort.
 
 from __future__ import annotations
 
 import hashlib
+import json
+import re
 import threading
 import urllib.request
 from pathlib import Path
 
-from app import db, modules
+from app import modules
 from app.paths import STORAGE_DIR
 
 DIR = STORAGE_DIR / "headless-screen"
 ZIP = DIR / "driver.zip"
 SHA = DIR / "driver.zip.sha256"
-# Quelle: quartz-/IddSampleDriver-artiges Paket. Per Umgebung/Einstellung ersetzbar;
-# Standard leer, damit nie ungewollt eine feste Fremdquelle gezogen wird.
-# Standard-Treiber fuer Leute ohne eigenes Paket: der quelloffene, signierte
-# "Virtual Display Driver" (IddSampleDriver-Nachfolger). Statt eine feste - und damit
-# alternde - Datei-URL zu hinterlegen, loest das Modul beim Aktivieren automatisch das
-# AKTUELLE Release auf (erste .zip-Datei) und laedt es. So funktioniert es fuer
-# Nicht-Fachleute ohne jede Eingabe; eine eigene driver_url hat weiterhin Vorrang.
+SRC = DIR / "driver.zip.source"          # which URL the cached package came from
+
+# Default driver for people without an own package: the open-source, signed
+# "Virtual Display Driver" (successor of IddSampleDriver). Instead of a fixed -
+# and therefore ageing - file URL, the module resolves the CURRENT release when
+# it is enabled (first matching .zip file) and downloads it.
 DEFAULT_REPO = "VirtualDrivers/Virtual-Display-Driver"
-DEFAULT_PROJECT_URL = "https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/latest"
-DEFAULT_SOURCE = ""      # wird beim Aktivieren per API ermittelt (resolve_default_url)
+DEFAULT_PROJECT_URL = f"https://github.com/{DEFAULT_REPO}/releases/latest"
+DEFAULT_MARK = "default:" + DEFAULT_REPO   # SRC value of a package from the default source
+
+# A normal browser user agent: several download hosts answer the Python
+# default ("Python-urllib/3.x") with 403 Forbidden.
+_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+       "(KHTML, like Gecko) Chrome/124.0 Safari/537.36 BYTERA-RMM")
+
 _lock = threading.Lock()
 _state = {"downloading": False, "error": "", "have": False}
 
@@ -43,9 +56,20 @@ def _settings() -> dict:
         return {}
 
 
+def _custom_url() -> str:
+    return (_settings().get("driver_url") or "").strip()
+
+
 def local_sha() -> str:
     try:
         return SHA.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def local_source() -> str:
+    try:
+        return SRC.read_text(encoding="utf-8").strip()
     except OSError:
         return ""
 
@@ -54,101 +78,163 @@ def have_local() -> bool:
     return ZIP.is_file() and ZIP.stat().st_size > 0
 
 
+def _local_matches() -> bool:
+    """Is the cached package the one the current settings ask for?"""
+    if not have_local():
+        return False
+    custom = _custom_url()
+    src = local_source()
+    if custom:
+        return src == custom
+    # No own URL: any package from the default source - or an older/hand-placed
+    # driver.zip without a source note - is fine.
+    return src in ("", DEFAULT_MARK) or not src.startswith(("http://", "https://"))
+
+
 def package_info() -> dict:
-    """Was soll der Agent laden? {url, sha256}. Eigene URL hat Vorrang."""
-    st = _settings()
-    url = (st.get("driver_url") or "").strip()
-    if url:
-        return {"url": url, "sha256": (st.get("driver_sha256") or "").strip()}
-    if have_local():
-        # Relative Server-Adresse: der Agent setzt sie gegen SEINE bekannte
-        # Server-URL zusammen und holt sie mit dem Agent-Token. So klappt es auch
-        # ohne gesetzte server_url und hinter Reverse-Proxy/Tunnel.
+    """What should the agent load? {url, sha256}."""
+    if _local_matches():
+        # Relative server address: the agent resolves it against ITS known
+        # server URL and fetches it with the agent token. This also works
+        # without a configured server_url and behind a reverse proxy/tunnel.
         return {"url": "/api/headless-screen/driver.zip", "sha256": local_sha(),
                 "relative": True, "needs_agent_token": True}
+    custom = _custom_url()
+    if custom:
+        # Last resort: the backend could not get it - let the agent try itself.
+        return {"url": custom, "sha256": (_settings().get("driver_sha256") or "").strip()}
     return {"url": "", "sha256": ""}
 
 
+def prepare() -> dict:
+    """Make sure the package for the current settings is cached on the server
+    (blocking - call it in a worker thread) and return package_info()."""
+    if not _local_matches():
+        custom = _custom_url()
+        if custom:
+            _download(custom, source=custom,
+                      sha256=(_settings().get("driver_sha256") or "").strip())
+        else:
+            url = resolve_default_url()
+            if url:
+                _download(url, source=DEFAULT_MARK)
+            elif not _state["error"]:
+                _state["error"] = ("The default driver could not be resolved (no internet "
+                                   "access from the server?).")
+    return package_info()
+
+
 def status() -> dict:
-    st = _settings()
-    return {"custom_url": bool((st.get("driver_url") or "").strip()),
-            "have_local": have_local(), "downloading": _state["downloading"],
-            "error": _state["error"], "source": st.get("driver_url") or DEFAULT_PROJECT_URL,
-            "auto_default": not (st.get("driver_url") or "").strip()}
+    custom = _custom_url()
+    return {"custom_url": bool(custom),
+            "have_local": _local_matches(), "downloading": _state["downloading"],
+            "error": _state["error"], "source": custom or DEFAULT_PROJECT_URL,
+            "auto_default": not custom}
+
+
+def _get(url: str, timeout: int = 30, accept: str = "*/*"):
+    req = urllib.request.Request(url, headers={"User-Agent": _UA, "Accept": accept})
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
+def _score(name: str) -> int:
+    n = name.lower()
+    s = 0
+    if n.endswith(".zip"):
+        s += 5
+    if "x64" in n or "amd64" in n:
+        s += 2
+    if "driver" in n or "vdd" in n or "virtual" in n:
+        s += 1
+    if "arm" in n:
+        s -= 3
+    return s
 
 
 def resolve_default_url() -> str:
-    """URL des Standard-Treibers (aktuelles Release des Open-Source-VDD) ermitteln.
-    Nimmt die erste passende .zip-Datei des neuesten Releases. Leerer String bei Fehler."""
-    import json
+    """URL of the default driver (current release of the open-source VDD).
+    Takes the best matching .zip file of the newest release. Empty on error.
+
+    First the GitHub API; it allows only 60 requests per hour per IP without a
+    login and then answers 403. In that case the public release page is read
+    instead (no rate limit for normal page views)."""
     try:
-        req = urllib.request.Request(
-            f"https://api.github.com/repos/{DEFAULT_REPO}/releases/latest",
-            headers={"User-Agent": "BYTERA-RMM", "Accept": "application/vnd.github+json"})
-        with urllib.request.urlopen(req, timeout=20) as r:
+        with _get(f"https://api.github.com/repos/{DEFAULT_REPO}/releases/latest",
+                  timeout=20, accept="application/vnd.github+json") as r:
             rel = json.loads(r.read() or b"{}")
-        assets = rel.get("assets") or []
-        # Bevorzugt x64/zip-Dateien, die wie ein Treiberpaket aussehen.
-        def score(a):
-            n = (a.get("name") or "").lower()
-            s = 0
-            if n.endswith(".zip"):
-                s += 5
-            if "x64" in n or "amd64" in n:
-                s += 2
-            if "driver" in n or "vdd" in n or "virtual" in n:
-                s += 1
-            if "arm" in n:
-                s -= 3
-            return s
-        zips = sorted([a for a in assets if (a.get("name") or "").lower().endswith(".zip")],
-                      key=score, reverse=True)
-        if zips:
-            return zips[0].get("browser_download_url") or ""
+        zips = [a for a in rel.get("assets") or [] if (a.get("name") or "").lower().endswith(".zip")]
+        zips.sort(key=lambda a: _score(a.get("name") or ""), reverse=True)
+        if zips and zips[0].get("browser_download_url"):
+            return zips[0]["browser_download_url"]
     except Exception as e:      # noqa: BLE001
-        print(f"[headless-screen] Standard-Treiber nicht aufgelöst: {e}")
+        print(f"[headless-screen] GitHub API not usable ({e}) - trying the release page")
+    try:
+        with _get(DEFAULT_PROJECT_URL, timeout=20, accept="text/html") as r:
+            final = r.geturl()                      # .../releases/tag/<tag>
+        m = re.search(r"/releases/tag/([^/?#]+)", final)
+        if not m:
+            return ""
+        with _get(f"https://github.com/{DEFAULT_REPO}/releases/expanded_assets/{m.group(1)}",
+                  timeout=20, accept="text/html") as r:
+            html = r.read().decode("utf-8", "replace")
+        links = sorted(set(re.findall(r'href="(/[^"]+/releases/download/[^"]+\.zip)"', html)),
+                       key=lambda h: _score(h.rsplit("/", 1)[-1]), reverse=True)
+        if links:
+            return "https://github.com" + links[0]
+    except Exception as e:      # noqa: BLE001
+        print(f"[headless-screen] default driver not resolved: {e}")
     return ""
 
 
 def ensure_async(ctx=None) -> None:
-    """Beim Aktivieren: Paket besorgen, falls keine eigene URL gesetzt ist.
-    Ohne eigene URL wird automatisch der quelloffene Standard-Treiber geladen -
-    gedacht fuer Leute, die sich nicht auskennen (keine Eingabe noetig)."""
-    st = _settings()
-    if (st.get("driver_url") or "").strip() or have_local():
+    """When enabled: get the package in the background if it is not there yet.
+    Without an own URL the open-source default driver is loaded automatically -
+    meant for people who are not experts (no input needed)."""
+    if _local_matches():
         return
 
     def worker():
-        url = DEFAULT_SOURCE or resolve_default_url()
-        if not url:
-            if ctx:
-                ctx.log("Standard-Treiber konnte nicht automatisch geladen werden (kein Internet?). "
-                        "Bitte in den Modul-Einstellungen eine driver_url angeben oder ein driver.zip "
-                        "in storage/headless-screen/ ablegen.")
-            return
+        info = prepare()
         if ctx:
-            ctx.log(f"Lade quelloffenen Standard-Bildschirmtreiber: {url}")
-        _download(url, ctx)
+            if info.get("relative"):
+                ctx.log(f"Driver package ready ({ZIP.stat().st_size // 1024} KB).")
+            else:
+                ctx.log("Driver package could not be loaded: " + (_state["error"] or "unknown error")
+                        + " - set a driver_url in the module settings or place a driver.zip "
+                          "in storage/headless-screen/.")
     threading.Thread(target=worker, daemon=True, name="hs-driver-dl").start()
 
 
-def _download(url: str, ctx=None) -> None:
+def _download(url: str, source: str, sha256: str = "") -> None:
     with _lock:
         if _state["downloading"]:
             return
         _state.update(downloading=True, error="")
     try:
         DIR.mkdir(parents=True, exist_ok=True)
-        with urllib.request.urlopen(url, timeout=120) as r:
-            blob = r.read()
-        ZIP.write_bytes(blob)
-        SHA.write_text(hashlib.sha256(blob).hexdigest(), encoding="utf-8")
+        with _get(url, timeout=180) as r:
+            blob = r.read(256 * 1024 * 1024 + 1)
+        if len(blob) > 256 * 1024 * 1024:
+            raise RuntimeError("package larger than 256 MB")
+        if blob[:2] != b"PK":
+            raise RuntimeError("the download is not a ZIP file (wrong URL or a login page?)")
+        digest = hashlib.sha256(blob).hexdigest()
+        if sha256 and digest.lower() != sha256.lower():
+            raise RuntimeError("SHA256 of the package does not match the module setting")
+        tmp = ZIP.with_suffix(".part")
+        tmp.write_bytes(blob)
+        tmp.replace(ZIP)
+        SHA.write_text(digest, encoding="utf-8")
+        SRC.write_text(source, encoding="utf-8")
         _state["have"] = True
-        if ctx:
-            ctx.log(f"Treiberpaket geladen ({len(blob)//1024} KB).")
+        print(f"[headless-screen] driver package loaded ({len(blob) // 1024} KB) from {url}")
     except Exception as e:      # noqa: BLE001
-        _state["error"] = str(e)
-        if ctx:
-            ctx.log(f"Treiberpaket konnte nicht geladen werden: {e}")
+        msg = str(e)
+        if "403" in msg:
+            msg += (" - the download source refuses the server. Download the ZIP in a "
+                    "browser and place it as storage/headless-screen/driver.zip, or "
+                    "use another driver_url.")
+        _state["error"] = msg
+        print(f"[headless-screen] driver package could not be loaded: {msg}")
     finally:
         _state["downloading"] = False

@@ -2,7 +2,8 @@ import { api } from "/js/app/api.js";
 import { esc } from "/js/app/utils.js";
 import { t } from "/js/app/i18n.js";
 
-// Einstellungsmenue des Moduls "Aufzeichnungen" (frueher in Einstellungen -> Allgemein).
+// Settings menu of the "Recordings" module (previously in Settings -> General).
+// Also holds the frame rates of the live remote screen.
 export async function renderSettings(root, ctx) {
   const s = await api.getSettings();
   root.innerHTML = `<div>
@@ -32,12 +33,28 @@ export async function renderSettings(root, ctx) {
             <input type="number" min="1" max="95" id="ge-guac-q" value="${esc(String(s.guac_record_quality ?? 50))}" />
           </div>
           <div class="form-row" style="flex:1">
-            <label>Guacamole-Bilder/Sek.</label>
+            <label>Guacamole frames/s</label>
             <input type="number" min="1" max="30" id="ge-guac-fps" value="${esc(String(s.guac_record_fps ?? 8))}" />
           </div>
           <div class="form-row" style="flex:1">
-            <label>Guacamole-Skalierung (0.1–1.0)</label>
+            <label>Guacamole scaling (0.1–1.0)</label>
             <input type="number" min="0.1" max="1" step="0.05" id="ge-guac-scale" value="${esc(String(s.guac_record_scale ?? 0.75))}" />
+          </div>
+        </div>
+        <h3 style="margin-top:24px">Live remote screen</h3>
+        <p style="color:var(--subtext);font-size:13px">
+          While the screen changes or someone types or clicks, frames are sent at up to the
+          maximum rate. A still screen is only checked at the idle rate and unchanged
+          frames are not sent at all, which saves data.
+        </p>
+        <div style="display:flex;gap:12px">
+          <div class="form-row" style="flex:1">
+            <label>Maximum frames/s (10–60)</label>
+            <input type="number" min="10" max="60" id="ge-live-max" value="${esc(String(s.screen_live_fps_max ?? 60))}" />
+          </div>
+          <div class="form-row" style="flex:1">
+            <label>Idle frames/s (1–15)</label>
+            <input type="number" min="1" max="15" id="ge-live-idle" value="${esc(String(s.screen_live_fps_idle ?? 5))}" />
           </div>
         </div>
         <div id="ge-error" class="form-error hidden"></div>
@@ -51,6 +68,8 @@ export async function renderSettings(root, ctx) {
         recording_enabled: root.querySelector("#ge-rec-enabled").checked ? "1" : "0",
         screen_record_quality: parseInt(val("ge-screen-q"), 10) || 40,
         screen_record_fps: parseInt(val("ge-screen-fps"), 10) || 5,
+        screen_live_fps_max: Math.max(10, Math.min(60, parseInt(val("ge-live-max"), 10) || 60)),
+        screen_live_fps_idle: Math.max(1, Math.min(15, parseInt(val("ge-live-idle"), 10) || 5)),
         guac_record_quality: parseInt(val("ge-guac-q"), 10) || 50,
         guac_record_fps: parseInt(val("ge-guac-fps"), 10) || 8,
         guac_record_scale: parseFloat(val("ge-guac-scale")) || 0.75,

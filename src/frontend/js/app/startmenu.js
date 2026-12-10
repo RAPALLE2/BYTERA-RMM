@@ -7,7 +7,7 @@
 // stays in index.html/app.js - this module only manages the ARRANGEMENT
 // and calls the existing opener on click.
 //
-// Layout-Modell (localStorage "rmm_appmenu:<user>"):
+// Layout model (localStorage "rmm_appmenu:<user>"):
 //   { items: [ {t:"app", id:"scripts"} | {t:"folder", id:"f_ab12",
 //               name:"Maintenance", open:false, apps:["scripts","bulk"]} ] }
 // Apps newly added to the catalog that are not placed anywhere yet are
@@ -282,6 +282,9 @@ function buildChrome(root) {
   gridEl = document.createElement("div");
   gridEl.className = "start-menu-grid sm-live-grid";
   oldGrid.after(gridEl);
+  // Quick search above the tiles (apps, modules, agents).
+  import("./quicksearch.js").then((m) => m.attachQuickSearch(panel, gridEl))
+    .catch((e) => console.warn("[startmenu] quick search not available:", e));
 }
 
 // Set header buttons + panel class according to the current editMode.

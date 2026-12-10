@@ -53,7 +53,7 @@ export function renderVnc(body, win) {
   body.innerHTML = `
     <div style="position:absolute;inset:0;display:flex;flex-direction:column;background:#000">
       <div style="display:flex;align-items:center;gap:10px;padding:6px 10px;background:var(--panel-2);font-size:12px;flex-wrap:wrap">
-        <button class="btn bar-opts-toggle" title="Optionen ein-/ausklappen">⚙️</button>
+        <button class="btn bar-opts-toggle" title="Show/hide options">⚙️</button>
         <span id="vnc-status-${win.key}" style="color:var(--subtext)">${t("vnc_connecting")}</span>
         <button class="btn" id="vnc-fs-${win.key}" title="${t("vnc_fs_title")}">${t("vnc_fullscreen")}</button>
         <span style="flex:1"></span>
@@ -667,6 +667,8 @@ export function renderVnc(body, win) {
     shellActive = true;
     // Stop screen streaming and unregister all screen listeners
     try { stopScreen(); } catch {}
+    clearInterval(statusTimer);
+    dashboardSocket.off("connect", reattach);
     dashboardSocket.off("screen-frame", onFrame);
     dashboardSocket.off("screen-error", onError);
     dashboardSocket.off("screen-mode", onMode);
@@ -728,7 +730,9 @@ export function renderVnc(body, win) {
     // Ignore malformed frames (no image payload) instead of setting a broken
     // data URI - keeps the last good frame on screen during a hiccup.
     if (!data.image) return;
-    img.src = "data:image/jpeg;base64," + data.image;
+    lastFrameAt = performance.now();
+    frameTimes.push(lastFrameAt);
+    showFrame(data);
     const sizeChanged = (remoteWidth !== data.width || remoteHeight !== data.height);
     remoteWidth = data.width;
     remoteHeight = data.height;
@@ -752,10 +756,56 @@ export function renderVnc(body, win) {
       }
     }
     framesReceived++;
+    updateStatus();
+  }
+
+  // Decode the JPEG off to the side and only then swap it in. If frames arrive
+  // faster than the browser decodes them, only the NEWEST one is kept - the
+  // image never lags behind and never plays a backlog in fast motion.
+  let decoding = false;
+  let pendingFrame = null;
+  let lastFrameAt = 0;
+  const frameTimes = [];
+  function showFrame(data) {
+    if (decoding) { pendingFrame = data; return; }
+    decoding = true;
+    const pre = new Image();
+    pre.src = "data:image/jpeg;base64," + data.image;
+    const done = () => {
+      img.src = pre.src;
+      decoding = false;
+      if (pendingFrame) { const p = pendingFrame; pendingFrame = null; showFrame(p); }
+    };
+    if (pre.decode) pre.decode().then(done, done); else pre.onload = pre.onerror = done;
+  }
+  function liveFps() {
+    const now = performance.now();
+    while (frameTimes.length && now - frameTimes[0] > 1000) frameTimes.shift();
+    return frameTimes.length;
+  }
+  function updateStatus() {
     const mode = rdpActive ? "RDP" : "Live";
-    statusEl.textContent = `${t("vnc_connected")} (${mode}) · ${remoteWidth}×${remoteHeight} · ${framesReceived} ${t("vnc_frames")}`;
+    statusEl.textContent = `${t("vnc_connected")} (${mode}) · ${remoteWidth}×${remoteHeight} · ${liveFps() ? liveFps() + " fps" : "idle (screen unchanged)"} · ${framesReceived} ${t("vnc_frames")}`;
     statusEl.style.color = "var(--accent)";
   }
+  // Keep the fps display current on a still screen (no frames = 0 fps), and
+  // re-attach after a dashboard reconnect (new socket id -> the backend must
+  // learn it, otherwise the frames go elsewhere).
+  let lastReattach = 0;
+  const statusTimer = setInterval(() => {
+    if (!framesReceived || shellActive) return;
+    updateStatus();
+    // The agent sends a heartbeat frame every 3 s even on a still screen. No
+    // frame for 6 s = the stream got lost somewhere -> re-attach and request
+    // a fresh frame instead of showing a frozen image.
+    const now = performance.now();
+    if (now - lastFrameAt > 6000 && now - lastReattach > 6000) { lastReattach = now; reattach(); }
+  }, 1000);
+  const reattach = () => {
+    if (shellActive || !framesReceived) return;
+    try { dashboardSocket.emit("screen-watch", { clientId, username: _me() }); } catch { /* never mind */ }
+  };
+  dashboardSocket.on("connect", reattach);
 
   // Since the language rework the agent no longer sends just finished text,
   // but additionally `code` (translation key) and `params`. Translation
@@ -876,7 +926,7 @@ export function renderVnc(body, win) {
     // bytera://agent/<id>/remotescreen/screen=2&fps=10 -> screen/FPS/quality
     // apply once the stream is running.
     const wantScreen = parseInt(win.props?.screen, 10);
-    if (!isNaN(wantScreen)) setTimeout(() => { try { setMonitor(wantScreen); } catch { /* egal */ } }, 1500);
+    if (!isNaN(wantScreen)) setTimeout(() => { try { setMonitor(wantScreen); } catch { /* never mind */ } }, 1500);
     const cfg = {};
     const wantFps = parseInt(win.props?.fps, 10);
     const wantQ = parseInt(win.props?.quality, 10);
@@ -886,7 +936,7 @@ export function renderVnc(body, win) {
     const res = String(win.props?.resolution || "").match(/^(\d{3,4})\s*[x\u00d7]/);
     if (res) cfg.width = parseInt(res[1], 10);
     if (Object.keys(cfg).length) {
-      setTimeout(() => { try { dashboardSocket.emit("screen-config", { clientId, username: _me(), ...cfg }); } catch { /* egal */ } }, 1500);
+      setTimeout(() => { try { dashboardSocket.emit("screen-config", { clientId, username: _me(), ...cfg }); } catch { /* never mind */ } }, 1500);
     }
   }
 
@@ -974,12 +1024,22 @@ export function renderVnc(body, win) {
   // We remember whether a button is currently pressed so "move" is also
   // sent correctly while dragging (the OS on the client then drags).
   let mouseDown = false;
+  let mouseBtn = "left";
 
+  // Mouse moves are coalesced to at most one per animation frame (~60/s).
+  // Previously EVERY mousemove event went out (several hundred per second
+  // with a gaming mouse) and clogged the line in front of clicks and keys.
+  let pendingMove = null;
+  let moveRaf = 0;
+  const flushMove = () => {
+    if (moveRaf) { cancelAnimationFrame(moveRaf); moveRaf = 0; }
+    if (pendingMove) { const m = pendingMove; pendingMove = null; sendInput({ type: "move", ...m }); }
+  };
   img.addEventListener("mousemove", (e) => {
     if (!controlEnabled()) return;
-    const { x, y } = mapCoords(e.clientX, e.clientY);
     // Send "move" while dragging too - the client is holding the button down
-    sendInput({ type: "move", x, y });
+    pendingMove = mapCoords(e.clientX, e.clientY);
+    if (!moveRaf) moveRaf = requestAnimationFrame(() => { moveRaf = 0; flushMove(); });
   });
 
   // ---- Touch: zoom/pan and hold = right-click -------------------
@@ -1082,8 +1142,11 @@ export function renderVnc(body, win) {
     e.preventDefault();
     img.focus({ preventScroll: true }); // so keyboard input arrives
     mouseDown = true;
+    pendingMove = null;
+    flushMove();
     const { x, y } = mapCoords(e.clientX, e.clientY);
-    const button = e.button === 2 ? "right" : "left";
+    const button = e.button === 2 ? "right" : e.button === 1 ? "middle" : "left";
+    mouseBtn = button;
     // PRESS the button (not an immediate click) -> enables hold + drag
     sendInput({ type: "down", x, y, button });
   });
@@ -1092,34 +1155,69 @@ export function renderVnc(body, win) {
   function onMouseUp(e) {
     if (!mouseDown || !controlEnabled()) return;
     mouseDown = false;
+    pendingMove = null;
+    flushMove();
     const { x, y } = mapCoords(e.clientX, e.clientY);
-    const button = e.button === 2 ? "right" : "left";
-    sendInput({ type: "up", x, y, button });
+    // Release the button that was pressed (a mouseup outside the image may
+    // report a different one).
+    sendInput({ type: "up", x, y, button: mouseBtn });
   }
   img.addEventListener("mouseup", onMouseUp);
   window.addEventListener("mouseup", onMouseUp);
 
-  img.addEventListener("dblclick", (e) => {
-    if (!controlEnabled()) return;
-    e.preventDefault();
-    const { x, y } = mapCoords(e.clientX, e.clientY);
-    sendInput({ type: "double", x, y });
-  });
+  // No separate "double" on dblclick: the two down/up pairs before it already
+  // ARE the double click on the remote PC. Sending "double" on top made every
+  // double click a quadruple click (opened files twice, selected lines).
+  img.addEventListener("dblclick", (e) => { if (controlEnabled()) e.preventDefault(); });
 
   // Suppress the browser's right-click menu on the image (we forward right-click)
   img.addEventListener("contextmenu", (e) => e.preventDefault());
 
+  // Wheel: accumulate the delta and send whole notches. A touchpad fires
+  // dozens of tiny wheel events per gesture - one notch each scrolled way too
+  // far and flooded the line.
+  let wheelAcc = 0, wheelAccX = 0, wheelRaf = 0;
   img.addEventListener("wheel", (e) => {
     if (!controlEnabled()) return;
     e.preventDefault();
-    sendInput({ type: "scroll", dy: e.deltaY > 0 ? -1 : 1 });
-  });
+    const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;   // lines/pages -> px
+    wheelAcc += e.deltaY * unit;
+    wheelAccX += e.deltaX * unit;
+    if (wheelRaf) return;
+    wheelRaf = requestAnimationFrame(() => {
+      wheelRaf = 0;
+      const STEP = 100;                       // px per notch (one classic wheel notch)
+      const dy = Math.trunc(wheelAcc / STEP), dx = Math.trunc(wheelAccX / STEP);
+      if (!dy && !dx && Math.abs(wheelAcc) >= 4) {
+        // A short, gentle swipe still scrolls one notch.
+        sendInput({ type: "scroll", dy: wheelAcc > 0 ? -1 : 1 }); wheelAcc = 0; return;
+      }
+      wheelAcc -= dy * STEP; wheelAccX -= dx * STEP;
+      if (dy || dx) { flushMove(); sendInput({ type: "scroll", dy: -dy, dx }); }
+    });
+  }, { passive: false });
 
   // --- Keyboard ---
   // We listen for keydown while the image is focused.
+  const MODIFIER_KEYS = ["Control", "Alt", "Meta", "Shift", "AltGraph", "CapsLock", "OS"];
   img.addEventListener("keydown", (e) => {
     if (!controlEnabled()) return;
     e.preventDefault();
+    // Composition helpers of the browser carry no character of their own.
+    if (e.key === "Dead" || e.key === "Process" || e.key === "Unidentified" || e.isComposing) return;
+    // A modifier on its own does nothing - it is applied together with the
+    // following key (previously every Shift/Ctrl press was tapped on its own).
+    if (MODIFIER_KEYS.includes(e.key)) return;
+    flushMove();
+    // AltGr (German/European layouts: @ € { [ ] } \ | ~) arrives in the
+    // browser as Ctrl+Alt. The browser already delivers the finished
+    // character - type it as text instead of pressing Ctrl+Alt+<char>,
+    // which never produced the character on the remote PC.
+    const altGr = e.getModifierState?.("AltGraph") || (e.ctrlKey && e.altKey && !e.metaKey && e.key.length === 1 && !/^[a-z0-9]$/i.test(e.key));
+    if (altGr && e.key.length === 1) {
+      sendInput({ type: "text", text: e.key });
+      return;
+    }
 
     // Ctrl+C / Ctrl+V: carry the real clipboard automatically (without the
     // buttons in the bar). Only on plain Ctrl (not with Alt/Meta/Shift).
@@ -1145,11 +1243,16 @@ export function renderVnc(body, win) {
       if (e.altKey) keys.push("Alt");
       if (e.metaKey) keys.push("Meta");
       if (e.shiftKey) keys.push("Shift");
-      // The actual key (not the modifiers themselves)
-      if (!["Control", "Alt", "Meta", "Shift"].includes(e.key)) {
-        keys.push(e.key.length === 1 ? e.key.toLowerCase() : e.key);
+      // The actual key. With Shift held, e.key is the shifted character
+      // ("A", "!") - use the physical key instead, the remote PC applies
+      // Shift itself (Ctrl+Shift+T, Ctrl+Shift+1 ...).
+      let k = e.key;
+      if (e.shiftKey && k.length === 1) {
+        const m = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(e.code || "");
+        if (m) k = (m[1] || m[2]).toLowerCase();
       }
-      if (keys.length) sendInput({ type: "combo", keys });
+      keys.push(k.length === 1 ? k.toLowerCase() : k);
+      sendInput({ type: "combo", keys });
       return;
     }
 
@@ -1162,6 +1265,9 @@ export function renderVnc(body, win) {
     // Normal printable character -> type as text
     if (e.key.length === 1) {
       sendInput({ type: "text", text: e.key });
+    } else if (e.shiftKey) {
+      // Shift+Tab, Shift+arrows (select text), Shift+Home/End ...
+      sendInput({ type: "combo", keys: ["Shift", e.key] });
     } else {
       // Special key (Enter, Backspace, arrows, ...)
       sendInput({ type: "key", key: e.key });
@@ -1194,6 +1300,8 @@ export function renderVnc(body, win) {
 
   // --- Cleanup when the window is closed ---
   registerCleanup(win.key, () => {
+    clearInterval(statusTimer);
+    dashboardSocket.off("connect", reattach);
     dashboardSocket.off("screen-frame", onFrame);
     dashboardSocket.off("screen-error", onError);
     dashboardSocket.off("screen-mode", onMode);

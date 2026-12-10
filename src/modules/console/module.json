@@ -9,7 +9,8 @@
   "icon": "⌨️",
   "requires": [],
   "pip": [
-    "asyncssh>=2.14"
+    "asyncssh>=2.14",
+    "textual>=0.80"
   ],
   "entry": "module",
   "routers": [
