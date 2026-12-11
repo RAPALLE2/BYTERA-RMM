@@ -44,7 +44,7 @@ def _require_member(vault_id, user, roles=None) -> dict:
     return m
 
 
-# ------------------------------------------------ Konto
+# ------------------------------------------------ account
 @router.get("/account")
 def get_account(user: dict = Depends(get_current_user)):
     _perm(user)
@@ -67,7 +67,7 @@ class AccountBody(BaseModel):
 def create_account(body: AccountBody, user: dict = Depends(get_current_user)):
     _perm(user)
     if store.get_account(_uid(user)):
-        raise HTTPException(409, "Konto besteht bereits")
+        raise HTTPException(409, "The account already exists")
     store.create_account(_uid(user), body.salt, body.iters, body.public_key, body.enc_private_key, body.verifier)
     db.add_audit_entry(user["username"], "pm.account_created")
     return {"ok": True}
@@ -84,7 +84,7 @@ class RekeyBody(BaseModel):
 def rekey(body: RekeyBody, user: dict = Depends(get_current_user)):
     _perm(user)
     if not store.get_account(_uid(user)):
-        raise HTTPException(404, "Kein Konto")
+        raise HTTPException(404, "No account")
     store.rekey_account(_uid(user), body.salt, body.iters, body.enc_private_key, body.verifier)
     db.add_audit_entry(user["username"], "pm.master_changed")
     return {"ok": True}
@@ -96,7 +96,7 @@ def directory(user: dict = Depends(get_current_user)):
     return {"users": [u for u in store.directory() if u["user_id"] != _uid(user)]}
 
 
-# ------------------------------------------------ Tresore
+# ------------------------------------------------ vaults
 @router.get("/vaults")
 def list_vaults(user: dict = Depends(get_current_user)):
     _perm(user)
@@ -114,7 +114,7 @@ class VaultBody(BaseModel):
 def create_vault(body: VaultBody, user: dict = Depends(get_current_user)):
     _perm(user)
     if not store.get_account(_uid(user)):
-        raise HTTPException(400, "Bitte zuerst den Passwort-Manager einrichten")
+        raise HTTPException(400, "Please set up the password manager first")
     vid = store.create_vault(_uid(user), body.name_enc, body.wrapped_key)
     return {"id": vid}
 
@@ -158,7 +158,7 @@ def add_member(vault_id: str, body: MemberBody, user: dict = Depends(get_current
     _perm(user)
     _require_member(vault_id, user, roles=("owner", "admin"))
     if not store.get_account(body.user_id):
-        raise HTTPException(400, "Zielbenutzer hat den Passwort-Manager nicht eingerichtet")
+        raise HTTPException(400, "The target user has not set up the password manager")
     role = body.role if body.role in ("member", "admin") else "member"
     store.add_member(vault_id, body.user_id, body.wrapped_key, role)
     db.add_audit_entry(user["username"], "pm.vault_shared", target=vault_id, details=f"-> {body.user_id}")
@@ -248,7 +248,7 @@ def update_entry(vault_id: str, eid: str, body: EntryBody, user: dict = Depends(
     _require_member(vault_id, user)
     e = store.get_entry(eid)
     if not e or e["vault_id"] != vault_id:
-        raise HTTPException(404, "Eintrag nicht gefunden")
+        raise HTTPException(404, "Entry not found")
     store.update_entry(eid, body.group_id, body.client_id, body.service, body.blob)
     return {"ok": True}
 
@@ -259,7 +259,7 @@ def delete_entry(vault_id: str, eid: str, user: dict = Depends(get_current_user)
     _require_member(vault_id, user)
     e = store.get_entry(eid)
     if not e or e["vault_id"] != vault_id:
-        raise HTTPException(404, "Eintrag nicht gefunden")
+        raise HTTPException(404, "Entry not found")
     store.delete_entry(eid)
     return {"ok": True}
 
@@ -272,7 +272,7 @@ def lookup(client_id: str, user: dict = Depends(get_current_user)):
                          "service": e["service"], "blob": e["blob"]} for e in rows]}
 
 
-# ------------------------------------------------ KeePass (serverseitig, nur Im-/Export)
+# ------------------------------------------------ KeePass (server-side, import/export only)
 @router.post("/kdbx/parse")
 async def kdbx_parse(file: UploadFile = File(...), password: str = Form(""), user: dict = Depends(get_current_user)):
     _perm(user)

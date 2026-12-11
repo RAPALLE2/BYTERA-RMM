@@ -1,8 +1,8 @@
-# alert.py (Modul "canary") - bei einem Treffer alarmieren
+# alert.py (module "canary") - raise an alarm on a hit
 # --------------------------------------------------------
-# Immer: Dashboard-Push (notify:push) + Audit-Eintrag.
-# Zusaetzlich, wenn das Modul "notify" aktiv ist: an alle aktiven Webhooks und -
-# falls in den Modul-Einstellungen eine E-Mail hinterlegt ist - per SMTP.
+# Always: dashboard push (notify:push) + audit entry.
+# Additionally, when the module "notify" is active: to all active webhooks and -
+# if an e-mail is set in the module settings - via SMTP.
 from __future__ import annotations
 
 import time
@@ -31,8 +31,8 @@ def _summary(hit: dict) -> str:
 
 
 def build(kind: str, name: str, hit: dict) -> dict:
-    label = "IP-Tracker" if kind == "tracker" else "Canary-Token"
-    head = f"🕵️ {label} ausgelöst: {name}"
+    label = "IP tracker" if kind == "tracker" else "Canary token"
+    head = f"🕵️ {label} triggered: {name}"
     body = _summary(hit)
     return {"head": head, "body": body, "message": f"{head} — {body}",
             "service": "Canary", "level": "warn", "client": None, "tenant": None,
@@ -42,18 +42,18 @@ def build(kind: str, name: str, hit: dict) -> dict:
 
 async def fire(kind: str, name: str, hit: dict) -> None:
     note = build(kind, name, hit)
-    # 1) Dashboard-Push
+    # 1) dashboard push
     try:
         from app.sockets import sio
         await sio.emit("notify:push", note, namespace="/dashboard")
     except Exception as e:      # noqa: BLE001
-        print(f"[canary] Dashboard-Push: {e}")
+        print(f"[canary] dashboard push: {e}")
     # 2) Audit
     try:
         db.add_audit_entry("canary", f"canary.{kind}_hit", details=f"{name}: {note['body']}")
     except Exception:
         pass
-    # 3) notify-Modul: Webhooks + optional E-Mail
+    # 3) notify module: webhooks + optional e-mail
     if modules.is_enabled("notify"):
         try:
             eng = modules.use("notify", "engine")
@@ -67,7 +67,7 @@ async def fire(kind: str, name: str, hit: dict) -> None:
 
 
 def fire_threadsafe(kind: str, name: str, hit: dict) -> None:
-    """Aus Sync-Code (z. B. DNS-Server-Thread) aufrufen."""
+    """Call from sync code (e.g. the DNS server thread)."""
     import asyncio
     loop = modules._loop
     if loop is None:

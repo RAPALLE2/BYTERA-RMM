@@ -135,7 +135,7 @@ export function renderAutomation(body, win) {
           await api.deleteAutomation(btn.dataset.del); loadList();
         })
       );
-      // Ergebnisliste je Durchlauf ein-/ausklappen
+      // Expand/collapse the result list per run
       listEl.querySelectorAll("[data-runs]").forEach((btn) =>
         btn.addEventListener("click", async () => {
           const box = listEl.querySelector(`#au-runs-${btn.dataset.runs}`);

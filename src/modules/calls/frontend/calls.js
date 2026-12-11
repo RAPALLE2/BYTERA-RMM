@@ -1,20 +1,20 @@
-// calls.js (Modul "calls") - Anruf-Fenster (Teams-ähnlich)
+// calls.js (module "calls") - call window (Teams-like)
 // ---------------------------------------------------------
-// Einzel- und Gruppenanrufe per WebRTC-Mesh: Jeder Teilnehmer verbindet sich
-// direkt mit jedem anderen. Medien (Mikrofon, Kamera, Bildschirm) laufen
-// Peer-zu-Peer und sind Ende-zu-Ende verschlüsselt (DTLS-SRTP) - das Backend
-// vermittelt nur signierte Signalisierung (siehe init.js / calls_routes.py).
+// One-to-one and group calls via a WebRTC mesh: every participant connects
+// directly with every other one. Media (microphone, camera, screen) runs
+// peer-to-peer and is end-to-end encrypted (DTLS-SRTP) - the backend
+// only relays signed signaling (see init.js / calls_routes.py).
 //
-// Läuft im Browser und in der Client-App (deren Dashboard-Fenster ist ein
-// Chromium-App-Fenster mit vollem WebRTC). Im reinen LAN ohne Internet
-// funktionieren Host-Kandidaten direkt; STUN wird nicht benötigt.
+// Runs in the browser and in the client app (its dashboard window is a
+// Chromium app window with full WebRTC). In a pure LAN without internet
+// host candidates work directly; STUN is not needed.
 
 import { moduleRequest, getModuleApi } from "/js/app/modules.js";
 import { state } from "/js/app/state.js";
 import { esc, uiConfirm } from "/js/app/utils.js";
 import { registerCleanup } from "/js/app/windowmanager.js";
 
-const RTC_CONFIG = { iceServers: [] };   // LAN: direkte Kandidaten; STUN/TURN optional später
+const RTC_CONFIG = { iceServers: [] };   // LAN: direct candidates; STUN/TURN optionally later
 
 export function renderCalls(body, win) {
   const me = state.user?.username || "";
@@ -22,7 +22,7 @@ export function renderCalls(body, win) {
   let wantVideo = !!win.props?.video;
   let users = [];
   const peers = new Map();    // username -> { pc, videoEl, tileEl, streams }
-  let localStream = null;     // Mikro (+ ggf. Kamera)
+  let localStream = null;     // microphone (+ camera if any)
   let screenStream = null;
   let camOn = false, micOn = true, shareOn = false;
   let alive = true;
@@ -31,13 +31,13 @@ export function renderCalls(body, win) {
     <div style="display:flex;flex-direction:column;height:100%;background:var(--panel)">
       <div id="cl-start" style="flex:1;display:flex;flex-direction:column;min-height:0">
         <div style="padding:10px 14px;border-bottom:1px solid var(--border)">
-          <b>📞 Neuen Anruf starten</b>
-          <span style="font-size:11px;color:var(--subtext)"> · Mehrfachauswahl = Gruppenanruf · Ende-zu-Ende verschlüsselt</span>
+          <b>📞 Start a new call</b>
+          <span style="font-size:11px;color:var(--subtext)"> · multiple selection = group call · end-to-end encrypted</span>
         </div>
         <div id="cl-users" style="flex:1;overflow:auto;padding:8px 14px"></div>
         <div style="display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--border)">
-          <button class="btn-primary" id="cl-audio">📞 Anrufen</button>
-          <button class="btn" id="cl-video">📹 Mit Video anrufen</button>
+          <button class="btn-primary" id="cl-audio">📞 Call</button>
+          <button class="btn" id="cl-video">📹 Call with video</button>
         </div>
       </div>
 
@@ -45,12 +45,12 @@ export function renderCalls(body, win) {
         <div id="cl-grid" style="flex:1;display:grid;gap:8px;padding:10px;overflow:auto;
              grid-template-columns:repeat(auto-fit,minmax(260px,1fr));align-content:start;background:#0b0f14"></div>
         <div style="display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--border);align-items:center">
-          <button class="btn" id="cl-mic" title="Mikrofon an/aus">🎙️ An</button>
-          <button class="btn" id="cl-cam" title="Kamera an/aus">📷 Aus</button>
-          <button class="btn" id="cl-share" title="Bildschirm teilen">🖥️ Teilen</button>
-          <button class="btn" id="cl-add" title="Weitere Person einladen">＋👤</button>
-          <span id="cl-info" style="flex:1;font-size:11px;color:var(--subtext)">🔒 Ende-zu-Ende verschlüsselt (DTLS-SRTP, Peer-zu-Peer)</span>
-          <button class="btn btn-danger" id="cl-hangup">📵 Auflegen</button>
+          <button class="btn" id="cl-mic" title="Microphone on/off">🎙️ On</button>
+          <button class="btn" id="cl-cam" title="Camera on/off">📷 Off</button>
+          <button class="btn" id="cl-share" title="Share screen">🖥️ Share</button>
+          <button class="btn" id="cl-add" title="Invite another person">＋👤</button>
+          <span id="cl-info" style="flex:1;font-size:11px;color:var(--subtext)">🔒 End-to-end encrypted (DTLS-SRTP, peer-to-peer)</span>
+          <button class="btn btn-danger" id="cl-hangup">📵 Hang up</button>
         </div>
       </div>
     </div>`;
@@ -58,7 +58,7 @@ export function renderCalls(body, win) {
   const $ = (s) => body.querySelector(s);
   const grid = $("#cl-grid");
 
-  // ---------------- Kacheln ----------------
+  // ---------------- tiles ----------------
   function addTile(name, stream, label) {
     let p = peers.get(name);
     const tile = document.createElement("div");
@@ -76,7 +76,7 @@ export function renderCalls(body, win) {
   function removePeer(name) {
     const p = peers.get(name);
     if (!p) return;
-    try { p.pc.close(); } catch { /* egal */ }
+    try { p.pc.close(); } catch { /* never mind */ }
     p.tileEl?.remove();
     peers.delete(name);
   }
@@ -93,16 +93,16 @@ export function renderCalls(body, win) {
     removePeer(name);
     const pc = new RTCPeerConnection(RTC_CONFIG);
     const ui = addTile(name, null, name);
-    // "Perfect Negotiation": BEIDE Seiten dürfen Angebote erstellen (nötig,
-    // damit auch die Gegenseite Kamera/Screenshare mitten im Anruf zuschalten
-    // kann). Kollisionen löst die höfliche Seite (lexikografisch kleinerer
-    // Name) durch Nachgeben auf.
+    // "Perfect negotiation": BOTH sides may create offers (needed
+    // so the other side can also switch on camera/screen share in the middle of the call).
+    // Collisions are resolved by the polite side (lexicographically smaller
+    // name) giving way.
     const p = { pc, ...ui, queue: [], makingOffer: false, polite: me < name };
     peers.set(name, p);
 
-    for (const [t, s] of currentTracks()) { try { pc.addTrack(t, s); } catch { /* egal */ } }
-    // Datenkanal erzwingt die erste Verhandlung auch ohne Mikrofon/Kamera.
-    try { pc.createDataChannel("keepalive"); } catch { /* egal */ }
+    for (const [t, s] of currentTracks()) { try { pc.addTrack(t, s); } catch { /* never mind */ } }
+    // The data channel forces the first negotiation even without microphone/camera.
+    try { pc.createDataChannel("keepalive"); } catch { /* never mind */ }
 
     pc.ontrack = (ev) => {
       const stream = ev.streams[0] || new MediaStream([ev.track]);
@@ -140,39 +140,39 @@ export function renderCalls(body, win) {
     try {
       if (d.type === "offer") {
         if (!p) p = newPeer(from);
-        // Kollision: Wir machen selbst gerade ein Angebot. Die UNhoefliche
-        // Seite ignoriert das fremde Angebot, die hoefliche gibt nach
-        // (impliziter Rollback beim setRemoteDescription - Standard-Muster).
+        // Collision: we are making an offer ourselves right now. The IMpolite
+        // side ignores the foreign offer, the polite one gives way
+        // (implicit rollback on setRemoteDescription - standard pattern).
         const collision = p.makingOffer || p.pc.signalingState !== "stable";
         if (collision && !p.polite) return;
         await p.pc.setRemoteDescription({ type: "offer", sdp: d.sdp });
         await p.pc.setLocalDescription();
         sendSignal(from, { type: "answer", sdp: p.pc.localDescription.sdp });
-        for (const c of p.queue.splice(0)) { try { await p.pc.addIceCandidate(c); } catch { /* egal */ } }
+        for (const c of p.queue.splice(0)) { try { await p.pc.addIceCandidate(c); } catch { /* never mind */ } }
       } else if (d.type === "answer" && p) {
         await p.pc.setRemoteDescription({ type: "answer", sdp: d.sdp });
-        for (const c of p.queue.splice(0)) { try { await p.pc.addIceCandidate(c); } catch { /* egal */ } }
+        for (const c of p.queue.splice(0)) { try { await p.pc.addIceCandidate(c); } catch { /* never mind */ } }
       } else if (d.type === "ice" && p) {
-        if (p.pc.remoteDescription) { try { await p.pc.addIceCandidate(d.candidate); } catch { /* egal */ } }
+        if (p.pc.remoteDescription) { try { await p.pc.addIceCandidate(d.candidate); } catch { /* never mind */ } }
         else p.queue.push(d.candidate);
       }
     } catch (e) { console.warn("[calls] signal:", e); }
   }
 
   function renegotiateAll() {
-    // Neue Spuren (Kamera/Screenshare) an alle bestehenden Verbindungen
-    // haengen - onnegotiationneeded verhandelt dann automatisch nach.
+    // Attach new tracks (camera/screen share) to all existing connections
+    // - onnegotiationneeded then renegotiates automatically.
     for (const [, p] of peers) {
       if (!p.pc) continue;
       for (const [t, s] of currentTracks()) {
         if (![...p.pc.getSenders()].some((sn) => sn.track === t)) {
-          try { p.pc.addTrack(t, s); } catch { /* egal */ }
+          try { p.pc.addTrack(t, s); } catch { /* never mind */ }
         }
       }
     }
   }
 
-  // ---------------- Medien ----------------
+  // ---------------- media ----------------
   async function openMedia(withVideo) {
     try {
       localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: withVideo });
@@ -187,12 +187,12 @@ export function renderCalls(body, win) {
     peers.set(me, { ...peers.get(me), ...addTileRef(me) });
     updateBtns();
   }
-  function addTileRef() { return {}; }   // Selbst-Kachel braucht keine PC-Verwaltung
+  function addTileRef() { return {}; }   // the own tile needs no PC management
 
   function updateBtns() {
     $("#cl-mic").textContent = micOn ? "🎙️ An" : "🔇 Aus";
     $("#cl-cam").textContent = camOn ? "📷 An" : "📷 Aus";
-    $("#cl-share").textContent = shareOn ? "🖥️ Stopp" : "🖥️ Teilen";
+    $("#cl-share").textContent = shareOn ? "🖥️ Stop" : "🖥️ Share";
     // toggles show their state the same way as everywhere else (.active)
     $("#cl-mic").classList.toggle("active", micOn);
     $("#cl-cam").classList.toggle("active", camOn);
@@ -215,7 +215,7 @@ export function renderCalls(body, win) {
         const track = v.getVideoTracks()[0];
         localStream.addTrack(track);
         camOn = true;
-      } catch (e) { window.notify?.("Kamera nicht verfügbar: " + e.message, "error"); return; }
+      } catch (e) { window.notify?.("Camera not available: " + e.message, "error"); return; }
     }
     const selfTile = [...grid.querySelectorAll("video")].find((v) => v.muted);
     if (selfTile) selfTile.srcObject = localStream;
@@ -236,19 +236,19 @@ export function renderCalls(body, win) {
         screenStream = null; shareOn = false; renegotiateAll(); updateBtns();
       });
       renegotiateAll(); updateBtns();
-    } catch { /* abgebrochen */ }
+    } catch { /* cancelled */ }
   });
 
   $("#cl-add").addEventListener("click", async () => {
     const { uiPrompt } = await import("/js/app/utils.js");
-    const who = await uiPrompt("Benutzername, der eingeladen werden soll:");
+    const who = await uiPrompt("User name to invite:");
     if (!who) return;
     try {
       await moduleRequest("/api/calls/invite", {
         method: "POST", noJob: true,
         body: JSON.stringify({ to: [who.trim()], video: wantVideo, room }),
       });
-      window.notify?.(`${who} wird angerufen …`, "info");
+      window.notify?.(`Calling ${who} …`, "info");
     } catch (e) { window.notify?.(e.message, "error"); }
   });
 
@@ -257,13 +257,13 @@ export function renderCalls(body, win) {
   async function hangup(closeWin) {
     if (!alive) return;
     alive = false;
-    try { if (room) await moduleRequest("/api/calls/leave", { method: "POST", noJob: true, body: JSON.stringify({ room }) }); } catch { /* egal */ }
+    try { if (room) await moduleRequest("/api/calls/leave", { method: "POST", noJob: true, body: JSON.stringify({ room }) }); } catch { /* never mind */ }
     for (const name of [...peers.keys()]) removePeer(name);
     localStream?.getTracks().forEach((t) => t.stop());
     screenStream?.getTracks().forEach((t) => t.stop());
     if (closeWin) {
       const { closeWindow } = await import("/js/app/windowmanager.js").catch(() => ({}));
-      try { closeWindow?.(win.key); } catch { /* egal */ }
+      try { closeWindow?.(win.key); } catch { /* never mind */ }
     }
   }
 
@@ -272,9 +272,9 @@ export function renderCalls(body, win) {
   const unsub = callsApi?.onCallMessage?.((env) => {
     if (!room || env.room !== room || env.to !== me) return;
     if (env.event === "signal") handleSignal(env);
-    else if (env.event === "peer-join") { newPeer(env.from); window.notify?.(`${env.from} ist dem Anruf beigetreten`, "info"); }
-    else if (env.event === "peer-leave") { removePeer(env.from); window.notify?.(`${env.from} hat den Anruf verlassen`, "info"); }
-    else if (env.event === "declined") window.notify?.(`${env.from} hat abgelehnt`, "warning");
+    else if (env.event === "peer-join") { newPeer(env.from); window.notify?.(`${env.from} joined the call`, "info"); }
+    else if (env.event === "peer-leave") { removePeer(env.from); window.notify?.(`${env.from} left the call`, "info"); }
+    else if (env.event === "declined") window.notify?.(`${env.from} declined`, "warning");
   });
 
   registerCleanup(win.key, () => { unsub?.(); hangup(false); });
@@ -286,25 +286,25 @@ export function renderCalls(body, win) {
     try {
       await openMedia(wantVideo);
     } catch (e) {
-      window.notify?.("Mikrofon/Kamera nicht verfügbar: " + e.message, "error");
+      window.notify?.("Microphone/camera not available: " + e.message, "error");
     }
     const res = await moduleRequest("/api/calls/join", {
       method: "POST", noJob: true, body: JSON.stringify({ room }) });
     wantVideo = wantVideo || !!res.video;
-    // Bestehende Teilnehmer rufen UNS an (peer-join wurde ihnen zugestellt) -
-    // wir warten also einfach auf deren Angebote.
+    // Existing participants call US (peer-join was delivered to them) -
+    // so we simply wait for their offers.
   }
 
   async function startCall(video) {
     const sel = [...body.querySelectorAll("[data-user]:checked")].map((c) => c.dataset.user);
-    if (!sel.length) { window.notify?.("Bitte mindestens einen Benutzer anhaken", "info"); return; }
+    if (!sel.length) { window.notify?.("Please tick at least one user", "info"); return; }
     wantVideo = video;
     try {
       const res = await moduleRequest("/api/calls/invite", {
         method: "POST", noJob: true, body: JSON.stringify({ to: sel, video }) });
       room = res.room;
       const offline = (res.rang || []).filter((r) => !r.online).map((r) => r.user);
-      if (offline.length) window.notify?.(`Nicht erreichbar (offline): ${offline.join(", ")}`, "warning");
+      if (offline.length) window.notify?.(`Not reachable (offline):${offline.join(", ")}`, "warning");
       await enterCall();
     } catch (e) { window.notify?.(e.message, "error"); }
   }
@@ -319,9 +319,9 @@ export function renderCalls(body, win) {
         <span style="width:8px;height:8px;border-radius:50%;background:${u.online ? "var(--online,#34d399)" : "var(--subtext)"}"></span>
         <span style="flex:1">${esc(u.display_name)} <span style="color:var(--subtext);font-size:11px">(${esc(u.username)})</span></span>
         <span style="font-size:11px;color:var(--subtext)">${u.online ? "online" : "offline"}</span>
-      </label>`).join("") || `<div style="color:var(--subtext);font-size:13px;padding:8px">Keine anderen Benutzer gefunden.</div>`;
+      </label>`).join("") || `<div style="color:var(--subtext);font-size:13px;padding:8px">No other users found.</div>`;
   }
 
-  if (room) enterCall();      // per Klingel-Popup geöffnet -> direkt beitreten
+  if (room) enterCall();      // opened via the ring popup -> join directly
   else loadUsers();
 }

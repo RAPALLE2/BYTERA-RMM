@@ -3,7 +3,7 @@
   "id": "audioplayer",
   "name": "Audio-Player",
   "version": "1.0.0",
-  "description": "Audio-Player mit Medien-Bibliothek und Spotify-Anbindung.",
+  "description": "Audio player with a media library and Spotify connection.",
   "author": "BYTERA",
   "category": "Medien",
   "icon": "🎵",

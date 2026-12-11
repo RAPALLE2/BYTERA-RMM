@@ -1,19 +1,19 @@
 """
 routers/calendar_routes.py
 --------------------------
-Kalender + Organisations-Hierarchie.
+Calendar + organisation hierarchy.
 
-SICHTBARKEIT eines Termins - man sieht ihn, wenn mindestens eines zutrifft:
-  * man hat ihn selbst angelegt
-  * man ist als Benutzer eingetragen
-  * man ist in einer eingetragenen Gruppe
-  * man ist (transitiv) VORGESETZTER einer eingetragenen Person
-  * man ist Super-Admin oder hat 'manage_calendar'
+VISIBILITY of an appointment - you see it if at least one applies:
+  * you created it yourself
+  * you are entered as a user
+  * you are in an entered group
+  * you are (transitively) the MANAGER of an entered person
+  * you are a super admin or have 'manage_calendar'
 
-TERMINE ANLEGEN für andere darf man,
-  * für sich selbst: immer (mit 'use_calendar')
-  * für Untergebene: als Vorgesetzter laut Organigramm
-  * für beliebige Ziele: mit 'manage_calendar' bzw. als Super-Admin
+CREATING APPOINTMENTS for others is allowed
+  * for yourself: always (with 'use_calendar')
+  * for reports: as a manager according to the org chart
+  * for any targets: with 'manage_calendar' or as a super admin
 """
 
 import time
@@ -40,7 +40,7 @@ def _conn():
 
 
 # ==================================================================
-# ORGANIGRAMM
+# ORG CHART
 # ==================================================================
 
 @router.get("/org/tree")
@@ -68,7 +68,7 @@ def org_set_parent(body: OrgParentBody, user: dict = Depends(get_current_user)):
         raise HTTPException(400, str(e))
     db.add_audit_entry(user["username"], "org.parent_changed",
                        target=f"{body.child_type}:{body.child_id}",
-                       details=f"-> {body.parent_type or 'oberste Ebene'}:{body.parent_id or ''}")
+                       details=f"-> {body.parent_type or 'top level'}:{body.parent_id or ''}")
     return {"ok": True}
 
 
@@ -79,10 +79,10 @@ class WorkspaceBody(BaseModel):
 @router.put("/org/users/{user_id}/workspace")
 def set_workspace(user_id: str, body: WorkspaceBody,
                         user: dict = Depends(get_current_user)):
-    """Arbeitsbereich/Abteilung eines Benutzers setzen."""
+    """Set the work area/department of a user."""
     require_perm(user, "manage_org")
     if not db.get_user_by_id(user_id):
-        raise HTTPException(404, "Benutzer nicht gefunden")
+        raise HTTPException(404, "User not found")
     _conn().execute("UPDATE users SET workspace = ? WHERE id = ?",
                     (body.workspace.strip(), user_id))
     _conn().commit()
@@ -91,7 +91,7 @@ def set_workspace(user_id: str, body: WorkspaceBody,
 
 @router.get("/org/workspaces")
 def list_workspaces(user: dict = Depends(get_current_user)):
-    """Bereits vergebene Arbeitsbereiche - als Vorschlagsliste."""
+    """Work areas already assigned - as a suggestion list."""
     require_perm(user, "see_org")
     rows = _conn().execute(
         "SELECT DISTINCT workspace FROM users"
@@ -100,7 +100,7 @@ def list_workspaces(user: dict = Depends(get_current_user)):
 
 
 # ==================================================================
-# KALENDER
+# CALENDAR
 # ==================================================================
 
 def _targets_of(event_id: str) -> list[dict]:
@@ -125,8 +125,8 @@ def _targets_map(event_ids: list[str]) -> dict[str, list[dict]]:
 
 
 def _visibility_context(user: dict) -> dict:
-    """Einmal je Anfrage berechnen - sonst würde die Hierarchie pro Termin
-    neu ausgewertet."""
+    """Compute once per request - otherwise the hierarchy would be evaluated
+    again per appointment."""
     return {
         "all": is_super_admin(user) or user_has_permission(user, "manage_calendar"),
         "groups": set(db.get_user_group_ids(user["id"])),
@@ -148,9 +148,9 @@ def _may_see(user: dict, ev: dict, targets: list[dict], ctx: dict) -> bool:
             if t["id"] == user["id"] or t["id"] in ctx["subordinates"]:
                 return True
         elif t["type"] == "group":
-            # Eigene Gruppe -> sichtbar. Außerdem: Ist auch nur EIN Mitglied
-            # der Gruppe mir unterstellt, betrifft mich der Termin als
-            # Vorgesetzter ebenfalls.
+            # Own group -> visible. Also: if even ONE member
+            # of the group reports to me, the appointment concerns me as
+            # a manager too.
             if t["id"] in ctx["groups"]:
                 return True
             if _group_members(t["id"]) & ctx["subordinates"]:
@@ -159,7 +159,7 @@ def _may_see(user: dict, ev: dict, targets: list[dict], ctx: dict) -> bool:
 
 
 def _may_target(user: dict, targets: list[dict], ctx: dict) -> tuple[bool, str]:
-    """Darf der Benutzer einen Termin für DIESE Ziele anlegen?"""
+    """May the user create an appointment for THESE targets?"""
     if ctx["all"]:
         return True, ""
     for t in targets:
@@ -167,20 +167,20 @@ def _may_target(user: dict, targets: list[dict], ctx: dict) -> tuple[bool, str]:
             if t["id"] == user["id"] or t["id"] in ctx["subordinates"]:
                 continue
             u = db.get_user_by_id(t["id"])
-            return False, f"Kein Vorgesetzter von {(u or {}).get('username', t['id'])}"
+            return False, f"Not a manager of {(u or {}).get('username', t['id'])}"
         if t["type"] == "group":
-            # Erlaubt, wenn man selbst Mitglied ist ODER die Gruppe (bzw. alle
-            # ihre Mitglieder) einem unterstellt ist.
+            # Allowed if you are a member yourself OR the group (or all
+            # its members) reports to you.
             if t["id"] in ctx["groups"]:
                 continue
             members = _group_members(t["id"])
             if members and all(m in ctx["subordinates"] or m == user["id"] for m in members):
                 continue
             g = db.get_group(t["id"])
-            return False, f"Keine Berechtigung für die Gruppe {(g or {}).get('name', t['id'])}"
+            return False, f"No permission for the group {(g or {}).get('name', t['id'])}"
         if t["type"] == "client":
             if not user_has_permission(user, "access_clients", t["id"]):
-                return False, "Kein Zugriff auf einen der gewählten Clients"
+                return False, "No access to one of the chosen clients"
     return True, ""
 
 
@@ -194,7 +194,7 @@ def _serialize(ev: dict, targets: list[dict]) -> dict:
 @router.get("/calendar/events")
 def list_events(start: int | None = None, end: int | None = None,
                       user: dict = Depends(get_current_user)):
-    """Termine in einem Zeitraum (Unix-ms). Ohne Angabe: laufender Monat ±1."""
+    """Appointments in a time range (Unix ms). Without one: current month ±1."""
     require_perm(user, "use_calendar")
     if start is None or end is None:
         now = _now()
@@ -218,8 +218,8 @@ def list_events(start: int | None = None, end: int | None = None,
 
 @router.get("/calendar/targets")
 def target_options(user: dict = Depends(get_current_user)):
-    """Auswahl-Listen für den Termin-Dialog: Benutzer, Gruppen, Clients.
-    'assignable' sagt, für wen der Benutzer Termine eintragen darf."""
+    """Selection lists for the appointment dialog: users, groups, clients.
+    'assignable' says for whom the user may enter appointments."""
     require_perm(user, "use_calendar")
     ctx = _visibility_context(user)
     users = []
@@ -245,20 +245,20 @@ class EventBody(BaseModel):
     location: str = ""
     start_at: int
     duration_minutes: int = 60
-    end_at: int | None = None      # hat Vorrang vor duration_minutes
+    end_at: int | None = None      # takes precedence over duration_minutes
     all_day: bool = False
     importance: str = "normal"
     targets: list = []             # [{"type":"user"|"group"|"client","id":"…"}]
 
 
 def _day_bounds(ts: int) -> tuple[int, int]:
-    """Beginn (00:00:00.000) und Ende (23:59:59.999) des Tages, in dem ts liegt.
-    Gerechnet wird in der LOKALEN Zeit des Servers, damit ein ganztägiger
-    Termin genau auf dem Kalendertag liegt, den der Benutzer gewählt hat."""
+    """Start (00:00:00.000) and end (23:59:59.999) of the day ts lies in.
+    Computed in the server's LOCAL time, so an all-day
+    appointment lies exactly on the calendar day the user chose."""
     lt = time.localtime(ts / 1000)
     day_start = int(time.mktime(
         (lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1)) * 1000)
-    # +1 Tag über mktime (behandelt Sommer-/Winterzeit korrekt), dann 1 ms zurück
+    # +1 day via mktime (handles daylight saving correctly), then 1 ms back
     next_day = int(time.mktime(
         (lt.tm_year, lt.tm_mon, lt.tm_mday + 1, 0, 0, 0, 0, 0, -1)) * 1000)
     return day_start, next_day - 1
@@ -267,16 +267,16 @@ def _day_bounds(ts: int) -> tuple[int, int]:
 def _clean(body: EventBody) -> tuple[str, int, int, str, list]:
     title = (body.title or "").strip()
     if not title:
-        raise HTTPException(400, "Titel fehlt")
+        raise HTTPException(400, "Title missing")
     start = int(body.start_at)
     if body.all_day:
-        # Ganztägig heißt: 00:00 bis 23:59:59 DESSELBEN Tages - nicht 24 Stunden
-        # ab dem Startzeitpunkt (das reichte bis in den Folgetag hinein).
+        # All day means: 00:00 to 23:59:59 of THE SAME day - not 24 hours
+        # from the start (that reached into the next day).
         start, end = _day_bounds(start)
     else:
         end = int(body.end_at) if body.end_at else start + max(5, int(body.duration_minutes)) * 60000
     if end <= start:
-        raise HTTPException(400, "Ende muss nach dem Beginn liegen")
+        raise HTTPException(400, "The end must be after the start")
     imp = body.importance if body.importance in IMPORTANCE else "normal"
     targets = []
     seen = set()
@@ -296,7 +296,7 @@ def _clean(body: EventBody) -> tuple[str, int, int, str, list]:
 def create_event(body: EventBody, user: dict = Depends(get_current_user)):
     require_perm(user, "use_calendar")
     title, start, end, imp, targets = _clean(body)
-    if not targets:                       # ohne Ziel = eigener Termin
+    if not targets:                       # without a target = own appointment
         targets = [{"type": "user", "id": user["id"]}]
     ctx = _visibility_context(user)
     ok, why = _may_target(user, targets, ctx)
@@ -327,11 +327,11 @@ def update_event(event_id: str, body: EventBody,
     require_perm(user, "use_calendar")
     row = _conn().execute("SELECT * FROM calendar_events WHERE id = ?", (event_id,)).fetchone()
     if not row:
-        raise HTTPException(404, "Termin nicht gefunden")
+        raise HTTPException(404, "Appointment not found")
     ev = dict(row)
     ctx = _visibility_context(user)
     if not (ctx["all"] or ev.get("created_by") == user["id"]):
-        raise HTTPException(403, "Nur der Ersteller darf diesen Termin ändern")
+        raise HTTPException(403, "Only the creator may change this appointment")
     title, start, end, imp, targets = _clean(body)
     if targets:
         ok, why = _may_target(user, targets, ctx)
@@ -359,11 +359,11 @@ def delete_event(event_id: str, user: dict = Depends(get_current_user)):
     require_perm(user, "use_calendar")
     row = _conn().execute("SELECT * FROM calendar_events WHERE id = ?", (event_id,)).fetchone()
     if not row:
-        raise HTTPException(404, "Termin nicht gefunden")
+        raise HTTPException(404, "Appointment not found")
     ev = dict(row)
     ctx = _visibility_context(user)
     if not (ctx["all"] or ev.get("created_by") == user["id"]):
-        raise HTTPException(403, "Nur der Ersteller darf diesen Termin löschen")
+        raise HTTPException(403, "Only the creator may delete this appointment")
     _conn().execute("DELETE FROM calendar_targets WHERE event_id = ?", (event_id,))
     _conn().execute("DELETE FROM calendar_events WHERE id = ?", (event_id,))
     _conn().commit()

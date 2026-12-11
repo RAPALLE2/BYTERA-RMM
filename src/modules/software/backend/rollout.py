@@ -60,7 +60,7 @@ def register_handlers() -> None:
 
 
 def command_for(pkg: dict, platform: str) -> str:
-    """Installationskommando je Plattform (win/linux), leer = Automatik."""
+    """Install command per platform (win/linux), empty = automatic."""
     plat = "win" if "win" in (platform or "").lower() else "linux"
     return str(pkg.get("commands", {}).get(plat) or pkg.get("commands", {}).get("all") or "")
 
@@ -72,10 +72,10 @@ async def install(client_id: str, package_id: str, timeout: float = 1800.0) -> d
 
     pkg = load_packages()["packages"].get(package_id or "")
     if not pkg:
-        return {"ok": False, "error": f"Paket {package_id!r} nicht gefunden"}
+        return {"ok": False, "error": f"Package {package_id!r} not found"}
     client = await db.call(db.get_client, client_id)
     if not client:
-        return {"ok": False, "error": "Client nicht gefunden"}
+        return {"ok": False, "error": "Client not found"}
 
     from urllib.parse import quote
     files = [{"name": f["name"],
@@ -93,7 +93,7 @@ async def install(client_id: str, package_id: str, timeout: float = 1800.0) -> d
     })
     if not ok:
         _pending.pop(request_id, None)
-        return {"ok": False, "error": "Client ist offline"}
+        return {"ok": False, "error": "Client is offline"}
     try:
         res = await asyncio.wait_for(fut, timeout=timeout)
     except asyncio.TimeoutError:

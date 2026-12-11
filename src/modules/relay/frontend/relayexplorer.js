@@ -1,20 +1,20 @@
 // relayexplorer.js
 // ----------------
-// Explorer fuer das Relay im Dashboard.
+// Explorer for the relay in the dashboard.
 //
 // Register:
-//   Clients      die per Explorer-Relay freigegebenen Clients (Mandant -> Standort
-//                -> Ordner -> Client -> Laufwerke) - ueber dieselbe WebDAV-Schnittstelle
-//                wie das Netzlaufwerk, angemeldet mit der Dashboard-Sitzung
-// sowie die server-eigenen Ordner:
-//   Spaces       eigene/Team-/Public Spaces und Freigaben (Modul "spaces", pro Benutzer)
-//   Deployment   nur mit Recht "Deployment-Server verwalten"; zusaetzlich oeffentlich per Link erreichbar
-//                unter /deployment/<datei>, sofern in den Einstellungen
-//                freigegeben.
+//   Clients      the clients shared via explorer relay (tenant -> location
+//                -> folder -> client -> drives) - over the same WebDAV interface
+//                as the network drive, signed in with the dashboard session
+// plus the server-owned folders:
+//   Spaces       own/team/public spaces and shares (module "spaces", per user)
+//   Deployment   only with the right "Manage deployment server"; additionally reachable publicly by link
+//                at /deployment/<file>, if shared
+//                in the settings.
 //
-// Dieselben Ordner tauchen auch in WebDAV, FTP und SFTP auf - hier laeuft es
-// nur ueber eine schlanke REST-API, damit Hoch- und Herunterladen im
-// Dashboard ohne Netzlaufwerk funktioniert.
+// The same folders also appear in WebDAV, FTP and SFTP - here it only runs
+// over a lean REST API, so upload and download work in the
+// dashboard without a network drive.
 
 import { api } from "/js/app/api.js";
 import { esc, uiConfirm, uiPrompt } from "/js/app/utils.js";
@@ -28,8 +28,8 @@ async function dav(method, p, { dir = false, body, headers = {} } = {}) {
   const token = localStorage.getItem("rmm_token") || "";
   const res = await fetch(davUrl(p, dir), { method, body, headers: { Authorization: `Bearer ${token}`, ...headers } });
   if (!res.ok && res.status !== 207) {
-    const msg = res.status === 403 ? "Hier nicht erlaubt (nur lesen?)" : res.status === 404 ? "Nicht gefunden"
-      : res.status === 503 ? "Relay nicht verfügbar" : `Fehler ${res.status}`;
+    const msg = res.status === 403 ? "Not allowed here (read only?)" : res.status === 404 ? "Not found"
+      : res.status === 503 ? "Relay not available" : `Error ${res.status}`;
     throw new Error(msg);
   }
   return res;
@@ -39,11 +39,11 @@ async function davList(p, hide = []) {
   const xml = new DOMParser().parseFromString(await res.text(), "application/xml");
   const out = [];
   [...xml.getElementsByTagNameNS("DAV:", "response")].forEach((r, i) => {
-    if (i === 0) return;                                        // der Ordner selbst
+    if (i === 0) return;                                        // the folder itself
     const get = (tag) => r.getElementsByTagNameNS("DAV:", tag)[0]?.textContent || "";
     const href = decodeURIComponent(get("href").replace(/\/$/, "").split("/").pop() || "");
     const name = get("displayname") || href;
-    if (!p && hide.includes(name)) return;                      // Server-Ordner haben eigene Register
+    if (!p && hide.includes(name)) return;                      // server folders have their own tabs
     const mod = Date.parse(get("getlastmodified"));
     out.push({ name, is_dir: r.getElementsByTagNameNS("DAV:", "collection").length > 0,
                size: parseInt(get("getcontentlength") || "0", 10), mtime: Number.isFinite(mod) ? mod : 0 });
@@ -81,7 +81,7 @@ export function renderRelayExplorer(body, win) {
         <button class="btn" id="rx-refresh" title="${t("refresh")}">⟳</button>
         <button class="btn" id="rx-mkdir">＋ ${t("ec_folder")}</button>
         <button class="btn" id="rx-space" style="display:none"></button>
-        <button class="btn-primary" id="rx-upload">⬆ Hochladen</button>
+        <button class="btn-primary" id="rx-upload">⬆ Upload</button>
         <input type="file" id="rx-file" multiple style="display:none" />
       </div>
       <div id="rx-crumb" style="padding:6px 12px;font-size:12px;color:var(--subtext);
@@ -136,7 +136,7 @@ export function renderRelayExplorer(body, win) {
       drawTabs();
       let res;
       if (section === CLIENTS) {
-        // Ebenen Mandant/Standort/Client sind nur lesbar - Schreiben ab den Laufwerken (Server prueft).
+        // Levels tenant/location/client are read only - writing from the drives on (the server checks).
         res = { entries: await davList(path, sections.map((x) => x.name)), writable: path.split("/").filter(Boolean).length >= 2 };
       } else {
         res = await api.storageList(section, path);
@@ -151,12 +151,12 @@ export function renderRelayExplorer(body, win) {
     }
   }
 
-  // Spaces: Teamspaces/Public Spaces anlegen und Mitglieder verwalten (Modul "spaces")
+  // Spaces: create team spaces/public spaces and manage members (module "spaces")
   function drawSpaceTools() {
     const b = body.querySelector("#rx-space");
     const sp = getModuleApi("spaces");
     const parts = path.split("/").filter(Boolean);
-    const kind = parts[0] === "Teams" ? "team" : parts[0] === "Öffentlich" ? "public" : null;
+    const kind = parts[0] === "Teams" ? "team" : parts[0] === "Public" ? "public" : null;
     b.style.display = "none";
     if (section !== "Spaces" || !sp || !kind || parts.length > 2) return;
     b.style.display = "";
@@ -164,41 +164,41 @@ export function renderRelayExplorer(body, win) {
       b.textContent = kind === "team" ? "＋ Teamspace" : "＋ Public Space";
       b.onclick = () => sp.createSpace(kind, load);
     } else {
-      b.textContent = "👥 Mitglieder & Einstellungen";
+      b.textContent = "👥 Members & settings";
       b.onclick = () => sp.openSpaceSettings(kind, parts[1], () => { path = parts[0]; load(); });
     }
   }
 
-  // Spaces: Sammelebenen ("Spaces", "Teams", "Öffentlich", "Mit mir geteilt", "Alle Spaces")
-  // enthalten nur Spaces - dort nichts hochladen/loeschen (Teamspaces anlegen per "＋ Teamspace"/"＋ Ordner").
+  // Spaces: collection levels ("Spaces", "Teams", "Public", "Shared with me", "All spaces")
+  // contain only spaces - do not upload/delete there (create team spaces with "＋ Teamspace"/"＋ Folder").
   function spacesLevel() {
-    // Websites: in der Wurzel liegen nur die Websites selbst (anlegen/loeschen in der App "Webserver")
+    // Websites: the root only holds the websites themselves (create/delete in the app "Webserver")
     if (section === "Websites") {
       const top = path.split("/").filter(Boolean).length === 0;
       return { collection: top, spaceRows: top };
     }
     if (section !== "Spaces") return { collection: false, spaceRows: false };
     const parts = path.split("/").filter(Boolean);
-    const groups = ["Teams", "Öffentlich", "Mit mir geteilt", "Alle Spaces"];
+    const groups = ["Teams", "Public", "Shared with me", "All spaces"];
     const collection = parts.length === 0 || (parts.length === 1 && groups.includes(parts[0]))
-      || (parts[0] === "Alle Spaces" && parts.length <= 2);
+      || (parts[0] === "All spaces" && parts.length <= 2);
     return { collection, spaceRows: collection };
   }
 
   function drawList(entries) {
     const lvl = spacesLevel();
     const canMk = writable && !(section === "Spaces" && path.split("/").filter(Boolean).length === 0)
-      && !(lvl.collection && !["Teams", "Öffentlich"].includes(path));
+      && !(lvl.collection && !["Teams", "Public"].includes(path));
     body.querySelector("#rx-mkdir").style.display = canMk ? "" : "none";
     body.querySelector("#rx-upload").style.display = writable && !lvl.collection ? "" : "none";
 
     if (!entries.length) {
       listEl.innerHTML = `<div style="padding:20px;color:var(--subtext)">
-        Dieser Ordner ist leer.${writable ? "" : " (Nur lesen erlaubt.)"}</div>`;
+        This folder is empty.${writable ? "" : " (Read only.)"}</div>`;
     } else {
       listEl.innerHTML = entries.map((e) => {
         const p = path ? `${path}/${e.name}` : e.name;
-        // Nur bei Deployment und nur fuer Dateien: der oeffentliche Link.
+        // Only for deployment and only for files: the public link.
         const pub = (section === "Deployment" && publicOn && !e.is_dir)
           ? `<a class="btn btn-sm" target="_blank"
                 rel="noopener" href="/web/deploy/${p.split("/").map(encodeURIComponent).join("/")}"
@@ -215,7 +215,7 @@ export function renderRelayExplorer(body, win) {
           ${pub}
           ${e.is_dir ? "" : `<a class="btn btn-sm"
               href="#" data-dl title="${t("rx_download")}">⬇</a>`}
-          ${writable && !(lvl.spaceRows && !["Teams", "Öffentlich"].includes(path)) ? `<button class="btn btn-sm" data-ren title="${t("exp_rename")}">✏</button>` : ""}
+          ${writable && !(lvl.spaceRows && !["Teams", "Public"].includes(path)) ? `<button class="btn btn-sm" data-ren title="${t("exp_rename")}">✏</button>` : ""}
           ${writable && !lvl.spaceRows ? `<button class="btn btn-sm btn-danger" data-del title="${t("delete")}">🗑</button>` : ""}
         </div>`;
       }).join("");
@@ -228,7 +228,7 @@ export function renderRelayExplorer(body, win) {
         if (isDir) { path = p; load(); }
         else download(p);
       });
-      // Der Download-Link braucht den Auth-Header, deshalb abfangen.
+      // The download link needs the auth header, therefore intercept it.
       row.querySelector("[data-dl]")?.addEventListener("click", (e) => {
         e.preventDefault(); download(p);
       });
@@ -265,13 +265,13 @@ export function renderRelayExplorer(body, win) {
     footEl.textContent = `${t("dw_entries", { n: entries.length })}${writable ? "" : " · " + t("rx_readonly")}${pubHint}`;
   }
 
-  // Download mit Auth-Header (die API akzeptiert kein Cookie).
+  // Download with auth header (the API accepts no cookie).
   async function download(p) {
     try {
       const token = localStorage.getItem("rmm_token");
       const res = section === CLIENTS ? await dav("GET", p) : await fetch(api.storageDownloadUrl(section, p), {
         headers: { Authorization: `Bearer ${token}` } });
-      if (!res.ok) throw new Error(`Download fehlgeschlagen (${res.status})`);
+      if (!res.ok) throw new Error(`Download failed (${res.status})`);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -291,7 +291,7 @@ export function renderRelayExplorer(body, win) {
   body.querySelector("#rx-refresh").addEventListener("click", load);
 
   body.querySelector("#rx-mkdir").addEventListener("click", async () => {
-    const name = await uiPrompt("Name des neuen Ordners");
+    const name = await uiPrompt("Name of the new folder");
     if (!name) return;
     try {
       const np = path ? `${path}/${name}` : name;

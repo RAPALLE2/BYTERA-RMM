@@ -1,14 +1,14 @@
-# store.py (Modul "browser") - alles, was der Browser je Benutzer behaelt
+# store.py (module "browser") - everything the browser keeps per user
 # ---------------------------------------------------------------------
 # data/modules/browser/users/<user-id>/
 #   bookmarks.json   {"items": [{id, title, url, folder, ts}], "folders": ["toolbar", "menu", ...]}
-#                    folder "toolbar" = Lesezeichen-Symbolleiste, "menu" = Lesezeichen-Menue
-#   history.json     [{url, title, ts}]   (neueste zuerst, max. HISTORY_MAX)
+#                    folder "toolbar" = bookmarks toolbar, "menu" = bookmarks menu
+#   history.json     [{url, title, ts}]   (newest first, max. HISTORY_MAX)
 #   settings.json    {homepage, search, restore, default_network}
-#   session.json     {tabs: [{url, title, network}], active}   (Tabs wiederherstellen)
-#   cookies-<netz>.bin  Playwright storage_state (Cookies/LocalStorage) je Netzwerk,
-#                    VERSCHLUESSELT (Fernet, Schluessel aus JWT_SECRET)
-# Downloads liegen als Dateien unter storage/browser/<user-id>/ (siehe session.py).
+#   session.json     {tabs: [{url, title, network}], active}   (restore tabs)
+#   cookies-<net>.bin  Playwright storage_state (cookies/LocalStorage) per network,
+#                    ENCRYPTED (Fernet, key from JWT_SECRET)
+# Downloads are stored as files under storage/browser/<user-id>/ (see session.py).
 from __future__ import annotations
 
 import base64
@@ -61,7 +61,7 @@ def _write(path: Path, data) -> None:
     tmp.replace(path)
 
 
-# ------------------------------------------------------------------ Einstellungen
+# ------------------------------------------------------------------ settings
 def settings(uid: str) -> dict:
     with _lock:
         return {**DEFAULT_SETTINGS, **_read(_udir(uid) / "settings.json", {})}
@@ -88,9 +88,9 @@ def search_url(uid: str, query: str) -> str:
     return eng[1].replace("{q}", quote_plus(query))
 
 
-# ------------------------------------------------------------------ Lesezeichen
+# ------------------------------------------------------------------ bookmarks
 def _migrate_old_bookmarks(uid: str, path: Path) -> None:
-    """Fruehere Fassung: ein gemeinsames bookmarks.json {user_id: [..]}."""
+    """Earlier version: one shared bookmarks.json {user_id: [..]}."""
     old = ROOT / "bookmarks.json"
     if path.exists() or not old.exists():
         return
@@ -140,7 +140,7 @@ def edit_bookmark(uid: str, bid: str, title=None, url=None, folder=None, index=N
             b["folder"] = str(folder)[:60]
             if b["folder"] not in d["folders"]:
                 d["folders"].append(b["folder"])
-        if index is not None:                    # innerhalb des Ordners verschieben
+        if index is not None:                    # move inside the folder
             d["items"].remove(b)
             same = [i for i, x in enumerate(d["items"]) if x["folder"] == b["folder"]]
             pos = same[int(index)] if 0 <= int(index) < len(same) else (same[-1] + 1 if same else len(d["items"]))
@@ -179,7 +179,7 @@ def delete_folder(uid: str, name: str) -> dict:
         return d
 
 
-# ------------------------------------------------------------------ Verlauf
+# ------------------------------------------------------------------ history
 def history(uid: str, q: str = "", limit: int = 200) -> list[dict]:
     with _lock:
         h = _read(_udir(uid) / "history.json", [])
@@ -208,7 +208,7 @@ def clear_history(uid: str) -> None:
         _write(_udir(uid) / "history.json", [])
 
 
-# ------------------------------------------------------------------ Sitzung (Tabs wiederherstellen)
+# ------------------------------------------------------------------ session (restore tabs)
 def load_session(uid: str) -> dict:
     with _lock:
         return _read(_udir(uid) / "session.json", {"tabs": [], "active": 0})
@@ -219,7 +219,7 @@ def save_session(uid: str, tabs: list[dict], active: int) -> None:
         _write(_udir(uid) / "session.json", {"tabs": tabs[:50], "active": active})
 
 
-# ------------------------------------------------------------------ Cookies je Netzwerk (verschluesselt)
+# ------------------------------------------------------------------ cookies per network (encrypted)
 def _fernet():
     from cryptography.fernet import Fernet
     return Fernet(base64.urlsafe_b64encode(hashlib.sha256(("rmm-browser:" + JWT_SECRET).encode()).digest()))

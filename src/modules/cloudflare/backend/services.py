@@ -39,7 +39,7 @@ def _on(mid: str) -> bool:
 
 
 def docker_host() -> str:
-    """Docker-Host aus Sicht des Backends (im Container: Standard-Gateway)."""
+    """Docker host as seen by the backend (in the container: default gateway)."""
     try:
         from app.runtime_env import is_docker
         if is_docker():
@@ -85,14 +85,14 @@ def catalog() -> dict:
     if _on("console"):
         st = modules.get_settings("console")
         if str(st.get("ssh_enabled", "no")) == "yes":
-            out.append({"kind": "console_ssh", "label": "RMM-Konsole (SSH)", "proto": "ssh",
+            out.append({"kind": "console_ssh", "label": "RMM console (SSH)", "proto": "ssh",
                         "port": int(st.get("ssh_port") or 2222)})
     sites, pubs = [], []
     if _on("webserver"):
         try:
             for name, s in (modules.use("webserver", "sites").all_sites() or {}).items():
                 if (s.get("upstream") or {}).get("provider") == "docker":
-                    continue                   # Docker-Veroeffentlichungen stehen unten
+                    continue                   # Docker publications are listed below
                 sites.append({"name": name, "title": s.get("title") or name, "public": bool(s.get("public"))})
         except Exception:
             pass
@@ -109,7 +109,7 @@ def catalog() -> dict:
     return {"services": out, "websites": sites, "docker": pubs, "rmm_port": port}
 
 
-# ===================================================================== Ziel einer Route
+# ===================================================================== target of a route
 def proto_of(r: dict) -> str:
     k = r["kind"]
     if k in ("dashboard", "webdav", "website"):
@@ -141,7 +141,7 @@ def tunnel_key(r: dict) -> str:
 
 
 def origin(r: dict, forward_port: int | None = None) -> dict:
-    """-> {service, path?, host, port} - cloudflared-Ziel aus Sicht des zustaendigen Connectors."""
+    """-> {service, path?, host, port} - cloudflared target as seen by the responsible connector."""
     k, ref, port = r["kind"], r.get("ref") or {}, rmm_port()
     lo = "127.0.0.1"
     if k in ("dashboard", "webdav"):
@@ -184,7 +184,7 @@ def origin(r: dict, forward_port: int | None = None) -> dict:
         hp = url.split("://", 1)[1].split("/", 1)[0]
         h, _, p = hp.rpartition(":")
         return {"service": url, "host": h or hp, "port": int(p) if p.isdigit() else 0}
-    raise ValueError(f"Unbekannte Art: {k}")
+    raise ValueError(f"Unknown kind: {k}")
 
 
 def agent_lan_host(r: dict) -> str:

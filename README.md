@@ -165,7 +165,7 @@ runs **without any module**. Everything else is an optional module under `src/mo
 | `guacamole` | RDP/SSH/VNC via Guacamole incl. guacd container monitoring |
 | `relay` | Explorer relay (FTP/SFTP), storage and deployment |
 | `audioplayer`, `browser`, `gamehub`, `ai` | Audio player + Spotify, embedded browser, games, AI chat |
-| `example` | Reference module with a full guide: `src/modules/backend/example/GUIDE.md` |
+| `example` | Reference module with a full guide: `src/modules/example/backend/GUIDE.md` |
 
 A crashing module never takes the backend down: it is deactivated automatically and a crash report is stored
 (`src/backend/logs/modules/<id>/`). Python packages needed by a module are listed in its `module.json` (`pip`) and are

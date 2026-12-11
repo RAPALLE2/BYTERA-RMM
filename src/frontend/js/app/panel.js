@@ -1245,7 +1245,7 @@ export function handleAction(action, client, ev, { forceWeb = false, params = nu
 }
 
 // -----------------------------------------------------------------
-// AGGREGIERTE ANSICHT (Tenant / Location)
+// AGGREGATED VIEW (tenant / location)
 // -----------------------------------------------------------------
 
 function clientCard(c) {

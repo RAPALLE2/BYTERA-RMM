@@ -1,32 +1,32 @@
 # spaces_routes.py (Modul "spaces")
 # ---------------------------------
-# REST-API fuer Explorer, Spaces-App, Notizheft, Chat/Tickets und Audioplayer.
-# Pfade ("path") sind die virtuellen Pfade aus vfs.py, z.B. "Mein Space/Projekte/a.txt".
+# REST API for explorer, spaces app, notebook, chat/tickets and audio player.
+# Paths ("path") are the virtual paths from vfs.py, e.g. "My space/Projects/a.txt".
 #
-# Dateien
+# Files
 #   GET    /api/spaces/fs/list?path=            Ordnerinhalt
 #   GET    /api/spaces/fs/stat?path=
-#   GET    /api/spaces/fs/download?path=        Datei (inline=1 -> im Browser anzeigen)
+#   GET    /api/spaces/fs/download?path=        file (inline=1 -> show in the browser)
 #   POST   /api/spaces/fs/upload                multipart: path (Zielordner), files[]
-#   POST   /api/spaces/fs/write                 {path, text}     Textdatei schreiben
+#   POST   /api/spaces/fs/write                 {path, text}     write a text file
 #   POST   /api/spaces/fs/mkdir                 {path}
 #   POST   /api/spaces/fs/delete                {path}
 #   POST   /api/spaces/fs/move                  {src, dst}
 # Spaces
-#   GET    /api/spaces                          meine Spaces + Rechte
+#   GET    /api/spaces                          my spaces + rights
 #   POST   /api/spaces                          {kind: team|public, name, description, members}
 #   PATCH  /api/spaces/{id}                     {name, description, members}
 #   DELETE /api/spaces/{id}
-#   GET    /api/spaces/directory                Benutzer + Gruppen (fuer Mitglieder/Freigaben)
-# Freigaben
-#   GET    /api/spaces/shares                   meine Freigaben (+ an mich)
+#   GET    /api/spaces/directory                users + groups (for members/shares)
+# Shares
+#   GET    /api/spaces/shares                   my shares (+ to me)
 #   POST   /api/spaces/shares                   {path, kind: users|link, users, groups, write}
 #   PATCH  /api/spaces/shares/{id}
 #   DELETE /api/spaces/shares/{id}
-#   GET    /api/spaces/s/{token}                Link-Freigabe: Info  (Anmeldung noetig!)
+#   GET    /api/spaces/s/{token}                link share: info  (login needed!)
 #   GET    /api/spaces/s/{token}/list?path=
 #   GET    /api/spaces/s/{token}/download?path=
-# Anhaenge (Chat/Tickets)
+# Attachments (chat/tickets)
 #   POST   /api/spaces/attach                   multipart: file, area (chat|tickets) -> {token, url, name}
 
 from __future__ import annotations
@@ -46,10 +46,10 @@ from . import access, store, vfs
 
 router = APIRouter(prefix="/api/spaces", tags=["spaces"])
 
-MAX_UPLOAD = 2 * 1024 * 1024 * 1024        # 2 GB je Datei
-# Bereiche, aus denen Anhaenge kommen duerfen (Chat, Tickets, AI-Chat).
-# Abgelegt wird NICHT mehr je Bereich, sondern nach Medientyp im eigenen
-# Space unter media/<image|audio|video|files>/ (siehe _media_folder).
+MAX_UPLOAD = 2 * 1024 * 1024 * 1024        # 2 GB per file
+# Areas attachments may come from (chat, tickets, AI chat).
+# They are no longer stored per area but by media type in the own
+# space under media/<image|audio|video|files>/ (see _media_folder).
 ATTACH_AREAS = ("chat", "tickets", "ai")
 ATTACH_TYPES = ("image/", "audio/", "video/", "application/pdf", "text/")
 
@@ -70,14 +70,14 @@ def _parts(path: str) -> list[str]:
 
 def _err(e: Exception):
     if isinstance(e, PermissionError):
-        raise HTTPException(403, str(e) or "Kein Zugriff")
+        raise HTTPException(403, str(e) or "No access")
     if isinstance(e, (FileNotFoundError, KeyError)):
-        raise HTTPException(404, "Nicht gefunden")
+        raise HTTPException(404, "Not found")
     if isinstance(e, FileExistsError):
-        raise HTTPException(409, f"Existiert bereits: {e}")
+        raise HTTPException(409, f"Already exists: {e}")
     if isinstance(e, (NotADirectoryError, IsADirectoryError, ValueError)):
         raise HTTPException(400, str(e))
-    raise HTTPException(500, f"Fehler: {e}")
+    raise HTTPException(500, f"Error: {e}")
 
 
 def _audit(user, action: str, detail: str) -> None:
@@ -93,7 +93,7 @@ def _send(p: Path, inline: bool):
     return FileResponse(p, media_type=mt, filename=p.name, content_disposition_type=disp)
 
 
-# ================================================================== Dateien
+# ================================================================== files
 class PathBody(BaseModel):
     path: str
 
@@ -125,7 +125,7 @@ def fs_list(path: str = "", user: dict = Depends(get_current_user)):
 def fs_stat(path: str, user: dict = Depends(get_current_user)):
     e = vfs.stat(user, _parts(path))
     if not e:
-        raise HTTPException(404, "Nicht gefunden")
+        raise HTTPException(404, "Not found")
     return e
 
 
@@ -142,10 +142,10 @@ async def fs_upload(path: str = Form(""), files: list[UploadFile] = File(...),
                     user: dict = Depends(get_current_user)):
     saved = []
     for f in files:
-        name = store.safe_segment(Path(f.filename or "datei").name)
+        name = store.safe_segment(Path(f.filename or "file").name)
         data = await f.read()
         if len(data) > MAX_UPLOAD:
-            raise HTTPException(413, f"{name}: zu groß")
+            raise HTTPException(413, f"{name}: too big")
         try:
             vfs.write(user, _parts(path) + [name], data)
         except Exception as e:
@@ -240,9 +240,9 @@ def my_spaces(user: dict = Depends(get_current_user)):
 @router.post("")
 def create_space(body: SpaceBody, user: dict = Depends(get_current_user)):
     if body.kind not in ("team", "public"):
-        raise HTTPException(400, "Art muss team oder public sein")
+        raise HTTPException(400, "The kind must be team or public")
     if not access.may_create(user, body.kind):
-        raise HTTPException(403, "Keine Berechtigung, diese Art von Space anzulegen")
+        raise HTTPException(403, "No permission to create this kind of space")
     try:
         sp = store.create_space(body.kind, body.name, user["id"], body.members, body.description)
     except ValueError as e:
@@ -254,9 +254,9 @@ def create_space(body: SpaceBody, user: dict = Depends(get_current_user)):
 def _admin_of(user, space_id: str) -> dict:
     sp = store.get_space(space_id)
     if not sp or sp["kind"] == "personal":
-        raise HTTPException(404, "Space nicht gefunden")
+        raise HTTPException(404, "Space not found")
     if access.level(user, sp) < access.ADMIN:
-        raise HTTPException(403, "Nur Space-Admins dürfen das")
+        raise HTTPException(403, "Only space admins may do that")
     return sp
 
 
@@ -286,7 +286,7 @@ def directory(user: dict = Depends(get_current_user)):
             "groups": [{"id": g["id"], "name": g["name"]} for g in db.list_groups()]}
 
 
-# ================================================================== Freigaben
+# ================================================================== shares
 class ShareBody(BaseModel):
     path: str
     kind: str = "users"            # users | link
@@ -331,19 +331,19 @@ def list_my_shares(user: dict = Depends(get_current_user)):
 @router.post("/shares")
 def create_share(body: ShareBody, user: dict = Depends(get_current_user)):
     if body.kind not in ("users", "link"):
-        raise HTTPException(400, "Art muss users oder link sein")
+        raise HTTPException(400, "The kind must be users or link")
     try:
         t = vfs.resolve(user, _parts(body.path))
     except Exception as e:
         _err(e)
     if t.virtual is not None or t.level < access.WRITE or t.root_rel:
-        raise HTTPException(403, "Freigeben geht nur in eigenen Spaces bzw. mit Schreibrecht")
+        raise HTTPException(403, "Sharing is only possible in own spaces or with write permission")
     if not t.rel:
-        raise HTTPException(400, "Bitte einen Ordner oder eine Datei im Space wählen")
+        raise HTTPException(400, "Please choose a folder or file in the space")
     if not t.path.exists():
-        raise HTTPException(404, "Nicht gefunden")
+        raise HTTPException(404, "Not found")
     if body.kind == "users" and not (body.users or body.groups):
-        raise HTTPException(400, "Bitte mindestens einen Benutzer oder eine Gruppe wählen")
+        raise HTTPException(400, "Please choose at least one user or group")
     exp = int((time.time() + body.expires_days * 86400) * 1000) if body.expires_days else None
     sh = store.create_share(space_id=t.space_id, path=t.space_rel, owner=user["id"], kind=body.kind,
                             users=body.users, groups=body.groups, write=body.write, expires=exp)
@@ -354,9 +354,9 @@ def create_share(body: ShareBody, user: dict = Depends(get_current_user)):
 def _own_share(user, share_id: str) -> dict:
     sh = store.get_share(share_id)
     if not sh:
-        raise HTTPException(404, "Freigabe nicht gefunden")
+        raise HTTPException(404, "Share not found")
     if sh["owner"] != user["id"] and not access.has(user, "edit_all_spaces"):
-        raise HTTPException(403, "Nur der Besitzer kann die Freigabe ändern")
+        raise HTTPException(403, "Only the owner can change the share")
     return sh
 
 
@@ -374,16 +374,16 @@ def remove_share(share_id: str, user: dict = Depends(get_current_user)):
     return {"ok": True}
 
 
-# --- Link-Freigaben: jeder ANGEMELDETE Benutzer mit dem Link ---------------
+# --- link shares: every SIGNED-IN user with the link ---------------
 def _by_token(token: str) -> tuple[dict, Path]:
     sh = store.share_by_token(token)
     if not sh or (sh.get("expires") and sh["expires"] < time.time() * 1000):
-        raise HTTPException(404, "Freigabe nicht gefunden oder abgelaufen")
+        raise HTTPException(404, "Share not found or expired")
     root = store.space_dir(sh["space_id"])
     for seg in [s for s in sh["path"].split("/") if s]:
         root = root / store.safe_segment(seg)
     if not root.exists():
-        raise HTTPException(404, "Das freigegebene Ziel existiert nicht mehr")
+        raise HTTPException(404, "The shared target no longer exists")
     return sh, root
 
 
@@ -394,7 +394,7 @@ def _inside(root: Path, path: str) -> Path:
     try:
         p.resolve().relative_to(root.resolve())
     except ValueError:
-        raise HTTPException(403, "Pfad außerhalb der Freigabe")
+        raise HTTPException(403, "Path outside the share")
     return p
 
 
@@ -410,7 +410,7 @@ def link_list(token: str, path: str = "", user: dict = Depends(get_current_user)
     _, root = _by_token(token)
     p = _inside(root, path)
     if not p.is_dir():
-        raise HTTPException(400, "Kein Ordner")
+        raise HTTPException(400, "Not a folder")
     return {"entries": [vfs._entry(c) for c in sorted(p.iterdir(), key=lambda c: (not c.is_dir(), c.name.lower()))]}
 
 
@@ -419,27 +419,27 @@ def link_download(token: str, path: str = "", inline: int = 0, user: dict = Depe
     _, root = _by_token(token)
     p = _inside(root, path) if path else root
     if not p.is_file():
-        raise HTTPException(404, "Keine Datei")
+        raise HTTPException(404, "Not a file")
     return _send(p, bool(inline))
 
 
-# ================================================================== Anhaenge
+# ================================================================== attachments
 @router.post("/attach")
 async def attach(file: UploadFile = File(...), area: str = Form("chat"), user: dict = Depends(get_current_user)):
-    """Bild/Datei aus Chat, Ticket oder AI-Chat: landet im Space des Absenders
-    unter media/<image|audio|video|files>/, Empfaenger lesen es ueber einen
-    Anhang-Link (nur angemeldet)."""
+    """Image/file from chat, ticket or AI chat: lands in the sender's space
+    under media/<image|audio|video|files>/, recipients read it via an
+    attachment link (signed in only)."""
     if area not in ATTACH_AREAS:
-        raise HTTPException(400, "Unbekannter Bereich")
+        raise HTTPException(400, "Unknown area")
     if not access.has(user, "get_user_space"):
-        raise HTTPException(403, "Für Anhänge wird ein eigener Space benötigt (Recht „Eigenen Space benutzen“)")
+        raise HTTPException(403, "Attachments need your own space (right “Use own space”)")
     mt = file.content_type or mimetypes.guess_type(file.filename or "")[0] or ""
     if not mt.startswith(ATTACH_TYPES):
-        raise HTTPException(400, "Dieser Dateityp kann nicht angehängt werden")
+        raise HTTPException(400, "This file type cannot be attached")
     data = await file.read()
     if len(data) > 50 * 1024 * 1024:
-        raise HTTPException(413, "Anhang zu groß (max. 50 MB)")
-    base = store.safe_segment(Path(file.filename or "bild").name)
+        raise HTTPException(413, "Attachment too big (max. 50 MB)")
+    base = store.safe_segment(Path(file.filename or "image").name)
     stamp = time.strftime("%Y-%m-%d_%H%M%S")
     name = f"{stamp}_{base}"
     rel = f"{_media_folder(mt)}/{name}"

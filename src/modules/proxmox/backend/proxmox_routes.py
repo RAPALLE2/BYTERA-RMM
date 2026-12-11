@@ -49,7 +49,7 @@ _SNAP = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,39}$")
 ACTIONS = {"start", "stop", "shutdown", "reboot", "suspend", "resume", "reset"}
 
 
-# ------------------------------------------------------------------ Hilfen
+# ------------------------------------------------------------------ helpers
 def _pve(fn, *args, **kw):
     try:
         return fn(*args, **kw)
@@ -130,10 +130,10 @@ class ConnBody(BaseModel):
     relay_host: str = "127.0.0.1"
     port: int = 8006
     auth: str = "token"               # token | password
-    user: str = ""                    # z.B. rmm@pve
-    token_id: str = ""                # z.B. rmm
-    secret: str = ""                  # leer = gespeichertes behalten
-    password: str = ""                # leer = gespeichertes behalten
+    user: str = ""                    # e.g. rmm@pve
+    token_id: str = ""                # e.g. rmm
+    secret: str = ""                  # empty = keep the stored one
+    password: str = ""                # empty = keep the stored one
     verify_tls: bool = False
     fingerprint: str = ""
     label: str = ""
@@ -168,9 +168,9 @@ def put_connection(cid: str, body: ConnBody, user: dict = Depends(get_current_us
         if not re.match(r"^[A-Za-z][A-Za-z0-9._-]{1,63}$", body.token_id.strip()):
             raise HTTPException(400, "Invalid token ID (only the name after the !, e.g. rmm)")
         if not body.secret and not old.get("has_secret"):
-            raise HTTPException(400, "Token-Secret fehlt")
+            raise HTTPException(400, "Token secret missing")
     elif not body.password and not old.get("has_password"):
-        raise HTTPException(400, "Passwort fehlt")
+        raise HTTPException(400, "Password missing")
     cfg = body.model_dump(exclude={"secret", "password"})
     cfg["host"], cfg["user"], cfg["token_id"] = body.host.strip(), body.user.strip(), body.token_id.strip()
     saved = pve_store.save(cid, cfg, body.secret or None, body.password or None)
@@ -185,26 +185,26 @@ def delete_connection(cid: str, user: dict = Depends(get_current_user)):
     pve_store.remove(cid)
     pve_client.forget(cid)
     from . import match
-    match.forget_host(cid)                       # Zuordnungen/Vorschlaege dieses Hosts entfernen
+    match.forget_host(cid)                       # remove the assignments/suggestions of this host
     _audit(user, cid, "connection_removed")
     return {"ok": True}
 
 
 @router.post("/{cid}/test")
 async def test_connection(cid: str, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     async def _work(job):
-        job.update(phase='proxmox.task', detail="Proxmox: Verbindung testen")
+        job.update(phase='proxmox.task', detail="Proxmox: test connection")
         return await asyncio.to_thread(_test_connection_impl, cid=cid, user=user)
-    return await bgjobs.run('proxmox.task', cid, title="Proxmox: Verbindung testen", user=user, work=_work,
+    return await bgjobs.run('proxmox.task', cid, title="Proxmox: test connection", user=user, work=_work,
                             background=background, client_id=cid if db.get_client(cid) else None)
 
 
 def _test_connection_impl(cid: str, user: dict = Depends(get_current_user)):
     _conn_check(user, cid)
     if not pve_store.is_connected(cid):
-        raise HTTPException(404, "Bitte zuerst die Verbindung speichern")
+        raise HTTPException(404, "Please save the connection first")
     return _pve(pve_client.test, cid)
 
 
@@ -277,8 +277,8 @@ def guest_detail(cid: str, node: str, gtype: str, vmid: int, user: dict = Depend
 
 @router.post("/{cid}/guests/{node}/{gtype}/{vmid}/action/{action}")
 async def guest_action(cid: str, node: str, gtype: str, vmid: int, action: str, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     async def _work(job):
         job.update(phase='proxmox.task', detail=f"Proxmox {gtype}/{vmid}: {action}")
         return await _follow_task(job, cid, node, await asyncio.to_thread(_guest_action_impl, cid=cid, node=node, gtype=gtype, vmid=vmid, action=action, user=user))
@@ -288,10 +288,10 @@ async def guest_action(cid: str, node: str, gtype: str, vmid: int, action: str, 
 
 def _guest_action_impl(cid: str, node: str, gtype: str, vmid: int, action: str, user: dict = Depends(get_current_user)):
     if action not in ACTIONS or (action == "reset" and gtype != "qemu"):
-        raise HTTPException(400, "Unbekannte Aktion")
+        raise HTTPException(400, "Unknown action")
     cl = _guest(user, cid, node, gtype, vmid, "pve_power")
     upid = _pve(cl.post, _gpath(node, gtype, vmid) + f"/status/{action}")
-    _audit(user, cid, f"guest.{action}", f"{gtype}/{vmid} auf {node}")
+    _audit(user, cid, f"guest.{action}", f"{gtype}/{vmid} on {node}")
     return {"ok": True, "upid": upid}
 
 
@@ -302,8 +302,8 @@ class ConfigBody(BaseModel):
 
 @router.put("/{cid}/guests/{node}/{gtype}/{vmid}/config")
 async def guest_config(cid: str, node: str, gtype: str, vmid: int, body: ConfigBody, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     async def _work(job):
         job.update(phase='proxmox.task', detail=f"Proxmox {gtype}/{vmid}: change configuration")
         return await asyncio.to_thread(_guest_config_impl, cid=cid, node=node, gtype=gtype, vmid=vmid, body=body, user=user)
@@ -336,18 +336,18 @@ def snapshots(cid: str, node: str, gtype: str, vmid: int, user: dict = Depends(g
 
 @router.post("/{cid}/guests/{node}/{gtype}/{vmid}/snapshots")
 async def snapshot_create(cid: str, node: str, gtype: str, vmid: int, body: SnapBody, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     async def _work(job):
-        job.update(phase='proxmox.task', detail=f"Proxmox {gtype}/{vmid}: Snapshot „{body.name}“ anlegen")
+        job.update(phase='proxmox.task', detail=f"Proxmox {gtype}/{vmid}: create snapshot “{body.name}”")
         return await _follow_task(job, cid, node, await asyncio.to_thread(_snapshot_create_impl, cid=cid, node=node, gtype=gtype, vmid=vmid, body=body, user=user))
-    return await bgjobs.run('proxmox.task', f'{cid}:{vmid}', title=f"Proxmox {gtype}/{vmid}: Snapshot „{body.name}“ anlegen", user=user, work=_work,
+    return await bgjobs.run('proxmox.task', f'{cid}:{vmid}', title=f"Proxmox {gtype}/{vmid}: create snapshot “{body.name}”", user=user, work=_work,
                             background=background, client_id=cid if db.get_client(cid) else None)
 
 
 def _snapshot_create_impl(cid: str, node: str, gtype: str, vmid: int, body: SnapBody, user: dict = Depends(get_current_user)):
     if not _SNAP.match(body.name):
-        raise HTTPException(400, "Snapshot-Name: Buchstabe am Anfang, danach Buchstaben/Ziffern/_/- (max. 40)")
+        raise HTTPException(400, "Snapshot name: a letter first, then letters/digits/_/- (max. 40)")
     cl = _guest(user, cid, node, gtype, vmid, "pve_snapshot")
     params = {"snapname": body.name, "description": body.description}
     if gtype == "qemu" and body.vmstate:
@@ -359,8 +359,8 @@ def _snapshot_create_impl(cid: str, node: str, gtype: str, vmid: int, body: Snap
 
 @router.post("/{cid}/guests/{node}/{gtype}/{vmid}/snapshots/{name}/rollback")
 async def snapshot_rollback(cid: str, node: str, gtype: str, vmid: int, name: str, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     async def _work(job):
         job.update(phase='proxmox.task', detail=f"Proxmox {gtype}/{vmid}: roll back snapshot '{name}'")
         return await _follow_task(job, cid, node, await asyncio.to_thread(_snapshot_rollback_impl, cid=cid, node=node, gtype=gtype, vmid=vmid, name=name, user=user))
@@ -379,8 +379,8 @@ def _snapshot_rollback_impl(cid: str, node: str, gtype: str, vmid: int, name: st
 
 @router.delete("/{cid}/guests/{node}/{gtype}/{vmid}/snapshots/{name}")
 async def snapshot_delete(cid: str, node: str, gtype: str, vmid: int, name: str, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     async def _work(job):
         job.update(phase='proxmox.task', detail=f"Proxmox {gtype}/{vmid}: delete snapshot '{name}'")
         return await _follow_task(job, cid, node, await asyncio.to_thread(_snapshot_delete_impl, cid=cid, node=node, gtype=gtype, vmid=vmid, name=name, user=user))
@@ -422,12 +422,12 @@ def backups(cid: str, node: str, gtype: str, vmid: int, user: dict = Depends(get
 
 @router.post("/{cid}/guests/{node}/{gtype}/{vmid}/backups")
 async def backup_create(cid: str, node: str, gtype: str, vmid: int, body: BackupBody, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     async def _work(job):
-        job.update(phase='proxmox.task', detail=f"Proxmox {gtype}/{vmid}: Backup nach {body.storage}")
+        job.update(phase='proxmox.task', detail=f"Proxmox {gtype}/{vmid}: backup to {body.storage}")
         return await _follow_task(job, cid, node, await asyncio.to_thread(_backup_create_impl, cid=cid, node=node, gtype=gtype, vmid=vmid, body=body, user=user))
-    return await bgjobs.run('proxmox.task', f'{cid}:{vmid}', title=f"Proxmox {gtype}/{vmid}: Backup nach {body.storage}", user=user, work=_work,
+    return await bgjobs.run('proxmox.task', f'{cid}:{vmid}', title=f"Proxmox {gtype}/{vmid}: backup to {body.storage}", user=user, work=_work,
                             background=background, client_id=cid if db.get_client(cid) else None)
 
 
@@ -444,7 +444,7 @@ def _backup_create_impl(cid: str, node: str, gtype: str, vmid: int, body: Backup
     return {"ok": True, "upid": upid}
 
 
-# ------------------------------------------------------------------ Storage, users, Nodes, Aufgaben
+# ------------------------------------------------------------------ storage, users, nodes, tasks
 @router.get("/{cid}/storage")
 def storage(cid: str, user: dict = Depends(get_current_user)):
     _need(user, cid, "pve_storage")
@@ -503,7 +503,7 @@ def task_status(cid: str, node: str, upid: str, user: dict = Depends(get_current
             "log": _pve(cl.get, f"/nodes/{node}/tasks/{u}/log", limit=200) or []}
 
 
-# ------------------------------------------------------------------ Guest-Freigaben
+# ------------------------------------------------------------------ guest shares
 class AclBody(BaseModel):
     subject: str            # user:<id> | group:<id>
     vmids: list[int] = []
@@ -531,7 +531,7 @@ def put_acl(cid: str, body: AclBody, user: dict = Depends(get_current_user)):
 # ------------------------------------------------------------------ API-Explorer
 @router.api_route("/{cid}/api/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
 async def api_explorer(cid: str, path: str, request: Request, user: dict = Depends(get_current_user)):
-    """Beliebiger Proxmox-API-Aufruf (/api2/json/<pfad>) - Recht pve_api."""
+    """Any Proxmox API call (/api2/json/<path>) - right pve_api."""
     _need(user, cid, "pve_api")
     if ".." in path.split("/"):
         raise HTTPException(400, "Invalid path")
@@ -586,5 +586,5 @@ async def _follow_task(job, cid: str, node: str, res: dict) -> dict:
         if st.get("status") == "stopped":
             ex = str(st.get("exitstatus") or "")
             if ex != "OK":
-                raise HTTPException(502, f"Proxmox-Task beendet: {ex or 'unbekannt'}")
+                raise HTTPException(502, f"Proxmox task ended: {ex or 'unknown'}")
             return {**res, "exitstatus": ex}

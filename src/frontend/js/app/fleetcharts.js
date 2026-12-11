@@ -1,10 +1,10 @@
 // fleetcharts.js
 // --------------
-// Gemeinsame Bausteine für die Flotten-Übersicht: das interaktive
-// Donut-Diagramm (Hover-Highlight + Tooltip mit Client-Liste) und der
-// groupBy-Helfer. Wird vom Dashboard (dashboard.js) UND von den
-// Flotten-Widgets (dashwidgets.js, kind "fleetdonut") benutzt - so ist die
-// Flotten-Übersicht als frei verschieb-/editier-/löschbares Widget verfügbar.
+// Shared building blocks for the fleet overview: the interactive
+// donut chart (hover highlight + tooltip with client list) and the
+// groupBy helper. Used by the dashboard (dashboard.js) AND by the
+// fleet widgets (dashwidgets.js, kind "fleetdonut") - so the
+// fleet overview is available as a freely movable/editable/deletable widget.
 
 import { esc } from "./utils.js";
 import { t } from "./i18n.js";
@@ -15,15 +15,15 @@ export const FLEET_PALETTE = [
   "#2dd4bf", "#facc15", "#60a5fa", "#c084fc", "#34d399",
 ];
 
-// Ein einzelnes Tooltip-Element für alle Donuts (folgt der Maus).
+// A single tooltip element for all donuts (follows the mouse).
 let _tip = null;
 function tipEl() {
   if (_tip) return _tip;
-  // Globale Auffang-Regeln gegen "hängende" Tooltips: Wird während des Hovers
-  // geklickt + weggezogen (mouseleave feuert dann nie) oder die Ansicht
-  // gewechselt, blieb der Tooltip stehen. Jetzt verschwindet er bei JEDEM
-  // mousedown, Drag-Start, Scroll und Fenster-Blur - und beim Client-/
-  // Ansichtswechsel (hideFleetTip in app.js renderMainContent).
+  // Global catch rules against "hanging" tooltips: if during the hover
+  // the user clicked + dragged away (mouseleave then never fires) or the view
+  // changed, the tooltip stayed. Now it disappears on EVERY
+  // mousedown, drag start, scroll and window blur - and on client/
+  // view change (hideFleetTip in app.js renderMainContent).
   document.addEventListener("mousedown", hideFleetTip, true);
   document.addEventListener("dragstart", hideFleetTip, true);
   document.addEventListener("scroll", hideFleetTip, true);
@@ -52,11 +52,11 @@ export function showFleetTip(html, x, y) {
 }
 export function hideFleetTip() { if (_tip) _tip.style.display = "none"; }
 
-// Gruppiert Clients nach einer Schlüsselfunktion -> [{label,count,items,color}]
+// Groups clients by a key function -> [{label,count,items,color}]
 export function groupBy(clients, keyFn, colorFn) {
   const map = new Map();
   for (const c of clients) {
-    const key = keyFn(c) || "unbekannt";
+    const key = keyFn(c) || "unknown";
     if (!map.has(key)) map.set(key, []);
     map.get(key).push(c.hostname || c.id);
   }
@@ -67,16 +67,16 @@ export function groupBy(clients, keyFn, colorFn) {
   }));
 }
 
-// Baut EIN interaktives Donut-Diagramm als DOM-Element.
+// Builds ONE interactive donut chart as a DOM element.
 //   segments: [{label, count, items, color}]
-//   opts.title: optionaler Titel (Dashboard-Karte); Widgets lassen ihn weg,
-//               weil das Widget selbst schon einen Kopf mit Titel hat.
-//   opts.card:  true = mit "dash-card"-Rahmen (Dashboard), false = nackt (Widget)
+//   opts.title: optional title (dashboard card); widgets leave it out
+//               because the widget itself already has a header with title.
+//   opts.card:  true = with "dash-card" frame (dashboard), false = bare (widget)
 export function buildFleetDonut(segments, opts = {}) {
   const { title = null, card = false, size = 168 } = opts;
   const total = segments.reduce((s, x) => s + x.count, 0);
-  // Kompakt-Modus (kleine Widgets, z.B. eine Höheneinheit): dünnerer Ring,
-  // aber Legendentexte bleiben bewusst so groß wie beim gut lesbaren Pie.
+  // Compact mode (small widgets, e.g. one height unit): thinner ring,
+  // but the legend texts deliberately stay as big as in the readable pie.
   const compact = size <= 110;
   const legendFs = compact ? (segments.length <= 3 ? 15 : 13.5) : 13;
   const legendPad = compact ? (segments.length <= 3 ? "3px 3px" : "1px 3px") : "3px 4px";
@@ -85,8 +85,8 @@ export function buildFleetDonut(segments, opts = {}) {
   const totalLabelFs = compact ? 8.5 : 11;
   const totalLabelOffset = compact ? 11 : 16;
   const stroke = compact ? 16 : 26, hoverGrow = compact ? 4 : 6;
-  // Radius so wählen, dass auch der beim Hover verdickte Ring vollständig in
-  // die SVG-Fläche passt und nicht am Rand abgeschnitten wird.
+  // Choose the radius so that the ring, thickened on hover, also fits completely into
+  // the SVG area and is not cut off at the edge.
   const r = (size - stroke - hoverGrow) / 2 - 2, cx = size / 2, cy = size / 2;
   const C = 2 * Math.PI * r;
 
@@ -116,7 +116,7 @@ export function buildFleetDonut(segments, opts = {}) {
       <span style="width:${compact ? 9 : 11}px;height:${compact ? 9 : 11}px;border-radius:3px;background:${s.color};flex-shrink:0"></span>
       <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.label)}</span>
       <span style="color:var(--subtext);font-variant-numeric:tabular-nums">${s.count}</span>
-    </div>`).join("") || `<div style="color:var(--subtext);font-size:12px;padding:4px">Keine Daten</div>`;
+    </div>`).join("") || `<div style="color:var(--subtext);font-size:12px;padding:4px">No data</div>`;
 
   wrap.innerHTML = `
     ${title ? `<div class="dash-card-title">${esc(title)}</div>` : ""}
@@ -125,14 +125,14 @@ export function buildFleetDonut(segments, opts = {}) {
         <svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" style="overflow:visible">${circles}</svg>
         <div style="position:absolute;inset:0;pointer-events:none;text-align:center">
           <div style="position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);font-size:${totalFs}px;font-weight:700;line-height:1">${total}</div>
-          <div style="position:absolute;left:0;right:0;top:calc(50% + ${totalLabelOffset}px);font-size:${totalLabelFs}px;line-height:1;color:var(--subtext);white-space:nowrap">gesamt</div>
+          <div style="position:absolute;left:0;right:0;top:calc(50% + ${totalLabelOffset}px);font-size:${totalLabelFs}px;line-height:1;color:var(--subtext);white-space:nowrap">total</div>
         </div>
       </div>
       <div style="flex:1;min-width:${compact ? 90 : 150}px;${compact ? `max-height:${size}px;overflow:auto` : ""}">${legend}</div>
     </div>
   `;
 
-  // Hover-Logik (Segment + Legende teilen sich dieselbe Hervorhebung/Tooltip).
+  // Hover logic (segment + legend share the same highlight/tooltip).
   const segEls = wrap.querySelectorAll(".dash-seg");
   const rowEls = wrap.querySelectorAll(".dash-legend-row");
 
@@ -149,11 +149,11 @@ export function buildFleetDonut(segments, opts = {}) {
     const row = wrap.querySelector(`.dash-legend-row[data-seg="${i}"]`);
     if (row) row.style.background = on ? "var(--panel-2, #1b2740)" : "";
   }
-  // Hover-COOLDOWN (0.2 s): Die Vergrößerung/Hervorhebung darf höchstens alle
-  // 200 ms den Zustand wechseln. Ohne das flackerte der Ring "groß-klein-
-  // groß-klein", wenn der Cursor am Segmentrand stand oder der Inhalt unter
-  // dem Cursor aktualisiert wurde.
-  let hoverActive = -1;        // aktuell hervorgehobenes Segment (-1 = keins)
+  // Hover COOLDOWN (0.2 s): the enlargement/highlight may change its state at most every
+  // 200 ms. Without that the ring flickered "big-small-
+  // big-small" when the cursor stood at the segment edge or the content under
+  // the cursor was updated.
+  let hoverActive = -1;        // currently highlighted segment (-1 = none)
   let hoverTimer = null;
   let hoverLastChange = 0;
   function requestHover(i, on) {
@@ -186,17 +186,17 @@ export function buildFleetDonut(segments, opts = {}) {
   return wrap;
 }
 
-// Hängt den Flotten-Übersicht-Hover (Tooltip folgt der Maus) generisch an ein
-// Element. htmlFn wird bei jedem Anzeigen frisch ausgewertet (Live-Werte).
-// Liefert htmlFn nichts (null/leer), wird KEIN Tooltip gezeigt - so kann ein
-// einmal angehängter Hover pro Render an-/abgeschaltet werden (z.B. wenn ein
-// Widget die Darstellung wechselt und feinere Per-Element-Hover übernehmen).
+// Attaches the fleet overview hover (tooltip follows the mouse) generically to an
+// element. htmlFn is evaluated fresh on every show (live values).
+// If htmlFn returns nothing (null/empty), NO tooltip is shown - so a
+// hover attached once can be switched on/off per render (e.g. when a
+// widget changes its view and finer per-element hovers take over).
 export function attachHoverTip(el, htmlFn) {
   if (!el) return;
   el.style.cursor = el.style.cursor || "default";
   const show = (e) => {
     const html = htmlFn();
-    if (!html) return;   // deaktiviert: Per-Element-Hover der Kinder nicht stören
+    if (!html) return;   // disabled: do not disturb the per-element hovers of the children
     showFleetTip(html, e.clientX, e.clientY);
   };
   el.addEventListener("mouseenter", show);
@@ -205,18 +205,18 @@ export function attachHoverTip(el, htmlFn) {
 }
 
 // ------------------------------------------------------------------
-// Responsive-Scale: skaliert einen (fixe-Größe-)Diagramminhalt so, dass er
-// immer vollständig in seinen Container passt - z.B. wenn ein 2x1-Widget auf
-// 1x1 verkleinert wird. Der innere Inhalt behält sein Seitenverhältnis und
-// wird per CSS-transform proportional geschrumpft (nie vergrößert).
-// Aufruf NACH dem Einfügen des Inhalts in `holder`.
+// Responsive scale: scales a (fixed-size) chart content so that it
+// always fits completely into its container - e.g. when a 2x1 widget is
+// shrunk to 1x1. The inner content keeps its aspect ratio and
+// is shrunk proportionally via CSS transform (never enlarged).
+// Call AFTER inserting the content into `holder`.
 // ------------------------------------------------------------------
 export function fitToContainer(holder) {
   if (!holder || !holder.firstElementChild) return;
   const inner = holder.firstElementChild;
   const apply = () => {
     if (!holder.isConnected) { ro.disconnect(); return; }
-    // Transform zurücksetzen, um die natürliche Größe zu messen.
+    // Reset the transform to measure the natural size.
     inner.style.transform = "";
     inner.style.transformOrigin = "center center";
     const availW = holder.clientWidth, availH = holder.clientHeight;
@@ -227,15 +227,15 @@ export function fitToContainer(holder) {
   };
   const ro = new ResizeObserver(apply);
   ro.observe(holder);
-  // Initial nach dem Layout messen.
+  // Measure initially after the layout.
   requestAnimationFrame(apply);
 }
 
 // ------------------------------------------------------------------
-// Responsive-Scale V2: skaliert einen Inhalt mit FESTER natürlicher Größe
-// (für 1x1-Zellen optimiert) proportional in seinen Container - nach UNTEN
-// (passt immer) und nach OBEN (2x2-Zelle => Inhalt ~doppelt so groß, exakt
-// gleiche Proportionen). Aufruf NACH dem Einfügen des Inhalts in `holder`.
+// Responsive scale V2: scales a content with a FIXED natural size
+// (optimized for 1x1 cells) proportionally into its container - DOWN
+// (always fits) and UP (2x2 cell => content ~twice as big, exactly
+// the same proportions). Call AFTER inserting the content into `holder`.
 // ------------------------------------------------------------------
 export function scaleToContainer(holder) {
   if (!holder || !holder.firstElementChild) return;
@@ -260,13 +260,13 @@ export function scaleToContainer(holder) {
     const availW = holder.clientWidth, availH = holder.clientHeight;
     const needW = inner.scrollWidth, needH = inner.scrollHeight;
     if (!availW || !availH || !needW || !needH) return;
-    // WICHTIG: Beim Herausloesen in eine App ist der Container VIEL groesser
-    // als die native Widget-Groesse (240x88). Frueher wurde dann unbegrenzt
-    // hochskaliert -> der Inhalt (grosse Zahl + nowrap-Label) wuchs ueber den
-    // Rand hinaus, weil eine ellipsis-Breite mitskaliert nichts mehr begrenzt.
-    // Loesung: Hochskalieren auf max. 2.4x deckeln, sodass Text immer im
-    // sichtbaren Bereich bleibt; Herunterskalieren (Zelle kleiner als nativ)
-    // bleibt unbegrenzt, damit in kleinen Kacheln nichts abgeschnitten wird.
+    // IMPORTANT: when detaching into an app the container is MUCH bigger
+    // than the native widget size (240x88). Previously it was scaled up
+    // without limit -> the content (big number + nowrap label) grew beyond the
+    // edge, because a scaled ellipsis width no longer limits anything.
+    // Solution: cap upscaling at max. 2.4x so that text always stays in the
+    // visible area; downscaling (cell smaller than native)
+    // stays unlimited so that nothing is cut off in small tiles.
     const raw = Math.min(availW / needW, availH / needH);
     const scale = raw > 1 ? Math.min(raw, 2.4) : raw;
     if (Math.abs(scale - 1) > 0.005) inner.style.transform = `scale(${scale.toFixed(3)})`;
@@ -277,10 +277,10 @@ export function scaleToContainer(holder) {
 }
 
 // ------------------------------------------------------------------
-// Getimestampter Verlaufs-Chart (line / area / spark) mit Hover wie beim
-// Netzwerk-Diagramm im Metrics-Panel: senkrechte Hover-Linie, Punkt-Marker
-// auf der Kurve und Tooltip mit UHRZEIT + exakten Werten aller Serien am
-// nächstgelegenen Datenpunkt.
+// Timestamped history chart (line / area / spark) with a hover like the
+// network chart in the metrics panel: vertical hover line, point markers
+// on the curve and a tooltip with TIME + exact values of all series at the
+// nearest data point.
 //   series: [{ label, color, values:[..], timestamps:[..] }]
 //   opts:   { width, height, mode:"line"|"area"|"spark", axes, yMax,
 //             formatValue(v) }
@@ -305,14 +305,14 @@ export function timeSeriesChart(series, opts = {}) {
     y: padT + plotH - ((v - min) / span) * plotH, v, i,
   }));
 
-  // y-Achse (0 / Mitte / Max) + dezente Gitterlinien
+  // y axis (0 / middle / max) + subtle grid lines
   const yLabels = !axes ? "" : [0, 0.5, 1].map((f) => {
     const y = padT + plotH - f * plotH;
     return `<text x="${padL - 4}" y="${(y + 3).toFixed(1)}" text-anchor="end" fill="var(--subtext)" font-size="8.5">${esc(fmt(min + f * span))}</text>
       <line x1="${padL}" y1="${y.toFixed(1)}" x2="${width - padR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-width="1" opacity="0.45"/>`;
   }).join("");
 
-  // x-Achse: Uhrzeit des ersten/letzten Datenpunkts (falls Timestamps da sind)
+  // x axis: time of the first/last data point (if timestamps exist)
   const ts0 = series[0]?.timestamps;
   const xLabels = axes && ts0 && ts0.length > 1
     ? `<text x="${padL}" y="${height - 3}" fill="var(--subtext)" font-size="8.5">${timeFmt(ts0[0])}</text>
@@ -353,14 +353,14 @@ export function timeSeriesChart(series, opts = {}) {
     if (!nearest) return;
     hoverLine.style.display = "";
     hoverLine.setAttribute("x1", nearest.x); hoverLine.setAttribute("x2", nearest.x);
-    // Punkt-Marker jeder Serie auf ihrer Kurve platzieren.
+    // Place the point marker of every series on its curve.
     series.forEach((s, si) => {
       const p = ptsFor(s.values)[nearest.i];
       const dot = dots[si];
       if (p && dot) { dot.style.display = ""; dot.setAttribute("cx", p.x); dot.setAttribute("cy", p.y); }
       else if (dot) dot.style.display = "none";
     });
-    // Tooltip: Uhrzeit des Datenpunkts + Wert(e) aller Serien.
+    // Tooltip: time of the data point + value(s) of all series.
     const ts = first.timestamps && first.timestamps[nearest.i];
     const timeStr = ts ? `<span style="color:var(--subtext)">${timeFmt(ts)}</span><br>` : "";
     const lines = series.map((s) => {

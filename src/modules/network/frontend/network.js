@@ -47,7 +47,7 @@ export function renderNetwork(body, win) {
   body.innerHTML = `
     <div style="display:flex;flex-direction:column;height:100%">
       <div class="explorer-toolbar" style="flex-wrap:wrap;gap:8px">
-        <input type="text" id="net-subnet" placeholder="Ziel: 192.168.1.  ·  10.10 (= /16)  ·  10.10.0.0/16  ·  leer = eigenes Netz"
+        <input type="text" id="net-subnet" placeholder="Target: 192.168.1.  ·  10.10 (= /16)  ·  10.10.0.0/16  ·  empty = own network"
           style="flex:1;min-width:220px" />
         <div id="net-speeds" style="display:flex;gap:4px">
           ${Object.entries(SPEEDS).map(([k, v]) =>

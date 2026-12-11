@@ -1,18 +1,18 @@
 # store.py (Modul "spaces")
 # -------------------------
-# Wo liegen die Daten, welche Spaces gibt es, welche Freigaben?
+# Where does the data live, which spaces exist, which shares?
 #
-# Dateien (echte Ordner, im Container per Bind-Mount dauerhaft):
-#   backend/storage/spaces/personal/<user_id>/   persoenlicher Space je Benutzer
+# Files (real folders, permanent in the container via bind mount):
+#   backend/storage/spaces/personal/<user_id>/   personal space per user
 #   backend/storage/spaces/teams/<slug>/         Teamspaces
 #   backend/storage/spaces/public/<slug>/        Public Spaces
 #
 # Verwaltungsdaten (backend/data/modules/spaces/):
-#   spaces.json   Team- und Public Spaces mit Mitgliedern
-#   shares.json   Freigaben (an Benutzer/Gruppen, per Link, Chat-/Ticket-Anhaenge)
-#   git.json      Zugangsdaten fuer Git-Remotes (Token verschluesselt)
+#   spaces.json   team and public spaces with members
+#   shares.json   shares (to users/groups, by link, chat/ticket attachments)
+#   git.json      credentials for Git remotes (token encrypted)
 #
-# Space-IDs:  "u:<user_id>"  persoenlich,  "t:<slug>"  Team,  "p:<slug>"  oeffentlich
+# Space IDs:  "u:<user_id>"  personal,  "t:<slug>"  team,  "p:<slug>"  public
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ def _load(path: Path, default: dict) -> dict:
     except FileNotFoundError:
         return json.loads(json.dumps(default))
     except Exception as exc:
-        print(f"[spaces] {path.name} unlesbar ({exc}) - starte leer")
+        print(f"[spaces] {path.name} unreadable ({exc}) - starting empty")
         return json.loads(json.dumps(default))
 
 
@@ -65,7 +65,7 @@ def _save(path: Path, data: dict) -> None:
     tmp.replace(path)
 
 
-# ------------------------------------------------------------------ Namen
+# ------------------------------------------------------------------ names
 _SLUG = re.compile(r"[^a-z0-9._-]+")
 
 
@@ -78,10 +78,10 @@ def slugify(name: str) -> str:
 
 
 def safe_segment(seg: str) -> str:
-    """Ein einzelner Datei-/Ordnername - darf niemals selbst ein Pfad sein."""
+    """A single file/folder name - must never be a path itself."""
     seg = (seg or "").strip()
     if seg in ("", ".", "..") or "/" in seg or "\\" in seg or seg.startswith("~") or "\x00" in seg:
-        raise PermissionError(f"Ungültiger Name: {seg!r}")
+        raise PermissionError(f"Invalid name: {seg!r}")
     return seg
 
 
@@ -94,17 +94,17 @@ def space_dir(space_id: str) -> Path:
     kind, _, key = space_id.partition(":")
     key = "".join(c for c in key if c.isalnum() or c in "-_.")
     if not key:
-        raise PermissionError("Ungültiger Space")
+        raise PermissionError("Invalid space")
     base = {"u": PERSONAL_DIR, "t": TEAMS_DIR, "p": PUBLIC_DIR}.get(kind)
     if base is None:
-        raise PermissionError("Ungültiger Space")
+        raise PermissionError("Invalid space")
     d = base / key
     d.mkdir(parents=True, exist_ok=True)
     return d
 
 
 def list_spaces() -> list[dict]:
-    """Team- und Public Spaces (persoenliche Spaces sind implizit)."""
+    """Team and public spaces (personal spaces are implicit)."""
     with _lock:
         return list(_load(SPACES_FILE, {"spaces": {}})["spaces"].values())
 
@@ -126,12 +126,12 @@ def create_space(kind: str, name: str, owner_id: str, members: list[dict] | None
                  description: str = "") -> dict:
     name = name.strip()[:80]
     if not name:
-        raise ValueError("Name fehlt")
+        raise ValueError("Name missing")
     prefix = {"team": "t", "public": "p"}[kind]
     with _lock:
         data = _load(SPACES_FILE, {"spaces": {}})
         if any(s["kind"] == kind and s["name"].lower() == name.lower() for s in data["spaces"].values()):
-            raise ValueError(f"Es gibt schon einen {'Teamspace' if kind == 'team' else 'Public Space'} „{name}“")
+            raise ValueError(f"There already is a {'team space' if kind == 'team' else 'public space'} “{name}”")
         base = slugify(name)
         slug, n = base, 2
         while f"{prefix}:{slug}" in data["spaces"] or (
@@ -158,7 +158,7 @@ def update_space(space_id: str, fields: dict) -> dict:
             new = fields["name"].strip()[:80]
             if any(s["id"] != space_id and s["kind"] == sp["kind"] and s["name"].lower() == new.lower()
                    for s in data["spaces"].values()):
-                raise ValueError(f"Name „{new}“ ist schon vergeben")
+                raise ValueError(f"The name “{new}” is already taken")
             sp["name"] = new
         if "description" in fields and fields["description"] is not None:
             sp["description"] = fields["description"][:300]
@@ -182,7 +182,7 @@ def delete_space(space_id: str) -> None:
     shutil.rmtree(d, ignore_errors=True)
 
 
-# ------------------------------------------------------------------ Freigaben
+# ------------------------------------------------------------------ shares
 def list_shares() -> list[dict]:
     with _lock:
         return list(_load(SHARES_FILE, {"shares": {}})["shares"].values())
@@ -204,14 +204,14 @@ def share_by_token(token: str) -> dict | None:
 
 def create_share(*, space_id: str, path: str, owner: str, kind: str, users=None, groups=None,
                  write: bool = False, name: str = "", expires: int | None = None) -> dict:
-    """kind: "users" (an Benutzer/Gruppen), "link" (jeder Angemeldete mit Link),
-    "attachment" (Bild aus Chat/Ticket - wie Link, aber nicht in der Freigabe-Liste)."""
+    """kind: "users" (to users/groups), "link" (every signed-in user with the link),
+    "attachment" (image from chat/ticket - like link, but not in the share list)."""
     sh_id = secrets.token_hex(8)
     item = {
         "id": sh_id, "space_id": space_id, "path": path.strip("/"), "owner": owner, "kind": kind,
         "users": list(users or []), "groups": list(groups or []), "write": bool(write) and kind == "users",
         "token": secrets.token_urlsafe(18) if kind in ("link", "attachment") else "",
-        "name": (name or Path(path).name or "Freigabe")[:120], "created": now_ms(), "expires": expires,
+        "name": (name or Path(path).name or "Share")[:120], "created": now_ms(), "expires": expires,
     }
     with _lock:
         data = _load(SHARES_FILE, {"shares": {}})
@@ -243,7 +243,7 @@ def delete_share(share_id: str) -> None:
 
 
 def move_share_paths(space_id: str, old: str, new: str) -> None:
-    """Nach Umbenennen/Verschieben: Freigaben zeigen weiter auf das richtige Ziel."""
+    """After renaming/moving: shares keep pointing to the right target."""
     old, new = old.strip("/"), new.strip("/")
     with _lock:
         data = _load(SHARES_FILE, {"shares": {}})
@@ -260,7 +260,7 @@ def move_share_paths(space_id: str, old: str, new: str) -> None:
 
 
 def drop_shares_under(space_id: str, path: str) -> None:
-    """Nach dem Loeschen: Freigaben auf nicht mehr vorhandene Ziele entfernen."""
+    """After deleting: remove shares to targets that no longer exist."""
     path = path.strip("/")
     with _lock:
         data = _load(SHARES_FILE, {"shares": {}})
@@ -271,7 +271,7 @@ def drop_shares_under(space_id: str, path: str) -> None:
             _save(SHARES_FILE, data)
 
 
-# ------------------------------------------------------------------ Groesse
+# ------------------------------------------------------------------ size
 def dir_size(p: Path) -> int:
     total = 0
     for f in p.rglob("*"):
@@ -286,9 +286,9 @@ def dir_size(p: Path) -> int:
 # ------------------------------------------------------------------ Migration
 def migrate_legacy_storage() -> None:
     """
-    Frueher war storage/spaces EIN gemeinsamer Relay-Ordner ("Storage"). Alles,
-    was dort lose liegt (also nicht personal/teams/public), wandert in den
-    Public Space "Storage" - nichts geht verloren.
+    Previously storage/spaces was ONE shared relay folder ("Storage"). Everything
+    lying loose there (i.e. not personal/teams/public) moves into the
+    public space "Storage" - nothing is lost.
     """
     ensure_dirs()
     loose = [c for c in SPACES_ROOT.iterdir() if c.name not in ("personal", "teams", "public")]
@@ -299,7 +299,7 @@ def migrate_legacy_storage() -> None:
         data = _load(SPACES_FILE, {"spaces": {}})
         if sid not in data["spaces"]:
             data["spaces"][sid] = {"id": sid, "kind": "public", "name": "Storage",
-                                   "description": "Inhalt des früheren gemeinsamen Relay-Ordners „Storage“.",
+                                   "description": "Content of the former shared relay folder “Storage”.",
                                    "owner": "", "members": [], "created": now_ms()}
             _save(SPACES_FILE, data)
     target = space_dir(sid)
@@ -310,4 +310,4 @@ def migrate_legacy_storage() -> None:
             dest = target / f"{c.stem} ({n}){c.suffix}"
             n += 1
         shutil.move(str(c), str(dest))
-    print(f"[spaces] {len(loose)} Einträge aus dem alten Storage-Ordner in den Public Space „Storage“ verschoben")
+    print(f"[spaces] {len(loose)} entries moved from the old storage folder into the public space “Storage”")

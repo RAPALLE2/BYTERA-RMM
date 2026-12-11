@@ -270,7 +270,7 @@ class RepoBody(BaseModel):
 
 class RunBody(BaseModel):
     target: str            # "commit" | "full" | "any" | "custom"
-    tag: str | None = None  # nur bei target == "custom"
+    tag: str | None = None  # only with target == "custom"
 
 
 @router.get("/info")

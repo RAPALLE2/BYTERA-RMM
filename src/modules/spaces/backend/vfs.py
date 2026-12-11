@@ -1,17 +1,17 @@
 # vfs.py (Modul "spaces")
 # -----------------------
-# Ein virtueller Verzeichnisbaum - genau so sieht ein Benutzer seine Spaces
-# im Explorer UND im Relay (WebDAV/FTP/SFTP). Beide rufen dieselben Funktionen,
-# dadurch gelten ueberall dieselben Rechte.
+# A virtual directory tree - exactly how a user sees their spaces
+# in the explorer AND in the relay (WebDAV/FTP/SFTP). Both call the same functions,
+# so the same rights apply everywhere.
 #
-#   Mein Space/                         eigener Space (get_user_space)
-#   Teams/<Teamspace>/                  Teamspaces, in denen man Mitglied ist
-#   Öffentlich/<Public Space>/          Public Spaces (use_public_space)
-#   Mit mir geteilt/<Freigabe>          Freigaben anderer an mich
-#   Alle Spaces/Persönlich|Teams|Öffentlich/<Space>/   (see_all_spaces / edit_all_spaces)
+#   My space/                           own space (get_user_space)
+#   Teams/<team space>/                 team spaces you are a member of
+#   Public/<public space>/              public spaces (use_public_space)
+#   Shared with me/<share>              shares of others to me
+#   All spaces/Personal|Teams|Public/<space>/   (see_all_spaces / edit_all_spaces)
 #
-# Pfade sind Listen von Segmenten ohne den Bereichsnamen "Spaces".
-# Fehler: PermissionError (keine Rechte), FileNotFoundError, NotADirectoryError.
+# Paths are lists of segments without the area name "Spaces".
+# Errors: PermissionError (no rights), FileNotFoundError, NotADirectoryError.
 
 from __future__ import annotations
 
@@ -23,19 +23,32 @@ from app import db
 
 from . import access, store
 
-MY, TEAMS, PUBLIC, SHARED, ALL = "Mein Space", "Teams", "Öffentlich", "Mit mir geteilt", "Alle Spaces"
-ALL_PERSONAL, ALL_TEAMS, ALL_PUBLIC = "Persönlich", "Teams", "Öffentlich"
+MY, TEAMS, PUBLIC, SHARED, ALL = "My space", "Teams", "Public", "Shared with me", "All spaces"
+ALL_PERSONAL, ALL_TEAMS, ALL_PUBLIC = "Personal", "Teams", "Public"
+# The virtual folders used to have German names. Old paths (saved player
+# folders, notebook, Work Bay shelf, mapped drives, bookmarks) keep working.
+_LEGACY_TOP = {"Mein Space": MY, "Öffentlich": PUBLIC, "Mit mir geteilt": SHARED, "Alle Spaces": ALL}
+_LEGACY_ALL = {"Persönlich": ALL_PERSONAL, "Öffentlich": ALL_PUBLIC}
+
+
+def _legacy(parts: list[str]) -> list[str]:
+    parts = [p for p in parts if p not in ("", ".")]
+    if parts and parts[0] in _LEGACY_TOP:
+        parts = [_LEGACY_TOP[parts[0]], *parts[1:]]
+    if len(parts) > 1 and parts[0] == ALL and parts[1] in _LEGACY_ALL:
+        parts = [ALL, _LEGACY_ALL[parts[1]], *parts[2:]]
+    return parts
 
 
 @dataclass
 class Target:
-    virtual: list | None = None          # Liste von Eintraegen, wenn es ein virtueller Ordner ist
+    virtual: list | None = None          # list of entries if it is a virtual folder
     name: str = ""
     space_id: str = ""
-    root: Path | None = None             # Wurzel des Zugriffs (Space-Ordner oder freigegebenes Ziel)
+    root: Path | None = None             # root of the access (space folder or shared target)
     rel: list = field(default_factory=list)
     level: int = access.NONE
-    root_rel: str = ""                   # Pfad der Wurzel relativ zum Space (fuer Freigaben)
+    root_rel: str = ""                   # path of the root relative to the space (for shares)
 
     @property
     def path(self) -> Path:
@@ -46,12 +59,12 @@ class Target:
         try:
             rp.relative_to(rr)
         except ValueError:
-            raise PermissionError("Pfad außerhalb des Space")
+            raise PermissionError("Path outside the space")
         return p
 
     @property
     def space_rel(self) -> str:
-        """Pfad relativ zum Space-Ordner (fuer Freigaben, Git, Audit)."""
+        """Path relative to the space folder (for shares, Git, audit)."""
         return "/".join([x for x in [self.root_rel] + list(self.rel) if x])
 
 
@@ -74,7 +87,7 @@ def _user_label(uid: str) -> str:
 
 
 def _unique(names: list[tuple[str, object]]) -> dict[str, object]:
-    """Doppelte Anzeigenamen mit (2), (3) ... eindeutig machen."""
+    """Make duplicate display names unique with (2), (3) ..."""
     out: dict[str, object] = {}
     for name, obj in names:
         n, i = name, 2
@@ -84,7 +97,7 @@ def _unique(names: list[tuple[str, object]]) -> dict[str, object]:
     return out
 
 
-# ------------------------------------------------------------------ Kataloge
+# ------------------------------------------------------------------ catalogs
 def _teams_for(user, gids) -> dict[str, dict]:
     sps = [s for s in store.list_spaces() if s["kind"] == "team" and access.member_role(user, s, gids)]
     return _unique([(s["name"], s) for s in sorted(sps, key=lambda s: s["name"].lower())])
@@ -111,16 +124,16 @@ def _all_personal() -> dict[str, dict]:
     return _unique(sorted(out, key=lambda x: x[0].lower()))
 
 
-# ------------------------------------------------------------------ Aufloesen
+# ------------------------------------------------------------------ resolving
 def _space_target(user, sp: dict, rest: list, gids, name: str) -> Target:
     lv = access.level(user, sp, gids)
     if lv < access.READ:
-        raise PermissionError("Kein Zugriff auf diesen Space")
+        raise PermissionError("No access to this space")
     return Target(name=name, space_id=sp["id"], root=store.space_dir(sp["id"]), rel=rest, level=lv)
 
 
 def resolve(user, parts: list[str]) -> Target:
-    parts = [p for p in parts if p not in ("", ".")]
+    parts = _legacy(parts)
     gids = access.group_ids(user)
     see_all = access.has(user, "see_all_spaces") or access.has(user, "edit_all_spaces")
     if not parts:
@@ -137,7 +150,7 @@ def resolve(user, parts: list[str]) -> Target:
     head, rest = parts[0], parts[1:]
     if head == MY:
         if not access.has(user, "get_user_space"):
-            raise PermissionError("Recht „Eigenen Space benutzen“ fehlt")
+            raise PermissionError("Right “Use own space” missing")
         sp = store.get_space(store.personal_id(user["id"]))
         return _space_target(user, sp, rest, gids, MY)
     if head == TEAMS:
@@ -150,7 +163,7 @@ def resolve(user, parts: list[str]) -> Target:
         return _space_target(user, sp, rest[1:], gids, rest[0])
     if head == PUBLIC:
         if not access.has(user, "use_public_space") and not see_all:
-            raise PermissionError("Recht „Public Spaces benutzen“ fehlt")
+            raise PermissionError("Right “Use public spaces” missing")
         pubs = _publics()
         if not rest:
             return Target(virtual=[_vdir(n) for n in pubs], name=PUBLIC)
@@ -181,7 +194,7 @@ def resolve(user, parts: list[str]) -> Target:
                       level=access.WRITE if sh.get("write") else access.READ, root_rel=sh["path"])
     if head == ALL:
         if not see_all:
-            raise PermissionError("Recht „Alle Spaces sehen“ fehlt")
+            raise PermissionError("Right “See all spaces” missing")
         if not rest:
             return Target(virtual=[_vdir(ALL_PERSONAL), _vdir(ALL_TEAMS), _vdir(ALL_PUBLIC)], name=ALL)
         cat = {ALL_PERSONAL: _all_personal, ALL_TEAMS: lambda: _unique(
@@ -199,14 +212,14 @@ def resolve(user, parts: list[str]) -> Target:
 
 
 def resolve_space_path(user, space_id: str, rel: str) -> Target:
-    """Direkter Zugriff ueber Space-ID + Pfad (Notizheft, Musik, Anhaenge, Git)."""
+    """Direct access via space ID + path (notebook, music, attachments, Git)."""
     sp = store.get_space(space_id)
     if not sp:
         raise FileNotFoundError(space_id)
     return _space_target(user, sp, [s for s in rel.split("/") if s], access.group_ids(user), sp["name"])
 
 
-# ------------------------------------------------------------------ Kontingent
+# ------------------------------------------------------------------ quota
 def _check_quota(t: Target, add: int) -> None:
     if not t.space_id.startswith("u:"):
         return
@@ -219,17 +232,17 @@ def _check_quota(t: Target, add: int) -> None:
         return
     used = store.dir_size(store.space_dir(t.space_id))
     if used + add > mb * 1024 * 1024:
-        raise PermissionError(f"Speicherplatz voll (Grenze {mb:g} MB je persönlichem Space)")
+        raise PermissionError(f"Storage full (limit {mb:g} MB per personal space)")
 
 
 def _need(t: Target, lv: int) -> None:
     if t.virtual is not None:
-        raise PermissionError("Hier kann nichts abgelegt werden - bitte einen Space öffnen")
+        raise PermissionError("Nothing can be stored here - please open a space")
     if t.level < lv:
-        raise PermissionError("Nur Lesezugriff" if t.level >= access.READ else "Kein Zugriff")
+        raise PermissionError("Read access only" if t.level >= access.READ else "No access")
 
 
-# ------------------------------------------------------------------ Operationen
+# ------------------------------------------------------------------ operations
 def listdir(user, parts: list[str]) -> list[dict]:
     t = resolve(user, parts)
     if t.virtual is not None:
@@ -285,27 +298,27 @@ def write(user, parts: list[str], data: bytes) -> None:
 
 
 def _space_folder(parts: list[str]) -> str | None:
-    """["Teams", "X"] -> "team", ["Öffentlich", "X"] -> "public" (Ordner = ganzer Space)."""
-    clean = [p for p in parts if p not in ("", ".")]
+    """["Teams", "X"] -> "team", ["Public", "X"] -> "public" (Ordner = ganzer Space)."""
+    clean = _legacy(parts)
     if len(clean) == 2 and clean[0] in (TEAMS, PUBLIC):
         return "team" if clean[0] == TEAMS else "public"
     return None
 
 
 def mkdir(user, parts: list[str]) -> None:
-    # Neuer Ordner direkt unter Teams/ bzw. Öffentlich/ = neuer Teamspace / Public Space
-    # (so geht das Anlegen auch im Relay-Explorer und per Netzlaufwerk).
+    # A new folder directly under Teams/ or Public/ = a new team space / public space
+    # (that way creating works in the relay explorer and via the network drive too).
     kind = _space_folder(parts)
     if kind:
         name = [p for p in parts if p not in ("", ".")][1]
         try:
             resolve(user, parts)
-            return                                   # gibt es schon (und ist sichtbar)
+            return                                   # exists already (and is visible)
         except FileNotFoundError:
             pass
         if not access.may_create(user, kind):
-            raise PermissionError("Keine Berechtigung, hier einen " +
-                                  ("Teamspace" if kind == "team" else "Public Space") + " anzulegen")
+            raise PermissionError("No permission to create a " +
+                                  ("team space" if kind == "team" else "public space") + " here")
         try:
             store.create_space(kind, store.safe_segment(name), user["id"])
         except ValueError as e:
@@ -320,7 +333,7 @@ def delete(user, parts: list[str]) -> None:
     t = resolve(user, parts)
     _need(t, access.WRITE)
     if not t.rel:
-        raise PermissionError("Der Space selbst kann hier nicht gelöscht werden")
+        raise PermissionError("The space itself cannot be deleted here")
     p = t.path
     if p.is_dir():
         shutil.rmtree(p)
@@ -332,11 +345,11 @@ def delete(user, parts: list[str]) -> None:
 
 
 def move(user, src: list[str], dst: list[str]) -> None:
-    # Teamspace/Public Space umbenennen: Teams/A -> Teams/B (nur Space-Admins)
+    # Rename a team space/public space: Teams/A -> Teams/B (space admins only)
     if _space_folder(src) and _space_folder(src) == _space_folder(dst):
         t = resolve(user, src)
         if t.level < access.ADMIN:
-            raise PermissionError("Nur Space-Admins dürfen umbenennen")
+            raise PermissionError("Only space admins may rename")
         new = [p for p in dst if p not in ("", ".")][1]
         try:
             store.update_space(t.space_id, {"name": store.safe_segment(new)})
@@ -347,9 +360,9 @@ def move(user, src: list[str], dst: list[str]) -> None:
     _need(a, access.WRITE)
     _need(b, access.WRITE)
     if not a.rel:
-        raise PermissionError("Der Space selbst kann nicht verschoben werden")
+        raise PermissionError("The space itself cannot be moved")
     if a.space_id != b.space_id:
-        # Zwischen Spaces: kopieren + loeschen (Kontingent des Ziels pruefen)
+        # Between spaces: copy + delete (check the quota of the target)
         size = store.dir_size(a.path) if a.path.is_dir() else a.path.stat().st_size
         _check_quota(b, size)
     pa, pb = a.path, b.path

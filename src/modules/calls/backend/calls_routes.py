@@ -1,23 +1,23 @@
 """
-calls_routes.py (Modul "calls") - Signalisierung für Audio-/Video-Anrufe
+calls_routes.py (module "calls") - signaling for audio/video calls
 ------------------------------------------------------------------------
-Die MEDIEN (Ton, Kamera, Bildschirm) laufen per WebRTC DIREKT zwischen den
-Teilnehmern und sind Ende-zu-Ende verschlüsselt (DTLS-SRTP) - das Backend
-sieht sie nie. Hier läuft nur die SIGNALISIERUNG (wer ruft wen, SDP-Angebote,
-ICE-Kandidaten), und zwar bewusst über REST + Dashboard-Socket:
+The MEDIA (sound, camera, screen) runs via WebRTC DIRECTLY between the
+participants and is end-to-end encrypted (DTLS-SRTP) - the backend
+never sees it. Only the SIGNALING runs here (who calls whom, SDP offers,
+ICE candidates), and deliberately via REST + the dashboard socket:
 
-  * Senden IMMER per REST (harte Anmeldeprüfung über den JWT) - der Absender
-    einer Nachricht ist damit vom Backend VERIFIZIERT, nie selbst behauptet.
-  * Zustellen über den Dashboard-Socket, aber NUR an die Socket-Sitzungen des
-    Ziel-Benutzers (die Zuordnung Benutzer -> Socket wird per REST registriert,
-    ebenfalls mit Anmeldeprüfung).
-  * JEDE zugestellte Nachricht trägt eine HMAC-SHA256-SIGNATUR des Backends
-    über (Ereignis|Raum|von|an|Zeit|Inhalts-Hash). Den Prüf-Schlüssel bekommen
-    nur angemeldete Benutzer (GET /api/calls/verify-key). Der Empfänger prüft
-    die Signatur, bevor er ein SDP/ICE übernimmt - gefälschte oder von Dritten
-    eingeschleuste Signalisierung wird verworfen.
+  * Sending ALWAYS via REST (hard login check via the JWT) - the sender
+    of a message is thereby VERIFIED by the backend, never self-claimed.
+  * Delivery via the dashboard socket, but ONLY to the socket sessions of the
+    target user (the mapping user -> socket is registered via REST,
+    also with a login check).
+  * EVERY delivered message carries an HMAC-SHA256 SIGNATURE of the backend
+    over (event|room|from|to|time|content hash). Only signed-in users get the
+    verification key (GET /api/calls/verify-key). The recipient checks
+    the signature before taking over an SDP/ICE - forged signaling or signaling
+    injected by third parties is discarded.
 
-Gruppenanrufe laufen als Mesh (jeder mit jedem) - gedacht für kleine Runden.
+Group calls run as a mesh (everyone with everyone) - meant for small rounds.
 """
 
 from __future__ import annotations
@@ -37,11 +37,11 @@ from app.auth import get_current_user
 
 router = APIRouter(prefix="/api/calls", tags=["calls"])
 
-# Pro Backend-Start ein frischer Signatur-Schlüssel (Signalisierung ist
-# flüchtig - nach einem Neustart gibt es ohnehin keine laufenden Anrufe mehr).
+# A fresh signing key per backend start (signaling is
+# volatile - after a restart there are no running calls anyway).
 _SIGN_KEY = secrets.token_bytes(32)
 
-# username -> {sid: letzter Registrierungszeitpunkt}
+# username -> {sid: last registration time}
 _user_sids: dict[str, dict[str, float]] = {}
 # room_id -> {"members": {username}, "video": bool, "by": str, "ts": float}
 _rooms: dict[str, dict] = {}
@@ -49,8 +49,8 @@ _SID_TTL = 6 * 3600
 
 
 def _sign(event: str, room: str, frm: str, to: str, ts: int, payload) -> str:
-    # ensure_ascii=False, damit die Kanonisierung EXAKT der des Frontends
-    # entspricht (JS laesst Umlaute usw. unverändert).
+    # ensure_ascii=False so the canonicalization matches EXACTLY that of the frontend
+    # (JS leaves umlauts etc. unchanged).
     blob = json.dumps(payload or {}, sort_keys=True, separators=(",", ":"),
                       ensure_ascii=False).encode()
     msg = f"{event}|{room}|{frm}|{to}|{ts}|{hashlib.sha256(blob).hexdigest()}".encode()
@@ -66,7 +66,7 @@ def _sids_of(username: str) -> list[str]:
 
 
 async def _deliver(event: str, room: str, frm: str, to: str, payload: dict) -> int:
-    """Signierte Nachricht an alle Dashboard-Sockets des Ziel-Benutzers."""
+    """Signed message to all dashboard sockets of the target user."""
     from app.sockets import sio
     ts = int(time.time() * 1000)
     envelope = {"event": event, "room": room, "from": frm, "to": to, "ts": ts,
@@ -85,19 +85,19 @@ async def _deliver(event: str, room: str, frm: str, to: str, payload: dict) -> i
 def _room(room_id: str) -> dict:
     r = _rooms.get(room_id)
     if not r:
-        raise HTTPException(404, "Dieser Anruf existiert nicht (mehr)")
+        raise HTTPException(404, "This call does not exist (any more)")
     return r
 
 
 def _member(room_id: str, user: dict) -> dict:
     r = _room(room_id)
     if user["username"] not in r["members"]:
-        raise HTTPException(403, "Du bist kein Teilnehmer dieses Anrufs")
+        raise HTTPException(403, "You are not a participant of this call")
     return r
 
 
 # ------------------------------------------------------------------
-# Registrierung + Schlüssel
+# Registration + key
 # ------------------------------------------------------------------
 
 class RegisterBody(BaseModel):
@@ -106,26 +106,26 @@ class RegisterBody(BaseModel):
 
 @router.post("/register")
 def register(body: RegisterBody, user: dict = Depends(get_current_user)):
-    """Dashboard-Socket dieses (angemeldeten!) Benutzers registrieren - nur so
-    erreichen ihn Klingeln und Signalisierung. Die Zuordnung kommt per REST,
-    damit niemand fremde Benutzernamen am Socket behaupten kann."""
+    """Register the dashboard socket of this (signed-in!) user - only that way
+    do ringing and signaling reach them. The mapping comes via REST,
+    so nobody can claim foreign user names at the socket."""
     sid = (body.sid or "").strip()
     if not sid or len(sid) > 64:
-        raise HTTPException(400, "Ungültige Socket-ID")
+        raise HTTPException(400, "Invalid socket ID")
     _user_sids.setdefault(user["username"], {})[sid] = time.time()
     return {"ok": True}
 
 
 @router.get("/verify-key")
 def verify_key(user: dict = Depends(get_current_user)):
-    """Prüf-Schlüssel für die Signaturen (nur angemeldet abrufbar)."""
+    """Verification key for the signatures (only available when signed in)."""
     return {"key": _SIGN_KEY.hex(), "algo": "HMAC-SHA256",
-            "format": "event|room|from|to|ts|sha256(payload-json sortiert)"}
+            "format": "event|room|from|to|ts|sha256(payload-json sorted)"}
 
 
 @router.get("/users")
 def call_users(user: dict = Depends(get_current_user)):
-    """Anrufbare Benutzer (alle aktiven, außer man selbst)."""
+    """Callable users (all active ones except yourself)."""
     out = []
     for u in db.list_users():
         if u.get("username") == user["username"]:
@@ -140,24 +140,24 @@ def call_users(user: dict = Depends(get_current_user)):
 
 
 # ------------------------------------------------------------------
-# Anruf-Ablauf
+# Call flow
 # ------------------------------------------------------------------
 
 class InviteBody(BaseModel):
     to: list[str]
     video: bool = False
-    room: str = ""      # gesetzt: weitere Person in laufenden Anruf einladen
+    room: str = ""      # set: invite another person into a running call
 
 
 @router.post("/invite")
 async def invite(body: InviteBody, user: dict = Depends(get_current_user)):
     targets = [t for t in dict.fromkeys(body.to or []) if t and t != user["username"]]
     if not targets:
-        raise HTTPException(400, "Bitte mindestens einen Benutzer auswählen")
+        raise HTTPException(400, "Please choose at least one user")
     known = {u["username"] for u in db.list_users()}
     for t in targets:
         if t not in known:
-            raise HTTPException(404, f"Benutzer {t} nicht gefunden")
+            raise HTTPException(404, f"User {t} not found")
     if body.room:
         r = _member(body.room, user)
         room_id = body.room
@@ -185,8 +185,8 @@ async def join(body: RoomBody, user: dict = Depends(get_current_user)):
     r = _room(body.room)
     others = sorted(r["members"] - {user["username"]})
     r["members"].add(user["username"])
-    # Bestehende Teilnehmer bauen die Verbindung ZUM Neuen auf (sie senden das
-    # Angebot) - der Neue wartet auf Offers. So gibt es keine Glare-Konflikte.
+    # Existing participants build the connection TO the new one (they send the
+    # offer) - the new one waits for offers. That way there are no glare conflicts.
     for o in others:
         await _deliver("peer-join", body.room, user["username"], o, {})
     return {"room": body.room, "video": r["video"], "members": sorted(r["members"])}
@@ -217,17 +217,17 @@ async def leave(body: RoomBody, user: dict = Depends(get_current_user)):
 class SignalBody(BaseModel):
     room: str
     to: str
-    data: dict          # {type: offer|answer|ice, ...} - Inhalt ist Sache der Clients
+    data: dict          # {type: offer|answer|ice, ...} - the content is up to the clients
 
 
 @router.post("/signal")
 async def signal(body: SignalBody, user: dict = Depends(get_current_user)):
-    """SDP/ICE an EINEN Teilnehmer desselben Raums weiterreichen. Absender ist
-    der angemeldete Benutzer (nie aus dem Body), Zustellung signiert."""
+    """Pass SDP/ICE on to ONE participant of the same room. The sender is
+    the signed-in user (never from the body), delivery is signed."""
     r = _member(body.room, user)
     if body.to not in r["members"]:
-        raise HTTPException(403, "Ziel ist kein Teilnehmer dieses Anrufs")
+        raise HTTPException(403, "The target is not a participant of this call")
     if len(json.dumps(body.data)) > 256 * 1024:
-        raise HTTPException(413, "Signalisierungs-Nachricht zu groß")
+        raise HTTPException(413, "Signaling message too big")
     n = await _deliver("signal", body.room, user["username"], body.to, body.data)
     return {"delivered": n > 0}

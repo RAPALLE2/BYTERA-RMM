@@ -130,6 +130,70 @@ const ICONS = {
   "🚚": svg(`<rect x="1" y="4.4" width="8" height="6" rx=".6" fill="${C.blue}"/><path d="M9 6h3l2.4 2.4v2H9z" fill="${C.sky}"/><circle cx="4.4" cy="11.4" r="1.6" fill="${C.dark}"/><circle cx="11.6" cy="11.4" r="1.6" fill="${C.dark}"/>`),
   "🛟": svg(`<circle cx="8" cy="8" r="6.2" fill="${C.red}"/><g stroke="#fff" stroke-width="2"><path d="M8 2v3M8 11v3M2 8h3M11 8h3"/></g><circle cx="8" cy="8" r="2.6" fill="${C.paper}"/>`),
   "📶": svg(`<g fill="${C.green}"><rect x="1.6" y="10" width="2.4" height="3.4" rx=".4"/><rect x="5" y="7.6" width="2.4" height="5.8" rx=".4"/><rect x="8.4" y="5.2" width="2.4" height="8.2" rx=".4"/><rect x="11.8" y="2.6" width="2.4" height="10.8" rx=".4"/></g>`),
+
+  // --- added with the English cleanup: icons still shown as emoji before ---
+  "⏳": svg(`<path d="M3.6 1.4h8.8v1.4c0 2-1.4 3.6-3 4.6v1.2c1.6 1 3 2.6 3 4.6v1.4H3.6v-1.4c0-2 1.4-3.6 3-4.6V7.4c-1.6-1-3-2.6-3-4.6z" fill="${C.paperD}"/><path d="M5.2 3h5.6c-.3 1.4-1.4 2.4-2.8 3.2C6.6 5.4 5.5 4.4 5.2 3zM5.4 13c.4-1.4 1.4-2.2 2.6-2.8 1.2.6 2.2 1.4 2.6 2.8z" fill="${C.amber}"/><rect x="2.6" y="1" width="10.8" height="1.4" rx=".6" fill="${C.amberD}"/><rect x="2.6" y="13.6" width="10.8" height="1.4" rx=".6" fill="${C.amberD}"/>`),
+  "✏️": svg(`<path d="M10.6 1.8l3.6 3.6-8 8-4.2.6.6-4.2z" fill="${C.amber}"/><path d="M10.6 1.8l1.4-1.2 3.4 3.4-1.2 1.4z" fill="${C.red}"/><path d="M2.6 9.8l3.6 3.6-4.2.6z" fill="${C.paper}"/><path d="M2 14l.4-1.8 1.4 1.4z" fill="${C.dark}"/>`),
+  "⭐": svg(`<path d="M8 1.2l2 4.3 4.7.5-3.5 3.2 1 4.6L8 11.5l-4.2 2.3 1-4.6L1.3 6l4.7-.5z" fill="${C.amber}"/>`),
+  "⏸️": svg(`<rect x="3.6" y="2.4" width="3" height="11.2" rx=".9" fill="${C.blue}"/><rect x="9.4" y="2.4" width="3" height="11.2" rx=".9" fill="${C.blue}"/>`),
+  "⏭️": svg(`<path d="M1.6 3l6 5-6 5zM7.6 3l6 5-6 5z" fill="${C.blue}"/><rect x="13" y="3" width="1.6" height="10" rx=".6" fill="${C.blueD}"/>`),
+  "⏮️": svg(`<path d="M14.4 3l-6 5 6 5zM8.4 3l-6 5 6 5z" fill="${C.blue}"/><rect x="1.4" y="3" width="1.6" height="10" rx=".6" fill="${C.blueD}"/>`),
+  "⏹️": svg(`<rect x="3" y="3" width="10" height="10" rx="1.6" fill="${C.red}"/>`),
+  "⏱️": svg(`<circle cx="8" cy="9" r="5.6" fill="${C.paper}"/><circle cx="8" cy="9" r="5.6" fill="none" stroke="${C.slateL}" stroke-width="1.2"/><rect x="6.8" y="1" width="2.4" height="1.6" rx=".5" fill="${C.slateL}"/><path d="M8 9V5.6" stroke="${C.red}" stroke-width="1.4" stroke-linecap="round"/>`),
+  "📻": svg(`<rect x="1.4" y="5" width="13.2" height="9" rx="1.4" fill="${C.amberD}"/><circle cx="5.4" cy="9.5" r="2.6" fill="${C.dark}"/><circle cx="5.4" cy="9.5" r="1.2" fill="${C.grayD}"/><rect x="9.4" y="7.4" width="3.8" height="1.2" rx=".5" fill="${C.paper}"/><rect x="9.4" y="10.2" width="3.8" height="1.2" rx=".5" fill="${C.paper}"/><path d="M4 5l8-3.4" stroke="${C.gray}" stroke-width="1.1" stroke-linecap="round"/>`),
+  "🖼️": svg(`<rect x="1.4" y="2.4" width="13.2" height="11.2" rx="1" fill="${C.amberD}"/><rect x="2.8" y="3.8" width="10.4" height="8.4" fill="${C.sky}"/><path d="M2.8 12.2l3.4-4 2.4 2.6 1.6-1.6 3 3z" fill="${C.green}"/><circle cx="10.6" cy="6" r="1.1" fill="${C.amber}"/>`),
+  "🗃️": svg(`<rect x="1.6" y="2" width="12.8" height="4.4" rx=".8" fill="${C.amber}"/><rect x="1.6" y="7" width="12.8" height="7" rx=".8" fill="${C.amberD}"/><rect x="6" y="3.4" width="4" height="1.2" rx=".5" fill="${C.dark}"/><rect x="6" y="9.4" width="4" height="1.2" rx=".5" fill="${C.dark}"/>`),
+  "🏬": svg(`<rect x="1.6" y="3.4" width="12.8" height="11" rx=".8" fill="${C.slateL}"/><path d="M1 3.6L8 1l7 2.6v1.2H1z" fill="${C.red}"/><g fill="${C.amber}"><rect x="3.2" y="6.4" width="2.2" height="2"/><rect x="6.9" y="6.4" width="2.2" height="2"/><rect x="10.6" y="6.4" width="2.2" height="2"/></g><rect x="6.4" y="10.2" width="3.2" height="4.2" fill="${C.dark}"/>`),
+  "🕘": svg(`<circle cx="8" cy="8" r="6.6" fill="${C.paper}"/><circle cx="8" cy="8" r="6.6" fill="none" stroke="${C.blue}" stroke-width="1.2"/><path d="M8 8V4.2M8 8H4.6" stroke="${C.dark}" stroke-width="1.4" stroke-linecap="round"/>`),
+  "🏷️": svg(`<path d="M1.6 2.6a1 1 0 0 1 1-1h5.2l6.6 6.6a1.2 1.2 0 0 1 0 1.7l-4.8 4.8a1.2 1.2 0 0 1-1.7 0L1.6 8.1z" fill="${C.amber}"/><circle cx="5" cy="5" r="1.4" fill="${C.dark}"/>`),
+  "🎧": svg(`<path d="M2.4 10V8a5.6 5.6 0 0 1 11.2 0v2" fill="none" stroke="${C.slateL}" stroke-width="1.6"/><rect x="1.4" y="9" width="3.6" height="5.4" rx="1.2" fill="${C.blue}"/><rect x="11" y="9" width="3.6" height="5.4" rx="1.2" fill="${C.blue}"/>`),
+  "🔎": svg(`<circle cx="9.4" cy="6.6" r="4.2" fill="none" stroke="${C.blue}" stroke-width="1.8"/><rect x="1.4" y="11" width="5.4" height="2" rx="1" fill="${C.blueD}" transform="rotate(-45 4.1 12)"/>`),
+  "📥": svg(`<path d="M1.6 9.4h3.6l1 1.8h3.6l1-1.8h3.6v4a1 1 0 0 1-1 1H2.6a1 1 0 0 1-1-1z" fill="${C.slateL}"/><path d="M8 1.4v6.4M5 5l3 3 3-3" stroke="${C.green}" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`),
+  "📤": svg(`<path d="M1.6 9.4h3.6l1 1.8h3.6l1-1.8h3.6v4a1 1 0 0 1-1 1H2.6a1 1 0 0 1-1-1z" fill="${C.slateL}"/><path d="M8 8.2V1.8M5 4.6l3-3 3 3" stroke="${C.blue}" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`),
+  "💽": svg(`<rect x="1.6" y="1.6" width="12.8" height="12.8" rx="1.4" fill="${C.slate}"/><circle cx="8" cy="8" r="4.6" fill="${C.gray}"/><circle cx="8" cy="8" r="1.3" fill="${C.dark}"/>`),
+  "💿": svg(`<circle cx="8" cy="8" r="6.6" fill="${C.paperD}"/><path d="M8 1.4A6.6 6.6 0 0 1 14.6 8H10.2A2.2 2.2 0 0 0 8 5.8z" fill="${C.sky}"/><circle cx="8" cy="8" r="1.5" fill="${C.dark}"/>`),
+  "🔇": svg(`<path d="M1.6 5.6h2.6L8 2.4v11.2L4.2 10.4H1.6z" fill="${C.gray}"/><path d="M10.4 5.6l4 4.8M14.4 5.6l-4 4.8" stroke="${C.red}" stroke-width="1.6" stroke-linecap="round"/>`),
+  "🔊": svg(`<path d="M1.6 5.6h2.6L8 2.4v11.2L4.2 10.4H1.6z" fill="${C.gray}"/><path d="M10.2 5.4a3.4 3.4 0 0 1 0 5.2M12.2 3.4a6.2 6.2 0 0 1 0 9.2" stroke="${C.blue}" stroke-width="1.4" fill="none" stroke-linecap="round"/>`),
+  "📷": svg(`<rect x="1.4" y="4" width="13.2" height="9.6" rx="1.4" fill="${C.slate}"/><rect x="5" y="2.4" width="4.4" height="2.2" rx=".6" fill="${C.slateL}"/><circle cx="8" cy="8.8" r="3" fill="${C.sky}"/><circle cx="8" cy="8.8" r="1.4" fill="${C.blueD}"/>`),
+  "📸": svg(`<rect x="1.4" y="4" width="13.2" height="9.6" rx="1.4" fill="${C.slate}"/><rect x="5" y="2.4" width="4.4" height="2.2" rx=".6" fill="${C.slateL}"/><circle cx="8" cy="8.8" r="3" fill="${C.sky}"/><path d="M12.4 1.2l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z" fill="${C.amber}"/>`),
+  "📹": svg(`<rect x="1.4" y="4" width="9.6" height="8" rx="1.4" fill="${C.slateL}"/><path d="M11 7l3.6-2.2v6.4L11 9z" fill="${C.gray}"/><circle cx="4" cy="6.4" r="1" fill="${C.red}"/>`),
+  "🎙️": svg(`<rect x="5.4" y="1.2" width="5.2" height="8.4" rx="2.6" fill="${C.gray}"/><path d="M3.4 7.4a4.6 4.6 0 0 0 9.2 0" stroke="${C.slateL}" stroke-width="1.3" fill="none"/><rect x="7.3" y="11.6" width="1.4" height="2.4" fill="${C.slateL}"/><rect x="5" y="13.6" width="6" height="1.2" rx=".5" fill="${C.slateL}"/>`),
+  "🏆": svg(`<path d="M4 1.6h8v4.4a4 4 0 0 1-8 0z" fill="${C.amber}"/><path d="M4 3H1.8v1.4A2.6 2.6 0 0 0 4.4 7M12 3h2.2v1.4A2.6 2.6 0 0 1 11.6 7" stroke="${C.amberD}" stroke-width="1.1" fill="none"/><rect x="7.2" y="9.6" width="1.6" height="2.4" fill="${C.amberD}"/><rect x="4.6" y="12" width="6.8" height="2.4" rx=".6" fill="${C.amberD}"/>`),
+  "📎": svg(`<path d="M10.6 4.4L5.4 9.6a1.4 1.4 0 0 0 2 2l5.6-5.6a2.8 2.8 0 0 0-4-4L3.4 7.6a4.2 4.2 0 0 0 6 6l4.2-4.2" stroke="${C.gray}" stroke-width="1.4" fill="none" stroke-linecap="round"/>`),
+  "🖱️": svg(`<rect x="4" y="1.4" width="8" height="13.2" rx="4" fill="${C.paper}"/><path d="M8 1.4v5" stroke="${C.grayD}" stroke-width="1"/><rect x="7.4" y="3" width="1.2" height="2" rx=".6" fill="${C.blue}"/>`),
+  "🖨️": svg(`<rect x="4" y="1.4" width="8" height="4" rx=".4" fill="${C.paper}"/><rect x="1.4" y="5" width="13.2" height="6.6" rx="1.2" fill="${C.slateL}"/><rect x="4" y="9.4" width="8" height="5.2" rx=".4" fill="${C.paper}"/><circle cx="12.4" cy="7" r=".8" fill="${C.green}"/>`),
+  "📺": svg(`<rect x="1.4" y="3" width="13.2" height="9.2" rx="1.2" fill="${C.slate}"/><rect x="2.6" y="4.2" width="10.8" height="6.8" rx=".5" fill="${C.sky}"/><path d="M5 1.2l3 1.8 3-1.8" stroke="${C.gray}" stroke-width="1" fill="none"/><rect x="4" y="12.6" width="8" height="1.4" rx=".6" fill="${C.slateL}"/>`),
+  "✋": svg(`<path d="M4.6 8.4V3.6a1 1 0 0 1 2 0V7V2.4a1 1 0 0 1 2 0V7V3a1 1 0 0 1 2 0v4.6V5a1 1 0 0 1 2 0v5a5 5 0 0 1-9.4 2.4L1.8 9.6a1 1 0 0 1 1.6-1.2z" fill="${C.amber}"/>`),
+  "⛔": svg(`<circle cx="8" cy="8" r="6.6" fill="${C.red}"/><rect x="3.4" y="6.8" width="9.2" height="2.4" rx=".6" fill="#fff"/>`),
+  "💀": svg(`<path d="M8 1.4a5.8 5.8 0 0 1 5.8 5.8c0 2-1 3.2-2.2 4v2.4H4.4v-2.4C3.2 10.4 2.2 9.2 2.2 7.2A5.8 5.8 0 0 1 8 1.4z" fill="${C.paper}"/><circle cx="5.6" cy="7.4" r="1.4" fill="${C.dark}"/><circle cx="10.4" cy="7.4" r="1.4" fill="${C.dark}"/><path d="M6.2 13.6v1.2M8 13.6v1.2M9.8 13.6v1.2" stroke="${C.paper}" stroke-width="1"/>`),
+  "☣️": svg(`<circle cx="8" cy="8" r="6.6" fill="${C.amber}"/><circle cx="8" cy="8" r="1.5" fill="${C.dark}"/><g fill="${C.dark}"><circle cx="8" cy="4.4" r="2"/><circle cx="4.9" cy="9.8" r="2"/><circle cx="11.1" cy="9.8" r="2"/></g><circle cx="8" cy="8" r=".8" fill="${C.amber}"/>`),
+  "🔢": svg(`<rect x="1.4" y="1.4" width="13.2" height="13.2" rx="1.6" fill="${C.blue}"/><text x="8" y="11" font-size="7" font-family="sans-serif" font-weight="700" text-anchor="middle" fill="#fff">123</text>`),
+  "🎲": svg(`<rect x="2" y="2" width="12" height="12" rx="2.4" fill="${C.paper}"/><g fill="${C.red}"><circle cx="5.2" cy="5.2" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="10.8" cy="10.8" r="1.2"/></g>`),
+  "🟩": svg(`<rect x="2" y="2" width="12" height="12" rx="1.8" fill="${C.green}"/>`),
+  "🟧": svg(`<rect x="2" y="2" width="12" height="12" rx="1.8" fill="#f59e0b"/>`),
+  "⬛": svg(`<rect x="2" y="2" width="12" height="12" rx="1.8" fill="${C.dark}"/>`),
+  "👑": svg(`<path d="M1.6 4.4l3.4 3 3-4.6 3 4.6 3.4-3-1.4 8H3z" fill="${C.amber}"/><rect x="3" y="12.4" width="10" height="1.8" rx=".6" fill="${C.amberD}"/>`),
+  "🌳": svg(`<circle cx="8" cy="6.4" r="5" fill="${C.green}"/><rect x="7" y="9.6" width="2" height="5" rx=".6" fill="${C.amberD}"/>`),
+  "📲": svg(`<rect x="6.6" y="1.2" width="7" height="13.6" rx="1.4" fill="${C.slate}"/><rect x="7.6" y="2.6" width="5" height="9.4" rx=".4" fill="${C.sky}"/><path d="M1 8h4.6M3.6 5.8L5.8 8 3.6 10.2" stroke="${C.green}" stroke-width="1.5" fill="none" stroke-linecap="round"/>`),
+  "💥": svg(`<path d="M8 1l1.6 3.8L13.4 3 12 7l3.4 1.6L12 10.2l1.4 3.8-3.8-1.6L8 15l-1.6-3.6-3.8 1.6L4 10.2.6 8.6 4 7 2.6 3l3.8 1.8z" fill="${C.red}"/><circle cx="8" cy="8.4" r="2.4" fill="${C.amber}"/>`),
+  "💣": svg(`<circle cx="7" cy="9.4" r="5" fill="${C.dark}"/><rect x="8.6" y="3.4" width="2.4" height="2.4" rx=".4" fill="${C.grayD}" transform="rotate(45 9.8 4.6)"/><path d="M10.6 3.6c.6-1.4 1.8-2 3-1.6" stroke="${C.amberD}" stroke-width="1" fill="none"/><circle cx="14" cy="1.8" r="1" fill="${C.amber}"/><circle cx="5.4" cy="7.6" r="1" fill="${C.grayD}"/>`),
+  "🐍": svg(`<path d="M3 13.4c2.6 1.4 6 .6 6-1.8S3.6 9 3.6 6.4 6.6 2 9.6 2.4c2 .2 3.6 1.2 3.6 2.8" stroke="${C.green}" stroke-width="2.4" fill="none" stroke-linecap="round"/><circle cx="13.2" cy="5.4" r="1.6" fill="${C.green}"/><circle cx="13.6" cy="5" r=".5" fill="${C.dark}"/>`),
+  "🐛": svg(`<g fill="${C.green}"><circle cx="3.6" cy="9.6" r="2.4"/><circle cx="7.2" cy="9" r="2.6"/><circle cx="11" cy="8.4" r="2.8"/></g><circle cx="11.8" cy="7.6" r=".7" fill="${C.dark}"/><path d="M12 5.4l.8-2.6M13.6 6l1.6-2" stroke="${C.dark}" stroke-width=".9" stroke-linecap="round"/>`),
+  "💰": svg(`<path d="M5.6 4.2h4.8L12.6 7c1.6 2 1.6 4.4.6 6a2.4 2.4 0 0 1-2 1H4.8a2.4 2.4 0 0 1-2-1c-1-1.6-1-4 .6-6z" fill="${C.amber}"/><path d="M5.2 1.6h5.6L9.6 4.2H6.4z" fill="${C.amberD}"/><text x="8" y="12.2" font-size="6" font-family="sans-serif" font-weight="700" text-anchor="middle" fill="${C.amberD}">$</text>`),
+  "🚩": svg(`<rect x="2.6" y="1.4" width="1.4" height="13.2" rx=".6" fill="${C.grayD}"/><path d="M4 2h9l-2.4 3.4L13 9H4z" fill="${C.red}"/>`),
+  "🔥": svg(`<path d="M8 1c.6 2.6 4.6 4.4 4.6 8.2A4.6 4.6 0 0 1 8 14.8a4.6 4.6 0 0 1-4.6-4.6c0-2 1-3.2 2-4 0 1.4.6 2.4 1.4 2.6C6.6 6 7.6 3.4 8 1z" fill="#f97316"/><path d="M8 8c.4 1.4 2.2 2 2.2 3.8a2.2 2.2 0 0 1-4.4 0C5.8 10.6 7.4 9.6 8 8z" fill="${C.amber}"/>`),
+  "📅": svg(`<rect x="1.6" y="2.6" width="12.8" height="11.8" rx="1.2" fill="${C.paper}"/><rect x="1.6" y="2.6" width="12.8" height="3.4" rx="1.2" fill="${C.red}"/><g fill="${C.grayD}"><rect x="3.6" y="7.6" width="2" height="1.6"/><rect x="7" y="7.6" width="2" height="1.6"/><rect x="10.4" y="7.6" width="2" height="1.6"/><rect x="3.6" y="10.6" width="2" height="1.6"/><rect x="7" y="10.6" width="2" height="1.6"/></g>`),
+  "✉️": svg(`<rect x="1.4" y="3" width="13.2" height="10" rx="1.2" fill="${C.paper}"/><path d="M1.8 3.8L8 8.6l6.2-4.8" stroke="${C.blue}" stroke-width="1.3" fill="none"/>`),
+  "🚪": svg(`<rect x="3" y="1.4" width="10" height="13.2" rx=".8" fill="${C.amberD}"/><rect x="4.4" y="2.8" width="7.2" height="11.8" fill="${C.amber}"/><circle cx="10" cy="8.6" r=".8" fill="${C.dark}"/>`),
+  "🧾": svg(`<path d="M3 1.4h10v13.2l-1.7-1.2-1.6 1.2-1.7-1.2-1.6 1.2-1.7-1.2L3 14.6z" fill="${C.paper}"/><g fill="${C.grayD}"><rect x="5" y="4" width="6" height="1" rx=".4"/><rect x="5" y="6.4" width="6" height="1" rx=".4"/><rect x="5" y="8.8" width="4" height="1" rx=".4"/></g>`),
+  "🗜️": svg(`<rect x="1.4" y="6" width="13.2" height="4" rx=".6" fill="${C.gray}"/><rect x="3" y="1.4" width="2" height="13.2" rx=".6" fill="${C.slateL}"/><rect x="11" y="1.4" width="2" height="13.2" rx=".6" fill="${C.slateL}"/><path d="M6.4 8h3.2" stroke="${C.dark}" stroke-width="1.2"/>`),
+  "🗔": svg(`<rect x="1.4" y="2" width="13.2" height="12" rx="1" fill="${C.paper}"/><rect x="1.4" y="2" width="13.2" height="3" rx="1" fill="${C.blue}"/>`),
+  "🗗": svg(`<rect x="4.4" y="1.6" width="10" height="8.4" rx=".8" fill="${C.paperD}"/><rect x="1.6" y="5.6" width="10" height="8.4" rx=".8" fill="${C.paper}"/><rect x="1.6" y="5.6" width="10" height="2.2" rx=".8" fill="${C.blue}"/>`),
+  "🗖": svg(`<rect x="1.6" y="2" width="12.8" height="12" rx=".8" fill="${C.paper}"/><rect x="1.6" y="2" width="12.8" height="2.6" rx=".8" fill="${C.blue}"/>`),
+  "🖵": svg(`<rect x="1.4" y="2" width="13.2" height="9" rx="1" fill="${C.slate}"/><rect x="2.6" y="3.2" width="10.8" height="6.6" rx=".4" fill="${C.sky}"/><rect x="5" y="12.4" width="6" height="1.6" rx=".6" fill="${C.slateL}"/>`),
+  "📵": svg(`<rect x="4.4" y="1.2" width="7.2" height="13.6" rx="1.4" fill="${C.slate}"/><circle cx="8" cy="8" r="5.4" fill="none" stroke="${C.red}" stroke-width="1.6"/><path d="M4.2 4.2l7.6 7.6" stroke="${C.red}" stroke-width="1.6"/>`),
+  "💤": svg(`<text x="2" y="14" font-size="9" font-family="sans-serif" font-weight="700" fill="${C.blue}">Z</text><text x="9" y="8" font-size="6" font-family="sans-serif" font-weight="700" fill="${C.sky}">z</text>`),
+  "🏁": svg(`<rect x="2.4" y="1.4" width="1.4" height="13.2" rx=".6" fill="${C.grayD}"/><rect x="3.8" y="2" width="10" height="7" fill="#fff"/><g fill="${C.dark}"><rect x="3.8" y="2" width="2.5" height="2.3"/><rect x="8.8" y="2" width="2.5" height="2.3"/><rect x="6.3" y="4.3" width="2.5" height="2.4"/><rect x="11.3" y="4.3" width="2.5" height="2.4"/><rect x="3.8" y="6.7" width="2.5" height="2.3"/><rect x="8.8" y="6.7" width="2.5" height="2.3"/></g>`),
 };
 // VS16 / no-VS16 glyph aliases (same picture for both forms)
 ICONS["🗑️"] = ICONS["🗑"];
@@ -158,9 +222,14 @@ export function setIconMode(mode) {
 }
 
 // ---- replace / revert ----
+// Keys are matched with AND without the emoji variation selector (U+FE0F), so
+// "✏" and "✏️" both get the icon.
+const VS16 = /\uFE0F/g;
+const BY_BASE = {};
+for (const [k, v] of Object.entries(ICONS)) { const b = k.replace(VS16, ""); if (!BY_BASE[b]) BY_BASE[b] = v; }
 const EMOJI_RE = new RegExp(
-  "(" + Object.keys(ICONS).sort((a, b) => b.length - a.length)
-        .map((e) => e.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "g");
+  "(" + Object.keys(BY_BASE).sort((a, b) => b.length - a.length)
+        .map((e) => e.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\uFE0F?").join("|") + ")", "g");
 
 const SKIP = new Set(["INPUT", "TEXTAREA", "SELECT", "OPTION", "SCRIPT", "STYLE", "SVG", "CANVAS"]);
 
@@ -188,7 +257,7 @@ function replaceTextNode(node) {
     const span = document.createElement("span");
     span.className = "svgicon";
     span.dataset.ch = m[1];
-    span.innerHTML = ICONS[m[1]];
+    span.innerHTML = BY_BASE[m[1].replace(VS16, "")] || "";
     frag.appendChild(span);
     last = m.index + m[1].length;
   }

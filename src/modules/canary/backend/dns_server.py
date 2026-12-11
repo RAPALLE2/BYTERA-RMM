@@ -1,13 +1,13 @@
-# dns_server.py (Modul "canary") - winziger DNS-Server fuer DNS-Canary-Tokens
+# dns_server.py (module "canary") - tiny DNS server for DNS canary tokens
 # --------------------------------------------------------------------------
-# Loest ein Token aus, sobald irgendwer einen Hostnamen unterhalb der Token-Domain
-# aufloest (z. B. <zufall>.<token-host>). Beantwortet A-Anfragen mit einer festen
-# IP (Standard 0.0.0.0) und meldet jede Anfrage als Treffer. Reiner Stdlib-UDP-
-# Server in einem Thread. Port per Einstellung (Standard 53 - braucht ggf. Rechte).
+# Triggers a token as soon as anybody resolves a host name below the token domain
+# (e.g. <random>.<token-host>). Answers A queries with a fixed
+# IP (default 0.0.0.0) and reports every query as a hit. Pure stdlib UDP
+# server in a thread. Port via setting (default 53 - may need rights).
 #
-# Hinweis: Fuer echten Einsatz muss die Token-Domain per NS-Eintrag auf diesen
-# Server delegiert sein. Ohne Delegation bleibt die DNS-Canary ohne Funktion;
-# URL/E-Mail/Datei/QR funktionieren unabhaengig davon.
+# Note: for real use the token domain must be delegated to this server via an NS
+# record. Without delegation the DNS canary does nothing;
+# URL/e-mail/file/QR work independently of that.
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def _parse_qname(data: bytes, offset: int) -> tuple[str, int]:
         if length == 0:
             offset += 1
             break
-        if length & 0xC0:                       # Kompression - fuer uns nicht noetig
+        if length & 0xC0:                       # compression - not needed for us
             offset += 2
             break
         offset += 1
@@ -40,14 +40,14 @@ def _parse_qname(data: bytes, offset: int) -> tuple[str, int]:
 
 def _build_response(data: bytes, answer_ip: str) -> bytes:
     tid = data[:2]
-    flags = b"\x81\x80"                          # Antwort, keine Fehler
+    flags = b"\x81\x80"                          # answer, no errors
     qd = data[4:6]
     header = tid + flags + qd + b"\x00\x01" + b"\x00\x00" + b"\x00\x00"
-    # Frage uebernehmen (ab Byte 12 bis Ende der ersten Frage)
+    # Take over the question (from byte 12 to the end of the first question)
     _, end = _parse_qname(data, 12)
     end += 4                                     # QTYPE + QCLASS
     question = data[12:end]
-    answer = (b"\xc0\x0c"                        # Zeiger auf Namen
+    answer = (b"\xc0\x0c"                        # pointer to the name
               + b"\x00\x01" + b"\x00\x01"        # TYPE A, CLASS IN
               + b"\x00\x00\x00\x3c"              # TTL 60
               + b"\x00\x04" + socket.inet_aton(answer_ip))
@@ -62,9 +62,9 @@ def _run(port: int, answer_ip: str):
         _sock.bind(("0.0.0.0", port))
         _sock.settimeout(1.0)
     except Exception as e:      # noqa: BLE001
-        print(f"[canary-dns] Start auf Port {port} fehlgeschlagen: {e}")
+        print(f"[canary-dns] start on port {port} failed: {e}")
         return
-    print(f"[canary-dns] DNS-Canary hört auf UDP {port}")
+    print(f"[canary-dns] DNS canary listens on UDP {port}")
     while not _stop.is_set():
         try:
             data, addr = _sock.recvfrom(512)

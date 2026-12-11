@@ -1,4 +1,4 @@
 /* styles/classic_hard/style.css (Modul "styles")
-   Classic Hard nutzt das Aussehen von Classic (../classic/style.css) und die
-   Proxmox-Ansicht der Engine. Eigene Anpassungen nur fuer Classic Hard hier
-   eintragen - sie greifen mit body[data-style="classic_hard"]. */
+   Classic Hard uses the look of Classic (../classic/style.css) and the
+   Proxmox view of the engine. Put adjustments only for Classic Hard
+   here - they apply with body[data-style="classic_hard"]. */

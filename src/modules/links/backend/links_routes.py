@@ -1,20 +1,20 @@
 """
 links_routes.py (Modul "links") - URL-Shortener & QR-Codes
 ----------------------------------------------------------
-Kurzlinks im Stil von rmm.url/t (Tracking), nur eben:
+Short links in the style of rmm.url/t (tracking), only:
 
-  * rmm.url/s/<code>   -> 302 auf das Ziel, zaehlt KLICKS
-  * rmm.url/qr/<code>  -> 302 auf das Ziel, zaehlt QR-SCANS getrennt
-                          (dieser Pfad gehoert in QR-Codes, die "ueber das RMM
-                          laufen" sollen - das Ziel bleibt damit nachtraeglich
-                          aenderbar und Scans sind messbar)
+  * rmm.url/s/<code>   -> 302 to the target, counts CLICKS
+  * rmm.url/qr/<code>  -> 302 to the target, counts QR SCANS separately
+                          (this path belongs into QR codes that should "run via
+                          the RMM" - the target thereby stays changeable
+                          afterwards and scans are measurable)
 
-Die QR-Grafik selbst entsteht komplett im Browser (frontend/qrcode.js,
-lokal gebuendelt) - wahlweise mit dem RMM-Link oder direkt mit der Zielseite
-("sonst halt direkt zur Seite", dann ohne Zaehlung/ohne RMM-Abhaengigkeit).
+The QR graphic itself is created completely in the browser (frontend/qrcode.js,
+bundled locally) - either with the RMM link or directly with the target page
+("otherwise straight to the page", then without counting/without depending on the RMM).
 
-Ablage: data/modules/links/data.json (kein DB-Schema noetig).
-Jeder angemeldete Benutzer verwaltet SEINE Links; Admins sehen alle.
+Storage: data/modules/links/data.json (no DB schema needed).
+Every signed-in user manages THEIR links; admins see all.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ FILE = DIR / "data.json"
 _lock = threading.RLock()
 
 CODE_RE = re.compile(r"^[A-Za-z0-9_-]{2,32}$")
-# Ohne leicht verwechselbare Zeichen (0/O, 1/l/I) - Codes werden abgetippt.
+# Without easily confused characters (0/O, 1/l/I) - codes are typed in by hand.
 ALPHABET = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789"
 RESERVED = {"s", "qr", "t", "api", "dist", "web", "spaces", "docker", "modules", "js", "css", "image"}
 
@@ -66,9 +66,9 @@ def _check_url(url: str) -> str:
     url = (url or "").strip()
     p = urllib.parse.urlparse(url)
     if p.scheme not in ("http", "https") or not p.netloc:
-        raise HTTPException(400, "Ziel muss mit http:// oder https:// beginnen")
+        raise HTTPException(400, "The target must start with http:// or https://")
     if len(url) > 2000:
-        raise HTTPException(400, "Ziel-URL ist zu lang")
+        raise HTTPException(400, "The target URL is too long")
     return url
 
 
@@ -78,18 +78,18 @@ def _new_code(links: dict) -> str:
             code = "".join(secrets.choice(ALPHABET) for _ in range(length))
             if code not in links:
                 return code
-    raise HTTPException(500, "Kein freier Code gefunden")
+    raise HTTPException(500, "No free code found")
 
 
 # ------------------------------------------------------------------
-# OEFFENTLICH: die eigentlichen Weiterleitungen (ohne Anmeldung)
+# PUBLIC: the actual redirects (without login)
 # ------------------------------------------------------------------
 
 def _redirect(code: str, counter: str):
     data = _load()
     link = data["links"].get(code)
     if not link:
-        raise HTTPException(404, "Unbekannter Kurzlink")
+        raise HTTPException(404, "Unknown short link")
     link[counter] = int(link.get(counter) or 0) + 1
     link["last_used"] = int(time.time() * 1000)
     _save(data)
@@ -98,18 +98,18 @@ def _redirect(code: str, counter: str):
 
 @router.get("/s/{code}")
 def short_redirect(code: str):
-    """Kurzlink: rmm.url/s/<code> -> Ziel (zaehlt Klicks)."""
+    """Short link: rmm.url/s/<code> -> target (counts clicks)."""
     return _redirect(code, "clicks")
 
 
 @router.get("/qr/{code}")
 def qr_redirect(code: str):
-    """QR-Weg: rmm.url/qr/<code> -> Ziel (zaehlt Scans getrennt von Klicks)."""
+    """QR path: rmm.url/qr/<code> -> target (counts scans separately from clicks)."""
     return _redirect(code, "qr_scans")
 
 
 # ------------------------------------------------------------------
-# API (angemeldet): Links verwalten
+# API (signed in): manage links
 # ------------------------------------------------------------------
 
 def _public(link: dict, code: str) -> dict:
@@ -130,7 +130,7 @@ def list_links(user: dict = Depends(get_current_user)):
 class LinkBody(BaseModel):
     url: str
     name: str = ""
-    code: str = ""      # optionaler Wunsch-Code, sonst Zufall
+    code: str = ""      # optional wished code, otherwise random
 
 
 @router.post("/api/links")
@@ -141,11 +141,11 @@ def create_link(body: LinkBody, user: dict = Depends(get_current_user)):
     code = (body.code or "").strip()
     if code:
         if not CODE_RE.fullmatch(code):
-            raise HTTPException(400, "Eigener Code: 2-32 Zeichen, nur Buchstaben/Zahlen/-/_")
+            raise HTTPException(400, "Own code: 2-32 characters, only letters/digits/-/_")
         if code.lower() in RESERVED:
-            raise HTTPException(400, f"Der Code „{code}“ ist reserviert")
+            raise HTTPException(400, f"The code “{code}” is reserved")
         if code in links:
-            raise HTTPException(409, f"Der Code „{code}“ ist schon vergeben")
+            raise HTTPException(409, f"The code “{code}” is already taken")
     else:
         code = _new_code(links)
     links[code] = {
@@ -168,9 +168,9 @@ def update_link(code: str, body: LinkPatch, user: dict = Depends(get_current_use
     data = _load()
     link = data["links"].get(code)
     if not link:
-        raise HTTPException(404, "Unbekannter Kurzlink")
+        raise HTTPException(404, "Unknown short link")
     if link.get("created_by") != user.get("username") and user.get("role") != "admin":
-        raise HTTPException(403, "Nur der Ersteller (oder ein Admin) darf das")
+        raise HTTPException(403, "Only the creator (or an admin) may do that")
     if body.url is not None:
         link["url"] = _check_url(body.url)
     if body.name is not None:
@@ -186,7 +186,7 @@ def delete_link(code: str, user: dict = Depends(get_current_user)):
     if not link:
         return {"ok": True}
     if link.get("created_by") != user.get("username") and user.get("role") != "admin":
-        raise HTTPException(403, "Nur der Ersteller (oder ein Admin) darf das")
+        raise HTTPException(403, "Only the creator (or an admin) may do that")
     del data["links"][code]
     _save(data)
     db.add_audit_entry(user.get("username"), "links.delete", None, f"/s/{code}")

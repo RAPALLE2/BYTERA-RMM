@@ -1,24 +1,24 @@
 # git_ops.py (Modul "spaces")
 # ---------------------------
-# Git in einem Space-Ordner - der Ordner ist ein ganz normales Repository
-# (auch per Relay/Netzlaufwerk mit eigenen Git-Programmen nutzbar).
+# Git in a space folder - the folder is a completely normal repository
+# (also usable via relay/network drive with your own Git programs).
 #
-#   POST /api/spaces/git/status    {path}                       Branch, Ahead/Behind, geaenderte Dateien
+#   POST /api/spaces/git/status    {path}                       branch, ahead/behind, changed files
 #   POST /api/spaces/git/log       {path, limit}
 #   POST /api/spaces/git/diff      {path, file?}
 #   POST /api/spaces/git/init      {path}
 #   POST /api/spaces/git/clone     {path, url, name?, username?, token?, branch?}
-#   POST /api/spaces/git/commit    {path, message, files?}      ohne files = alles
+#   POST /api/spaces/git/commit    {path, message, files?}      without files = everything
 #   POST /api/spaces/git/fetch     {path}
 #   POST /api/spaces/git/pull      {path}
 #   POST /api/spaces/git/push      {path}
-#   POST /api/spaces/git/sync      {path, message?}             commit (falls noetig) + pull --rebase + push
+#   POST /api/spaces/git/sync      {path, message?}             commit (if needed) + pull --rebase + push
 #   POST /api/spaces/git/branches  {path}
 #   POST /api/spaces/git/checkout  {path, branch, create?}
-#   POST /api/spaces/git/remote    {path, url?, username?, token?}   Remote/Zugang setzen
+#   POST /api/spaces/git/remote    {path, url?, username?, token?}   set remote/access
 #
-# Zugangstoken: verschluesselt in data/modules/spaces/git.json, nie in .git/config.
-# Uebergeben wird er nur waehrend des Aufrufs per GIT_ASKPASS.
+# Access token: encrypted in data/modules/spaces/git.json, never in .git/config.
+# It is only handed over during the call via GIT_ASKPASS.
 
 from __future__ import annotations
 
@@ -52,8 +52,8 @@ _lock = threading.RLock()
 def git_bin() -> str:
     g = shutil.which("git")
     if not g:
-        raise HTTPException(501, "Git ist auf dem Server nicht installiert (Paket 'git'). "
-                                 "Im Docker-Image ist es ab dieser Version enthalten.")
+        raise HTTPException(501, "Git is not installed on the server (package 'git'). "
+                                 "The Docker image contains it from this version on.")
     return g
 
 
@@ -103,7 +103,7 @@ def set_creds(t: vfs.Target, username: str | None, token: str | None) -> None:
         tmp.replace(GIT_FILE)
 
 
-# ------------------------------------------------------------------ Ausfuehren
+# ------------------------------------------------------------------ running
 def _askpass_script() -> str:
     d = store.META_DIR / "bin"
     d.mkdir(parents=True, exist_ok=True)
@@ -129,27 +129,27 @@ def run(args: list[str], cwd: Path, creds: dict | None = None, user: dict | None
         r = subprocess.run([git_bin(), "-c", "core.quotepath=off", "-c", "safe.directory=*", *args],
                            cwd=str(cwd), env=env, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        raise HTTPException(504, f"git {args[0]}: Zeitüberschreitung")
+        raise HTTPException(504, f"git {args[0]}: timeout")
     out = (r.stdout or "") + (r.stderr or "")
     if creds and creds.get("token"):
         out = out.replace(creds["token"], "***")
     if check and r.returncode != 0:
-        raise HTTPException(400, f"git {args[0]} fehlgeschlagen:\n{out.strip()[-2000:]}")
+        raise HTTPException(400, f"git {args[0]} failed:\n{out.strip()[-2000:]}")
     return out.strip()
 
 
-# ------------------------------------------------------------------ Ziel
+# ------------------------------------------------------------------ target
 def _target(user, path: str, need: int = access.WRITE) -> vfs.Target:
     try:
         t = vfs.resolve(user, [p for p in path.split("/") if p])
     except PermissionError as e:
         raise HTTPException(403, str(e))
     except FileNotFoundError:
-        raise HTTPException(404, "Ordner nicht gefunden")
+        raise HTTPException(404, "Folder not found")
     if t.virtual is not None:
-        raise HTTPException(400, "Bitte einen Ordner innerhalb eines Space wählen")
+        raise HTTPException(400, "Please choose a folder inside a space")
     if t.level < need:
-        raise HTTPException(403, "Keine Schreibrechte in diesem Space")
+        raise HTTPException(403, "No write permission in this space")
     return t
 
 
@@ -157,12 +157,12 @@ def _repo(user, path: str, need: int = access.WRITE) -> tuple[vfs.Target, Path]:
     t = _target(user, path, need)
     p = t.path
     if not (p / ".git").exists():
-        raise HTTPException(400, "Dieser Ordner ist kein Git-Repository")
+        raise HTTPException(400, "This folder is not a Git repository")
     return t, p
 
 
 def _clean_url(url: str) -> str:
-    """Zugangsdaten aus der URL entfernen (gehoeren in den Zugangsspeicher)."""
+    """Remove credentials from the URL (they belong in the credential store)."""
     return re.sub(r"^(https?://)[^/@]+@", r"\1", url.strip())
 
 
@@ -182,7 +182,7 @@ def status_of(p: Path) -> dict:
             "remote": remote if remote and "error" not in remote.lower() and "fatal" not in remote.lower() else ""}
 
 
-# ------------------------------------------------------------------ Routen
+# ------------------------------------------------------------------ routes
 class GitBody(BaseModel):
     path: str
     message: str | None = None
@@ -250,33 +250,33 @@ def git_init(b: GitBody, user: dict = Depends(get_current_user)):
     p = t.path
     p.mkdir(parents=True, exist_ok=True)
     if (p / ".git").exists():
-        raise HTTPException(400, "Ist bereits ein Git-Repository")
+        raise HTTPException(400, "Is already a Git repository")
     out = run(["init", "-b", b.branch or "main"], p, user=user)
     return {"ok": True, "output": out}
 
 
 @router.post("/clone")
 async def git_clone(b: GitBody, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     async def _work(job):
-        job.update(phase='spaces.git', detail="Git: Repository klonen")
+        job.update(phase='spaces.git', detail="Git: clone repository")
         return await asyncio.to_thread(_git_clone_impl, b=b, user=user)
-    return await bgjobs.run('spaces.git', None, title="Git: Repository klonen", user=user, work=_work,
+    return await bgjobs.run('spaces.git', None, title="Git: clone repository", user=user, work=_work,
                             background=background, private=True)
 
 
 def _git_clone_impl(b: GitBody, user: dict = Depends(get_current_user)):
     if not b.url:
-        raise HTTPException(400, "URL fehlt")
+        raise HTTPException(400, "URL missing")
     parent = _target(user, b.path)
     if not parent.path.is_dir():
-        raise HTTPException(400, "Zielordner existiert nicht")
+        raise HTTPException(400, "The target folder does not exist")
     url = _clean_url(b.url)
     name = store.safe_segment(b.name or re.sub(r"\.git$", "", url.rstrip("/").split("/")[-1]) or "repo")
     dest = parent.path / name
     if dest.exists():
-        raise HTTPException(409, f"„{name}“ existiert bereits")
+        raise HTTPException(409, f"“{name}” already exists")
     creds = {"username": b.username or "", "token": b.token or ""}
     args = ["clone", "--progress"]
     if b.branch:
@@ -306,8 +306,8 @@ def git_remote(b: GitBody, user: dict = Depends(get_current_user)):
 
 @router.post("/commit")
 async def git_commit(b: GitBody, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     async def _work(job):
         job.update(phase='spaces.git', detail="Git: Commit")
         return await asyncio.to_thread(_git_commit_impl, b=b, user=user)
@@ -318,7 +318,7 @@ async def git_commit(b: GitBody, background: bool = False, user: dict = Depends(
 def _git_commit_impl(b: GitBody, user: dict = Depends(get_current_user)):
     _, p = _repo(user, b.path)
     if not (b.message or "").strip():
-        raise HTTPException(400, "Commit-Nachricht fehlt")
+        raise HTTPException(400, "Commit message missing")
     if b.files:
         run(["add", "--", *b.files], p)
     else:
@@ -335,8 +335,8 @@ def _remote_op(op: list[str], user, path: str, timeout: int = 600):
 
 @router.post("/fetch")
 async def git_fetch(b: GitBody, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     async def _work(job):
         job.update(phase='spaces.git', detail="Git: Fetch")
         return await asyncio.to_thread(_git_fetch_impl, b=b, user=user)
@@ -350,8 +350,8 @@ def _git_fetch_impl(b: GitBody, user: dict = Depends(get_current_user)):
 
 @router.post("/pull")
 async def git_pull(b: GitBody, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     async def _work(job):
         job.update(phase='spaces.git', detail="Git: Pull")
         return await asyncio.to_thread(_git_pull_impl, b=b, user=user)
@@ -365,8 +365,8 @@ def _git_pull_impl(b: GitBody, user: dict = Depends(get_current_user)):
 
 @router.post("/push")
 async def git_push(b: GitBody, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     async def _work(job):
         job.update(phase='spaces.git', detail="Git: Push")
         return await asyncio.to_thread(_git_push_impl, b=b, user=user)
@@ -383,23 +383,23 @@ def _git_push_impl(b: GitBody, user: dict = Depends(get_current_user)):
 
 @router.post("/sync")
 async def git_sync(b: GitBody, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     async def _work(job):
-        job.update(phase='spaces.git', detail="Git: Synchronisieren (Pull + Push)")
+        job.update(phase='spaces.git', detail="Git: synchronize (pull + push)")
         return await asyncio.to_thread(_git_sync_impl, b=b, user=user)
-    return await bgjobs.run('spaces.git', None, title="Git: Synchronisieren (Pull + Push)", user=user, work=_work,
+    return await bgjobs.run('spaces.git', None, title="Git: synchronize (pull + push)", user=user, work=_work,
                             background=background, private=True)
 
 
 def _git_sync_impl(b: GitBody, user: dict = Depends(get_current_user)):
-    """Aenderungen committen (falls vorhanden), holen (rebase) und hochladen."""
+    """Commit changes (if any), fetch (rebase) and upload."""
     t, p = _repo(user, b.path)
     log = []
     st = status_of(p)
     if not st["clean"]:
         run(["add", "-A"], p)
-        log.append(run(["commit", "-m", (b.message or "").strip() or "Sync aus dem RMM"], p, user=user))
+        log.append(run(["commit", "-m", (b.message or "").strip() or "Sync from the RMM"], p, user=user))
     creds = get_creds(t)
     if st["remote"]:
         log.append(run(["pull", "--rebase", "--autostash", "origin", st["branch"] or "main"], p, creds=creds,
@@ -411,12 +411,12 @@ def _git_sync_impl(b: GitBody, user: dict = Depends(get_current_user)):
 @router.post("/branches")
 def git_branches(b: GitBody, user: dict = Depends(get_current_user)):
     _, p = _repo(user, b.path, access.READ)
-    # for-each-ref statt "branch --format": Ref-Namen enthalten nie Leerzeichen,
-    # deshalb ist " " ein sicheres Trennzeichen.
+    # for-each-ref instead of "branch --format": ref names never contain spaces,
+    # therefore " " is a safe separator.
     raw = run(["for-each-ref", "--format=%(HEAD) %(refname)", "refs/heads", "refs/remotes"], p, check=False)
     out = []
     for ln in raw.splitlines():
-        head, ref = ln[:1], ln[2:].strip()      # Spalte 1: "*" oder " ", dann Leerzeichen, dann Ref
+        head, ref = ln[:1], ln[2:].strip()      # column 1: "*" or " ", then a space, then the ref
         if not ref or ref.endswith("/HEAD"):
             continue
         remote = ref.startswith("refs/remotes/")
@@ -427,19 +427,19 @@ def git_branches(b: GitBody, user: dict = Depends(get_current_user)):
 
 @router.post("/checkout")
 async def git_checkout(b: GitBody, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     async def _work(job):
-        job.update(phase='spaces.git', detail="Git: Branch wechseln")
+        job.update(phase='spaces.git', detail="Git: switch branch")
         return await asyncio.to_thread(_git_checkout_impl, b=b, user=user)
-    return await bgjobs.run('spaces.git', None, title="Git: Branch wechseln", user=user, work=_work,
+    return await bgjobs.run('spaces.git', None, title="Git: switch branch", user=user, work=_work,
                             background=background, private=True)
 
 
 def _git_checkout_impl(b: GitBody, user: dict = Depends(get_current_user)):
     _, p = _repo(user, b.path)
     if not b.branch:
-        raise HTTPException(400, "Branch fehlt")
+        raise HTTPException(400, "Branch missing")
     br = b.branch.removeprefix("origin/")
     args = ["checkout", "-b", br] if b.create else ["checkout", br]
     out = run(args, p, user=user)

@@ -1,14 +1,14 @@
 // dashlayout.js
 // -------------
-// Anpassbare Client-Detailansicht als FESTES RASTER (Grid). Standardraster ist
-// 5 Spalten × 4 Reihen; es wächst automatisch nach unten. Jedes Panel belegt
-// ganze Rasterzellen (gx,gy = Startzelle, gw,gh = Spanne). Beim Ziehen rastet
-// ein Panel an der nächsten Zelle ein, beim Resizen an der nächsten Rasterlinie.
-// Zieht man ein Panel auf einen belegten Bereich, werden die dort liegenden
-// Panels nach unten gestapelt. Leere Zellen kann man per Klick belegen.
+// Customizable client detail view as a FIXED GRID. The default grid is
+// 5 columns × 4 rows; it grows downwards automatically. Every panel occupies
+// whole grid cells (gx,gy = start cell, gw,gh = span). While dragging a panel
+// snaps to the next cell, while resizing to the next grid line.
+// If a panel is dragged onto an occupied area, the panels there are
+// stacked downwards. Empty cells can be filled with a click.
 //
-// Panel-Modell: { id, type, gx, gy, gw, gh, ...typ-spezifisch }
-// Alles pro Benutzer gespeichert (persist.js).
+// Panel model: { id, type, gx, gy, gw, gh, ...type-specific }
+// Everything is stored per user (persist.js).
 
 import { t } from "./i18n.js";
 import { esc, uiPrompt, uiConfirm } from "./utils.js";
@@ -24,24 +24,24 @@ import {
   getOrgProfilePresets,
 } from "./persist.js";
 
-// Zuletzt gerenderter Client (für die Layout-Auflösung in Handlern, die
-// keinen Client-Parameter haben - z.B. placeNew/folderUnder).
+// Last rendered client (for resolving the layout in handlers that have
+// no client parameter - e.g. placeNew/folderUnder).
 let _activeClientId = null;
 import { state, isAdmin, hasGlobalPerm, hasClientPerm } from "./state.js";
 import { api } from "./api.js";
-// GEMEINSAME Raster-Engine (identisch mit dem Dashboard/fleetdash.js).
+// SHARED grid engine (identical to the dashboard/fleetdash.js).
 import {
   COLS, BASE_ROWS, ROW_H, GAP, clamp, overlap, compact, neededRows,
   findFreeSpot, cellSize, applyGridPos, growHostIfNeeded,
 } from "./gridengine.js";
-// Gemeinsame Garantie-Berechnung (Restlaufzeit + Ampelfarbe) - identisch mit
-// dem Garantie-Widget im Flotten-Dashboard.
+// Shared warranty calculation (remaining time + traffic-light colour) - identical to
+// the warranty widget in the fleet dashboard.
 import { warrantyInfo } from "./dashwidgets.js";
 
 let _uid = 0;
 const nid = () => `p-${Date.now().toString(36)}-${(_uid++).toString(36)}`;
 
-// Raster-Konstanten kommen aus gridengine.js (geteilt mit dem Dashboard).
+// Grid constants come from gridengine.js (shared with the dashboard).
 
 const LEAF_LABEL = {
   status: () => t("status"),
@@ -56,7 +56,7 @@ const LEAF_LABEL = {
   patches: () => t("dl_patches"),
 };
 
-// Standard-Größe (in Rasterzellen) je Panel-Typ.
+// Default size (in grid cells) per panel type.
 const DEFAULT_SIZE = {
   status: [1, 2], actions: [1, 2], websites: [1, 2],
   metrics: [3, 3], notes: [2, 2], disk: [2, 2],
@@ -73,37 +73,37 @@ function defaultSizeFor(panel) {
 
 const ADDABLE = [
   [t("dl_overview"), [
-    { type: "metrics", label: "Metrics (CPU/RAM/Netz)" },
-    { type: "notes", label: "Notizen" },
+    { type: "metrics", label: "Metrics (CPU/RAM/network)" },
+    { type: "notes", label: "Notes" },
     { type: "disk", label: t("dl_disk") },
   ]],
   ["Client", [
     { type: "status", label: "Status" },
-    { type: "actions", label: "Aktionen" },
+    { type: "actions", label: "Actions" },
     { type: "websites", label: "Websites" },
     { type: "warranty", label: t("dl_warranty") },
     { type: "children", label: t("dl_children_full") },
     { type: "patches", label: t("dl_patches") },
   ]],
   ["Container", [
-    { type: "folder", label: "Ordner (Tabs)" },
+    { type: "folder", label: "Folder (tabs)" },
     { type: "text", label: "Text-Panel" },
   ]],
 ];
 
 function orgOrBuiltinDefault() {
-  // Admin-Standard bevorzugen (falls gesetzt), sonst eingebauter Standard.
+  // Prefer the admin default (if set), otherwise the built-in default.
   const org = getOrgDefaultDash();
   if (org && Array.isArray(org.panels) && org.panels.length) {
     const clone = JSON.parse(JSON.stringify(org));
-    for (const p of clone.panels) p.id = nid();   // frische IDs pro Nutzer
+    for (const p of clone.panels) p.id = nid();   // fresh IDs per user
     return clone;
   }
   return builtinDefaultLayout();
 }
 function builtinDefaultLayout() {
-  // Allzweck-Standard: Status/Aktionen, Übersicht, die wichtigsten Live-Werte
-  // und je ein Ordner für Leistung und System/Hardware.
+  // General-purpose default: status/actions, overview, the most important live values
+  // and one folder each for performance and system/hardware.
   return {
     grid: true, cols: COLS,
     panels: [
@@ -117,7 +117,7 @@ function builtinDefaultLayout() {
         ], activeChild: null },
       { id: nid(), type: "cmetric", metric: "c.cpuLoad", gx: 0, gy: 2, gw: 1, gh: 1 },
       { id: nid(), type: "cmetric", metric: "c.ramPct", gx: 1, gy: 2, gw: 1, gh: 1 },
-      { id: nid(), type: "folder", title: "Leistung", gx: 0, gy: 3, gw: 2, gh: 2,
+      { id: nid(), type: "folder", title: "Performance", gx: 0, gy: 3, gw: 2, gh: 2,
         children: [
           { id: nid(), type: "cmetric", metric: "c.netBoth" },
           { id: nid(), type: "cmetric", metric: "c.cpuPerCore" },
@@ -136,13 +136,13 @@ function builtinDefaultLayout() {
   };
 }
 
-// Eingebaute Layouts der drei Profil-Presets - abgestimmt darauf, welche
-// Metriken auf dem jeweiligen Gerätetyp überhaupt verfügbar sind (siehe
-// clientmetrics.js: VMs/LXCs ohne GPU/Sensoren/Hardware usw.).
+// Built-in layouts of the three profile presets - matched to which
+// metrics are available at all on the respective device type (see
+// clientmetrics.js: VMs/LXCs without GPU/sensors/hardware etc.).
 function builtinPresetLayout(name) {
   const P = (type, extra = {}) => ({ id: nid(), type, ...extra });
   const CM = (metric, extra = {}) => P("cmetric", { metric, ...extra });
-  if (name === "Physisch") {
+  if (name === "Physisch") {   // stored preset key (German), shown as "Physical"
     return { grid: true, cols: COLS, panels: [
       P("status", { gx: 0, gy: 0, gw: 1, gh: 2 }),
       P("actions", { gx: 1, gy: 0, gw: 1, gh: 2 }),
@@ -150,9 +150,9 @@ function builtinPresetLayout(name) {
         children: [P("metrics"), P("disk"), P("notes")] }),
       CM("c.cpuLoad", { gx: 0, gy: 2, gw: 1, gh: 1 }),
       CM("c.cpuTemp", { gx: 1, gy: 2, gw: 1, gh: 1 }),
-      P("folder", { title: "Sensoren & Strom", gx: 0, gy: 3, gw: 2, gh: 2, activeChild: null,
+      P("folder", { title: "Sensors & power", gx: 0, gy: 3, gw: 2, gh: 2, activeChild: null,
         children: [CM("c.tempsAll"), CM("c.fansAll"), CM("c.power"), CM("c.battery")] }),
-      P("folder", { title: "Leistung", gx: 2, gy: 3, gw: 3, gh: 2, activeChild: null,
+      P("folder", { title: "Performance", gx: 2, gy: 3, gw: 3, gh: 2, activeChild: null,
         children: [CM("c.cpuPerCore"), CM("c.netBoth"), CM("c.diskIO"), CM("c.pingCf")] }),
       P("folder", { title: "Hardware", gx: 0, gy: 5, gw: 2, gh: 2, activeChild: null,
         children: [CM("c.sysinfo"), CM("c.gpus"), CM("c.gpuModel"), CM("c.ramModules")] }),
@@ -167,7 +167,7 @@ function builtinPresetLayout(name) {
         children: [P("metrics"), P("disk"), P("notes")] }),
       CM("c.cpuLoad", { gx: 0, gy: 2, gw: 1, gh: 1 }),
       CM("c.ramPct", { gx: 1, gy: 2, gw: 1, gh: 1 }),
-      P("folder", { title: "Leistung", gx: 0, gy: 3, gw: 2, gh: 2, activeChild: null,
+      P("folder", { title: "Performance", gx: 0, gy: 3, gw: 2, gh: 2, activeChild: null,
         children: [CM("c.cpuPerCore"), CM("c.netBoth"), CM("c.diskIO"), CM("c.load")] }),
       P("folder", { title: "System", gx: 2, gy: 3, gw: 3, gh: 2, activeChild: null,
         children: [CM("c.procs"), CM("c.swap"), CM("c.uptime"), CM("c.pingCf")] }),
@@ -182,7 +182,7 @@ function builtinPresetLayout(name) {
         children: [P("metrics"), P("notes")] }),
       CM("c.cpuLoad", { gx: 0, gy: 2, gw: 1, gh: 1 }),
       CM("c.ramPct", { gx: 1, gy: 2, gw: 1, gh: 1 }),
-      P("folder", { title: "Leistung", gx: 2, gy: 2, gw: 3, gh: 2, activeChild: null,
+      P("folder", { title: "Performance", gx: 2, gy: 2, gw: 3, gh: 2, activeChild: null,
         children: [CM("c.cpuPerCore"), CM("c.netBoth"), CM("c.load")] }),
       P("folder", { title: "System", gx: 0, gy: 3, gw: 2, gh: 2, activeChild: null,
         children: [CM("c.procs"), CM("c.swap"), CM("c.ramInfo"), CM("c.pingCf")] }),
@@ -202,7 +202,7 @@ function migrateFolder(f) {
   if (!f.activeChild && f.children.length) f.activeChild = f.children[0].id;
 }
 
-// Alte (Flow-)Layouts in Rasterkoordinaten überführen.
+// Convert old (flow) layouts to grid coordinates.
 function migrateToGrid(layout) {
   if (layout.grid && layout.panels.every((p) => p.gx != null)) return;
   layout.grid = true; layout.cols = COLS;
@@ -220,12 +220,12 @@ function migrateToGrid(layout) {
   }
 }
 
-// Fest eingebaute Profil-Presets (org-weit vom Admin überschreibbar).
-// Benutzer-Bearbeitungen werden erst beim EDITIEREN als lokale Kopie angelegt -
-// bis dahin sehen alle die Admin-Vorgabe (bzw. den eingebauten Standard).
-const PROFILE_PRESETS = ["Physisch", "VMs", "LXCs"];
+// Built-in profile presets (overridable organisation-wide by the admin).
+// User edits are only created as a local copy when EDITING -
+// until then everybody sees the admin default (or the built-in default).
+const PROFILE_PRESETS = ["Physisch", "VMs", "LXCs"];   // keys stay as stored; labels below
 const PRESET_ORG_KIND = { "Physisch": "dash_profile_physical", "VMs": "dash_profile_vm", "LXCs": "dash_profile_lxc" };
-const _presetSession = {};   // Session-Cache der (nicht persistierten) Vorgabe-Layouts
+const _presetSession = {};   // session cache of the (not persisted) default layouts
 
 function _freshCopy(layout) {
   const copy = JSON.parse(JSON.stringify(layout));
@@ -234,8 +234,8 @@ function _freshCopy(layout) {
 }
 
 function presetBaseLayout(name) {
-  // Vorgabe eines Presets: Admin-Version (falls gesetzt), sonst das
-  // eingebaute Preset-Layout, sonst der allgemeine Standard.
+  // Default of a preset: admin version (if set), otherwise the
+  // built-in preset layout, otherwise the general default.
   const org = getOrgProfilePresets()[name];
   if (org && Array.isArray(org.panels) && org.panels.length) return _freshCopy(org);
   const builtin = builtinPresetLayout(name);
@@ -244,11 +244,11 @@ function presetBaseLayout(name) {
 }
 
 function resolveProfileLayout(name, materialize) {
-  // 1) Lokale (vom Benutzer bearbeitete) Fassung gewinnt immer.
+  // 1) The local (user-edited) version always wins.
   const profiles = getDashProfiles();
   if (profiles[name]) return profiles[name];
-  // 2) Preset ohne lokale Kopie: Vorgabe nutzen. materialize=true (Edit-Modus)
-  //    legt die lokale Kopie an, damit Änderungen NUR diesen Benutzer betreffen.
+  // 2) Preset without a local copy: use the default. materialize=true (edit mode)
+  //    creates the local copy so that changes affect ONLY this user.
   if (!PROFILE_PRESETS.includes(name)) return null;
   if (materialize) {
     profiles[name] = _presetSession[name] || presetBaseLayout(name);
@@ -260,9 +260,9 @@ function resolveProfileLayout(name, materialize) {
 }
 
 function currentLayout(client) {
-  // Layout-Auflösung: Hat DIESER Client ein Profil zugewiesen, wird das
-  // Profil-Layout genutzt (und dort auch hineineditiert). Sonst das normale
-  // Standard-Layout des Benutzers (bzw. Org-/eingebauter Standard).
+  // Layout resolution: if THIS client has a profile assigned, the
+  // profile layout is used (and edited there too). Otherwise the normal
+  // default layout of the user (or org/built-in default).
   const cid = (client && client.id) || _activeClientId;
   _activeClientId = cid || _activeClientId;
   const profName = cid ? getClientDashProfile(cid) : null;
@@ -276,8 +276,8 @@ function currentLayout(client) {
   }
   for (const p of l.panels) { if (!p.id) p.id = nid(); if (p.type === "folder") migrateFolder(p); }
   migrateToGrid(l);
-  // Einmalige Anpassung: bestehende Status-Panels auf 2 Rasterreihen bringen
-  // (danach kann der Nutzer sie wieder frei vergrößern).
+  // One-time adjustment: bring existing status panels to 2 grid rows
+  // (afterwards the user can enlarge them freely again).
   if (!l._statusFix2) {
     let changed = false;
     for (const p of l.panels) if (p.type === "status" && p.gh > 2) { p.gh = 2; changed = true; }
@@ -292,19 +292,19 @@ function saveLayout() { scheduleSave(state); }
 function panelTitle(p) {
   if (p.type === "folder") return p.title || t("overview");
   if (p.type === "text") return p.title || "Text";
-  if (p.type === "cmetric") { const pr = clientPresetById(p.metric); return p.title || (pr ? pr.label : "Metrik"); }
+  if (p.type === "cmetric") { const pr = clientPresetById(p.metric); return p.title || (pr ? pr.label : "Metric"); }
   return (LEAF_LABEL[p.type] || (() => p.type))();
 }
 
-// ---- Raster-Geometrie/Kollision ----
-// Kollisionen auflösen über die gemeinsame Engine. Ordner bleiben zusätzlich
-// fix, damit sie beim Draufziehen nicht "fliehen" (Client-Besonderheit).
+// ---- grid geometry/collision ----
+// Resolve collisions via the shared engine. Folders additionally stay
+// fixed so that they do not "flee" when something is dragged onto them (client specialty).
 function compactPanels(panels, active) {
   compact(panels, active, (p) => p.type === "folder");
 }
 
 // =================================================================
-// Haupt-Renderer
+// Main renderer
 // =================================================================
 export function renderClientLayout(host, toolbarHost, client) {
   if (!host) return;
@@ -313,15 +313,15 @@ export function renderClientLayout(host, toolbarHost, client) {
   const edit = getDashEdit();
 
   if (toolbarHost) {
-    // ---- Profil-Auswahl (immer sichtbar): Presets (Physisch/VMs/LXCs) plus
-    // eigene Profile. "(Standard)" = das normale Layout des Benutzers.
+    // ---- Profile selection (always visible): presets (Physical/VMs/LXCs) plus
+    // own profiles. "(Default)" = the normal layout of the user.
     const profiles = getDashProfiles();
     const customNames = Object.keys(profiles).filter((n) => !PROFILE_PRESETS.includes(n)).sort((a, b) => a.localeCompare(b));
     const activeProf = getClientDashProfile(client.id) || "";
     const isPreset = PROFILE_PRESETS.includes(activeProf);
     const profSelect = `<select data-prof-select title="${t("dl_prof_select")}" style="max-width:150px">
         <option value="">(Standard)</option>
-        ${PROFILE_PRESETS.map((n) => `<option value="${esc(n)}" ${n === activeProf ? "selected" : ""}>${esc(n)}${profiles[n] ? " (angepasst)" : ""}</option>`).join("")}
+        ${PROFILE_PRESETS.map((n) => `<option value="${esc(n)}" ${n === activeProf ? "selected" : ""}>${esc(n === "Physisch" ? "Physical" : n)}${profiles[n] ? " (customized)" : ""}</option>`).join("")}
         ${customNames.map((n) => `<option value="${esc(n)}" ${n === activeProf ? "selected" : ""}>${esc(n)}</option>`).join("")}
       </select>`;
 
@@ -337,13 +337,13 @@ export function renderClientLayout(host, toolbarHost, client) {
           <button data-end-edit class="btn-primary" title="${t("dl_end_edit")}">${t("dl_end_edit_btn")}</button>
         </span>` : `<span class="dash-edit-tools" style="opacity:0.9">${hasGlobalPerm("customize_dashboard") ? profSelect : ""}</span>`;
 
-    // Profil für diesen Client wechseln
+    // Switch the profile for this client
     toolbarHost.querySelector("[data-prof-select]")?.addEventListener("change", (e) => {
       setClientDashProfile(client.id, e.target.value || null);
       saveLayout();
       renderClientLayout(host, toolbarHost, client);
     });
-    // Neues Profil = Kopie des aktuell angezeigten Layouts, direkt zugewiesen
+    // New profile = copy of the currently shown layout, assigned directly
     toolbarHost.querySelector("[data-prof-new]")?.addEventListener("click", async () => {
       const name = (await uiPrompt(t("dl_new_prof"), {
         description: t("dl_new_prof_desc"),
@@ -358,29 +358,29 @@ export function renderClientLayout(host, toolbarHost, client) {
       window.notify?.(t("dl_profile_created", { name }), "success");
       renderClientLayout(host, toolbarHost, client);
     });
-    // Aktives Profil umbenennen
+    // Rename the active profile
     toolbarHost.querySelector("[data-prof-rename]")?.addEventListener("click", async () => {
       const oldName = getClientDashProfile(client.id);
       if (!oldName) return;
-      const name = (await uiPrompt("Profil umbenennen", { value: oldName }))?.trim();
+      const name = (await uiPrompt("Rename profile", { value: oldName }))?.trim();
       if (!name || name === oldName) return;
       const profs = getDashProfiles();
       if (profs[name] && !(await uiConfirm(t("dl_overwrite_q", { name }), { okText: t("dl_overwrite"), danger: true }))) return;
       profs[name] = profs[oldName]; delete profs[oldName];
-      // Alle Client-Zuordnungen auf den neuen Namen umziehen
+      // Move all client assignments to the new name
       const map = getClientDashProfileMap();
       for (const cid of Object.keys(map)) if (map[cid] === oldName) map[cid] = name;
       saveLayout(); renderClientLayout(host, toolbarHost, client);
     });
-    // Aktives Profil löschen. Bei PRESETS werden nur die eigenen Anpassungen
-    // verworfen - das Preset selbst bleibt (Vorgabe greift wieder).
+    // Delete the active profile. For PRESETS only the own customizations are
+    // discarded - the preset itself stays (the default applies again).
     toolbarHost.querySelector("[data-prof-delete]")?.addEventListener("click", async () => {
       const name = getClientDashProfile(client.id);
       if (!name) return;
       const preset = PROFILE_PRESETS.includes(name);
       if (!(await uiConfirm(preset ? t("dl_discard_q", { name }) : t("dl_delete_q", { name }), {
         description: preset
-          ? "Das Preset zeigt danach wieder die Vorgabe (Admin-Version bzw. Standard)."
+          ? "The preset then shows the default again (admin version or standard)."
           : t("dl_delete_desc"),
         okText: preset ? t("dl_discard") : t("delete"), danger: true }))) return;
       delete getDashProfiles()[name];
@@ -391,7 +391,7 @@ export function renderClientLayout(host, toolbarHost, client) {
       }
       saveLayout(); renderClientLayout(host, toolbarHost, client);
     });
-    // Admin: aktives Preset mit dem aktuellen Layout für ALLE Nutzer überschreiben
+    // Admin: overwrite the active preset with the current layout for ALL users
     toolbarHost.querySelector("[data-prof-org]")?.addEventListener("click", async () => {
       const name = getClientDashProfile(client.id);
       const kind = PRESET_ORG_KIND[name];
@@ -417,31 +417,31 @@ export function renderClientLayout(host, toolbarHost, client) {
     toolbarHost.querySelector("[data-end-edit]")?.addEventListener("click", () => {
       setDashEdit(false);
       scheduleSave(state);
-      // app.js hört auf dieses Event und rendert die Ansicht neu (kein direkter
-      // panel.js-Import hier -> vermeidet einen Import-Zyklus).
+      // app.js listens to this event and re-renders the view (no direct
+      // panel.js import here -> avoids an import cycle).
       try { window.dispatchEvent(new CustomEvent("dashedit-changed")); } catch {}
     });
     toolbarHost.querySelector("[data-set-default]")?.addEventListener("click", async () => {
       if (!(await uiConfirm(t("dl_default_all_q"), {
         description: t("dl_default_all_desc"),
-        okText: "Als Standard speichern" }))) return;
+        okText: "Save as default" }))) return;
       try {
         await api.setDefaultLayout("dash", currentLayout());
-        window.notify?.("Als organisationsweiter Standard gespeichert.", "success");
+        window.notify?.("Saved as organisation-wide default.", "success");
       } catch (e) { window.notify?.(t("u_speichern_fehlgeschlagen") + e.message, "error"); }
     });
   }
 
   const rows = neededRows(layout.panels);
   host.className = "dash-grid-layout" + (edit ? " editing" : "");
-  // Für gezielte Live-Updates (updateClientLayouts): Host markieren und den
-  // Render-Kontext merken - so können bei neuen Agent-Metriken NUR die
-  // Werte/SVGs überschrieben werden, statt das ganze Panel neu einzufügen.
+  // For targeted live updates (updateClientLayouts): mark the host and remember
+  // the render context - so with new agent metrics ONLY the
+  // values/SVGs can be overwritten instead of inserting the whole panel again.
   host.dataset.clientId = client.id;
-  // minmax(0, 1fr) statt 1fr: "1fr" ist intern minmax(auto, 1fr), d.h. breiter
-  // Inhalt konnte seine Spalte aufdehnen und das Raster über den Bildschirm
-  // hinausschieben. Mit minmax(0, 1fr) sind IMMER alle 5 Spalten sichtbar und
-  // wachsen/schrumpfen exakt mit der Bildschirmbreite mit (wie im Dashboard).
+  // minmax(0, 1fr) instead of 1fr: "1fr" is internally minmax(auto, 1fr), i.e. wide
+  // content could stretch its column and push the grid beyond the screen.
+  // With minmax(0, 1fr) ALL 5 columns are ALWAYS visible and
+  // grow/shrink exactly with the screen width (like in the dashboard).
   host.style.gridTemplateColumns = `repeat(${COLS}, minmax(0, 1fr))`;
   host.style.gridAutoRows = `${ROW_H}px`;
   host.style.gap = `${GAP}px`;
@@ -451,7 +451,7 @@ export function renderClientLayout(host, toolbarHost, client) {
   const ctx = { host, toolbarHost, edit, layout, client };
   host._rmmCtx = ctx;
 
-  // Leere Zellen als belegbares Raster (nur im Edit).
+  // Empty cells as an occupiable grid (edit only).
   if (edit) renderEmptyCells(host, layout, rows, ctx);
 
   layout.panels.forEach((panel) => host.appendChild(buildPanel(panel, client, ctx)));
@@ -464,12 +464,12 @@ export function renderClientLayout(host, toolbarHost, client) {
 }
 
 // ------------------------------------------------------------------
-// Gezieltes Live-Update: Wenn der Agent neue Metriken schickt, werden NUR
-// die Werte/SVGs der betroffenen Panels überschrieben - das Client-Panel
-// (Grid, Karten, Tabs, Buttons) bleibt im DOM stehen. Kein Flackern, keine
-// verlorenen Hover-/Edit-Zustände, keine Scroll-Sprünge.
-// Rückgabe: Anzahl der aktualisierten Layout-Hosts (0 = Ansicht nutzt
-// dieses Layout nicht -> Aufrufer kann klassisch neu rendern).
+// Targeted live update: when the agent sends new metrics, ONLY
+// the values/SVGs of the affected panels are overwritten - the client panel
+// (grid, cards, tabs, buttons) stays in the DOM. No flicker, no
+// lost hover/edit states, no scroll jumps.
+// Returns: number of updated layout hosts (0 = the view does not use
+// this layout -> the caller can re-render classically).
 // ------------------------------------------------------------------
 export function updateClientLayouts(clientId) {
   let touched = 0;
@@ -477,38 +477,38 @@ export function updateClientLayouts(clientId) {
     const ctx = host._rmmCtx;
     if (!ctx || !document.body.contains(host)) return;
     touched++;
-    // WICHTIG: Client IMMER frisch aus dem State holen. Nach clients:changed
-    // (refreshAll) wird state.clients durch NEUE Objekte ersetzt - die alte
-    // ctx.client-Referenz bekam dann keine Metriken mehr und die Panels
-    // wirkten "eingefroren". ctx.client dient nur noch als Fallback.
+    // IMPORTANT: ALWAYS take the client fresh from the state. After clients:changed
+    // (refreshAll) state.clients is replaced by NEW objects - the old
+    // ctx.client reference then got no metrics any more and the panels
+    // looked "frozen". ctx.client is only a fallback now.
     ctx.client = (state.clients || []).find((c) => c.id === ctx.client?.id) || ctx.client;
-    // Panel-Typen mit Live-Metriken. notes/text/actions/websites werden NIE
-    // neu gerendert (Notizen-Textarea würde sonst beim Tippen zerstört, wenn
-    // der Agent neue Metriken schickt).
+    // Panel types with live metrics. notes/text/actions/websites are NEVER
+    // re-rendered (the notes textarea would otherwise be destroyed while typing when
+    // the agent sends new metrics).
     const LIVE_TYPES = new Set(["cmetric", "status", "metrics", "disk"]);
-    // Enthält ein Bereich gerade den Eingabe-Fokus (Textarea/Input), wird er
-    // in diesem Tick übersprungen - nichts unter den Fingern wegrendern.
+    // If an area currently holds the input focus (textarea/input), it is
+    // skipped in this tick - never render something away under the fingers.
     const hasFocusIn = (el) => el && el.contains(document.activeElement) &&
       /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName);
     host.querySelectorAll(":scope > .dash-lp").forEach((card) => {
       const panel = ctx.layout.panels.find((p) => String(p.id) === String(card.dataset.panel));
       if (!panel) return;
       const body = card.querySelector(":scope > .dash-lp-body");
-      // Fokus ODER Hover: nichts unter Fingern/Cursor ersetzen (Hover-Flackern).
+      // Focus OR hover: replace nothing under fingers/cursor (hover flicker).
       if (!body || hasFocusIn(body) || body.matches(":hover")) return;
       if (panel.type === "cmetric") {
-        // Nur den Diagramm-Inhalt ersetzen (Kind-Umschalter bleibt stehen).
+        // Only replace the chart content (the kind switcher stays).
         const holder = body.querySelector(".cmetric-holder");
         if (holder) renderClientMetric(holder, ctx.client, panel);
       } else if (panel.type === "folder") {
-        // Nur den Inhalt des aktiven Tabs ersetzen (Tab-Leiste bleibt stehen)
-        // - und NUR wenn der aktive Tab überhaupt Live-Daten zeigt.
+        // Only replace the content of the active tab (the tab bar stays)
+        // - and ONLY if the active tab shows live data at all.
         const child = panel.children.find((c) => c.id === panel.activeChild) || panel.children[0];
         if (!child || !LIVE_TYPES.has(child.type)) return;
         const activeBody = body.querySelector(":scope > .folder-active");
         if (activeBody && !hasFocusIn(activeBody)) renderActiveChild(activeBody, panel, ctx.client, ctx);
       } else if (LIVE_TYPES.has(panel.type)) {
-        // Status/Metrics/Disk: nur den Body dieser einen Karte neu füllen.
+        // Status/metrics/disk: only refill the body of this one card.
         fillPanelBody(body, panel, ctx.client, ctx);
       }
     });
@@ -516,7 +516,7 @@ export function updateClientLayouts(clientId) {
   return touched;
 }
 
-// Belegbare Leerzellen rendern (Klick öffnet den Picker an dieser Stelle).
+// Render occupiable empty cells (a click opens the picker at this position).
 function renderEmptyCells(host, layout, rows, ctx) {
   const occ = Array.from({ length: rows }, () => Array(COLS).fill(false));
   for (const p of layout.panels)
@@ -539,7 +539,7 @@ function renderEmptyCells(host, layout, rows, ctx) {
 }
 
 // =================================================================
-// Panel-Karte
+// Panel card
 // =================================================================
 function buildPanel(panel, client, ctx) {
   const { host, toolbarHost, edit, layout } = ctx;
@@ -563,20 +563,20 @@ function buildPanel(panel, client, ctx) {
   tools.appendChild(popBtn);
   if (edit) {
     {
-      // Eigener Name für JEDES Client-Widget (nicht nur Ordner/Text) - wie
-      // bei den Flotten-Widgets im Dashboard. Leer = Standard-Titel.
+      // Own name for EVERY client widget (not only folder/text) - like
+      // the fleet widgets in the dashboard. Empty = default title.
       const ren = document.createElement("button");
-      ren.className = "dash-lp-btn"; ren.title = "Eigenen Namen geben"; ren.textContent = "✏️";
+      ren.className = "dash-lp-btn"; ren.title = "Give it an own name"; ren.textContent = "✏️";
       ren.addEventListener("click", async (e) => {
         e.stopPropagation();
         const name = await uiPrompt(t("u_widget_namen_andern"), {
-          description: "Leer lassen = Standard-Titel.", value: panel.title || "" });
+          description: "Leave empty = default title.", value: panel.title || "" });
         if (name !== null) { panel.title = name.trim() || null; saveLayout(); titleEl.textContent = panelTitle(panel); }
       });
       tools.appendChild(ren);
     }
     const del = document.createElement("button");
-    del.className = "dash-lp-btn"; del.title = "Entfernen"; del.textContent = "✕";
+    del.className = "dash-lp-btn"; del.title = "Remove"; del.textContent = "✕";
     del.addEventListener("click", (e) => {
       e.stopPropagation();
       layout.panels = layout.panels.filter((p) => p.id !== panel.id);
@@ -597,7 +597,7 @@ function buildPanel(panel, client, ctx) {
   return card;
 }
 
-// Alle Karten (außer der aktiv gezogenen) neu positionieren.
+// Reposition all cards (except the one being dragged).
 function applyAllPositions(host, layout, exceptId) {
   for (const p of layout.panels) {
     if (p.id === exceptId) continue;
@@ -629,7 +629,7 @@ function renderTextPanel(bodyEl, panel, client, ctx) {
   const div = document.createElement("div");
   div.className = "widget-text";
   div.innerHTML = panel.text ? esc(panel.text).replace(/\n/g, "<br>")
-    : `<span style="color:var(--subtext)">${edit ? "Doppelklick zum Bearbeiten." : "Leer."}</span>`;
+    : `<span style="color:var(--subtext)">${edit ? "Double-click to edit." : "Empty."}</span>`;
   bodyEl.appendChild(div);
   if (edit) {
     div.addEventListener("dblclick", () => {
@@ -646,15 +646,15 @@ function renderTextPanel(bodyEl, panel, client, ctx) {
   }
 }
 
-// ---------------- GARANTIE (pro Client) ----------------
-// Zeigt die Restlaufzeit der Garantie DIESES Clients. Das Datum kommt aus
-// client.warranty_until (serverseitig gespeichert, also für alle Benutzer
-// gleich) und lässt sich im Bearbeiten-Modus direkt hier setzen - ohne den
-// Umweg über "Client bearbeiten".
+// ---------------- WARRANTY (per client) ----------------
+// Shows the remaining warranty time of THIS client. The date comes from
+// client.warranty_until (stored on the server, so the same for all users)
+// and can be set right here in edit mode - without the
+// detour via "Edit client".
 function renderWarrantyPart(bodyEl, panel, client, ctx) {
   const edit = !!(ctx && ctx.edit);
-  // Garantie ändern braucht das EIGENE Client-Recht 'set_warranty'
-  // (manage_clients deckt es serverseitig automatisch mit ab).
+  // Changing the warranty needs the OWN client permission 'set_warranty'
+  // (manage_clients automatically covers it on the server).
   const mayEdit = isAdmin() || hasClientPerm(client.id, "set_warranty");
   const info = warrantyInfo(client.warranty_until);
 
@@ -671,15 +671,15 @@ function renderWarrantyPart(bodyEl, panel, client, ctx) {
     inp.type = "date";
     inp.style.cssText = "flex:1;min-width:0";
     if (client.warranty_until) inp.value = new Date(client.warranty_until).toISOString().slice(0, 10);
-    inp.addEventListener("mousedown", (e) => e.stopPropagation());   // Drag des Panels verhindern
+    inp.addEventListener("mousedown", (e) => e.stopPropagation());   // prevent dragging the panel
     inp.addEventListener("change", async () => {
       const until = inp.value ? new Date(inp.value + "T23:59:59").getTime() : null;
       try {
         await api.updateClient(client.id, { warranty_until: until });
-        client.warranty_until = until;                 // lokalen Stand mitziehen
+        client.warranty_until = until;                 // keep the local state in step
         const inState = (state.clients || []).find((c) => c.id === client.id);
         if (inState) inState.warranty_until = until;
-        window.notify?.("Garantie-Datum gespeichert", "success");
+        window.notify?.("Warranty date saved", "success");
         fillPanelBody(bodyEl, panel, client, ctx);
       } catch (e) { window.notify?.(t("u_speichern_fehlgeschlagen") + e.message, "error"); }
     });
@@ -689,8 +689,8 @@ function renderWarrantyPart(bodyEl, panel, client, ctx) {
     const hint = document.createElement("div");
     hint.style.cssText = "font-size:11.5px;color:var(--subtext)";
     hint.textContent = mayEdit
-      ? "Im Bearbeiten-Modus dieses Dashboards setzen."
-      : "Kein Garantie-Datum hinterlegt (Recht „Garantie-Datum setzen“ fehlt).";
+      ? "Set it in the edit mode of this dashboard."
+      : "No warranty date stored (permission “Set warranty date” is missing).";
     wrap.appendChild(hint);
   }
   bodyEl.appendChild(wrap);
@@ -701,17 +701,17 @@ function renderCMetric(bodyEl, panel, client, ctx) {
   const edit = !!(ctx && ctx.edit);
   const preset = clientPresetById(panel.metric);
   bodyEl.className = "dash-lp-body cmetric-body";
-  // WICHTIG: Body immer erst leeren. Vorher wurde beim Umschalten der
-  // Diagrammart der neue Inhalt nur ANGEHÄNGT - das Widget "buggte rum",
-  // bis der Agent das nächste Mal Metriken schickte und alles frisch
-  // aufgebaut wurde. Jetzt schaltet die Ansicht sofort sauber um.
+  // IMPORTANT: always empty the body first. Previously, when switching the
+  // chart type, the new content was only APPENDED - the widget "acted up"
+  // until the agent sent metrics the next time and everything was rebuilt
+  // fresh. Now the view switches cleanly at once.
   bodyEl.innerHTML = "";
   if (preset && !presetAvailable(preset, client.device_type)) {
     const card = bodyEl.closest(".dash-lp");
-    // WICHTIG: Liegt das Widget in einem ORDNER, ist die umgebende Karte der
-    // Ordner selbst - der darf NICHT versteckt werden, sonst verschwindet der
-    // ganze Ordner samt Tabs und man kann nichts mehr umstellen. Im Ordner
-    // wird stattdessen der Hinweis angezeigt.
+    // IMPORTANT: if the widget lives in a FOLDER, the surrounding card is the
+    // folder itself - it must NOT be hidden, otherwise the whole folder
+    // including its tabs disappears and nothing can be changed any more. In the folder
+    // the hint is shown instead.
     const inFolder = !!bodyEl.closest(".folder-active");
     if (!edit && !inFolder) { if (card) card.style.display = "none"; return; }
     bodyEl.innerHTML = `<div class="cmetric-na">${t("dl_na_on", { kind: client.device_type === "lxc" ? "LXC" : "VM" })}</div>`;
@@ -734,7 +734,7 @@ function renderCMetric(bodyEl, panel, client, ctx) {
   renderClientMetric(holder, client, panel);
 }
 
-// ---------------- ORDNER (Tabs) ----------------
+// ---------------- FOLDER (tabs) ----------------
 function renderFolder(bodyEl, folder, client, ctx) {
   migrateFolder(folder);
   const edit = !!(ctx && ctx.edit);
@@ -742,8 +742,8 @@ function renderFolder(bodyEl, folder, client, ctx) {
   const tabbar = document.createElement("div"); tabbar.className = "tab-bar dash-folder-tabs";
   const activeBody = document.createElement("div"); activeBody.className = "folder-active overview-content";
   if (!folder.children.length) {
-    tabbar.innerHTML = `<span style="color:var(--subtext);font-size:12px">leerer Ordner</span>`;
-    if (edit) activeBody.innerHTML = `<div class="folder-drop-hint">Panel per Drag hierher ziehen</div>`;
+    tabbar.innerHTML = `<span style="color:var(--subtext);font-size:12px">empty folder</span>`;
+    if (edit) activeBody.innerHTML = `<div class="folder-drop-hint">Drag a panel here</div>`;
   }
   folder.children.forEach((child) => {
     if (!folder.activeChild) folder.activeChild = child.id;
@@ -810,7 +810,7 @@ function attachTabInteraction(tab, folder, child, client, ctx) {
         folder.children.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
         folder.activeChild = child.id; saveLayout(); renderClientLayout(host, toolbarHost, client); return;
       }
-      // Aus dem Ordner herausziehen -> eigenes Panel an der Rasterzelle.
+      // Drag out of the folder -> own panel at the grid cell.
       folder.children = folder.children.filter((c) => c.id !== child.id);
       if (folder.activeChild === child.id) folder.activeChild = folder.children[0]?.id || null;
       const [dw, dh] = defaultSizeFor(child);
@@ -841,7 +841,7 @@ function openAddPicker(host, toolbarHost, client, atCell) {
           <div class="wp-grid">
             ${items.map((it) => `<button class="wp-item" data-type="${esc(it.type)}"><span class="wp-item-label">${esc(it.label)}</span></button>`).join("")}
           </div>`).join("")}
-        <div class="wp-group-title" style="margin-top:20px;color:var(--accent)">📡 Telemetrie-Metriken</div>
+        <div class="wp-group-title" style="margin-top:20px;color:var(--accent)">📡 Telemetry metrics</div>
         ${clientPresetsByGroup(client.device_type).map(([group, presets]) => `
           <div class="wp-group-title">${esc(groupLabel(group))}</div>
           <div class="wp-grid">
@@ -854,12 +854,12 @@ function openAddPicker(host, toolbarHost, client, atCell) {
   back.addEventListener("click", (e) => { if (e.target === back) close(); });
   back.querySelector("[data-close]").addEventListener("click", close);
   back.querySelectorAll(".wp-item").forEach((b) => b.addEventListener("click", async () => {
-    // Picker SOFORT schließen: Beim Ordner öffnet sich danach ein Eingabe-
-    // Dialog - der lag früher HINTER dem "Panel hinzufügen"-Fenster
-    // (Picker z-index 8000 > Dialog 6000) und man konnte nichts eingeben.
+    // Close the picker AT ONCE: for a folder an input dialog opens
+    // afterwards - it used to lie BEHIND the "Add panel" window
+    // (picker z-index 8000 > dialog 6000) and nothing could be entered.
     close();
     if (b.dataset.metric) addMetricPanel(b.dataset.metric, atCell);
-    else await addPanelType(b.dataset.type, atCell);   // wartet ggf. auf den Ordnername-Dialog
+    else await addPanelType(b.dataset.type, atCell);   // waits for the folder name dialog if needed
     renderClientLayout(host, toolbarHost, client);
   }));
 }
@@ -875,14 +875,14 @@ function placeNew(panel, atCell) {
     panel.gx = spot.gx; panel.gy = spot.gy;
   }
   layout.panels.push(panel);
-  compactPanels(layout.panels, panel);   // vorhandene ggf. nach unten stapeln
+  compactPanels(layout.panels, panel);   // stack existing ones downwards if needed
   saveLayout();
 }
 async function addPanelType(type, atCell) {
   if (type === "folder") {
-    const name = await uiPrompt("Neuen Ordner anlegen", { description: "Name des Ordners:", value: "Neuer Ordner" });
+    const name = await uiPrompt("Create new folder", { description: "Name of the folder:", value: "New folder" });
     if (name === null) return;
-    placeNew({ id: nid(), type: "folder", title: name.trim() || "Ordner", children: [], activeChild: null }, atCell);
+    placeNew({ id: nid(), type: "folder", title: name.trim() || "Folder", children: [], activeChild: null }, atCell);
   } else if (type === "text") {
     placeNew({ id: nid(), type: "text", title: "Text", text: "" }, atCell);
   } else {
@@ -895,7 +895,7 @@ function addMetricPanel(metricId, atCell) {
 }
 
 // =================================================================
-// Herauslösen
+// Detach
 // =================================================================
 export function detachPanel(panel, client) {
   if (panel.type === "cmetric") {
@@ -906,12 +906,12 @@ export function detachPanel(panel, client) {
     return;
   }
   const isFolder = panel.type === "folder";
-  // BUGFIX "immer cmetrics statt das eigentliche": Früher wurden für Ordner
-  // nur die TYPEN der Kinder übergeben (children.map(c => c.type)). Selbst
-  // hinzugefügte Metrik-Widgets (type "cmetric") verloren dadurch metric/kind
-  // und wurden im herausgelösten Fenster generisch/falsch gerendert. Jetzt
-  // werden die KOMPLETTEN Panel-Definitionen (inkl. metric, kind, title)
-  // mitgegeben; "subs" bleibt für alte persistierte Fenster erhalten.
+  // BUGFIX "always cmetrics instead of the actual one": previously only the
+  // TYPES of the children were passed for folders (children.map(c => c.type)). Self-
+  // added metric widgets (type "cmetric") lost metric/kind that way
+  // and were rendered generically/wrongly in the detached window. Now
+  // the COMPLETE panel definitions (incl. metric, kind, title)
+  // are passed; "subs" stays for old persisted windows.
   const childClones = isFolder
     ? panel.children.map((c) => {
         const clone = JSON.parse(JSON.stringify(c));
@@ -934,7 +934,7 @@ export function detachPanel(panel, client) {
 }
 
 // =================================================================
-// Raster-Drag (Verschieben mit Einrasten + Nach-unten-Stapeln)
+// Grid drag (move with snapping + stacking downwards)
 // =================================================================
 function cellFromPoint(host, cx, cy, gw = 1) {
   const { rect, cw } = cellSize(host);
@@ -953,8 +953,8 @@ function attachGridDrag(card, head, panel, client, ctx) {
     const startX = e.clientX, startY = e.clientY;
     const rect0 = card.getBoundingClientRect();
     const grabX = e.clientX - rect0.left, grabY = e.clientY - rect0.top;
-    // Ausgangspositionen ALLER Panels merken, damit beim Wegbewegen wieder
-    // alles an seinen Platz zurückspringt (nicht dauerhaft "runterfällt").
+    // Remember the start positions of ALL panels so that everything jumps back
+    // to its place when moving away (instead of "falling down" for good).
     const snap = layout.panels.map((p) => ({ p, gx: p.gx, gy: p.gy }));
     const restoreSnap = () => { for (const s of snap) { s.p.gx = s.gx; s.p.gy = s.gy; } };
     let mode = null, preview = null, overFolder = null;
@@ -964,10 +964,10 @@ function attachGridDrag(card, head, panel, client, ctx) {
       document.body.classList.add("dash-dragging");
       card.classList.add("dragging");
       card.style.position = "fixed"; card.style.margin = "0";
-      // WICHTIG: left/top explizit auf 0 setzen! Ohne das bleibt eine
-      // fixed-Karte an ihrer "statischen" Position (= alte Rasterzelle)
-      // stehen und translate() addiert obendrauf -> je weiter unten/rechts
-      // das Panel lag, desto größer der Versatz beim Ziehen.
+      // IMPORTANT: set left/top explicitly to 0! Without it a
+      // fixed card stays at its "static" position (= old grid cell)
+      // and translate() adds on top -> the further down/right
+      // the panel was, the bigger the offset while dragging.
       card.style.left = "0"; card.style.top = "0";
       card.style.width = `${rect0.width}px`; card.style.height = `${rect0.height}px`;
       card.style.zIndex = "9999"; card.style.pointerEvents = "none"; card.style.willChange = "transform";
@@ -985,18 +985,18 @@ function attachGridDrag(card, head, panel, client, ctx) {
       }
       if (mode !== "drag") return;
       moveTo(ev.clientX, ev.clientY);
-      restoreSnap();                             // immer von stabilen Positionen aus
+      restoreSnap();                             // always from stable positions
       const cell = cellFromPoint(host, ev.clientX, ev.clientY, panel.gw);
       const cand = { gx: cell.gx, gy: cell.gy, gw: panel.gw, gh: panel.gh };
-      // Überlappt die Zielzelle einen Ordner? -> in den Ordner ablegen, NICHT
-      // umsortieren (der Ordner bleibt exakt stehen).
+      // Does the target cell overlap a folder? -> drop into the folder, do NOT
+      // re-sort (the folder stays exactly in place).
       const fp = layout.panels.find((p) => p !== panel && p.type === "folder" && overlap(cand, p));
       host.querySelectorAll(".dash-lp.folder-hover").forEach((c) => c.classList.remove("folder-hover"));
       if (fp) {
         overFolder = host.querySelector(`.dash-lp[data-panel="${fp.id}"]`);
         if (overFolder) overFolder.classList.add("folder-hover");
         if (preview) preview.style.display = "none";
-        applyAllPositions(host, layout, panel.id);   // alles auf Snapshot lassen
+        applyAllPositions(host, layout, panel.id);   // leave everything on the snapshot
       } else {
         overFolder = null;
         if (preview) preview.style.display = "";
@@ -1035,7 +1035,7 @@ function attachGridDrag(card, head, panel, client, ctx) {
 
 
 // =================================================================
-// Raster-Resize (Breite/Höhe in ganzen Zellen, mit Einrasten)
+// Grid resize (width/height in whole cells, with snapping)
 // =================================================================
 function attachGridResize(card, panel, client, ctx) {
   const { host, toolbarHost, layout } = ctx;
@@ -1082,7 +1082,7 @@ function attachGridResize(card, panel, client, ctx) {
 }
 
 // =================================================================
-// Helfer
+// Helpers
 // =================================================================
 function folderUnder(x, y, host, exclude, draggedPanel) {
   if (draggedPanel && draggedPanel.type === "folder") return null;

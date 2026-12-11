@@ -1,28 +1,28 @@
 # module.py (Modul "client")
 # --------------------------
-# Client-App fuer Windows, Linux und Android (Quellcode: src/client).
-# - Beim Aktivieren/Start: Bau-Umgebung fuer die Client-Pakete vorbereiten (buildenv.py,
-#   im Docker-Betrieb das Bau-Image mit allen Werkzeugen) - im Hintergrund.
-# - Beim Deaktivieren: Bau-Image wieder entfernen (enthaelt keine Daten).
-# - Wird ein Benutzer geloescht, verschwinden auch seine Geraete.
+# Client app for Windows, Linux and Android (source: src/client).
+# - When enabling/at start: prepare the build environment for the client packages (buildenv.py,
+#   in Docker mode the build image with all tools) - in the background.
+# - When disabling: remove the build image again (contains no data).
+# - If a user is deleted, their devices disappear as well.
 
 from . import buildenv, devices
 
 
 def on_startup(ctx):
-    # startup laeuft beim Aktivieren UND bei jedem Backend-Start: fehlt das Bau-Image
-    # (z.B. nach "docker image prune"), wird es neu angelegt. Blockiert nichts.
+    # startup runs when enabling AND at every backend start: if the build image is missing
+    # (e.g. after "docker image prune"), it is created again. Blocks nothing.
     try:
         if buildenv.prepare_async():
-            ctx.log("Bau-Umgebung für die Client-Pakete wird vorbereitet (Hintergrund)")
-    except Exception as e:      # noqa: BLE001 - Bauen ist Zusatz, darf das Modul nicht stoppen
-        ctx.log(f"Bau-Umgebung nicht vorbereitet: {e}")
+            ctx.log("The build environment for the client packages is being prepared (background)")
+    except Exception as e:      # noqa: BLE001 - building is an extra, must not stop the module
+        ctx.log(f"Build environment not prepared: {e}")
 
 
 def on_disable(ctx):
-    # Im Hintergrund: das Loeschen eines grossen Images dauert ein paar Sekunden
+    # In the background: deleting a big image takes a few seconds
     buildenv.remove_image_async()
-    ctx.log("Bau-Image der Client-Pakete wird entfernt")
+    ctx.log("The build image of the client packages is being removed")
 
 
 def on_user_deleted(ctx, data: dict):
@@ -30,4 +30,4 @@ def on_user_deleted(ctx, data: dict):
     if uid:
         n = devices.remove_for_user(uid)
         if n:
-            ctx.log(f"{n} Gerät(e) des gelöschten Benutzers abgemeldet")
+            ctx.log(f"{n} device(s) of the deleted user signed out")

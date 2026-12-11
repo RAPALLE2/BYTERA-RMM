@@ -45,7 +45,7 @@ def _vmid(vmid) -> int:
     return v
 
 
-# ============================================================ Picker / Infos
+# ============================================================ picker / info
 @router.get("/{cid}/nextid")
 def next_id(cid: str, user: dict = Depends(get_current_user)):
     cl = _cl(user, cid, "pve_access")
@@ -127,9 +127,9 @@ async def download_url(cid: str, node: str, store: str, body: DownloadBody, back
         return {"upid": upid}
 
     async def work(job):
-        job.update(phase="proxmox.task", detail=f"Lade {fn} nach {store} …")
+        job.update(phase="proxmox.task", detail=f"Loading {fn} to {store} …")
         return await _follow_task(job, cid, node, await asyncio.to_thread(impl))
-    return await bgjobs.run("proxmox.task", f"{cid}:dl:{fn}", title=f"Proxmox: {fn} herunterladen",
+    return await bgjobs.run("proxmox.task", f"{cid}:dl:{fn}", title=f"Proxmox: download {fn}",
                             user=user, work=work, background=background, perm="pve_storage",
                             client_id=cid if db.get_client(cid) else None)
 
@@ -184,7 +184,7 @@ async def apl_download(cid: str, node: str, body: AplBody, background: bool = Fa
                             client_id=cid if db.get_client(cid) else None)
 
 
-# ============================================================ VM / CT erstellen
+# ============================================================ create VM / CT
 class VMCreate(BaseModel):
     node: str
     vmid: int | None = None
@@ -242,15 +242,15 @@ async def create_vm(cid: str, body: VMCreate, background: bool = False, user: di
         return {"upid": upid, "vmid": vmid, "start": body.start, "node": node}
 
     async def work(job):
-        job.update(phase="proxmox.task", detail="Erstelle VM …")
+        job.update(phase="proxmox.task", detail="Creating VM …")
         res = await asyncio.to_thread(impl)
         out = await _follow_task(job, cid, node, res)
         if res.get("start"):
-            job.log("Starte VM …")
+            job.log("Starting VM …")
             cl = _pve(pve_client.client_for, cid)
             await _follow_task(job, cid, node, {"upid": _pve(cl.post, f"/nodes/{node}/qemu/{res['vmid']}/status/start")})
         return {"vmid": res["vmid"], **(out or {})}
-    return await bgjobs.run("proxmox.task", f"{cid}:create", title="Proxmox: VM erstellen", user=user,
+    return await bgjobs.run("proxmox.task", f"{cid}:create", title="Proxmox: create VM", user=user,
                             work=work, background=background, perm="pve_config",
                             client_id=cid if db.get_client(cid) else None)
 
@@ -259,7 +259,7 @@ class CTCreate(BaseModel):
     node: str
     vmid: int | None = None
     hostname: str = ""
-    ostemplate: str = ""          # volid eines CT-Templates (storage:vztmpl/...)
+    ostemplate: str = ""          # volid of a CT template (storage:vztmpl/...)
     storage: str = ""             # rootfs-Storage
     rootfs_gb: int = 8
     memory: int = 512
@@ -316,11 +316,11 @@ async def create_ct(cid: str, body: CTCreate, background: bool = False, user: di
         return {"upid": upid, "vmid": vmid}
 
     async def work(job):
-        job.update(phase="proxmox.task", detail="Erstelle Container …")
+        job.update(phase="proxmox.task", detail="Creating container …")
         res = await asyncio.to_thread(impl)
         out = await _follow_task(job, cid, node, res)
         return {"vmid": res["vmid"], **(out or {})}
-    return await bgjobs.run("proxmox.task", f"{cid}:create", title="Proxmox: Container erstellen", user=user,
+    return await bgjobs.run("proxmox.task", f"{cid}:create", title="Proxmox: create container", user=user,
                             work=work, background=background, perm="pve_config",
                             client_id=cid if db.get_client(cid) else None)
 
@@ -357,9 +357,9 @@ async def migrate(cid: str, node: str, gtype: str, vmid: int, body: MigrateBody,
         return {"upid": upid}
 
     async def work(job):
-        job.update(phase="proxmox.task", detail=f"Migriere {gtype}/{vmid} nach {body.target} …")
+        job.update(phase="proxmox.task", detail=f"Migrating {gtype}/{vmid} to {body.target} …")
         return await _follow_task(job, cid, node, await asyncio.to_thread(impl))
-    return await bgjobs.run("proxmox.task", f"{cid}:{vmid}", title=f"Proxmox {gtype}/{vmid}: migrieren nach {body.target}",
+    return await bgjobs.run("proxmox.task", f"{cid}:{vmid}", title=f"Proxmox {gtype}/{vmid}: migrate to {body.target}",
                             user=user, work=work, background=background, perm="pve_config",
                             client_id=cid if db.get_client(cid) else None)
 
@@ -392,11 +392,11 @@ async def clone(cid: str, node: str, gtype: str, vmid: int, body: CloneBody, bac
         return {"upid": upid, "newid": newid}
 
     async def work(job):
-        job.update(phase="proxmox.task", detail=f"Klone {gtype}/{vmid} …")
+        job.update(phase="proxmox.task", detail=f"Cloning {gtype}/{vmid} …")
         res = await asyncio.to_thread(impl)
         out = await _follow_task(job, cid, node, res)
         return {"newid": res["newid"], **(out or {})}
-    return await bgjobs.run("proxmox.task", f"{cid}:{vmid}", title=f"Proxmox {gtype}/{vmid}: klonen",
+    return await bgjobs.run("proxmox.task", f"{cid}:{vmid}", title=f"Proxmox {gtype}/{vmid}: clone",
                             user=user, work=work, background=background, perm="pve_config",
                             client_id=cid if db.get_client(cid) else None)
 

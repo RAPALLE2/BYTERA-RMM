@@ -33,7 +33,7 @@ async def usb_decide(body: DecideBody, user: dict = Depends(get_current_user)):
     require_perm(user, "use_terminal", body.client_id)
     ok = await guard.decide(body.client_id, body.dev, body.allow, user.get("username"))
     if not ok:
-        raise HTTPException(409, "Client ist offline - Entscheidung konnte nicht zugestellt werden")
+        raise HTTPException(409, "The client is offline - the decision could not be delivered")
     return {"ok": True}
 
 

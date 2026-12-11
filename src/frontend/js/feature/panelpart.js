@@ -1,11 +1,11 @@
 // apps/panelpart.js
 // -----------------
-// Rendert einen aus dem Dashboard herausgelösten Baustein (Status, Aktionen,
-// Websites oder einen Übersicht-Ordner mit Metrics/Notes/Disk) als eigenes
-// Fenster. Der Client bleibt dabei ganz normal im Dashboard/der Seitenleiste;
-// dieses Fenster ist nur eine zusätzliche, dauerhaft sichtbare Ansicht.
+// Renders a building block detached from the dashboard (status, actions,
+// websites or an overview folder with metrics/notes/disk) as an own
+// window. The client stays completely normal in the dashboard/sidebar;
+// this window is only an additional, permanently visible view.
 //
-// Wird über die Fenster-Persistenz automatisch bei Reload wieder geöffnet
+// Reopened automatically on reload via the window persistence
 // (props: clientId, part, subs, activeSub).
 
 import { findClient } from "../app/state.js";
@@ -19,8 +19,8 @@ import {
 } from "../app/panel.js";
 import { warrantyInfo } from "../app/dashwidgets.js";
 
-// Herausgelöstes Garantie-Panel (nur Anzeige - geändert wird das Datum im
-// Dashboard-Bearbeiten-Modus bzw. unter "Client bearbeiten").
+// Detached warranty panel (display only - the date is changed in the
+// dashboard edit mode or under "Edit client").
 function renderWarrantyView(target, client) {
   const info = warrantyInfo(client.warranty_until);
   target.innerHTML = `
@@ -34,20 +34,20 @@ export function renderPanelPart(body, win) {
   const { clientId, part } = win.props;
   let activeSub = win.props.activeSub || (win.props.subs && win.props.subs[0]) || "metrics";
   const subs = win.props.subs || null;
-  // NEU: komplette Panel-Definitionen der Ordner-Kinder (inkl. metric/kind bei
-  // selbst hinzugefügten Metrik-Widgets). Behebt den Bug, dass herausgelöste
-  // Ordner-Widgets immer generisch als "cmetric" gerendert wurden. "subs"
-  // bleibt als Fallback für alte, bereits persistierte Fenster erhalten.
+  // NEW: complete panel definitions of the folder children (incl. metric/kind for
+  // self-added metric widgets). Fixes the bug that detached
+  // folder widgets were always rendered generically as "cmetric". "subs"
+  // stays as a fallback for old, already persisted windows.
   const panels = Array.isArray(win.props.panels) && win.props.panels.length ? win.props.panels : null;
   let activePanelId = win.props.activePanelId
     || (panels && panels[0] ? panels[0].id : null);
 
   // -----------------------------------------------------------------
-  // BUGFIX: Ordner-Kinder vom Typ "actions", "websites" oder "status"
-  // wurden im herausgelösten Fenster IMMER als Metrics gerendert, weil
-  // renderOverviewSub nur metrics/notes/disk kennt und alles Unbekannte
-  // auf Metrics zurückfällt. Dieser Router leitet jeden Kind-Typ an den
-  // korrekten Renderer weiter (identisch zur Client-Ansicht).
+  // BUGFIX: folder children of type "actions", "websites" or "status"
+  // were ALWAYS rendered as metrics in the detached window because
+  // renderOverviewSub only knows metrics/notes/disk and everything unknown
+  // falls back to metrics. This router passes every child type to the
+  // correct renderer (identical to the client view).
   // -----------------------------------------------------------------
   function renderFolderChild(target, client, type) {
     target.classList.toggle("actions-panel", type === "actions" || type === "websites");
@@ -67,7 +67,7 @@ export function renderPanelPart(body, win) {
       return;
     }
 
-    // Ganzer Client als Fenster: komplette (anpassbare) Detailansicht einbetten.
+    // Whole client as window: embed the complete (customizable) detail view.
     if (part === "client") {
       body.innerHTML = `
         <div style="padding:12px">
@@ -113,17 +113,17 @@ export function renderPanelPart(body, win) {
     }
     else if (part === "folder") {
       if (panels) {
-        // Aktives Kind anhand seiner KOMPLETTEN Definition rendern.
+        // Render the active child by its COMPLETE definition.
         const p = panels.find((x) => x.id === activePanelId) || panels[0];
         if (p && p.type === "cmetric") {
-          // Selbst hinzugefügtes Metrik-Widget: exakt mit metric + kind rendern.
+          // Self-added metric widget: render exactly with metric + kind.
           import("../app/clientmetrics.js").then(({ renderClientMetric }) =>
             renderClientMetric(target, client, { id: `${win.key}-${p.id}`, metric: p.metric, kind: p.kind }));
         } else if (p) {
           renderFolderChild(target, client, p.type);
         }
       } else {
-        // Fallback: altes Fenster ohne panels-Prop (nur Typen bekannt).
+        // Fallback: old window without panels prop (only types known).
         renderFolderChild(target, client, activeSub);
       }
     }
@@ -131,14 +131,14 @@ export function renderPanelPart(body, win) {
     body.querySelectorAll("[data-panelid]").forEach((b) =>
       b.addEventListener("click", () => {
         activePanelId = b.dataset.panelid;
-        win.props.activePanelId = activePanelId;   // in die Fenster-Persistenz übernehmen
+        win.props.activePanelId = activePanelId;   // take over into the window persistence
         draw();
       })
     );
     body.querySelectorAll("[data-sub]").forEach((b) =>
       b.addEventListener("click", () => {
         activeSub = b.dataset.sub;
-        win.props.activeSub = activeSub;   // in die Fenster-Persistenz übernehmen
+        win.props.activeSub = activeSub;   // take over into the window persistence
         draw();
       })
     );
@@ -146,12 +146,12 @@ export function renderPanelPart(body, win) {
 
   draw();
 
-  // Live aktualisieren, wenn neue Metriken für DIESEN Client eintreffen
-  // (Status-/Übersicht-Fenster sollen mitlaufen wie das Dashboard).
+  // Update live when new metrics for THIS client arrive
+  // (status/overview windows should run along like the dashboard).
   function onMetrics(p) {
     if (!p || p.id !== clientId) return;
-    // Nur die Werte/SVGs im bestehenden Fenster ersetzen - NICHT das ganze
-    // Fenster neu aufbauen (Tabs/Scroll/Hover bleiben erhalten).
+    // Only replace the values/SVGs in the existing window - do NOT rebuild the
+    // whole window (tabs/scroll/hover are kept).
     if (part !== "status" && part !== "folder" && part !== "cmetric") return;
     const client = findClient(clientId);
     const target = body.querySelector(".panelpart-body");
@@ -162,8 +162,8 @@ export function renderPanelPart(body, win) {
         renderClientMetric(target, client, { id: win.key, metric: win.props.metric, kind: win.props.kind }));
       return;
     }
-    // folder: nur den aktiven Inhalt ersetzen (Tab-Leiste bleibt stehen).
-    // Notes/Text-Tabs und Bereiche mit Eingabe-Fokus werden NICHT angefasst.
+    // folder: only replace the active content (the tab bar stays).
+    // Notes/text tabs and areas with input focus are NOT touched.
     const liveTypes = new Set(["cmetric", "status", "metrics", "disk"]);
     const focused = target.contains(document.activeElement) &&
       /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName);
@@ -175,7 +175,7 @@ export function renderPanelPart(body, win) {
         import("../app/clientmetrics.js").then(({ renderClientMetric }) =>
           renderClientMetric(target, client, { id: `${win.key}-${p2.id}`, metric: p2.metric, kind: p2.kind }));
       } else if (p2) {
-        renderFolderChild(target, client, p2.type);   // status/metrics/disk korrekt
+        renderFolderChild(target, client, p2.type);   // status/metrics/disk correctly
       }
     } else {
       if (!liveTypes.has(activeSub)) return;

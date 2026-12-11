@@ -3,7 +3,7 @@
   "id": "guacamole",
   "name": "Guacamole (RDP/SSH/VNC)",
   "version": "1.0.0",
-  "description": "Remote-Zugriff per Apache Guacamole direkt im Browser. Startet auf Wunsch guacd in Docker, ueberwacht den Container und erlaubt eine manuelle Verbindung zu einem eigenen guacd.",
+  "description": "Remote access via Apache Guacamole directly in the browser. Starts guacd in Docker on request, watches the container and allows a manual connection to your own guacd.",
   "author": "BYTERA",
   "category": "Fernzugriff",
   "icon": "🪟",

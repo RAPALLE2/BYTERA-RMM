@@ -1,18 +1,18 @@
 # topo_discovery.py (Modul "topology")
 # -------------------------------------
-# Erkennung der Netzwerk-Topologie - laeuft identisch im Backend UND auf einer
-# Node (nur Standardbibliothek, keine App-Importe!).
+# Discovery of the network topology - runs identically in the backend AND on a
+# node (standard library only, no app imports!).
 #
-# Was passiert bei einer Erkennung ("Discovery"):
-#   1. Eigene IP + Standard-Gateway ermitteln
-#   2. Ping-Sweep ueber das Ziel-Netz (Standard: eigenes /24)
-#   3. MAC-Adressen aus der ARP-Tabelle, Hostnamen per Reverse-DNS
-#   4. Port-Fingerprint je Geraet (wenige gaengige Ports) -> Geraete-Typ raten
-#   5. Traceroute Richtung Internet (Ping mit steigender TTL) -> Kette
+# What happens during a discovery:
+#   1. determine own IP + default gateway
+#   2. ping sweep over the target network (default: own /24)
+#   3. MAC addresses from the ARP table, host names via reverse DNS
+#   4. port fingerprint per device (a few common ports) -> guess the device type
+#   5. traceroute towards the internet (ping with rising TTL) -> chain
 #      Gateway -> ... -> Internet ("www")
-#   6. Daraus ein Baum: www -> (Upstream-Router) -> Gateway -> Geraete
+#   6. From that a tree: www -> (upstream router) -> gateway -> devices
 #
-# Alles laeuft als Hintergrund-Job mit Fortschritt (wie der Netzwerk-Scan).
+# Everything runs as a background job with progress (like the network scan).
 
 import asyncio
 import ipaddress
@@ -24,10 +24,10 @@ import uuid
 
 IS_WINDOWS = platform.system() == "Windows"
 
-# Ports fuer den Fingerprint (bewusst wenige -> schnell)
+# Ports for the fingerprint (deliberately few -> fast)
 FP_PORTS = [22, 53, 80, 135, 443, 445, 515, 631, 3389, 5000, 5001, 8006, 8080, 9100]
 
-MAX_TOTAL_PINGS = 384          # harte Obergrenze gleichzeitiger Ping-Prozesse
+MAX_TOTAL_PINGS = 384          # hard upper limit of simultaneous ping processes
 _ping_gate: asyncio.Semaphore | None = None
 
 
@@ -39,7 +39,7 @@ def _gate() -> asyncio.Semaphore:
 
 
 # ------------------------------------------------------------------
-# Eigene IP / Gateway
+# Own IP / gateway
 # ------------------------------------------------------------------
 def get_local_ip() -> str:
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -53,7 +53,7 @@ def get_local_ip() -> str:
 
 
 async def get_default_gateway() -> str | None:
-    """Standard-Gateway ermitteln (Linux: `ip route`, Windows: `route print`)."""
+    """Determine the default gateway (Linux: `ip route`, Windows: `route print`)."""
     try:
         if IS_WINDOWS:
             proc = await asyncio.create_subprocess_exec(
@@ -74,10 +74,10 @@ async def get_default_gateway() -> str | None:
 
 
 # ------------------------------------------------------------------
-# Ping / ARP / DNS (wie im Netzwerk-Scan)
+# Ping / ARP / DNS (like in the network scan)
 # ------------------------------------------------------------------
 async def _ping(ip: str, ttl: int | None = None) -> str:
-    """Pingt eine IP. Rueckgabe: kompletter Ausgabetext (fuer TTL-Auswertung)."""
+    """Pings an IP. Returns: complete output text (for TTL evaluation)."""
     if IS_WINDOWS:
         cmd = ["ping", "-n", "1", "-w", "900"]
         if ttl:
@@ -132,12 +132,12 @@ async def _reverse_dns(ip: str) -> str | None:
 
 
 # ------------------------------------------------------------------
-# Traceroute Richtung Internet - per Ping mit steigender TTL (portabel,
-# braucht weder traceroute noch Raw-Sockets).
+# Traceroute towards the internet - via ping with rising TTL (portable,
+# needs neither traceroute nor raw sockets).
 # ------------------------------------------------------------------
 async def trace_to_internet(target: str = "8.8.8.8", max_hops: int = 8) -> list[str]:
-    """Liste der Hop-IPs vom Gateway Richtung Internet (bis zum ersten
-    oeffentlichen Hop einschliesslich, danach ist "www")."""
+    """List of hop IPs from the gateway towards the internet (up to and including the first
+    public hop, after that it is "www")."""
     hops: list[str] = []
     for ttl in range(1, max_hops + 1):
         text = await _ping(target, ttl=ttl)
@@ -152,22 +152,22 @@ async def trace_to_internet(target: str = "8.8.8.8", max_hops: int = 8) -> list[
             if m:
                 ip = m.group(1)
         if not ip:
-            break                      # Hop antwortet nicht -> hier aufhoeren
+            break                      # hop does not answer -> stop here
         if ip == target:
-            break                      # Ziel erreicht
+            break                      # target reached
         if ip in hops:
-            break                      # Schleife
+            break                      # loop
         hops.append(ip)
         try:
             if not ipaddress.ip_address(ip).is_private:
-                break                  # erster oeffentlicher Hop = Provider-Seite
+                break                  # first public hop = provider side
         except ValueError:
             break
     return hops
 
 
 # ------------------------------------------------------------------
-# Port-Fingerprint + Geraete-Typ raten
+# Port fingerprint + guess the device type
 # ------------------------------------------------------------------
 async def _check_port(ip: str, port: int, timeout: float = 0.6) -> bool:
     try:
@@ -214,7 +214,7 @@ _HOST_HINTS = [
 
 def classify_device(ip: str, hostname: str | None, ports: list[int],
                     gateway_ip: str | None) -> str:
-    """Geraete-Typ raten: erst Gateway, dann Hostname-Hinweise, dann Ports."""
+    """Guess the device type: first gateway, then host name hints, then ports."""
     if gateway_ip and ip == gateway_ip:
         return "router"
     h = (hostname or "").lower()
@@ -242,7 +242,7 @@ def classify_device(ip: str, hostname: str | None, ports: list[int],
 
 
 # ------------------------------------------------------------------
-# Ziel-Angabe -> /24-Praefixe (vereinfachte Variante des Netzwerk-Scans)
+# Target -> /24 prefixes (simplified variant of the network scan)
 # ------------------------------------------------------------------
 def parse_target(spec: str | None) -> tuple[list[str], str]:
     spec = (spec or "").strip()
@@ -253,9 +253,9 @@ def parse_target(spec: str | None) -> tuple[list[str], str]:
     if "/" in spec:
         net = ipaddress.ip_network(spec, strict=False)
         if net.version != 4:
-            raise ValueError("Nur IPv4 wird unterstuetzt")
+            raise ValueError("Only IPv4 is supported")
         if net.prefixlen < 16:
-            raise ValueError("Netz zu gross (mindestens /16)")
+            raise ValueError("Network too big (at least /16)")
         if net.prefixlen >= 24:
             return [".".join(str(net.network_address).split(".")[:3]) + "."], str(net)
         return [".".join(str(s.network_address).split(".")[:3]) + "."
@@ -263,13 +263,13 @@ def parse_target(spec: str | None) -> tuple[list[str], str]:
     parts = [p for p in spec.split(".") if p != ""]
     for p in parts:
         if not p.isdigit() or not (0 <= int(p) <= 255):
-            raise ValueError(f"Ungueltiges Oktett: {p}")
+            raise ValueError(f"Invalid octet: {p}")
     if len(parts) in (3, 4):
         pref = ".".join(parts[:3]) + "."
         return [pref], pref + "x"
     if len(parts) == 2:
         return [f"{parts[0]}.{parts[1]}.{i}." for i in range(256)], f"{parts[0]}.{parts[1]}.x.x"
-    raise ValueError("Ziel bitte als 192.168.1. / 10.10 / 10.10.0.0/16 angeben")
+    raise ValueError("Please give the target as 192.168.1. / 10.10 / 10.10.0.0/16")
 
 
 # ==================================================================
@@ -333,7 +333,7 @@ async def _run_job(job_id: str, target: str | None) -> None:
         if gateway and any(gateway.startswith(p) for p in prefixes):
             alive.add(gateway)
 
-        # ---- 2. Traceroute Richtung Internet ----
+        # ---- 2. traceroute towards the internet ----
         job["phase"] = "trace"
         hops = [] if job.get("cancel") else await trace_to_internet()
 
@@ -361,15 +361,15 @@ async def _run_job(job_id: str, target: str | None) -> None:
         devices = list(await asyncio.gather(*(build(ip) for ip in sorted(alive))))
         devices.sort(key=lambda d: tuple(int(x) for x in d["ip"].split(".")))
 
-        # ---- 4. Graph bauen: www -> Hops -> Gateway -> Geraete ----
+        # ---- 4. build the graph: www -> hops -> gateway -> devices ----
         nodes: list[dict] = [{"id": "www", "type": "www", "label": "Internet", "level": 0}]
         edges: list[list[str]] = []
         known = {d["ip"] for d in devices}
 
-        chain: list[dict] = []          # vom Internet abwaerts
-        for ip in reversed(hops):       # hops[0] = Gateway, hops[-1] = Richtung Internet
+        chain: list[dict] = []          # from the internet downwards
+        for ip in reversed(hops):       # hops[0] = gateway, hops[-1] = towards the internet
             if ip == gateway or ip in known:
-                continue                # Gateway/bekannte Geraete kommen gleich als Geraet
+                continue                # gateway/known devices follow as devices
             try:
                 pub = not ipaddress.ip_address(ip).is_private
             except ValueError:
@@ -390,7 +390,7 @@ async def _run_job(job_id: str, target: str | None) -> None:
             if d["gateway"]:
                 gw_id = d["id"]
                 d["level"] = gw_level
-        if gw_id is None and gateway:   # Gateway hat nicht auf Ping geantwortet
+        if gw_id is None and gateway:   # gateway did not answer the ping
             arp_gw = arp.get(gateway)
             d = {"ip": gateway, "mac": arp_gw, "hostname": None, "ports": [],
                  "type": "router", "self": False, "gateway": True,
@@ -426,7 +426,7 @@ async def _run_job(job_id: str, target: str | None) -> None:
 
 
 def start_job(target: str | None) -> str:
-    parse_target(target)                # Fehleingaben sofort melden
+    parse_target(target)                # report wrong input at once
     job_id = uuid.uuid4().hex[:12]
     _jobs[job_id] = {
         "id": job_id, "status": "queued", "phase": "queued", "target": target or "",

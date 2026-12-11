@@ -83,7 +83,7 @@ def set_head(body: HeadBody, user: dict = Depends(get_current_user)):
     except KeyError:
         raise HTTPException(404, "Agent not found")
     db.add_audit_entry(user["username"], "proxmox.head_set", target=body.head,
-                       details=f"Node {body.node} von {_hostname(body.host)} -> {_hostname(body.head)}, {moved} umgehaengt")
+                       details=f"Node {body.node} from {_hostname(body.host)} -> {_hostname(body.head)}, {moved} moved")
     return {"ok": True, "moved": moved}
 
 
@@ -98,8 +98,8 @@ class ScanBody(BaseModel):
 
 @router.post("/scan")
 async def scan(body: ScanBody, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Progress + result in the task view. ?background=1 -> job immediately."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     async def _work(job):
         job.update(phase='proxmox.match', detail="Proxmox: matching device mapping")
         return await _scan_impl(body=body, user=user)
@@ -111,7 +111,7 @@ async def _scan_impl(body: ScanBody, user: dict = Depends(get_current_user)):
     hosts = [body.host] if body.host else pve_store.connected_ids()
     hosts = [h for h in hosts if pve_store.is_connected(h) and _can(user, "pve_manage", h)]
     if not hosts:
-        raise HTTPException(403 if body.host else 404, "Kein Proxmox-Host, den du abgleichen darfst")
+        raise HTTPException(403 if body.host else 404, "No Proxmox host you may match")
     res = {}
     for h in hosts:
         res[_hostname(h)] = await match.scan(h)        # manual: runs even when auto_match is off
@@ -135,18 +135,18 @@ def suggestion(cid: str, act: str, body: AcceptBody | None = None, user: dict = 
         except ValueError as e:
             raise HTTPException(400, str(e))
         db.add_audit_entry(user["username"], "proxmox.guest_linked", target=cid,
-                           details=f"{entry['type']} {entry['vmid']} auf {_hostname(entry['host'])} "
+                           details=f"{entry['type']} {entry['vmid']} on {_hostname(entry['host'])} "
                                    f"(Node {entry['node']}, Head {_hostname(entry['head'])})")
         return {"ok": True, "entry": entry, "client": db.get_client(cid)}
     if act == "ignore":
         match.ignore(cid)
         return {"ok": True}
-    raise HTTPException(400, "Unbekannte Aktion")
+    raise HTTPException(400, "Unknown action")
 
 
 @router.delete("/guest-map/{cid}")
 def unlink(cid: str, user: dict = Depends(get_current_user)):
     if not _can(user, "manage_clients", cid):
-        raise HTTPException(403, "Keine Berechtigung")
+        raise HTTPException(403, "No permission")
     match.unlink(cid)
     return {"ok": True}

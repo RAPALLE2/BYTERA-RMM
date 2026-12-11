@@ -1,30 +1,30 @@
 // bars.js
 // -------
-// Kopfleiste (Topbar) und Taskleiste automatisch ausblenden - pro Benutzer
-// einstellbar (Profil -> "Leisten"), getrennt fuer PC und Handy:
+// Auto-hide the header bar (top bar) and the taskbar - configurable per user
+// (Profile -> "Bars"), separately for PC and phone:
 //
-//   PC     Standard: beide sichtbar. Ausgeblendet erscheinen sie, sobald die Maus
-//          an den oberen bzw. unteren Bildschirmrand faehrt, und verschwinden
-//          wieder, wenn die Maus die Leiste verlaesst (nicht, solange das
-//          Benutzermenue / Startmenue offen ist).
-//   Handy  Standard: beide ausgeblendet (mehr Platz). Da es kein Hover gibt,
-//          sitzt oben links eine kleine Knopfgruppe: ☰ Seitenleiste,
-//          ▔ Kopfleiste, ▁ Taskleiste. Antippen blendet die Leiste ein;
-//          Tippen ausserhalb (oder Auswahl eines Fensters/einer App) blendet
-//          sie wieder aus.
+//   PC     default: both visible. When hidden they appear as soon as the mouse
+//          moves to the top or bottom screen edge, and disappear
+//          again when the mouse leaves the bar (not while the
+//          user menu / start menu is open).
+//   Phone  default: both hidden (more space). Since there is no hover,
+//          a small button group sits at the top left: ☰ sidebar,
+//          ▔ header bar, ▁ taskbar. A tap shows the bar;
+//          tapping outside (or choosing a window/app) hides
+//          it again.
 //
-// Gespeichert unter localStorage "rmm_bars:<benutzer>" - persist.js spiegelt
-// das (Praefix "rmm_bars:") auf den Server, gilt also in jedem Browser.
+// Stored under localStorage "rmm_bars:<user>" - persist.js mirrors
+// that (prefix "rmm_bars:") to the server, so it applies in every browser.
 //
-// Klassen an <html> (Rest macht CSS in mobile.css, Abschnitt "AUTO-AUSBLENDEN"):
-//   bars-hide-top / bars-hide-task   Leiste ist im Auto-Modus (aus dem Fluss)
-//   bars-show-top / bars-show-task   Leiste ist gerade eingeblendet
+// Classes on <html> (CSS in mobile.css does the rest, section "AUTO-HIDE"):
+//   bars-hide-top / bars-hide-task   bar is in auto mode (out of the flow)
+//   bars-show-top / bars-show-task   bar is shown right now
 
 const DEFAULTS = {
   desktop: { top: false, task: false },
   mobile: { top: true, task: true },
 };
-const HIDE_DELAY = 550;     // ms nach dem Verlassen der Leiste (PC)
+const HIDE_DELAY = 550;     // ms after leaving the bar (PC)
 
 let _user = null;
 let _prefs = clone(DEFAULTS);
@@ -43,7 +43,7 @@ const el = {
   get startMenu() { return document.getElementById("start-menu"); },
 };
 
-// ------------------------------------------------------------------ Einstellungen
+// ------------------------------------------------------------------ settings
 export function getBarPrefs() { return clone(_prefs); }
 
 export function setBarPrefs(next) {
@@ -74,7 +74,7 @@ function load(user) {
   } catch {}
 }
 
-// Wird nach dem Login (nach hydrateFromServer) aufgerufen.
+// Called after the login (after hydrateFromServer).
 export function initBars(username) {
   _user = username || "anon";
   load(_user);
@@ -82,7 +82,7 @@ export function initBars(username) {
   apply();
 }
 
-// ------------------------------------------------------------------ Anwenden
+// ------------------------------------------------------------------ apply
 function hidden(bar) {
   if (isSolo()) return false;
   return !!_prefs[isMobile() ? "mobile" : "desktop"][bar];
@@ -117,7 +117,7 @@ function toggle(bar) {
   root().classList.contains(`bars-show-${bar}`) ? hide(bar) : show(bar);
 }
 
-// Darf die Leiste gerade NICHT verschwinden?
+// May the bar NOT disappear right now?
 function keepOpen(bar) {
   const b = el[bar];
   if (!b) return false;
@@ -146,19 +146,19 @@ function makeHotZone(bar) {
   z.id = id;
   z.className = `bars-hot bars-hot-${bar}`;
   z.setAttribute("aria-hidden", "true");
-  // Nach dem Einblenden laeuft immer ein Ausblende-Timer; solange die Maus auf der
-  // Leiste ist (:hover), verlaengert er sich selbst (siehe keepOpen) - so klappt es
-  // auch, wenn die Maus schnell weggezogen wird und kein mouseleave kommt.
+  // After showing, a hide timer always runs; as long as the mouse is on the
+  // bar (:hover), it extends itself (see keepOpen) - so it also works
+  // when the mouse is pulled away quickly and no mouseleave comes.
   z.addEventListener("mouseenter", () => { if (!isMobile()) { show(bar); scheduleHide(bar, 1000); } });
-  // Langsames "Anstupsen" am Rand mit Stift/Touch-Laptop: Tippen zeigt die Leiste
+  // Slow "nudging" at the edge with a pen/touch laptop: a tap shows the bar
   z.addEventListener("pointerdown", (e) => { if (!isMobile()) { e.preventDefault(); show(bar); scheduleHide(bar, 2500); } });
   document.getElementById("app")?.appendChild(z);
 }
 
 // ------------------------------------------------------------------ Handy: Knopfgruppe
-// Am Handy IMMER vier Knoepfe, in fester Reihenfolge:
-//   Taskleiste | Seitenleiste (Geraete) | Kopfleiste | Menue (Anwendungen)
-// Jeder Knopf schaltet genau sein Element ein/aus; aktiv = Akzentfarbe.
+// On the phone ALWAYS four buttons, in a fixed order:
+//   taskbar | sidebar (devices) | header bar | menu (applications)
+// Every button toggles exactly its element; active = accent colour.
 const _svg = (inner) => `<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">${inner}</svg>`;
 const _frame = `<rect x="2.5" y="3" width="15" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/>`;
 const ICON = {
@@ -168,10 +168,10 @@ const ICON = {
   menu: _svg(`<rect x="3" y="3" width="5.5" height="5.5" rx="1.3" fill="currentColor"/><rect x="11.5" y="3" width="5.5" height="5.5" rx="1.3" fill="currentColor"/><rect x="3" y="11.5" width="5.5" height="5.5" rx="1.3" fill="currentColor"/><rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1.3" fill="currentColor"/>`),
 };
 const FAB_BUTTONS = [
-  ["task", "Taskleiste ein-/ausblenden"],
-  ["side", "Geräte (Seitenleiste) ein-/ausblenden"],
-  ["top", "Kopfleiste ein-/ausblenden"],
-  ["menu", "Menü (Anwendungen) öffnen/schließen"],
+  ["task", "Show/hide the taskbar"],
+  ["side", "Show/hide the devices (sidebar)"],
+  ["top", "Show/hide the header bar"],
+  ["menu", "Open/close the menu (applications)"],
 ];
 
 function barVisible(bar) {
@@ -180,8 +180,8 @@ function barVisible(bar) {
 
 function fabToggleBar(bar) {
   if (hidden(bar)) { toggle(bar); return; }
-  // Leiste ist dauerhaft sichtbar eingestellt: der Knopf blendet sie aus
-  // (schaltet am Handy auf "ausgeblendet") - danach zeigt derselbe Knopf sie wieder.
+  // The bar is set to be permanently visible: the button hides it
+  // (switches to "hidden" on the phone) - afterwards the same button shows it again.
   setBarPrefs({ mobile: { [bar]: true } });
 }
 
@@ -202,7 +202,7 @@ function drawFab() {
       const which = b.dataset.bar;
       if (which === "side") document.getElementById("mobile-sidebar-btn")?.click();
       else if (which === "menu") {
-        // Menue liegt in der Taskleiste: beim Oeffnen nichts anderes umschalten.
+        // The menu lives in the taskbar: switch nothing else when opening it.
         document.getElementById("mobile-menu-btn")?.click();
       } else fabToggleBar(which);
       setTimeout(syncFab, 30);
@@ -210,8 +210,8 @@ function drawFab() {
     });
     fab.innerHTML = FAB_BUTTONS.map(([id, label]) =>
       `<button type="button" data-bar="${id}" title="${label}" aria-label="${label}">${ICON[id]}</button>`).join("");
-    // Zustand von Seitenleiste/Menue aendert sich auch von aussen (Wischen,
-    // Tippen daneben, Esc) -> Knoepfe nachfuehren.
+    // The state of sidebar/menu also changes from outside (swiping,
+    // tapping beside it, Esc) -> keep the buttons in step.
     try {
       const mo = new MutationObserver(() => syncFab());
       mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
@@ -220,9 +220,9 @@ function drawFab() {
       if (sm) mo.observe(sm, { attributes: true, attributeFilter: ["class"] });
       const sb = document.querySelector("#app .sidebar, #sidebar, aside");
       if (sb) mo.observe(sb, { attributes: true, attributeFilter: ["class"] });
-    } catch { /* egal */ }
+    } catch { /* never mind */ }
   }
-  // Breite fuer CSS (Logo/Fenstertitel ruecken um so viel nach rechts)
+  // Width for CSS (logo/window title move right by that much)
   const n = FAB_BUTTONS.length;
   root().style.setProperty("--bars-fab-w", `${n * 34 + (n - 1) * 4 + 10}px`);
   syncFab();
@@ -245,7 +245,7 @@ function syncFab() {
   }
 }
 
-// ------------------------------------------------------------------ Verkabelung
+// ------------------------------------------------------------------ wiring
 function wire() {
   _wired = true;
   makeHotZone("top");
@@ -258,7 +258,7 @@ function wire() {
     b.addEventListener("mouseleave", () => { if (!isMobile()) scheduleHide(bar); });
   }
 
-  // Handy: Tippen ausserhalb blendet eingeblendete Leisten wieder aus
+  // Phone: tapping outside hides shown bars again
   document.addEventListener("pointerdown", (e) => {
     if (!isMobile()) return;
     const t = e.target;
@@ -272,7 +272,7 @@ function wire() {
     }
   }, true);
 
-  // Handy: Fenster/App gewaehlt -> Taskleiste wieder weg; Menuepunkt -> Kopfleiste weg
+  // Phone: window/app chosen -> taskbar gone again; menu item -> header bar gone
   document.addEventListener("click", (e) => {
     if (!isMobile()) return;
     const t = e.target;
@@ -281,7 +281,7 @@ function wire() {
     if (t.closest?.("#user-menu button")) scheduleHide("top", 200);
   });
 
-  // Startmenue/Benutzermenue geschlossen -> Leiste darf (PC: wenn nicht gehovert) wieder gehen
+  // Start menu/user menu closed -> the bar may go again (PC: when not hovered)
   const mo = new MutationObserver(() => {
     if (!isMobile()) {
       if (root().classList.contains("bars-show-task") && !el.task?.matches(":hover")) scheduleHide("task");
@@ -291,9 +291,9 @@ function wire() {
   if (el.startMenu) mo.observe(el.startMenu, { attributes: true, attributeFilter: ["class"] });
   if (el.userMenu) mo.observe(el.userMenu, { attributes: true, attributeFilter: ["class"] });
 
-  // Wechsel PC <-> Handy (Drehen, Fenstergroesse) und Einzelfenster-Modus
-  // Nur reagieren, wenn sich Modus/Einzelfenster wirklich aendern (apply() setzt selbst
-  // Klassen an <html> - sonst gaebe es eine Endlosschleife).
+  // Switch PC <-> phone (rotation, window size) and single window mode
+  // Only react when the mode/single window really changes (apply() sets classes
+  // on <html> itself - otherwise there would be an endless loop).
   let sig = `${isMobile()}|${isSolo()}`;
   const onModeChange = () => {
     const now = `${isMobile()}|${isSolo()}`;

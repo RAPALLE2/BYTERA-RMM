@@ -29,7 +29,7 @@
   "features": [
     {
       "id": "scan",
-      "label": "Netzwerk-Scan & Portscan",
+      "label": "Network scan & port scan",
       "default": true
     },
     {
@@ -39,7 +39,7 @@
     },
     {
       "id": "portforward",
-      "label": "Port-Weiterleitung",
+      "label": "Port forwarding",
       "default": true
     }
   ],

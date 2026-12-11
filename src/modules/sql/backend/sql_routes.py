@@ -37,7 +37,7 @@ class DbConfigBody(BaseModel):
     host: str = "127.0.0.1"
     port: int = 3306
     user: str = ""
-    password: str = ""             # leer = gespeichertes Passwort behalten
+    password: str = ""             # empty = keep the stored password
     database: str = ""
 
 
@@ -83,9 +83,9 @@ async def database_test(body: DbConfigBody, background: bool = False, user: dict
         try:
             await asyncio.to_thread(dbsync.test_connection, cfg)
         except Exception as e:
-            raise HTTPException(400, f"Verbindung fehlgeschlagen: {e}")
+            raise HTTPException(400, f"Connection failed: {e}")
         return {"ok": True}
-    return await bgjobs.run("sql.test", None, title="Datenbank: Verbindung testen", user=user, work=work,
+    return await bgjobs.run("sql.test", None, title="Database: test connection", user=user, work=work,
                             background=background, private=True)
 
 
@@ -102,12 +102,12 @@ async def database_switch(body: SwitchBody, background: bool = False, user: dict
     try:
         await loop.run_in_executor(None, dbsync.test_connection, cfg)
     except Exception as e:
-        raise HTTPException(400, f"Verbindung fehlgeschlagen: {e}")
+        raise HTTPException(400, f"Connection failed: {e}")
     dbsync.job_reset("backup")
     username = user["username"]
     loop.run_in_executor(None, lambda: sqlcore.run_switch(cfg, body.mode, username))
 
-    # Den laufenden Wechsel (dbsync.JOB) live in den Job-Dienst spiegeln
+    # Mirror the running switch (dbsync.JOB) live into the job service
     async def mirror(job):
         J, last = dbsync.JOB, None
         while True:
@@ -127,7 +127,7 @@ async def database_switch(body: SwitchBody, background: bool = False, user: dict
             await asyncio.sleep(1.0)
         if J.get("ok") is False:
             raise RuntimeError(J.get("detail") or "Database switch failed")
-        job.update(phase="restart", detail=J.get("detail") or "fertig")
+        job.update(phase="restart", detail=J.get("detail") or "done")
         return {"ok": True, "detail": J.get("detail"), "errors": J.get("errors")}
     job, _ = bgjobs.start("sql.switch", "db", title=f"Switch database ({body.mode})", user=user,
                           runner=mirror, perm=_PERM)

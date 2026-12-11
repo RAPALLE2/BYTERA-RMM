@@ -25,7 +25,7 @@ import uuid
 import xml.etree.ElementTree as ET
 
 # ======================================================================
-# Dateisystem-Abstraktion (SYSVOL). Pfade relativ, mit "/" getrennt.
+# File system abstraction (SYSVOL). Paths relative, separated by "/".
 # ======================================================================
 
 
@@ -34,7 +34,7 @@ class CoreError(RuntimeError):
 
 
 class LocalFs:
-    """SYSVOL als lokaler Ordner (Node auf dem DC)."""
+    """SYSVOL as a local folder (node on the DC)."""
 
     def __init__(self, root: str):
         import os
@@ -73,13 +73,13 @@ class LocalFs:
 
 
 class SmbFs:
-    """SYSVOL ueber SMB (Backend). root z.B. \\\\dc01\\SYSVOL\\corp.local"""
+    """SYSVOL via SMB (backend). root e.g. \\\\dc01\\SYSVOL\\corp.local"""
 
     def __init__(self, root: str, server: str, user: str, password: str):
         try:
             import smbclient
         except ImportError:
-            raise CoreError("Python-Paket 'smbprotocol' fehlt (Modul neu aktivieren installiert es)")
+            raise CoreError("Python package 'smbprotocol' missing (enabling the module again installs it)")
         self.sc, self.root = smbclient, root.rstrip("\\")
         smbclient.register_session(server, username=user or None, password=password or None)
 
@@ -132,7 +132,7 @@ EDITABLE_TYPES = ("A", "AAAA", "CNAME", "NS", "PTR", "MX", "TXT", "SRV")
 
 
 def _name_enc(fqdn: str) -> bytes:
-    """DNS_COUNT_NAME: Laenge, Label-Anzahl, Labels (len+bytes), 0-Terminator."""
+    """DNS_COUNT_NAME: length, label count, labels (len+bytes), 0 terminator."""
     labels = [l for l in fqdn.strip().rstrip(".").split(".") if l]
     raw = b"".join(bytes([len(l.encode())]) + l.encode() for l in labels) + b"\x00"
     return bytes([len(raw), len(labels)]) + raw
@@ -171,7 +171,7 @@ def dns_encode(rtype: str, value: dict, ttl: int, serial: int) -> bytes:
     else:
         raise CoreError(f"Record type {rtype} is not supported")
     head = struct.pack("<HHBBHI", len(data), DNS_TYPE_ID[t], 5, 0xF0, 0, serial)
-    head += struct.pack(">I", int(ttl)) + struct.pack("<II", 0, 0)   # TTL big-endian, Reserved, TimeStamp=0 (statisch)
+    head += struct.pack(">I", int(ttl)) + struct.pack("<II", 0, 0)   # TTL big-endian, reserved, timestamp=0 (static)
     return head + data
 
 
@@ -224,7 +224,7 @@ def pol_parse(data: bytes | None) -> list[dict]:
     if not data:
         return []
     if data[:8] != b"PReg\x01\x00\x00\x00":
-        raise CoreError("Registry.pol hat ein unbekanntes Format")
+        raise CoreError("Registry.pol has an unknown format")
     out, i = [], 8
     u = lambda s: s.encode("utf-16-le")
     while i < len(data):
@@ -246,7 +246,7 @@ def pol_parse(data: bytes | None) -> list[dict]:
         size = struct.unpack("<I", data[i:i + 4])[0]
         i += 4 + 2
         raw = data[i:i + size]
-        i += size + 2                                   # Daten + ']'
+        i += size + 2                                   # data + ']'
         out.append({"key": key, "name": name, "type": REG_NAME.get(typ, str(typ)),
                     "value": _reg_value(typ, raw)})
     return out
@@ -290,7 +290,7 @@ def pol_build(entries: list[dict]) -> bytes:
 
 
 # ======================================================================
-# ADMX/ADML - alle Administrativen Vorlagen dynamisch
+# ADMX/ADML - all administrative templates dynamically
 # ======================================================================
 def _strip_ns(root):
     for el in root.iter():
@@ -337,7 +337,7 @@ class AdmxCatalog:
     @staticmethod
     def load(fs, fallback_fs=None, langs=("de-DE", "en-US")):
         cat = AdmxCatalog()
-        for src, f in (("Central Store (SYSVOL)", fs), ("PolicyDefinitions des DC", fallback_fs)):
+        for src, f in (("Central Store (SYSVOL)", fs), ("PolicyDefinitions of the DC", fallback_fs)):
             if f is None:
                 continue
             base = "Policies/PolicyDefinitions" if f is fs else ""
@@ -358,9 +358,9 @@ class AdmxCatalog:
                     cat.errors.append(f"{name}: {exc}")
             break
         if not cat.policies:
-            raise CoreError("Keine ADMX-Vorlagen gefunden (weder Central Store in SYSVOL noch "
-                            "C:\\Windows\\PolicyDefinitions des DC erreichbar)")
-        for c in cat.categories.values():       # Eltern-Referenzen aufloesen
+            raise CoreError("No ADMX templates found (neither a central store in SYSVOL nor "
+                            "C:\\Windows\\PolicyDefinitions of the DC reachable)")
+        for c in cat.categories.values():       # resolve parent references
             if c["parent"] and c["parent"] not in cat.categories:
                 c["parent"] = cat._resolve(c["parent"], c["_ns"])
         for p in cat.policies.values():
@@ -473,7 +473,7 @@ class AdmxCatalog:
                 "supported": S(p.find("supportedOn").get("ref")) if p.find("supportedOn") is not None else "",
                 "_ns": ns_map}
 
-    # ---------- Zustand lesen ----------
+    # ---------- read state ----------
     @staticmethod
     def _find(entries, key, name):
         k, n = key.lower(), name.lower()
@@ -536,7 +536,7 @@ class AdmxCatalog:
                 st = "enabled"
         return {"state": st, "values": values}
 
-    # ---------- Zustand schreiben ----------
+    # ---------- write state ----------
     def touched(self, pol) -> list[tuple]:
         """All (key, name) pairs that this policy can occupy."""
         pairs = []
@@ -728,7 +728,7 @@ def sd_build(control: int, aces: list) -> bytes:
 def filter_list(sd: bytes) -> list[str]:
     out = []
     for a in sd_parse(sd)["aces"]:
-        if a["flags"] & 0x10:              # geerbt
+        if a["flags"] & 0x10:              # inherited
             continue
         i = ace_info(a)
         if i["allow"] and i["otype"] == APPLY_GP and i["sid"] not in out:
@@ -761,7 +761,7 @@ def filter_set(sd: bytes, sid: str, apply: bool) -> bytes:
 
 
 # ======================================================================
-# Der eigentliche Kern
+# The actual core
 # ======================================================================
 CSE_REG = "{35378EAC-683F-11D2-A89A-0000F87A0E7B}"
 TOOL_REG = {"Machine": "{D02B1F72-3407-48AE-BA88-E8213C6761F1}", "User": "{D02B1F73-3407-48AE-BA88-E8213C6761F1}"}
@@ -793,7 +793,7 @@ class Core:
         self.root = root_dn or (other.get("rootDomainNamingContext") or [base_dn])[0]
         self.config = (other.get("configurationNamingContext") or [f"CN=Configuration,{self.root}"])[0]
 
-    # ------------------------------------------------ LDAP-Helfer
+    # ------------------------------------------------ LDAP helpers
     def _search(self, base, flt, attrs, scope="SUBTREE", controls=None):
         from ldap3.core.exceptions import LDAPException, LDAPNoSuchObjectResult
         sc = getattr(self.l3, scope)
@@ -802,15 +802,15 @@ class Core:
         except LDAPNoSuchObjectResult:
             return []                          # object/base does not exist
         except LDAPException as exc:
-            raise CoreError(f"LDAP-Suche fehlgeschlagen: {exc}") from None
+            raise CoreError(f"LDAP search failed: {exc}") from None
         if not ok and self.c.result.get("result") not in (0, 32):
-            raise CoreError(f"LDAP-Suche fehlgeschlagen: {self.c.result.get('description')}")
+            raise CoreError(f"LDAP search failed: {self.c.result.get('description')}")
         return [r for r in (self.c.response or []) if r.get("type") == "searchResEntry"]
 
     def _check(self, ok, what):
         if not ok:
             r = self.c.result
-            raise CoreError(f"{what} fehlgeschlagen: {r.get('description')} {r.get('message') or ''}".strip())
+            raise CoreError(f"{what} failed: {r.get('description')} {r.get('message') or ''}".strip())
 
     @staticmethod
     def _a(r, name, default=None):
@@ -883,7 +883,7 @@ class Core:
             if tomb:
                 self._check(self.c.modify(ndn, {"dnsRecord": [(self.l3.MODIFY_REPLACE, [raw])],
                                                 "dNSTombstoned": [(self.l3.MODIFY_REPLACE, [False])]}),
-                            "Eintrag anlegen")
+                            "Create entry")
             else:
                 existing = (ex[0].get("raw_attributes") or {}).get("dnsRecord", [])
                 if any(dns_decode(e)["value"] == dns_decode(raw)["value"] and dns_decode(e)["type"] == rtype.upper()
@@ -891,9 +891,9 @@ class Core:
                     raise CoreError("This record already exists")
                 if rtype.upper() == "CNAME" or any(dns_decode(e)["type"] == "CNAME" for e in existing):
                     raise CoreError("A CNAME cannot coexist with other records of the same name")
-                self._check(self.c.modify(ndn, {"dnsRecord": [(self.l3.MODIFY_ADD, [raw])]}), "Eintrag anlegen")
+                self._check(self.c.modify(ndn, {"dnsRecord": [(self.l3.MODIFY_ADD, [raw])]}), "Create entry")
         else:
-            self._check(self.c.add(ndn, ["top", "dnsNode"], {"dnsRecord": [raw]}), "Eintrag anlegen")
+            self._check(self.c.add(ndn, ["top", "dnsNode"], {"dnsRecord": [raw]}), "Create entry")
         return dns_decode(raw)
 
     def dns_update(self, zone, name, rid, value, ttl):
@@ -922,7 +922,7 @@ class Core:
             self._check(self.c.modify(ndn, {"dnsRecord": [(self.l3.MODIFY_DELETE, [old])]}), "delete record")
         return {"ok": True}
 
-    # ================================================ GPO: Verwaltung
+    # ================================================ GPO: management
     @property
     def pol_base(self):
         return f"CN=Policies,CN=System,{self.base}"
@@ -1011,7 +1011,7 @@ class Core:
     def gpo_create(self, name: str) -> dict:
         name = (name or "").strip()
         if not name:
-            raise CoreError("Name fehlt")
+            raise CoreError("Name missing")
         guid = "{" + str(uuid.uuid4()).upper() + "}"
         dn = f"CN={guid},{self.pol_base}"
         path = f"\\\\{self.domain}\\SysVol\\{self.domain}\\Policies\\{guid}"
@@ -1020,9 +1020,9 @@ class Core:
         self._gpt_ini(guid, 0, name)
         self._check(self.c.add(dn, ["top", "container", "groupPolicyContainer"],
                                {"displayName": name, "flags": 0, "versionNumber": 0,
-                                "gPCFunctionalityVersion": 2, "gPCFileSysPath": path}), "GPO anlegen")
+                                "gPCFunctionalityVersion": 2, "gPCFileSysPath": path}), "Create GPO")
         for sub in ("User", "Machine"):
-            self._check(self.c.add(f"CN={sub},{dn}", ["top", "container"]), "GPO anlegen")
+            self._check(self.c.add(f"CN={sub},{dn}", ["top", "container"]), "Create GPO")
         return {"guid": guid, "name": name}
 
     def gpo_delete(self, guid: str) -> dict:
@@ -1037,13 +1037,13 @@ class Core:
 
     def gpo_rename(self, guid, name):
         g = self._gpo(guid)
-        self._check(self.c.modify(g["dn"], {"displayName": [(self.l3.MODIFY_REPLACE, [name])]}), "Umbenennen")
+        self._check(self.c.modify(g["dn"], {"displayName": [(self.l3.MODIFY_REPLACE, [name])]}), "Rename")
         self._gpt_ini(g["guid"], g["version"], name)
         return {"ok": True}
 
     def gpo_status(self, guid, flags: int):
         g = self._gpo(guid)
-        self._check(self.c.modify(g["dn"], {"flags": [(self.l3.MODIFY_REPLACE, [int(flags) & 3])]}), "Status setzen")
+        self._check(self.c.modify(g["dn"], {"flags": [(self.l3.MODIFY_REPLACE, [int(flags) & 3])]}), "Set status")
         return {"ok": True}
 
     def _set_gplink(self, target_dn, entries):
@@ -1064,7 +1064,7 @@ class Core:
             raise CoreError("The GPO is already linked to this target")
         opt = (0 if enabled else 1) | (2 if enforced else 0)
         # a new link gets - as in the GPMC - the lowest priority
-        # (= vorne im gPLink-String; Verknuepfungsreihenfolge 1 steht hinten).
+        # (= at the front of the gPLink string; link order 1 is at the back).
         self._set_gplink(target_dn, [{"dn": g["dn"], "opt": opt}] + ls)
         return {"ok": True}
 
@@ -1085,7 +1085,7 @@ class Core:
             cur["opt"] = (cur["opt"] & ~2) | (2 if enforced else 0)
         if order is not None:
             ls.remove(cur)
-            pos = max(0, min(len(ls), len(ls) + 1 - int(order)))   # Reihenfolge 1 = ganz hinten
+            pos = max(0, min(len(ls), len(ls) + 1 - int(order)))   # order 1 = at the very back
             ls.insert(pos, cur)
         self._set_gplink(target_dn, ls)
         return {"ok": True}
@@ -1095,7 +1095,7 @@ class Core:
                     "change inheritance")
         return {"ok": True}
 
-    # ------------------------------------------------ Sicherheitsfilterung
+    # ------------------------------------------------ security filtering
     def _sd(self, dn):
         from ldap3.protocol.microsoft import security_descriptor_control
         r = self._search(dn, "(objectClass=*)", ["nTSecurityDescriptor"], "BASE",
@@ -1107,7 +1107,7 @@ class Core:
 
     def _sid_name(self, sid):
         if sid == AUTH_USERS:
-            return "Authentifizierte Benutzer"
+            return "Authenticated Users"
         b = sid_from_str(sid)
         flt = "(objectSid=" + "".join(f"\\{x:02x}" for x in b) + ")"
         r = self._search(self.base, flt, ["sAMAccountName", "objectClass"])
@@ -1134,7 +1134,7 @@ class Core:
                                   controls=security_descriptor_control(sdflags=0x04)), "change security filter")
         return self.gpo_filter(guid)
 
-    # ------------------------------------------------ Versionen/Erweiterungen
+    # ------------------------------------------------ versions/extensions
     def _bump(self, g, side: str, cse: str, tool: str):
         v = g["version"]
         user, mach = v >> 16, v & 0xFFFF
@@ -1213,7 +1213,7 @@ class Core:
         return {"ok": True, "state": cat.state(pol, ents)}
 
     def configured(self, guid) -> dict:
-        """Alle konfigurierten Einstellungen (wie ein GPO-Bericht)."""
+        """All configured settings (like a GPO report)."""
         g = self._gpo(guid)
         res = {"guid": g["guid"], "name": g["name"], "Machine": [], "User": [], "raw": {}, "security": {}}
         try:
@@ -1248,7 +1248,7 @@ class Core:
             cid = cat.categories[cid]["parent"]
         return " / ".join(out)
 
-    # ------------------------------------------------ Sicherheitseinstellungen (GptTmpl.inf)
+    # ------------------------------------------------ security settings (GptTmpl.inf)
     def security_get(self, guid) -> dict:
         raw = self.fs.read(f"Policies/{guid.upper()}/Machine/{SECEDIT}")
         if not raw:
@@ -1289,7 +1289,7 @@ class Core:
         self._bump(g, "Machine", CSE_SEC, TOOL_SEC)
         return {"ok": True}
 
-    # ------------------------------------------------ Verteiler
+    # ------------------------------------------------ dispatcher
     OPS = ("dns_zones", "dns_records", "dns_add", "dns_update", "dns_delete",
            "gpo_list", "gpo_create", "gpo_delete", "gpo_rename", "gpo_status", "gpo_link", "gpo_unlink",
            "gpo_link_set", "gpo_block", "gpo_filter", "gpo_filter_set", "registry_list", "registry_set",
@@ -1298,7 +1298,7 @@ class Core:
     def dispatch(self, op: str, args: dict):
         from ldap3.core.exceptions import LDAPException
         if op not in self.OPS:
-            raise CoreError(f"Unbekannte Operation {op}")
+            raise CoreError(f"Unknown operation {op}")
         try:
             return getattr(self, op)(**(args or {}))
         except LDAPException as exc:          # raise_exceptions=True on the connection

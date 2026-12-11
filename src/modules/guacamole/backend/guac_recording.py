@@ -1,26 +1,26 @@
 """
 guac_recording.py
 -----------------
-Nimmt eine Guacamole-Session (RDP/VNC/SSH über guacd) als Replay auf - im
-GLEICHEN .jsonl-Format wie die Agent-Screen-Aufnahmen, damit der vorhandene
-Player und der Audit-Link unverändert funktionieren.
+Records a Guacamole session (RDP/VNC/SSH via guacd) as a replay - in the
+SAME .jsonl format as the agent screen recordings, so the existing
+player and the audit link work unchanged.
 
-Wie es funktioniert (bewusst einfach, "best effort"):
-- guacd zeichnet den Desktop als Folge von Bild-Operationen: 'size' (Layer-
-  Größe), 'img' + 'blob' + 'end' (ein PNG/JPEG-Kachel-Update an Position x,y).
-- Wir dekodieren diese Kacheln mit Pillow und malen sie auf eine Leinwand
-  (ein Bild pro Session). So entsteht serverseitig ein Gesamtbild.
-- Von dieser Leinwand machen wir HÖCHSTENS ~5 Schnappschüsse pro Sekunde
-  (Drosselung) und speichern sie in NIEDRIGSTER Qualität (JPEG q=25, halbe
-  Auflösung). Das hält die Dateien klein - Replays sind zur Nachvollziehbarkeit
-  gedacht, nicht als HD-Aufnahme.
+How it works (deliberately simple, "best effort"):
+- guacd draws the desktop as a sequence of image operations: 'size' (layer
+  size), 'img' + 'blob' + 'end' (a PNG/JPEG tile update at position x,y).
+- We decode these tiles with Pillow and paint them on a canvas
+  (one image per session). That way a complete image is built on the server.
+- From this canvas we take AT MOST ~5 snapshots per second
+  (throttling) and store them at the LOWEST quality (JPEG q=25, half
+  resolution). That keeps the files small - replays are meant for traceability,
+  not as an HD recording.
 
-Nur die Instruktionen, die wir fürs Bild brauchen, werden ausgewertet; alles
-andere (Audio, Cursor, sync…) wird ignoriert. Kann Pillow einen Blob nicht
-dekodieren, wird er übersprungen - die Aufnahme läuft weiter.
+Only the instructions we need for the image are evaluated; everything
+else (audio, cursor, sync…) is ignored. If Pillow cannot decode a blob,
+it is skipped - the recording continues.
 
-Ist Pillow nicht installiert, ist das Guac-Recording still deaktiviert
-(kein Absturz des Tunnels).
+If Pillow is not installed, the guac recording is silently disabled
+(no crash of the tunnel).
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ import time
 from app import modules as _modules
 from app import db as _db
 
-# Aufzeichnung gehoert zum Modul 'recordings' - ohne es wird nichts mitgeschnitten.
+# Recording belongs to the module 'recordings' - without it nothing is recorded.
 _rec = _modules.optional("recordings", "recording")
 
 try:
@@ -43,7 +43,7 @@ except Exception:
 
 
 def _guac_record_params() -> tuple[float, int, float]:
-    """Liest (min_frame_interval, jpeg_quality, downscale) aus den Settings."""
+    """Reads (min_frame_interval, jpeg_quality, downscale) from the settings."""
     fps = _db.get_float_setting("guac_record_fps") or 8.0
     fps = max(1.0, min(fps, 30.0))
     quality = _db.get_int_setting("guac_record_quality") or 50
@@ -54,7 +54,7 @@ def _guac_record_params() -> tuple[float, int, float]:
 
 
 class GuacSessionRecorder:
-    """Baut aus dem guacd-Instruktionsstrom gedrosselte Frames und schreibt sie."""
+    """Builds throttled frames from the guacd instruction stream and writes them."""
 
     def __init__(self, client_id: str, client_hostname: str, username: str):
         self.client_id = client_id
@@ -63,15 +63,15 @@ class GuacSessionRecorder:
         self.rec_id: str | None = None
         self.enabled = _PIL_OK
 
-        # Aufnahme-Parameter aus den Einstellungen (einmal beim Start gelesen).
+        # Recording parameters from the settings (read once at the start).
         self._min_interval, self._quality, self._scale = _guac_record_params()
 
-        self._canvas = None            # PIL.Image der Standard-Ebene (Layer 0)
+        self._canvas = None            # PIL.Image of the default layer (layer 0)
         self._w = 0
         self._h = 0
         self._last_frame_ts = 0.0
         self._dirty = False
-        # Zwischenspeicher für laufende img/blob/end-Sequenzen: stream -> dict
+        # Buffer for running img/blob/end sequences: stream -> dict
         self._streams: dict[str, dict] = {}
 
     def start(self) -> str | None:
@@ -83,15 +83,15 @@ class GuacSessionRecorder:
     def stop(self) -> None:
         if not self.enabled or self.rec_id is None:
             return
-        # Letzten Stand noch sichern, dann regulär beenden (oder leeres löschen).
+        # Save the last state, then end regularly (or delete an empty one).
         if self._dirty:
             self._emit_frame(force=True)
-        _rec.abort_recording(self.client_id)  # löscht nur, falls 0 Frames
+        _rec.abort_recording(self.client_id)  # only deletes if 0 frames
 
-    # -- Instruktionsverarbeitung -------------------------------------------
+    # -- instruction processing -------------------------------------------
 
     def feed(self, instruction: list[str]) -> None:
-        """Verarbeitet EINE geparste Guacamole-Instruktion (Opcode + Args)."""
+        """Processes ONE parsed Guacamole instruction (opcode + args)."""
         if not self.enabled or not instruction:
             return
         op = instruction[0]
@@ -105,15 +105,15 @@ class GuacSessionRecorder:
             elif op == "end":
                 self._on_end(instruction)
             elif op == "sync":
-                # guacd markiert mit 'sync' einen fertigen Frame -> guter Moment
-                # für einen (gedrosselten) Schnappschuss.
+                # guacd marks a finished frame with 'sync' -> a good moment
+                # for a (throttled) snapshot.
                 self._emit_frame()
         except Exception:
-            # Ein einzelner kaputter Blob darf die Aufnahme nicht abreißen.
+            # A single broken blob must not tear down the recording.
             pass
 
     def _on_size(self, instr: list[str]) -> None:
-        # size,<layer>,<w>,<h>  - nur die Standard-Ebene (Layer "0") interessiert.
+        # size,<layer>,<w>,<h>  - only the default layer (layer "0") matters.
         if len(instr) < 4 or instr[1] != "0":
             return
         w, h = int(instr[2]), int(instr[3])
@@ -134,14 +134,14 @@ class GuacSessionRecorder:
             x, y = int(instr[5]), int(instr[6])
         except ValueError:
             return
-        # Nur Zeichnungen auf die sichtbare Standard-Ebene aufnehmen.
+        # Only record drawings onto the visible default layer.
         if layer != "0":
             self._streams.pop(stream, None)
             return
         self._streams[stream] = {"x": x, "y": y, "data": bytearray()}
 
     def _on_blob(self, instr: list[str]) -> None:
-        # blob,<stream>,<base64-daten>
+        # blob,<stream>,<base64 data>
         if len(instr) < 3:
             return
         st = self._streams.get(instr[1])
@@ -153,7 +153,7 @@ class GuacSessionRecorder:
             self._streams.pop(instr[1], None)
 
     def _on_end(self, instr: list[str]) -> None:
-        # end,<stream>  - Kachel fertig: dekodieren und auf die Leinwand malen.
+        # end,<stream>  - tile finished: decode it and paint it onto the canvas.
         if len(instr) < 2:
             return
         st = self._streams.pop(instr[1], None)
@@ -166,14 +166,14 @@ class GuacSessionRecorder:
         except Exception:
             pass
 
-    # -- Frame-Ausgabe (gedrosselt) -----------------------------------------
+    # -- frame output (throttled) -----------------------------------------
 
     def _emit_frame(self, force: bool = False) -> None:
         if self._canvas is None or not self._dirty:
             return
         now = time.time()
         if not force and (now - self._last_frame_ts) < self._min_interval:
-            return  # Drosselung gemäß eingestellter FPS
+            return  # throttling according to the configured FPS
         self._last_frame_ts = now
         self._dirty = False
 

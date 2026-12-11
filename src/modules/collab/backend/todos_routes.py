@@ -1,24 +1,24 @@
 """
 routers/todos_routes.py
 -----------------------
-Persönliche Todo-Liste ("Mini-Notion"). ALLES ist privat: jeder Datensatz
-hängt an user_id, es gibt keine Freigaben und keine Admin-Einsicht.
+Personal to-do list ("mini Notion"). EVERYTHING is private: every record
+hangs on user_id, there are no shares and no admin insight.
 
-Aufbau
-  * Kategorien = Wichtigkeits-Spalten. Vier feste (builtin) werden pro
-    Benutzer einmalig angelegt: hoch / mittel / niedrig / Archiv.
-    Zusätzlich darf jeder eigene Kategorien anlegen (rank = Sortierung).
-  * Todos hängen in genau einer Kategorie. Abgehakte bleiben in ihrer
-    Kategorie stehen und rutschen dort ans Ende (Sortierung im SELECT).
-  * Wiederkehrende Todos (recurring=1) werden beim ersten Laden an einem
-    neuen Tag automatisch wieder auf offen gesetzt. Maßgeblich ist das
-    Datum des BROWSERS (Query-Parameter ?today=YYYY-MM-DD), sonst die
-    Server-Zeit. Dabei wird eine Streak mitgeführt.
-  * Archivieren = Verschieben in die builtin-Kategorie 'archive'. Die
-    ursprüngliche Kategorie wird in prev_category_id gemerkt, damit
-    "Wiederherstellen" zurück an die richtige Stelle legt.
+Structure
+  * categories = importance columns. Four fixed ones (builtin) are created once per
+    user: high / medium / low / archive.
+    In addition everyone may create own categories (rank = order).
+  * To-dos hang in exactly one category. Checked ones stay in their
+    category and move to its end (ordering in the SELECT).
+  * Recurring to-dos (recurring=1) are set back to open at the first load on a
+    new day. Decisive is the
+    date of the BROWSER (query parameter ?today=YYYY-MM-DD), otherwise the
+    server time. A streak is carried along.
+  * Archiving = moving into the builtin category 'archive'. The
+    original category is remembered in prev_category_id, so that
+    "restore" puts it back in the right place.
 
-Berechtigung: alle Routen erfordern das globale Recht 'use_todos'.
+Permission: all routes require the global right 'use_todos'.
 """
 
 import time
@@ -36,13 +36,13 @@ router = APIRouter(prefix="/api/todos", tags=["todos"])
 MAX_TITLE = 300
 MAX_NOTES = 5000
 
-# Feste Kategorien, die jeder Benutzer beim ersten Öffnen bekommt.
-# (key, Anzeigename, Farbe, rank)  - rank klein = wichtig = weiter vorne.
+# Fixed categories every user gets on first opening.
+# (key, display name, color, rank)  - small rank = important = further ahead.
 BUILTIN_CATEGORIES = [
-    ("high", "Wichtig", "#f75c5c", 10),
+    ("high", "Important", "#f75c5c", 10),
     ("mid", "Normal", "#38bdf8", 20),
-    ("low", "Irgendwann", "#7f93ad", 30),
-    ("archive", "Archiv", "#4b5a72", 9000),
+    ("low", "Someday", "#7f93ad", 30),
+    ("archive", "Archive", "#4b5a72", 9000),
 ]
 
 
@@ -59,7 +59,7 @@ def _new_id() -> str:
 
 
 def _parse_day(value: str | None) -> date:
-    """'YYYY-MM-DD' vom Browser übernehmen, sonst Server-Datum."""
+    """Take 'YYYY-MM-DD' from the browser, otherwise the server date."""
     if value:
         try:
             return date.fromisoformat(value.strip()[:10])
@@ -69,16 +69,23 @@ def _parse_day(value: str | None) -> date:
 
 
 # ------------------------------------------------------------------
-# Kategorien
+# Categories
 # ------------------------------------------------------------------
 
 def _ensure_builtins(user_id: str) -> None:
-    """Fehlende Standard-Kategorien anlegen (idempotent)."""
+    """Create missing default categories (idempotent)."""
     have = {r["builtin"] for r in _conn().execute(
         "SELECT builtin FROM todo_categories WHERE user_id = ? AND builtin != ''",
         (user_id,)).fetchall()}
+    # Default names of the German version -> English, unless the user renamed them.
+    _old = {"high": "Wichtig", "low": "Irgendwann", "archive": "Archiv"}
+    new = {k: n for k, n, _c, _r in BUILTIN_CATEGORIES}
+    for key, old in _old.items():
+        _conn().execute("UPDATE todo_categories SET name = ? WHERE user_id = ? AND builtin = ? AND name = ?",
+                        (new[key], user_id, key, old))
     missing = [c for c in BUILTIN_CATEGORIES if c[0] not in have]
     if not missing:
+        _conn().commit()
         return
     now = _now()
     _conn().executemany(
@@ -113,7 +120,7 @@ def _own_category(user_id: str, category_id: str) -> dict:
         "SELECT * FROM todo_categories WHERE id = ? AND user_id = ?",
         (category_id, user_id)).fetchone()
     if not row:
-        raise HTTPException(404, "Kategorie nicht gefunden")
+        raise HTTPException(404, "Category not found")
     return dict(row)
 
 
@@ -122,22 +129,22 @@ def _own_todo(user_id: str, todo_id: str) -> dict:
         "SELECT * FROM todos WHERE id = ? AND user_id = ?",
         (todo_id, user_id)).fetchone()
     if not row:
-        raise HTTPException(404, "Todo nicht gefunden")
+        raise HTTPException(404, "To-do not found")
     return dict(row)
 
 
 # ------------------------------------------------------------------
-# Tages-Reset für wiederkehrende Todos
+# Daily reset for recurring to-dos
 # ------------------------------------------------------------------
 
 def _daily_reset(user_id: str, today: date) -> int:
     """
-    Alle wiederkehrenden Todos, die zuletzt an einem FRÜHEREN Tag
-    zurückgesetzt wurden, wieder auf offen stellen.
+    Set all recurring to-dos that were last reset on an EARLIER day
+    back to open.
 
-    Streak-Regel: wurde das Todo gestern erledigt, läuft die Serie weiter
-    (der Zähler wurde beim Abhaken bereits erhöht). Sonst reißt sie ab.
-    Rückgabe: Anzahl zurückgesetzter Einträge.
+    Streak rule: if the to-do was done yesterday, the series continues
+    (the counter was already increased when checking it off). Otherwise it breaks.
+    Returns: number of reset entries.
     """
     iso = today.isoformat()
     yesterday = (today - timedelta(days=1)).isoformat()
@@ -159,17 +166,17 @@ def _daily_reset(user_id: str, today: date) -> int:
 
 
 # ------------------------------------------------------------------
-# Lesen
+# Reading
 # ------------------------------------------------------------------
 
 @router.get("")
 def list_todos(today: str | None = None,
                      user: dict = Depends(get_current_user)):
     """
-    Kompletter Zustand der Liste. Sortierung der Todos:
-      1. Kategorie (rank)
-      2. offen vor erledigt   -> Abgehaktes bleibt in der Kategorie, ganz unten
-      3. manuelle Reihenfolge (rank), dann Erstellzeit
+    Complete state of the list. Order of the to-dos:
+      1. category (rank)
+      2. open before done   -> checked items stay in the category, at the bottom
+      3. manual order (rank), then creation time
     """
     require_perm(user, "use_todos")
     uid = user["id"]
@@ -188,7 +195,7 @@ def list_todos(today: str | None = None,
 
 
 # ------------------------------------------------------------------
-# Kategorien anlegen / ändern / löschen
+# Create / change / delete categories
 # ------------------------------------------------------------------
 
 class CategoryBody(BaseModel):
@@ -202,12 +209,12 @@ def create_category(body: CategoryBody, user: dict = Depends(get_current_user)):
     require_perm(user, "use_todos")
     name = (body.name or "").strip()
     if not name:
-        raise HTTPException(400, "Name fehlt")
+        raise HTTPException(400, "Name missing")
     if len(name) > 60:
-        raise HTTPException(400, "Name zu lang (max. 60 Zeichen)")
+        raise HTTPException(400, "Name too long (max. 60 characters)")
     rank = body.rank
     if rank is None:
-        # Standardmäßig ans Ende der normalen Kategorien (vor das Archiv).
+        # By default at the end of the normal categories (before the archive).
         row = _conn().execute(
             "SELECT MAX(rank) AS m FROM todo_categories"
             " WHERE user_id = ? AND builtin != 'archive'", (user["id"],)).fetchone()
@@ -228,7 +235,7 @@ class CategoryOrderBody(BaseModel):
 @router.put("/categories/order")
 def reorder_categories(body: CategoryOrderBody,
                              user: dict = Depends(get_current_user)):
-    """Reihenfolge der Wichtigkeits-Spalten setzen (Archiv bleibt hinten)."""
+    """Set the order of the importance columns (the archive stays at the back)."""
     require_perm(user, "use_todos")
     rank = 10
     for cid in body.ids:
@@ -249,7 +256,7 @@ def update_category(category_id: str, body: CategoryBody,
     name = (body.name or "").strip() or cat["name"]
     rank = cat["rank"] if body.rank is None else int(body.rank)
     if cat["builtin"] == "archive":
-        rank = cat["rank"]          # Archiv bleibt immer ganz hinten
+        rank = cat["rank"]          # the archive always stays at the very back
     _conn().execute(
         "UPDATE todo_categories SET name = ?, color = ?, rank = ? WHERE id = ?",
         (name[:60], body.color, rank, category_id))
@@ -259,11 +266,11 @@ def update_category(category_id: str, body: CategoryBody,
 
 @router.delete("/categories/{category_id}")
 def delete_category(category_id: str, user: dict = Depends(get_current_user)):
-    """Eigene Kategorie löschen. Enthaltene Todos wandern ins Archiv."""
+    """Delete an own category. Contained to-dos move to the archive."""
     require_perm(user, "use_todos")
     cat = _own_category(user["id"], category_id)
     if cat["builtin"]:
-        raise HTTPException(400, "Standard-Kategorien können nicht gelöscht werden")
+        raise HTTPException(400, "Default categories cannot be deleted")
     _conn().execute(
         "UPDATE todos SET category_id = ?, updated_at = ? WHERE category_id = ? AND user_id = ?",
         (_archive_id(user["id"]), _now(), category_id, user["id"]))
@@ -273,7 +280,7 @@ def delete_category(category_id: str, user: dict = Depends(get_current_user)):
 
 
 # ------------------------------------------------------------------
-# Todos anlegen / ändern / löschen
+# Create / change / delete to-dos
 # ------------------------------------------------------------------
 
 class TodoBody(BaseModel):
@@ -287,9 +294,9 @@ class TodoBody(BaseModel):
 def _clean(body: TodoBody) -> tuple[str, str]:
     title = (body.title or "").strip()
     if not title:
-        raise HTTPException(400, "Titel fehlt")
+        raise HTTPException(400, "Title missing")
     if len(title) > MAX_TITLE:
-        raise HTTPException(400, f"Titel zu lang (max. {MAX_TITLE} Zeichen)")
+        raise HTTPException(400, f"Title too long (max. {MAX_TITLE} characters)")
     return title, (body.notes or "").strip()[:MAX_NOTES]
 
 
@@ -348,8 +355,8 @@ class ToggleBody(BaseModel):
 def toggle_todo(todo_id: str, body: ToggleBody,
                       user: dict = Depends(get_current_user)):
     """
-    Abhaken bzw. wieder öffnen. Bei wiederkehrenden Todos wird die Streak
-    hochgezählt (bzw. beim Zurücknehmen wieder abgezogen).
+    Check off or reopen. For recurring to-dos the streak is
+    counted up (or subtracted again when undone).
     """
     require_perm(user, "use_todos")
     todo = _own_todo(user["id"], todo_id)
@@ -376,14 +383,14 @@ def toggle_todo(todo_id: str, body: ToggleBody,
 
 class MoveBody(BaseModel):
     category_id: str
-    # Neue Reihenfolge der Ziel-Kategorie (IDs von oben nach unten).
+    # New order of the target category (IDs from top to bottom).
     order: list[str] = []
 
 
 @router.post("/{todo_id}/move")
 def move_todo(todo_id: str, body: MoveBody,
                     user: dict = Depends(get_current_user)):
-    """Todo in eine andere Kategorie schieben (Drag & Drop)."""
+    """Move a to-do into another category (drag & drop)."""
     require_perm(user, "use_todos")
     _own_todo(user["id"], todo_id)
     _own_category(user["id"], body.category_id)
@@ -402,7 +409,7 @@ def move_todo(todo_id: str, body: MoveBody,
 
 @router.post("/{todo_id}/archive")
 def archive_todo(todo_id: str, user: dict = Depends(get_current_user)):
-    """Ins Archiv verschieben. Die alte Kategorie wird gemerkt."""
+    """Move into the archive. The old category is remembered."""
     require_perm(user, "use_todos")
     todo = _own_todo(user["id"], todo_id)
     arch = _archive_id(user["id"])
@@ -418,7 +425,7 @@ def archive_todo(todo_id: str, user: dict = Depends(get_current_user)):
 
 @router.post("/{todo_id}/unarchive")
 def unarchive_todo(todo_id: str, user: dict = Depends(get_current_user)):
-    """Aus dem Archiv zurück in die ursprüngliche Kategorie."""
+    """From the archive back into the original category."""
     require_perm(user, "use_todos")
     todo = _own_todo(user["id"], todo_id)
     target = todo["prev_category_id"] or ""
@@ -436,7 +443,7 @@ def unarchive_todo(todo_id: str, user: dict = Depends(get_current_user)):
 
 @router.post("/archive-done")
 def archive_all_done(user: dict = Depends(get_current_user)):
-    """Alle erledigten, NICHT wiederkehrenden Todos auf einen Rutsch archivieren."""
+    """Archive all done, NON-recurring to-dos in one go."""
     require_perm(user, "use_todos")
     arch = _archive_id(user["id"])
     cur = _conn().execute(

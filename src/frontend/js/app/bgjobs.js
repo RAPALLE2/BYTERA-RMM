@@ -1,23 +1,23 @@
 // bgjobs.js (Core)
 // ----------------
-// Frontend-Seite der Hintergrund-Jobs (Backend: app/bgjobs.py).
+// Frontend side of the background jobs (backend: app/bgjobs.py).
 //
-// GRUNDREGEL: Aufgaben laufen im Backend. Eine App startet einen Job nur und
-// ZEIGT dann an, was das Backend meldet. Neu laden, ein zweites Fenster oder
-// ein anderer Benutzer sehen denselben Job - nichts haengt an dieser Seite.
+// BASIC RULE: tasks run in the backend. An app only starts a job and
+// then SHOWS what the backend reports. Reloading, a second window or
+// another user see the same job - nothing depends on this page.
 //
-//   // Aufgabe starten und (bequem wie frueher) auf das Ergebnis warten:
+//   // Start a task and wait for the result (as convenient as before):
 //   const res = await runJob("/api/clients/bulk-exec", { method: "POST", body: {...},
 //                            onUpdate: (job) => status.textContent = job.detail });
 //
-//   // Beim Oeffnen einer App einen laufenden/letzten Job wieder anzeigen:
+//   // When opening an app show a running/last job again:
 //   const stop = watchJobs({ kind: "patch.scan", key: clientId }, (job) => {...});
-//   stop();      // beim Schliessen des Fensters
+//   stop();      // when the window closes
 //
-// Live: Socket-Event "bgjob:update" meldet nur {id, kind, key, rev}; die
-// Details kommen per REST (dort werden die Rechte geprueft). Faellt der Socket
-// aus, fragt ein langsamer Ersatz-Takt nach, solange ein Job laeuft.
-// Alle Jobs zeigt ausserdem die Aufgaben-Anzeige in der Taskleiste (jobtray.js).
+// Live: socket event "bgjob:update" only reports {id, kind, key, rev}; the
+// details come via REST (the permissions are checked there). If the socket
+// fails, a slow fallback rhythm polls as long as a job is running.
+// All jobs are also shown by the task display in the taskbar (jobtray.js).
 
 import { moduleRequest } from "./modules.js";
 import { dashboardSocket } from "./socket.js";
@@ -37,7 +37,7 @@ export async function listJobs({ kind, key, running = false, history = false, li
 export const cancelJob = (id) =>
   moduleRequest(`/api/bgjobs/${encodeURIComponent(id)}/cancel`, { method: "POST" });
 
-/** Dauer eines Jobs lesbar ("12 s", "3 min", "1.2 h"). */
+/** Duration of a job, readable ("12 s", "3 min", "1.2 h"). */
 export function jobDuration(job) {
   const end = job.finished || Date.now();
   const sec = Math.max(0, Math.round((end - job.started) / 1000));
@@ -46,19 +46,19 @@ export function jobDuration(job) {
   return `${(sec / 3600).toFixed(1)} h`;
 }
 
-/** Kurzer Statustext eines Jobs ("läuft · 42 % · Details"). */
+/** Short status text of a job ("running · 42 % · details"). */
 export function jobStatusText(job) {
   if (!job) return "";
   if (job.running) {
-    return [job.cancel_requested ? "wird abgebrochen …" : "läuft",
+    return [job.cancel_requested ? "cancelling …" : "running",
       job.pct != null ? `${Math.round(job.pct)} %` : "", job.detail].filter(Boolean).join(" · ");
   }
-  if (job.status === "error") return `Fehler: ${job.error || "?"}`;
-  if (job.status === "cancelled") return `abgebrochen${job.cancelled_by ? " von " + job.cancelled_by : ""}`;
-  return `fertig (${jobDuration(job)})`;
+  if (job.status === "error") return `Error: ${job.error || "?"}`;
+  if (job.status === "cancelled") return `cancelled${job.cancelled_by ? " by " + job.cancelled_by : ""}`;
+  return `done (${jobDuration(job)})`;
 }
 
-/** Wartet, bis der Job fertig ist; onUpdate(job) bei jeder Aenderung. */
+/** Waits until the job is done; onUpdate(job) on every change. */
 export function waitJob(id, onUpdate) {
   return new Promise((resolve) => {
     let stop = null;
@@ -70,40 +70,40 @@ export function waitJob(id, onUpdate) {
   });
 }
 
-/** Fuer eigene fetch-Helfer: ?background=1 an aendernde Aufrufe haengen. */
+/** For own fetch helpers: append ?background=1 to changing calls. */
 export function withBackground(url, method = "GET") {
   if ((method || "GET").toUpperCase() === "GET" || /[?&]background=/.test(url)) return url;
   return url + (url.includes("?") ? "&" : "?") + "background=1";
 }
 
-/** Fuer eigene fetch-Helfer: Ist die Antwort ein Job, live auf das Ergebnis
- *  warten (Fehler -> Exception); sonst die Antwort unveraendert zurueck. */
+/** For own fetch helpers: if the answer is a job, wait live for the result
+ *  (error -> exception); otherwise return the answer unchanged. */
 export async function resolveJob(data, onJob) {
   if (!(data && data.job === true && data.id)) return data;
   try { onJob?.(data); } catch (e) { console.error(e); }
   const job = data.running ? await waitJob(data.id, onJob) : await fetchJob(data.id);
-  if (job.status === "error") throw new Error(job.error || "Fehler");
-  if (job.status === "cancelled") throw new Error(`Abgebrochen${job.cancelled_by ? " von " + job.cancelled_by : ""}`);
+  if (job.status === "error") throw new Error(job.error || "Error");
+  if (job.status === "cancelled") throw new Error(`Cancelled${job.cancelled_by ? " by " + job.cancelled_by : ""}`);
   return job.result !== undefined ? job.result : (await fetchJob(job.id)).result;
 }
 
 /**
- * Aufgabe als Backend-Job starten und auf das Ergebnis warten.
- * path: Fach-Endpunkt (bekommt ?background=1); opts: {method, body, onUpdate}.
- * Gibt das Ergebnis zurueck wie frueher die direkte Antwort; Fehler -> Exception.
- * Der Job laeuft im Backend weiter, auch wenn diese Seite geschlossen wird.
+ * Start a task as a backend job and wait for the result.
+ * path: endpoint (gets ?background=1); opts: {method, body, onUpdate}.
+ * Returns the result like the direct answer used to; error -> exception.
+ * The job keeps running in the backend even if this page is closed.
  */
 export async function runJob(path, { method = "POST", body, onUpdate } = {}) {
   const url = path + (path.includes("?") ? "&" : "?") + "background=1";
   const started = await moduleRequest(url, {
     method, body: body === undefined ? undefined : (typeof body === "string" ? body : JSON.stringify(body)),
   });
-  if (!started || !started.job || !started.id) return started;   // Endpunkt ist (noch) kein Job
+  if (!started || !started.job || !started.id) return started;   // the endpoint is not a job (yet)
   try { onUpdate?.(started); } catch (e) { console.error(e); }
   const job = started.running ? await waitJob(started.id, onUpdate) : await fetchJob(started.id);
-  if (job.status === "error") throw new Error(job.error || "Fehler");
+  if (job.status === "error") throw new Error(job.error || "Error");
   if (job.status === "cancelled") {
-    const err = new Error(`Abgebrochen${job.cancelled_by ? " von " + job.cancelled_by : ""}`);
+    const err = new Error(`Cancelled${job.cancelled_by ? " by " + job.cancelled_by : ""}`);
     err.cancelled = true;
     throw err;
   }
@@ -112,14 +112,14 @@ export async function runJob(path, { method = "POST", body, onUpdate } = {}) {
 }
 
 /**
- * Beobachtet einen Job.
- *   {id}         genau diesen Job
- *   {kind, key}  den laufenden, sonst zuletzt beendeten Job (auch aus dem Verlauf)
- *   {kind}       den neuesten Job dieser Art (key egal)
- * onJob(job | null) bei jeder Aenderung. Rueckgabe: Funktion zum Abmelden.
+ * Watches a job.
+ *   {id}         exactly this job
+ *   {kind, key}  the running job, otherwise the last finished one (also from the history)
+ *   {kind}       the newest job of this kind (any key)
+ * onJob(job | null) on every change. Returns: function to unsubscribe.
  */
 export function watchJobs({ id: fixedId, kind, key }, onJob) {
-  let current = null;            // zuletzt gemeldeter Job
+  let current = null;            // last reported job
   let stopped = false;
   let inflight = null, again = false, pendingId = null;
   let timer = null;
@@ -138,12 +138,12 @@ export function watchJobs({ id: fixedId, kind, key }, onJob) {
           job = pick ? await fetchJob(pick.id) : null;
         }
         if (stopped) return;
-        // Ein alter Lauf verdraengt keinen neueren, laufenden.
+        // An old run does not displace a newer running one.
         if (job && current && job.id !== current.id && current.running
             && job.started < current.started) return;
         current = job;
         onJob(job);
-      } catch { /* z.B. abgelaufen oder keine Rechte -> naechster Takt */ }
+      } catch { /* e.g. expired or no permission -> next tick */ }
     })();
     await inflight;
     inflight = null;
@@ -151,7 +151,7 @@ export function watchJobs({ id: fixedId, kind, key }, onJob) {
     schedule();
   }
 
-  // Ersatz-Takt nur solange etwas laeuft (falls der Socket hakt)
+  // Fallback rhythm only as long as something runs (in case the socket hangs)
   function schedule() {
     clearTimeout(timer);
     if (!stopped && current?.running) timer = setTimeout(() => refresh(current.id), 4000);
@@ -165,7 +165,7 @@ export function watchJobs({ id: fixedId, kind, key }, onJob) {
     refresh(p.id);
   };
   dashboardSocket.on("bgjob:update", onEvent);
-  // Nach einem Verbindungsabbruch (z.B. Backend-Neustart) Stand neu holen
+  // After a connection loss (e.g. backend restart) fetch the state again
   const onReconnect = () => refresh(current?.id && !current.running ? null : current?.id);
   dashboardSocket.on("connect", onReconnect);
   refresh(fixedId || null);

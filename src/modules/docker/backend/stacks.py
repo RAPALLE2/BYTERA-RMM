@@ -1,14 +1,14 @@
-# stacks.py (Modul "docker") - Stacks (Compose-Projekte), Rechte, Bereitstellen
+# stacks.py (module "docker") - stacks (compose projects), rights, deploying
 # ----------------------------------------------------------------------------
-# Verzeichnis: data/modules/docker/stacks.json
+# Directory: data/modules/docker/stacks.json
 #   {"<id>": {"name", "project", "target": "local" | "node:<client>", "compose", "members": [...],
 #             "publish": [...], "created", "created_by", "updated", "deployed"}}
-# Rechte:
-#   manage_docker (global)   alles: alle Stacks, auch Container AUSSERHALB von Stacks, Images, Volumes, Netzwerke
-#   Mitglied "viewer"        Stack/Container sehen, Logs, Statistik
-#   Mitglied "operator"      + Starten/Stoppen/Neustarten, Konsole (Befehle im Container)
-#   Mitglied "admin"         + Compose bearbeiten, Bereitstellen, Mitglieder, Veroeffentlichen, Entfernen
-# Ziel "node:<client>" zusaetzlich nur mit Zugriff auf diesen Client.
+# Rights:
+#   manage_docker (global)   everything: all stacks, also containers OUTSIDE of stacks, images, volumes, networks
+#   member "viewer"          see stack/containers, logs, statistics
+#   member "operator"        + start/stop/restart, console (commands in the container)
+#   member "admin"           + edit compose, deploy, members, publish, remove
+# Target "node:<client>" additionally only with access to this client.
 
 from __future__ import annotations
 
@@ -29,15 +29,15 @@ from . import compose, engine
 
 
 def project_dir(project: str) -> _Path:
-    """storage/docker/<projektname> - der Projekt-Root eines Stacks."""
+    """storage/docker/<project name> - the project root of a stack."""
     d = DOCKER_PROJECTS_DIR / project
     return d
 
 
 def compose_text(st: dict) -> str:
-    """Compose-Inhalt eines Stacks je nach Quelle:
-       source == "file": aus <project_dir>/<compose_file> lesen (Standard docker-compose.yml);
-       sonst: der gespeicherte Inline-Text ("eigene compose")."""
+    """Compose content of a stack depending on the source:
+       source == "file": read from <project_dir>/<compose_file> (default docker-compose.yml);
+       otherwise: the stored inline text ("own compose")."""
     if st.get("source") == "file":
         root = project_dir(st["project"])
         fname = st.get("compose_file") or "docker-compose.yml"
@@ -45,9 +45,9 @@ def compose_text(st: dict) -> str:
         try:
             f.resolve().relative_to(root.resolve())
         except (ValueError, OSError):
-            raise ValueError("Compose-Datei liegt außerhalb des Projektordners")
+            raise ValueError("The compose file lies outside the project folder")
         if not f.is_file():
-            raise ValueError(f"Compose-Datei nicht gefunden: {root.name}/{fname}")
+            raise ValueError(f"Compose file not found: {root.name}/{fname}")
         return f.read_text(encoding="utf-8")
     return st.get("compose", "")
 from .engine import DockerError, q
@@ -58,7 +58,7 @@ ROLE = {"viewer": VIEW, "operator": OPERATE, "admin": ADMIN}
 _lock = threading.RLock()
 
 
-# ------------------------------------------------------------------ Verzeichnis
+# ------------------------------------------------------------------ directory
 def _load() -> dict:
     try:
         d = json.loads(REG.read_text(encoding="utf-8"))
@@ -83,7 +83,7 @@ def all_stacks() -> list[dict]:
     return [{"id": k, **v} for k, v in _load().items()]
 
 
-# ------------------------------------------------------------------ Rechte
+# ------------------------------------------------------------------ rights
 def manage_all(user) -> bool:
     return is_super_admin(user) or user_has_permission(user, "manage_docker")
 
@@ -118,34 +118,34 @@ def visible(user) -> list[dict]:
     return sorted(out, key=lambda x: x["name"].lower())
 
 
-# ------------------------------------------------------------------ Aendern
+# ------------------------------------------------------------------ changing
 def create(name: str, target: str, text: str, user: dict, source: str = "inline",
            compose_file: str = "docker-compose.yml") -> dict:
     engine.parse_target(target)
     project = compose.project_name(name)
     source = "file" if source == "file" else "inline"
-    # Projektordner immer anlegen (storage/docker/<projekt>) - dient als Projekt-Root
-    # fuer relative Volumes und, bei Quelle "file", fuer die Compose-Datei.
+    # Always create the project folder (storage/docker/<project>) - serves as the project root
+    # for relative volumes and, with the source "file", for the compose file.
     root = project_dir(project)
     root.mkdir(parents=True, exist_ok=True)
     if source == "inline":
         text_eff = text
     else:
         f = root / (compose_file or "docker-compose.yml")
-        if text and text.strip():          # mitgelieferten Text als Datei anlegen, falls noch keine da
+        if text and text.strip():          # create the supplied text as the file if there is none yet
             f.parent.mkdir(parents=True, exist_ok=True)
             if not f.is_file():
                 f.write_text(text, encoding="utf-8")
         if not f.is_file():
-            raise ValueError(f"Lege zuerst eine Compose-Datei an: storage/docker/{project}/{compose_file or 'docker-compose.yml'}")
+            raise ValueError(f"Create a compose file first: storage/docker/{project}/{compose_file or 'docker-compose.yml'}")
         text_eff = f.read_text(encoding="utf-8")
     data, _ = compose.parse(text_eff)
-    compose.plan(data, project, "pruefung",
-                 project_root=str(root) if target == "local" else None)  # Bauplan + Pfade pruefen
+    compose.plan(data, project, "check",
+                 project_root=str(root) if target == "local" else None)  # check blueprint + paths
     with _lock:
         d = _load()
         if any(v["project"] == project and v["target"] == target for v in d.values()):
-            raise ValueError(f"Auf diesem Ziel gibt es schon einen Stack „{project}“")
+            raise ValueError(f"There is already a stack “{project}” on this target")
         sid = secrets.token_hex(6)
         d[sid] = {"name": name.strip()[:80], "project": project, "target": target,
                   "source": source, "compose_file": (compose_file or "docker-compose.yml"),
@@ -168,13 +168,13 @@ def update(sid: str, changes: dict) -> dict:
             st["compose_file"] = str(changes["compose_file"]).strip()
         if "compose" in changes:
             if st.get("source") == "file":
-                # Inhalt in die Datei im Projektordner schreiben
+                # Write the content into the file in the project folder
                 root = project_dir(st["project"]); root.mkdir(parents=True, exist_ok=True)
                 f = root / (st.get("compose_file") or "docker-compose.yml")
                 try:
                     f.resolve().relative_to(root.resolve())
                 except (ValueError, OSError):
-                    raise ValueError("Compose-Datei liegt außerhalb des Projektordners")
+                    raise ValueError("The compose file lies outside the project folder")
                 data, _ = compose.parse(changes["compose"])
                 compose.plan(data, st["project"], sid)
                 f.parent.mkdir(parents=True, exist_ok=True)
@@ -231,25 +231,25 @@ async def pull(target: str, image: str, log: list) -> None:
         name, tag = image.rsplit(":", 1)
     try:
         await engine.call(target, "POST", f"/images/create?fromImage={q(name)}&tag={q(tag)}", timeout=900)
-        log.append(f"✔ Image {image} geladen")
+        log.append(f"✔ image {image} pulled")
     except DockerError as e:
         if await _image_present(target, image):
-            log.append(f"⚠ Image {image}: neu laden fehlgeschlagen ({e}) – vorhandenes wird benutzt")
+            log.append(f"⚠ image {image}: pulling again failed ({e}) – using the existing one")
         else:
-            raise DockerError(f"Image {image} konnte nicht geladen werden: {e}")
+            raise DockerError(f"Image {image} could not be pulled: {e}")
 
 
 async def deploy(st: dict, pull_images: bool = True, log: list | None = None) -> list[str]:
-    """Stack anlegen/aktualisieren (vorhandene Container des Stacks werden neu erstellt)."""
+    """Create/update a stack (existing containers of the stack are recreated)."""
     text = compose_text(st)
     data, notes = compose.parse(text)
-    # Relative Volumes gegen den Projekt-Root aufloesen (nur sinnvoll fuer das lokale Ziel).
+    # Resolve relative volumes against the project root (only meaningful for the local target).
     root = str(project_dir(st["project"])) if st.get("target") == "local" else None
     pl = compose.plan(data, st["project"], st["id"], project_root=root)
     from . import publish
-    publish.inject(st, pl)                          # Port-Freigaben ("eigener Port") eintragen
+    publish.inject(st, pl)                          # enter port publishings ("own port")
     t = st["target"]
-    # log: optional eine "lebende" Liste (z.B. JobLog), die jede Zeile sofort weitergibt
+    # log: optionally a "live" list (e.g. JobLog) that passes on every line right away
     log = log if log is not None else []
     log.extend(f"ℹ {n}" for n in notes)
     for img in sorted({c["image"] for c in pl["containers"]}):
@@ -261,18 +261,18 @@ async def deploy(st: dict, pull_images: bool = True, log: list | None = None) ->
         except DockerError:
             await engine.call(t, "POST", "/networks/create", {"Name": net, "Labels": {
                 "com.docker.compose.project": st["project"], "rmm.stack": st["id"]}})
-            log.append(f"✔ Netzwerk {net} angelegt")
+            log.append(f"✔ network {net} created")
     for vol in pl["volumes"]:
         try:
             await engine.call(t, "GET", f"/volumes/{q(vol)}")
         except DockerError:
             await engine.call(t, "POST", "/volumes/create", {"Name": vol, "Labels": {
                 "com.docker.compose.project": st["project"], "rmm.stack": st["id"]}})
-            log.append(f"✔ Volume {vol} angelegt")
+            log.append(f"✔ volume {vol} created")
     for c in pl["containers"]:
         try:
             await engine.call(t, "DELETE", f"/containers/{q(c['name'])}?force=1")
-            log.append(f"↻ {c['name']} wird neu erstellt")
+            log.append(f"↻ recreating {c['name']}")
         except DockerError:
             pass
         res = await engine.call(t, "POST", f"/containers/create?name={q(c['name'])}", c["config"])
@@ -280,7 +280,7 @@ async def deploy(st: dict, pull_images: bool = True, log: list | None = None) ->
             await engine.call(t, "POST", f"/networks/{q(extra)}/connect", {"Container": res["Id"],
                               "EndpointConfig": {"Aliases": [c["service"]]}})
         await engine.call(t, "POST", f"/containers/{res['Id']}/start")
-        log.append(f"✔ {c['name']} gestartet")
+        log.append(f"✔ {c['name']} started")
     update(st["id"], {"deployed": int(time.time())})
     return log
 
@@ -304,14 +304,14 @@ async def down(st: dict, volumes: bool = False) -> list[str]:
     for c in await containers(st):
         try:
             await engine.call(t, "DELETE", f"/containers/{c['id']}?force=1&v={1 if volumes else 0}")
-            out.append(f"✔ {c['name']} entfernt")
+            out.append(f"✔ {c['name']} removed")
         except DockerError as e:
             out.append(f"⚠ {c['name']}: {e}")
     flt = _filters(st["id"])
     for n in await engine.call(t, "GET", f"/networks?filters={flt}") or []:
         try:
             await engine.call(t, "DELETE", f"/networks/{n['Id']}")
-            out.append(f"✔ Netzwerk {n['Name']} entfernt")
+            out.append(f"✔ network {n['Name']} removed")
         except DockerError:
             pass
     if volumes:
@@ -319,7 +319,7 @@ async def down(st: dict, volumes: bool = False) -> list[str]:
         for v in res.get("Volumes") or []:
             try:
                 await engine.call(t, "DELETE", f"/volumes/{q(v['Name'])}")
-                out.append(f"✔ Volume {v['Name']} entfernt")
+                out.append(f"✔ volume {v['Name']} removed")
             except DockerError as e:
                 out.append(f"⚠ Volume {v['Name']}: {e}")
     return out

@@ -2,41 +2,41 @@
 # ============================================================================
 # docker-entrypoint.sh
 # ----------------------------------------------------------------------------
-# Startet das Backend im Container - und sorgt vor allem dafuer, dass IMMER
-# etwas in "docker compose logs" landet.
+# Starts the backend in the container - and above all makes sure that ALWAYS
+# something lands in "docker compose logs".
 #
-# Warum es das gibt: Startet der Container nicht, sah man bisher oft gar
-# nichts. Ursachen dafuer sind typischerweise
-#   * ein Fehler VOR der ersten Ausgabe von Python (fehlende Rechte, falscher
-#     Pfad, kaputtes Volume),
-#   * gepufferte Ausgaben, die beim Absturz verloren gehen,
-#   * ein schneller Neustart-Kreislauf ("restart: unless-stopped"), der die
-#     Logzeilen sofort ueberrollt.
+# Why this exists: when the container did not start, you often saw
+# nothing at all. Typical causes are
+#   * an error BEFORE the first output of Python (missing rights, wrong
+#     path, broken volume),
+#   * buffered output that is lost on a crash,
+#   * a fast restart cycle ("restart: unless-stopped") that overruns the
+#     log lines at once.
 #
-# Dieses Skript schreibt deshalb ZUERST einen Umgebungsbericht (unter welcher
-# UID laeuft es, welche Pfade sind lesbar/beschreibbar, ist Python da), prueft
-# dann Schritt fuer Schritt die Startvoraussetzungen und startet erst danach
-# main.py. Geht etwas schief, bleibt die Meldung stehen und der Neustart wird
-# absichtlich verzoegert, damit man sie ueberhaupt lesen kann.
+# This script therefore FIRST writes an environment report (under which
+# UID it runs, which paths are readable/writable, is Python there), then
+# checks the start requirements step by step and only then starts
+# main.py. If something goes wrong, the message stays and the restart is
+# deliberately delayed so it can be read at all.
 #
-# Nuetzliche Schalter (in docker-compose.yml unter "environment"):
-#   RMM_KEEP_ALIVE=1   Container nach einem Fehler NICHT beenden, sondern
-#                      offen halten - dann ist "docker exec -it ... sh" moeglich.
-#   RMM_SKIP_CHECKS=1  Vorabpruefungen ueberspringen und direkt starten.
+# Useful switches (in docker-compose.yml under "environment"):
+#   RMM_KEEP_ALIVE=1   do NOT end the container after an error but keep it
+#                      open - then "docker exec -it ... sh" is possible.
+#   RMM_SKIP_CHECKS=1  skip the pre-checks and start directly.
 # ============================================================================
 
-# --- Ausgabe: stdout UND eine Logdatei ------------------------------------
-# Manche Oberflaechen (z.B. Synology Container Manager) zeigen im Reiter
-# "Protokoll" nichts an. Damit man trotzdem nachlesen kann, was beim Start
-# passiert ist, spiegeln wir alles in eine Datei im Projektordner - erreichbar
-# ueber die Dateifreigabe oder spaeter im Dashboard unter Settings -> Source.
+# --- output: stdout AND a log file ----------------------------------------
+# Some UIs (e.g. Synology Container Manager) show nothing in the tab
+# "Log". So that you can still read what happened at start, we
+# mirror everything into a file in the project folder - reachable
+# via the file share or later in the dashboard under Settings -> Source.
 #
-# Umgesetzt durch einen einmaligen Neustart des Skripts durch "tee". Die
-# Variable RMM_LOG_WRAPPED verhindert eine Endlosschleife.
+# Implemented by a one-time restart of the script through "tee". The
+# variable RMM_LOG_WRAPPED prevents an endless loop.
 if [ "${RMM_LOG_WRAPPED:-0}" != "1" ]; then
     RMM_LOG="${RMM_LOG:-${RMM_APP_DIR:-/app/src/backend}/logs/backend/startup.log}"
     mkdir -p "$(dirname "$RMM_LOG")" 2>/dev/null || true
-    # Beschreibbar? Sonst nach /tmp ausweichen, sonst ganz ohne Datei.
+    # Writable? Otherwise fall back to /tmp, otherwise without a file.
     if ! ( touch "$RMM_LOG" ) 2>/dev/null; then
         RMM_LOG=/tmp/rmm-startup.log
         touch "$RMM_LOG" 2>/dev/null || RMM_LOG=""
@@ -44,111 +44,111 @@ if [ "${RMM_LOG_WRAPPED:-0}" != "1" ]; then
     if [ -n "$RMM_LOG" ] && command -v tee >/dev/null 2>&1; then
         RMM_LOG_WRAPPED=1
         export RMM_LOG_WRAPPED RMM_LOG
-        # Bei jedem Start eine Trennlinie, aber die Historie behalten (-a).
+        # A separator line on every start, but keep the history (-a).
         {
             echo ""
-            echo "=========== Neuer Start: $(date 2>/dev/null) ==========="
+            echo "=========== New start: $(date 2>/dev/null) ==========="
         } >> "$RMM_LOG" 2>/dev/null
         exec "$0" "$@" 2>&1 | tee -a "$RMM_LOG"
     fi
 fi
 
-# Alles auf die Standardausgabe - Docker sammelt nur stdout/stderr ein.
+# Everything to standard output - Docker only collects stdout/stderr.
 exec 2>&1
 
 RED=''; YEL=''; NC=''
 if [ -t 1 ]; then RED='\033[31m'; YEL='\033[33m'; NC='\033[0m'; fi
 
 say()  { echo "[start] $*"; }
-warn() { printf "[start] ${YEL}WARNUNG${NC} %s\n" "$*"; }
-err()  { printf "[start] ${RED}FEHLER${NC}  %s\n" "$*"; }
+warn() { printf "[start] ${YEL}WARNING${NC} %s\n" "$*"; }
+err()  { printf "[start] ${RED}ERROR${NC}   %s\n" "$*"; }
 
-# --- Bei einem Fehler nicht wortlos verschwinden ---------------------------
+# --- do not vanish silently on an error ------------------------------------
 fail() {
     err "$1"
     echo "[start] ------------------------------------------------------------"
-    echo "[start] Der Start wurde abgebrochen. Die Zeilen daruber nennen den Grund."
-    echo "[start] Hilft das nicht weiter, im Container nachsehen mit:"
-    echo "[start]     docker compose exec rmm sh      (laeuft er noch)"
-    echo "[start]     docker compose run --rm rmm sh  (wenn nicht)"
+    echo "[start] The start was aborted. The lines above name the reason."
+    echo "[start] If that does not help, look inside the container with:"
+    echo "[start]     docker compose exec rmm sh      (if it is still running)"
+    echo "[start]     docker compose run --rm rmm sh  (if not)"
     echo "[start] ------------------------------------------------------------"
     if [ "${RMM_KEEP_ALIVE:-0}" = "1" ]; then
-        echo "[start] RMM_KEEP_ALIVE=1 -> Container bleibt zum Nachsehen offen."
+        echo "[start] RMM_KEEP_ALIVE=1 -> the container stays open for inspection."
         while true; do sleep 3600; done
     fi
-    # Verzoegern, damit die Meldung im Neustart-Kreislauf lesbar bleibt.
-    echo "[start] Beende in 15 Sekunden (verzoegert, damit dieses Log lesbar bleibt)."
+    # Delay so the message stays readable in the restart cycle.
+    echo "[start] Exiting in 15 seconds (delayed so this log stays readable)."
     sleep 15
     exit 1
 }
 
 echo "[start] ============================================================"
-echo "[start] BYTERA RMM - Container startet"
-echo "[start] Zeit:        $(date 2>/dev/null || echo unbekannt)"
-echo "[start] Benutzer:    uid=$(id -u 2>/dev/null) gid=$(id -g 2>/dev/null) ($(id -un 2>/dev/null || echo '?'))"
-echo "[start] Verzeichnis: $(pwd)"
-echo "[start] HOME=${HOME:-<leer>}  PYTHONPATH=${PYTHONPATH:-<leer>}"
-echo "[start] HOST=${HOST:-<leer>}  PORT=${PORT:-<leer>}"
+echo "[start] BYTERA RMM - container starting"
+echo "[start] Time:        $(date 2>/dev/null || echo unknown)"
+echo "[start] User:        uid=$(id -u 2>/dev/null) gid=$(id -g 2>/dev/null) ($(id -un 2>/dev/null || echo '?'))"
+echo "[start] Directory:   $(pwd)"
+echo "[start] HOME=${HOME:-<empty>}  PYTHONPATH=${PYTHONPATH:-<empty>}"
+echo "[start] HOST=${HOST:-<empty>}  PORT=${PORT:-<empty>}"
 echo "[start] ============================================================"
 
 if [ "${RMM_SKIP_CHECKS:-0}" = "1" ]; then
-    say "RMM_SKIP_CHECKS=1 - Vorabpruefungen uebersprungen."
+    say "RMM_SKIP_CHECKS=1 - pre-checks skipped."
 else
 
-    # --- 1. Python vorhanden? ---------------------------------------------
+    # --- 1. Python present? -----------------------------------------------
     if ! command -v python >/dev/null 2>&1; then
-        fail "Python ist im Container nicht auffindbar (command -v python schlug fehl)."
+        fail "Python cannot be found in the container (command -v python failed)."
     fi
     say "Python:      $(python -V 2>&1) -> $(command -v python)"
 
-    # --- 2. Liegt der Code da, wo er hingehoert? ---------------------------
-    # Ueberschreibbar - hilft beim Nachstellen ausserhalb des Containers.
+    # --- 2. Is the code where it belongs? ----------------------------------
+    # Overridable - helps when reproducing outside the container.
     APP_DIR=${RMM_APP_DIR:-/app/src/backend}
     if [ ! -d "$APP_DIR" ]; then
-        fail "$APP_DIR existiert nicht. Sehr wahrscheinlich zeigt ein Volume in
-       docker-compose.yml auf einen falschen oder leeren Ordner."
+        fail "$APP_DIR does not exist. Most likely a volume in
+       docker-compose.yml points to a wrong or empty folder."
     fi
     if [ ! -f "$APP_DIR/main.py" ]; then
-        err "$APP_DIR/main.py fehlt. Inhalt von $APP_DIR:"
+        err "$APP_DIR/main.py is missing. Content of $APP_DIR:"
         ls -la "$APP_DIR" 2>&1 | head -30
-        fail "Ohne main.py kann das Backend nicht starten (falsches Volume?)."
+        fail "Without main.py the backend cannot start (wrong volume?)."
     fi
     if [ ! -r "$APP_DIR/main.py" ]; then
-        err "$APP_DIR/main.py ist NICHT LESBAR fuer uid=$(id -u)."
+        err "$APP_DIR/main.py is NOT READABLE for uid=$(id -u)."
         ls -la "$APP_DIR/main.py" 2>&1
-        fail "Dateirechte. Auf dem HOST ausfuehren:  chmod -R a+rX src
-       (unprivilegiertes LXC verschiebt die UIDs der Bind-Mounts - die Dateien
-        muessen dann fuer 'andere' les- und betretbar sein)."
+        fail "File rights. Run on the HOST:  chmod -R a+rX src
+       (an unprivileged LXC shifts the UIDs of the bind mounts - the files
+        must then be readable and enterable for 'others')."
     fi
-    say "Code:        $APP_DIR/main.py gefunden und lesbar"
+    say "Code:        $APP_DIR/main.py found and readable"
 
-    # --- 3. Schreibrechte fuer die Daten ----------------------------------
+    # --- 3. Write rights for the data --------------------------------------
     for d in "$APP_DIR" "$APP_DIR/data" "$APP_DIR/logs" "$APP_DIR/storage"; do
         [ -d "$d" ] || continue
         if [ -w "$d" ]; then
-            say "Schreibbar:  $d"
+            say "Writable:    $d"
         else
-            warn "$d ist NICHT beschreibbar (uid=$(id -u)) - Datenbank, Uploads
-       oder Aufzeichnungen koennen dort spaeter fehlschlagen.
-       Abhilfe auf dem Host:  chmod -R a+rwX src/backend/data src/backend/logs src/backend/storage"
+            warn "$d is NOT writable (uid=$(id -u)) - database, uploads
+       or recordings may fail there later.
+       Fix on the host:  chmod -R a+rwX src/backend/data src/backend/logs src/backend/storage"
         fi
     done
 
-    # --- 4. Eigenes Paket importierbar? ------------------------------------
-    # Genau hier scheiterte es bisher lautlos: fehlende Leserechte auf
-    # src/backend/app oder ein falscher Suchpfad.
+    # --- 4. Own package importable? ----------------------------------------
+    # Exactly here it used to fail silently: missing read rights on
+    # src/backend/app or a wrong search path.
     if ! python -c "import sys; sys.path.insert(0, '$APP_DIR'); import app" 2>/tmp/imp.err; then
-        err "Das eigene Paket 'app' laesst sich nicht importieren:"
+        err "The own package 'app' cannot be imported:"
         sed 's/^/[start]   /' /tmp/imp.err
         ls -la "$APP_DIR/app" 2>&1 | head -15
-        fail "Meist Dateirechte (chmod -R a+rX) oder ein Volume, das
-       src/backend/app ueberdeckt."
+        fail "Mostly file rights (chmod -R a+rX) or a volume that
+       covers src/backend/app."
     fi
-    say "Import:      Paket 'app' ist importierbar"
+    say "Import:      package 'app' is importable"
 
-    # --- 5. Kernbibliotheken ----------------------------------------------
-    # Fehlen sie, versucht main.py sie selbst nachzuinstallieren - hier wird nur
-    # frueh gemeldet, was Sache ist.
+    # --- 5. Core libraries --------------------------------------------------
+    # If they are missing, main.py tries to install them itself - here it is only
+    # reported early what is going on.
     MISSING=$(python - <<'PYEOF' 2>/dev/null
 import importlib
 miss = []
@@ -162,36 +162,36 @@ print(" ".join(miss))
 PYEOF
 )
     if [ -n "$MISSING" ]; then
-        warn "Fehlende Bibliotheken: $MISSING"
-        warn "main.py versucht gleich, sie nachzuinstallieren. Schlaegt das fehl,
-       stehen die Gruende unter [bootstrap] im Log."
+        warn "Missing libraries: $MISSING"
+        warn "main.py will try to install them. If that fails,
+       the reasons are in the log under [bootstrap]."
     else
-        say "Bibliotheken: alle Kernpakete vorhanden"
+        say "Libraries:   all core packages present"
     fi
 fi
 
 echo "[start] ------------------------------------------------------------"
-say "Starte Backend (Weg 1 von 3):  python -u main.py"
+say "Starting the backend (way 1 of 3):  python -u main.py"
 echo "[start] ------------------------------------------------------------"
 
 APP_DIR="${RMM_APP_DIR:-/app/src/backend}"
-cd "$APP_DIR" || fail "Wechsel nach $APP_DIR nicht moeglich."
+cd "$APP_DIR" || fail "Cannot change to $APP_DIR."
 
 # ============================================================================
-# Startversuche - wenn ein Weg scheitert, wird der naechste probiert.
-# Ziel: Der Port antwortet AUF JEDEN FALL, notfalls mit einer Fehlerseite.
-# Nichts ist schlimmer als ein Container, der laeuft und einfach schweigt.
+# Start attempts - if one way fails, the next one is tried.
+# Goal: the port answers IN ANY CASE, if need be with an error page.
+# Nothing is worse than a container that runs and simply stays silent.
 # ============================================================================
 
-# -u = ungepuffert. Ohne das gehen die letzten Zeilen bei einem Absturz
-# verloren - genau die, die man braucht.
+# -u = unbuffered. Without it the last lines are lost on a crash
+# - exactly the ones you need.
 #
-# Weg 1 wird WIEDERHOLT versucht. Grund: Der Loop-Waechter im Backend
-# beendet den Prozess absichtlich mit Code 75 (EX_TEMPFAIL), wenn die
-# Ereignisschleife haengt. Das ist kein Startfehler, sondern eine
-# Selbstheilung - dafuer in die Rueckfallebenen zu fallen waere falsch.
-# Auch ein normaler Absturz bekommt hier ein paar Anlaeufe, bevor die
-# schwaecheren Wege ueberhaupt in Betracht kommen.
+# Way 1 is tried REPEATEDLY. Reason: the loop watchdog in the backend
+# deliberately ends the process with code 75 (EX_TEMPFAIL) when the
+# event loop hangs. That is not a start error but a
+# self-healing - falling into the fallback levels for that would be wrong.
+# A normal crash also gets a few attempts here before the
+# weaker ways are considered at all.
 RESTARTS=0
 MAX_QUICK_RESTARTS="${RMM_MAX_QUICK_RESTARTS:-20}"
 while : ; do
@@ -201,12 +201,12 @@ while : ; do
     RAN=$(( $(date +%s) - STARTED ))
 
     if [ "$rc" = "0" ]; then
-        say "Weg 1 (main.py) reguleaer beendet."
+        say "Way 1 (main.py) ended regularly."
         break
     fi
 
-    # Lief das Backend laenger als zwei Minuten, war es ein Betriebsfehler
-    # und kein Startproblem - dann zaehlt der Versuch nicht als Fehlstart.
+    # If the backend ran longer than two minutes, it was an operating error
+    # and not a start problem - then the attempt does not count as a failed start.
     if [ "$RAN" -gt 120 ]; then
         RESTARTS=0
     else
@@ -214,67 +214,67 @@ while : ; do
     fi
 
     if [ "$rc" = "75" ]; then
-        say "Der Waechter hat ein haengendes Backend beendet (Code 75)."
-        say "Sofortiger Neustart - das ist die vorgesehene Selbstheilung."
+        say "The watchdog ended a hanging backend (code 75)."
+        say "Immediate restart - that is the intended self-healing."
         sleep 2
         continue
     fi
 
-    err "Weg 1 (main.py) endete mit Exit-Code $rc (nach ${RAN}s, Fehlstart $RESTARTS/$MAX_QUICK_RESTARTS)."
+    err "Way 1 (main.py) ended with exit code $rc (after ${RAN}s, failed start $RESTARTS/$MAX_QUICK_RESTARTS)."
     if [ "$RESTARTS" -ge "$MAX_QUICK_RESTARTS" ]; then
-        err "Zu viele schnelle Fehlstarts - die anderen Wege werden probiert."
+        err "Too many fast failed starts - trying the other ways."
         break
     fi
     WAIT=$(( RESTARTS < 5 ? 3 : 15 ))
-    say "Neuer Versuch in ${WAIT}s."
+    say "Next attempt in ${WAIT}s."
     sleep "$WAIT"
 done
 
-# --- Weg 2: uvicorn direkt ---------------------------------------------------
-# Sinnvoll, wenn main.py selbst stolpert (z.B. beim Nachinstallieren von
-# Paketen oder in der Absturz-Neustart-Schleife), die App aber importierbar
-# waere. Bindet bewusst an 0.0.0.0 - im Container ist alles andere sinnlos.
+# --- way 2: uvicorn directly -------------------------------------------------
+# Useful when main.py itself stumbles (e.g. when installing
+# packages or in the crash-restart loop) but the app would be importable.
+# Deliberately binds to 0.0.0.0 - anything else makes no sense in the container.
 echo "[start] ------------------------------------------------------------"
-say "Versuche Weg 2 von 3:  uvicorn direkt"
+say "Trying way 2 of 3:  uvicorn directly"
 echo "[start] ------------------------------------------------------------"
 python -u -m uvicorn app.main:socket_app \
     --host "${HOST:-0.0.0.0}" --port "${PORT:-4000}"
 rc2=$?
-err "Weg 2 (uvicorn) endete mit Exit-Code $rc2."
+err "Way 2 (uvicorn) ended with exit code $rc2."
 
-# --- Weg 3: Diagnose-Server (ZEITLICH BEGRENZT) ------------------------------
-# Letzte Rueckfallebene: ein winziger HTTP-Server, der auf demselben Port das
-# Startprotokoll ausliefert. Damit sieht man die Ursache direkt im Browser,
-# statt nur "Could not connect to server" zu bekommen.
+# --- way 3: diagnostics server (TIME-LIMITED) --------------------------------
+# Last fallback level: a tiny HTTP server that delivers the start log on the
+# same port. That way you see the cause directly in the browser
+# instead of only getting "Could not connect to server".
 #
-# WICHTIG - hier lag eine Falle, die genau das Gegenteil bewirkte:
-# Frueher lief dieser Server mit serve_forever(), also ohne Ende. Der
-# Container blieb damit dauerhaft "oben" und lieferte 503 aus. Die
-# Neustart-Regel von Docker (restart: unless-stopped) reagiert aber NUR auf
-# ein Beenden des Containers, nicht auf einen fehlgeschlagenen Healthcheck.
-# Ergebnis: Ein einmal gestrandeter Container kam NIE von allein zurueck -
-# genau das Verhalten "das Backend startet sich nicht selbst neu".
+# IMPORTANT - there was a trap here that caused exactly the opposite:
+# Before, this server ran with serve_forever(), i.e. without an end. The
+# container thereby stayed "up" permanently and delivered 503. Docker's
+# restart rule (restart: unless-stopped) however ONLY reacts to
+# the container ending, not to a failed health check.
+# Result: a container that was stranded once NEVER came back by itself -
+# exactly the behavior "the backend does not restart itself".
 #
-# Deshalb laeuft der Diagnose-Server jetzt nur noch eine begrenzte Zeit.
-# Danach endet er, das Skript endet, der Container endet - und Docker
-# startet ihn neu. Ein voruebergehender Fehler heilt sich damit von selbst,
-# und man hat trotzdem ein paar Minuten Zeit, die Seite anzusehen.
+# That is why the diagnostics server now only runs for a limited time.
+# Afterwards it ends, the script ends, the container ends - and Docker
+# restarts it. A temporary error thereby heals itself,
+# and you still have a few minutes to look at the page.
 echo "[start] ------------------------------------------------------------"
-say "Versuche Weg 3 von 3:  Diagnose-Server auf Port ${PORT:-4000}"
-say "Das Backend laeuft NICHT - die Seite zeigt das Startprotokoll."
-say "Dieser Server endet nach ${RMM_DIAG_SECONDS:-180}s, damit der Container"
-say "neu startet. Mit RMM_KEEP_ALIVE=1 bleibt er zum Nachsehen offen."
+say "Trying way 3 of 3:  diagnostics server on port ${PORT:-4000}"
+say "The backend is NOT running - the page shows the start log."
+say "This server ends after ${RMM_DIAG_SECONDS:-180}s so that the container"
+say "restarts. With RMM_KEEP_ALIVE=1 it stays open for inspection."
 echo "[start] ------------------------------------------------------------"
 
 RMM_DIAG_LOG="${RMM_LOG:-$APP_DIR/logs/backend/startup.log}" \
 RMM_DIAG_PORT="${PORT:-4000}" \
 python -u - <<'PYEOF'
 """
-Notfall-Diagnoseserver.
+Emergency diagnostics server.
 
-Er tut genau eines: auf dem normalen Port lauschen und das Startprotokoll
-anzeigen. So sieht man im Browser sofort, warum das Backend nicht laeuft.
-Bewusst nur Standardbibliothek - hier darf nichts mehr fehlschlagen koennen.
+It does exactly one thing: listen on the normal port and show the start
+log. That way you see in the browser at once why the backend is not running.
+Deliberately standard library only - nothing may fail here any more.
 """
 import html
 import os
@@ -294,27 +294,27 @@ def read_log(limit=200_000):
             data = fh.read()
         return data[-limit:]
     except Exception as e:
-        return f"(Startprotokoll nicht lesbar: {e})"
+        return f"(start log not readable: {e})"
 
 
 def facts():
     out = []
     try:
-        out.append(f"Benutzer: uid={os.getuid()} gid={os.getgid()}")
+        out.append(f"User:     uid={os.getuid()} gid={os.getgid()}")
     except Exception:
         pass
     out.append(f"Python:   {sys.version.split()[0]} ({sys.executable})")
     out.append(f"System:   {platform.platform()}")
     out.append(f"Host:     {socket.gethostname()}")
-    out.append(f"Ordner:   {os.getcwd()}")
+    out.append(f"Folder:   {os.getcwd()}")
     out.append(f"Log:      {LOG}")
     return "\n".join(out)
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        body = f"""<!doctype html><html lang="de"><head><meta charset="utf-8">
-<title>RMM - Backend startet nicht</title>
+        body = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>RMM - backend does not start</title>
 <style>
  body {{ font-family: system-ui, sans-serif; background:#0d1520; color:#e6edf7;
         margin:0; padding:26px; line-height:1.5 }}
@@ -325,18 +325,18 @@ class Handler(BaseHTTPRequestHandler):
  .box {{ background:#1b2740; border-left:3px solid #f5a524; padding:10px 12px;
          border-radius:6px; margin-bottom:16px; font-size:13px }}
 </style></head><body>
-<h1>Das RMM-Backend laeuft nicht</h1>
-<div class="sub">Dieser Notfall-Server antwortet nur, damit die Ursache sichtbar ist.</div>
-<div class="box">Beide Startversuche sind fehlgeschlagen (main.py und uvicorn direkt).
-Der Grund steht im Protokoll unten - meist fehlende Pakete oder Dateirechte.</div>
-<h2 style="font-size:14px">Umgebung</h2>
+<h1>The RMM backend is not running</h1>
+<div class="sub">This emergency server only answers so that the cause is visible.</div>
+<div class="box">Both start attempts failed (main.py and uvicorn directly).
+The reason is in the log below - mostly missing packages or file rights.</div>
+<h2 style="font-size:14px">Environment</h2>
 <pre>{html.escape(facts())}</pre>
-<h2 style="font-size:14px">Startprotokoll</h2>
+<h2 style="font-size:14px">Start log</h2>
 <pre>{html.escape(read_log())}</pre>
 </body></html>"""
         data = body.encode("utf-8")
-        # 503: ehrlich - der Dienst ist nicht verfuegbar. Der Healthcheck
-        # schlaegt damit weiterhin an, aber der Browser zeigt die Ursache.
+        # 503: honest - the service is not available. The health check
+        # keeps failing, but the browser shows the cause.
         self.send_response(503)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
@@ -344,11 +344,11 @@ Der Grund steht im Protokoll unten - meist fehlende Pakete oder Dateirechte.</di
         self.wfile.write(data)
 
     def log_message(self, *args):
-        pass          # Zugriffe nicht ins Log spammen
+        pass          # do not spam accesses into the log
 
 
-# Wie lange die Fehlerseite erreichbar bleibt, bevor der Container neu
-# startet. 0 bedeutet "ohne Ende" - nur fuer die Fehlersuche gedacht.
+# How long the error page stays reachable before the container
+# restarts. 0 means "without end" - only meant for troubleshooting.
 try:
     LIFETIME = int(os.environ.get("RMM_DIAG_SECONDS", "180") or 180)
 except ValueError:
@@ -356,39 +356,39 @@ except ValueError:
 
 try:
     srv = HTTPServer(("0.0.0.0", PORT), Handler)
-    print(f"[diag] Diagnose-Server laeuft auf Port {PORT} - Seite im Browser oeffnen.")
+    print(f"[diag] diagnostics server runs on port {PORT} - open the page in the browser.")
     if LIFETIME > 0:
-        # Ein Wecker-Thread beendet den Server. shutdown() muss aus einem
-        # ANDEREN Thread kommen - aus serve_forever() heraus ginge es nicht.
+        # An alarm thread ends the server. shutdown() must come from ANOTHER
+        # thread - it would not work from inside serve_forever().
         import threading
 
         def _stop():
             time.sleep(LIFETIME)
-            print(f"[diag] {LIFETIME}s um - Container wird beendet, damit "
-                  f"Docker ihn neu startet.")
+            print(f"[diag] {LIFETIME}s are up - ending the container so that "
+                  f"Docker restarts it.")
             srv.shutdown()
 
         threading.Thread(target=_stop, daemon=True).start()
     srv.serve_forever()
-    print("[diag] Diagnose-Server beendet.")
+    print("[diag] diagnostics server ended.")
 except Exception as e:
-    print(f"[diag] Diagnose-Server konnte nicht starten: {e}")
+    print(f"[diag] diagnostics server could not start: {e}")
     raise SystemExit(1)
 PYEOF
 
 rc3=$?
-err "Auch der Diagnose-Server endete (Exit-Code $rc3)."
+err "The diagnostics server ended too (exit code $rc3)."
 
 if [ "${RMM_KEEP_ALIVE:-0}" = "1" ]; then
-    echo "[start] RMM_KEEP_ALIVE=1 -> Container bleibt zum Nachsehen offen."
-    echo "[start] ACHTUNG: In dieser Betriebsart startet der Container NICHT"
-    echo "[start] von allein neu. Nur zur Fehlersuche verwenden."
+    echo "[start] RMM_KEEP_ALIVE=1 -> the container stays open for inspection."
+    echo "[start] ATTENTION: in this mode the container does NOT restart"
+    echo "[start] by itself. Only use it for troubleshooting."
     while true; do sleep 3600; done
 fi
-# Beenden mit einem Fehlercode. Das ist der Punkt, an dem Docker die
-# Neustart-Regel anwendet - der Container kommt also von selbst zurueck.
-echo "[start] Container wird beendet (Exit-Code $rc)."
-echo "[start] Docker startet ihn wegen 'restart: unless-stopped' neu."
-echo "[start] Kurze Pause, damit dieses Protokoll lesbar bleibt."
+# Exit with an error code. That is the point where Docker applies the
+# restart rule - so the container comes back by itself.
+echo "[start] Container is ending (exit code $rc)."
+echo "[start] Docker restarts it because of 'restart: unless-stopped'."
+echo "[start] Short pause so this log stays readable."
 sleep 10
 exit $rc

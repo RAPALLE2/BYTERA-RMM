@@ -1,14 +1,14 @@
 // jobtray.js (Core)
 // -----------------
-// "Aufgaben" in der Taskleiste: zeigt ALLE Hintergrund-Jobs, die der Benutzer
-// sehen darf (Scans, Updates, Skripte, Installationen, Builds ...), live.
-// Weil die Jobs im Backend laufen, ist die Anzeige nach dem Neuladen, in jedem
-// Fenster und fuer jeden berechtigten Benutzer dieselbe.
+// "Tasks" in the taskbar: shows ALL background jobs the user may see
+// (scans, updates, scripts, installations, builds ...), live.
+// Because the jobs run in the backend, the display is the same after reloading, in every
+// window and for every authorized user.
 //
-//   * Knopf mit Zaehler der laufenden Jobs (dreht sich, solange etwas laeuft)
-//   * Klick: Liste laufender + zuletzt beendeter Jobs mit Fortschritt,
-//     Abbrechen, Fehler und Log
-//   * Meldung, wenn ein selbst gestarteter Job fertig wird
+//   * button with a counter of running jobs (spins while something runs)
+//   * click: list of running + recently finished jobs with progress,
+//     cancel, errors and log
+//   * message when a job started by yourself finishes
 
 import { listJobs, fetchJob, cancelJob, jobDuration, jobStatusText } from "./bgjobs.js";
 import { dashboardSocket } from "./socket.js";
@@ -16,7 +16,7 @@ import { state } from "./state.js";
 import { esc } from "./utils.js";
 
 let btn = null, panel = null, jobs = [], open = false;
-const seenRunning = new Map();     // id -> job (laufend gesehen) -> Meldung bei Ende
+const seenRunning = new Map();     // id -> job (seen running) -> message at the end
 const expanded = new Set();
 let refreshTimer = null, inited = false;
 
@@ -29,7 +29,7 @@ export function initJobTray() {
   btn = document.createElement("button");
   btn.id = "taskbar-jobs-btn";
   btn.className = "taskbar-btn";
-  btn.title = "Aufgaben (Hintergrund-Jobs)";
+  btn.title = "Tasks (background jobs)";
   btn.innerHTML = `<span class="jt-ico">⚙</span><span class="jt-count"></span>`;
   reload.parentNode.insertBefore(btn, reload);
 
@@ -63,14 +63,14 @@ export function initJobTray() {
 
   dashboardSocket.on("bgjob:update", () => scheduleRefresh());
   dashboardSocket.on("connect", () => scheduleRefresh());
-  // Die Taskleiste entsteht schon vor der Anmeldung -> erst laden, wenn jemand
-  // angemeldet ist (und nach einem Benutzerwechsel neu).
+  // The taskbar exists already before the login -> only load when somebody
+  // is signed in (and again after a user change).
   let lastUser = null;
   setInterval(() => {
     const u = state.user?.username || null;
     if (u !== lastUser) { lastUser = u; jobs = []; seenRunning.clear(); if (u) refresh(); else render0(); }
   }, 1500);
-  // Ersatz-Takt (falls der Socket hakt): langsam, nur solange etwas laeuft
+  // Fallback rhythm (in case the socket hangs): slow, only while something runs
   setInterval(() => { if (state.user && jobs.some((j) => j.running)) refresh(); }, 8000);
 }
 
@@ -90,7 +90,7 @@ async function refresh() {
     jobs = await listJobs({ history: true, limit: 25 });
   } catch { return; }
   const me = state.user?.username;
-  // Selbst gestartete Jobs, die gerade fertig geworden sind -> Meldung
+  // Jobs started by yourself that just finished -> message
   for (const j of jobs) {
     if (j.running) { seenRunning.set(j.id, j); continue; }
     if (seenRunning.has(j.id)) {
@@ -104,7 +104,7 @@ async function refresh() {
   const running = jobs.filter((j) => j.running).length;
   btn.querySelector(".jt-count").textContent = running ? String(running) : "";
   btn.classList.toggle("jt-busy", running > 0);
-  btn.title = running ? `${running} Aufgabe(n) laufen` : "Aufgaben (Hintergrund-Jobs)";
+  btn.title = running ? `${running} task(s) running` : "Tasks (background jobs)";
   if (open) draw();
 }
 
@@ -115,7 +115,7 @@ function icon(j) {
 
 function draw() {
   if (!jobs.length) {
-    panel.innerHTML = `<div style="padding:16px;color:var(--subtext)">Keine Aufgaben.</div>`;
+    panel.innerHTML = `<div style="padding:16px;color:var(--subtext)">No tasks.</div>`;
     return;
   }
   const run = jobs.filter((j) => j.running), fin = jobs.filter((j) => !j.running);
@@ -134,16 +134,16 @@ function draw() {
         </div>
         <div style="display:flex;gap:4px">
           <button class="btn btn-sm" data-act="more" title="Details/Log">${expanded.has(j.id) ? "▴" : "▾"}</button>
-          ${j.running && !j.cancel_requested ? `<button class="btn btn-sm btn-danger" data-act="cancel" title="Abbrechen">✋</button>` : ""}
+          ${j.running && !j.cancel_requested ? `<button class="btn btn-sm btn-danger" data-act="cancel" title="Cancel">✋</button>` : ""}
         </div>
       </div></div>`;
   };
   panel.innerHTML = `
     <div style="padding:10px 12px;font-weight:700;border-bottom:1px solid var(--border);display:flex">
-      <span style="flex:1">Aufgaben</span>
-      <span style="font-weight:400;color:var(--subtext);font-size:12px">${run.length} laufend</span></div>
+      <span style="flex:1">Tasks</span>
+      <span style="font-weight:400;color:var(--subtext);font-size:12px">${run.length} running</span></div>
     ${run.map(item).join("")}
-    ${fin.length ? `<div style="padding:6px 12px;font-size:11px;color:var(--subtext);text-transform:uppercase;letter-spacing:.04em">Zuletzt beendet</div>` : ""}
+    ${fin.length ? `<div style="padding:6px 12px;font-size:11px;color:var(--subtext);text-transform:uppercase;letter-spacing:.04em">Recently finished</div>` : ""}
     ${fin.map(item).join("")}`;
 
   panel.querySelectorAll(".jt-item").forEach((el) => {
@@ -167,13 +167,13 @@ async function loadDetails(id, box) {
     if (j.detail && !j.running) parts.push(`<div style="margin-top:4px">${esc(j.detail)}</div>`);
     if (j.logs?.length) parts.push(`<pre>${esc(j.logs.slice(-80).join("\n"))}</pre>`);
     if (j.result != null && !j.running) {
-      // Ergebnis lesbar: bekannte Textfelder direkt, sonst gekuerztes JSON
+      // Readable result: known text fields directly, otherwise shortened JSON
       const r = j.result;
       const txt = typeof r !== "object" ? String(r)
         : (r.reply || r.output || r.message || r.detail || r.stdout
           || JSON.stringify(r, null, 1).slice(0, 2500));
       if (txt && !(j.logs?.length && typeof r === "object" && !r.reply)) parts.push(`<pre>${esc(String(txt).slice(0, 4000))}</pre>`);
     }
-    box.innerHTML = parts.join("") || `<div style="font-size:11px;color:var(--subtext);margin-top:4px">Keine weiteren Details.</div>`;
+    box.innerHTML = parts.join("") || `<div style="font-size:11px;color:var(--subtext);margin-top:4px">No further details.</div>`;
   } catch (e) { box.textContent = e.message; }
 }

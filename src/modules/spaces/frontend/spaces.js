@@ -1,13 +1,13 @@
 // spaces.js (Modul "spaces")
 // --------------------------
-// Dateibrowser für die Spaces - als eigene App "Spaces" und als Register im
-// Explorer (explorer.js holt renderSpacesBrowser über getModuleApi("spaces")).
+// File browser for the spaces - as an app of its own "Spaces" and as a tab in the
+// explorer (explorer.js gets renderSpacesBrowser via getModuleApi("spaces")).
 //
-//   Pfade sind dieselben wie im Relay:  Mein Space / Teams / Öffentlich / Mit mir geteilt / Alle Spaces
-//   Werkzeuge: Ordner, Hochladen (auch Drag & Drop), Umbenennen, Löschen, Freigeben,
-//              Teamspaces/Public Spaces verwalten, Git (Status, Commit, Pull, Push, Sync, Branches, Verlauf)
+//   Paths are the same as in the relay:  My space / Teams / Public / Shared with me / All spaces
+//   Tools: folder, upload (drag & drop too), rename, delete, share,
+//          manage team spaces/public spaces, Git (status, commit, pull, push, sync, branches, history)
 //
-// Backend: /api/spaces (spaces_routes.py) und /api/spaces/git (git_ops.py)
+// Backend: /api/spaces (spaces_routes.py) and /api/spaces/git (git_ops.py)
 
 import { getToken } from "/js/app/api.js";
 import { withBackground, resolveJob } from "/js/app/bgjobs.js";
@@ -21,7 +21,7 @@ export async function sreq(path, opts = {}) {
   const res = await fetch(withBackground("/api/spaces" + path, opts.method), { ...opts, headers });   // Backend-Job, s. bgjobs.js
   if (!res.ok) {
     let msg = res.statusText;
-    try { msg = (await res.json()).detail || msg; } catch { /* egal */ }
+    try { msg = (await res.json()).detail || msg; } catch { /* never mind */ }
     throw new Error(msg);
   }
   const ct = res.headers.get("content-type") || "";
@@ -45,28 +45,28 @@ const ICON = (e) => {
 const isImage = (n) => /\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(n);
 const isText = (n) => /\.(md|txt|log|json|ya?ml|ini|csv|py|js|sh|ps1|html|css|conf|xml)$/i.test(n);
 
-/** Datei mit Anmeldung laden -> Objekt-URL (für <img>, <audio>, Download). */
+/** Load a file with login -> object URL (for <img>, <audio>, download). */
 export async function blobUrl(url) {
   const token = getToken() || "";
   const res = await fetch(url, { headers: token ? { Authorization: "Bearer " + token } : {} });
-  if (!res.ok) throw new Error(res.status === 401 ? "Bitte anmelden" : res.statusText);
+  if (!res.ok) throw new Error(res.status === 401 ? "Please sign in" : res.statusText);
   return URL.createObjectURL(await res.blob());
 }
 
 async function download(path) {
   const u = await blobUrl(`/api/spaces/fs/download?path=${q(path)}`);
-  saveUrlAs(u, path.split("/").pop());   // handygerecht (iOS: neuer Tab)
+  saveUrlAs(u, path.split("/").pop());   // phone friendly (iOS: new tab)
   setTimeout(() => URL.revokeObjectURL(u), 60000);
 }
 
-/** Bild/Datei für Chat oder Tickets in den eigenen Space hochladen -> {token, url, name, mime}. */
+/** Upload an image/file for chat or tickets into the own space -> {token, url, name, mime}. */
 export async function uploadAttachment(file, area = "chat") {
   const fd = new FormData();
   fd.append("file", file); fd.append("area", area);
   return sreq("/attach", { method: "POST", body: fd });
 }
 
-// ------------------------------------------------------------------ Dialog-Hilfe
+// ------------------------------------------------------------------ dialog helper
 // All dialogs use the core dialog (same look in every module).
 function modal(title, html, { wide = false } = {}) {
   return uiModal(esc(title), html, { width: wide ? 720 : 480 });
@@ -77,7 +77,7 @@ async function directory() { if (!_dir) _dir = await sreq("/directory"); return 
 
 function pickerHtml(dir, selUsers = [], selGroups = []) {
   return `
-    <input type="search" data-filter placeholder="Benutzer oder Gruppe suchen …" style="width:100%;margin-bottom:6px">
+    <input type="search" data-filter placeholder="Search a user or group …" style="width:100%;margin-bottom:6px">
     <div data-pick style="max-height:220px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:4px 8px">
       ${dir.groups.map((g) => `<label data-name="${esc(g.name.toLowerCase())}" style="display:flex;padding:3px 0">
         <input type="checkbox" data-g="${esc(g.id)}" ${selGroups.includes(g.id) ? "checked" : ""}> 👥 ${esc(g.name)}</label>`).join("")}
@@ -97,25 +97,25 @@ function wirePicker(root) {
   });
 }
 
-// ------------------------------------------------------------------ Freigeben
+// ------------------------------------------------------------------ sharing
 async function shareDialog(path, ref, onDone) {
   const dir = await directory();
   const all = await sreq("/shares");
   const name = path.split("/").pop();
-  const m = modal(`„${name}“ freigeben`, `
+  const m = modal(`Share “${name}”`, `
     <div class="tab-bar" style="margin-bottom:12px">
-      <button class="tab-btn active" data-k="users">👥 An Benutzer/Gruppen</button>
+      <button class="tab-btn active" data-k="users">👥 With users/groups</button>
       <button class="tab-btn" data-k="link">🔗 Per Link</button>
     </div>
     <div data-pane="users">${pickerHtml(dir)}
-      <label style="margin-top:8px"><input type="checkbox" data-write> Empfänger dürfen auch ändern</label>
+      <label style="margin-top:8px"><input type="checkbox" data-write> Recipients may also change</label>
     </div>
     <div data-pane="link" style="display:none;color:var(--subtext);line-height:1.5">
-      Jeder <b>angemeldete</b> Benutzer mit dem Link kann lesen. Ohne Anmeldung ist nichts abrufbar.
+      Every <b>signed-in</b> user with the link can read. Nothing can be fetched without login.
     </div>
-    <div class="form-row" style="margin-top:10px"><label>Gültig für (Tage, leer = unbegrenzt)</label>
+    <div class="form-row" style="margin-top:10px"><label>Valid for (days, empty = unlimited)</label>
       <input type="number" data-exp min="1" style="width:120px"></div>
-    <div style="display:flex;gap:8px;margin-top:6px"><button class="btn-primary" data-ok>Freigeben</button></div>
+    <div style="display:flex;gap:8px;margin-top:6px"><button class="btn-primary" data-ok>Share</button></div>
     <div data-existing style="margin-top:14px"></div>`);
   let kind = "users";
   m.el.querySelectorAll("[data-k]").forEach((b) => b.addEventListener("click", () => {
@@ -127,13 +127,13 @@ async function shareDialog(path, ref, onDone) {
   const drawExisting = (shares) => {
     const box = m.el.querySelector("[data-existing]");
     const mine = shares.filter((s) => ref && s.space_id === ref.space_id && s.path === ref.space_rel);
-    box.innerHTML = mine.length ? `<div style="font-size:11px;color:var(--subtext);margin-bottom:4px">BESTEHENDE FREIGABEN</div>` + mine.map((s) => `
+    box.innerHTML = mine.length ? `<div style="font-size:11px;color:var(--subtext);margin-bottom:4px">EXISTING SHARES</div>` + mine.map((s) => `
       <div style="display:flex;gap:8px;align-items:center;padding:5px 0;border-top:1px solid var(--border)">
-        <span style="flex:1">${s.kind === "link" ? "🔗 Link" : `👥 ${s.users.length} Benutzer, ${s.groups.length} Gruppen${s.write ? " · ändern" : ""}`}</span>
-        ${s.kind === "link" ? `<button class="btn btn-sm" data-copy="${esc(location.origin + "/#space-share=" + s.token)}">Link kopieren</button>` : ""}
-        <button class="btn btn-sm btn-danger" data-del="${esc(s.id)}">Entfernen</button></div>`).join("") : "";
+        <span style="flex:1">${s.kind === "link" ? "🔗 Link" : `👥 ${s.users.length} users, ${s.groups.length} groups${s.write ? " · change" : ""}`}</span>
+        ${s.kind === "link" ? `<button class="btn btn-sm" data-copy="${esc(location.origin + "/#space-share=" + s.token)}">Copy link</button>` : ""}
+        <button class="btn btn-sm btn-danger" data-del="${esc(s.id)}">Remove</button></div>`).join("") : "";
     box.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () => {
-      navigator.clipboard?.writeText(b.dataset.copy); window.notify?.("Link kopiert", "success");
+      navigator.clipboard?.writeText(b.dataset.copy); window.notify?.("Link copied", "success");
     }));
     box.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
       await sreq(`/shares/${b.dataset.del}`, { method: "DELETE" });
@@ -150,29 +150,29 @@ async function shareDialog(path, ref, onDone) {
       if (s.kind === "link") {
         const link = location.origin + "/#space-share=" + s.token;
         navigator.clipboard?.writeText(link);
-        window.notify?.("Link erstellt und kopiert", "success");
-      } else window.notify?.("Freigegeben", "success");
+        window.notify?.("Link created and copied", "success");
+      } else window.notify?.("Shared", "success");
       drawExisting((await sreq("/shares")).mine);
       onDone?.();
     } catch (e) { window.notify?.(e.message, "error"); }
   });
 }
 
-// ------------------------------------------------------------------ Spaces verwalten
+// ------------------------------------------------------------------ manage spaces
 async function spaceDialog(kind, existing, onDone) {
   const dir = await directory();
   const users = (existing?.members || []).filter((x) => x.type === "user").map((x) => x.id);
   const groups = (existing?.members || []).filter((x) => x.type === "group").map((x) => x.id);
   const admins = new Set((existing?.members || []).filter((x) => x.role === "admin").map((x) => x.id));
-  const m = modal(existing ? `${existing.name} bearbeiten` : (kind === "team" ? "Neuer Teamspace" : "Neuer Public Space"), `
+  const m = modal(existing ? `Edit ${existing.name}` : (kind === "team" ? "New team space" : "New public space"), `
     <div class="form-row"><label>Name</label><input type="text" data-name value="${esc(existing?.name || "")}"></div>
-    <div class="form-row"><label>Beschreibung</label><input type="text" data-desc value="${esc(existing?.description || "")}"></div>
-    ${kind === "team" ? `<div class="form-row"><label>Mitglieder</label>${pickerHtml(dir, users, groups)}</div>
-      <div style="font-size:12px;color:var(--subtext)">Du bist automatisch Admin. Mitglieder können lesen und schreiben.</div>`
-      : `<div style="font-size:12px;color:var(--subtext)">Public Spaces sind für alle mit dem Recht „Public Spaces benutzen“ les- und schreibbar.</div>`}
+    <div class="form-row"><label>Description</label><input type="text" data-desc value="${esc(existing?.description || "")}"></div>
+    ${kind === "team" ? `<div class="form-row"><label>Members</label>${pickerHtml(dir, users, groups)}</div>
+      <div style="font-size:12px;color:var(--subtext)">You are admin automatically. Members can read and write.</div>`
+      : `<div style="font-size:12px;color:var(--subtext)">Public spaces are readable and writable for everyone with the right “Use public spaces”.</div>`}
     <div style="display:flex;gap:8px;margin-top:12px">
-      <button class="btn-primary" data-ok>${existing ? "Speichern" : "Anlegen"}</button>
-      ${existing ? `<button class="btn btn-danger" data-del>Space löschen</button>` : ""}
+      <button class="btn-primary" data-ok>${existing ? "Save" : "Create"}</button>
+      ${existing ? `<button class="btn btn-danger" data-del>Delete space</button>` : ""}
     </div>`);
   const pick = kind === "team" ? wirePicker(m.el) : () => ({ users: [], groups: [] });
   m.el.querySelector("[data-ok]").addEventListener("click", async () => {
@@ -193,22 +193,22 @@ async function spaceDialog(kind, existing, onDone) {
     } catch (e) { window.notify?.(e.message, "error"); }
   });
   m.el.querySelector("[data-del]")?.addEventListener("click", async () => {
-    if (!(await uiConfirm(`„${existing.name}“ samt allen Dateien löschen?`, { okText: "Endgültig löschen", danger: true }))) return;
+    if (!(await uiConfirm(`Delete “${existing.name}” with all files?`, { okText: "Delete permanently", danger: true }))) return;
     try { await sreq(`/${encodeURIComponent(existing.id)}`, { method: "DELETE" }); m.close(); onDone?.(); }
     catch (e) { window.notify?.(e.message, "error"); }
   });
 }
 
-/** Von außen (z.B. Relay-Explorer): Space-Dialog für "Teams/<name>" bzw. "Öffentlich/<name>" öffnen. */
+/** From outside (e.g. relay explorer): open the space dialog for "Teams/<name>" or "Public/<name>". */
 export async function openSpaceSettings(kind, name, onDone) {
   const meta = await sreq("");
   const sp = meta.spaces.find((x) => x.kind === kind && x.name === name);
-  if (!sp) { window.notify?.("Space nicht gefunden", "error"); return; }
-  if (sp.level < 3) { window.notify?.("Nur Space-Admins können Mitglieder und Einstellungen ändern.", "warn"); return; }
+  if (!sp) { window.notify?.("Space not found", "error"); return; }
+  if (sp.level < 3) { window.notify?.("Only space admins can change members and settings.", "warn"); return; }
   return spaceDialog(kind, sp, onDone);
 }
 
-/** Von außen: Dialog "Neuer Teamspace / Public Space". */
+/** From outside: dialog "New team space / public space". */
 export function createSpace(kind, onDone) {
   return spaceDialog(kind, null, onDone);
 }
@@ -221,34 +221,34 @@ async function gitDialog(path, refresh) {
   const out = (txt) => { const o = box.querySelector("[data-out]"); if (o) { o.textContent = txt || ""; o.style.display = txt ? "" : "none"; } };
   async function run(op, body, label) {
     box.querySelectorAll("button").forEach((b) => { b.disabled = true; });
-    try { const r = await g(op, body); window.notify?.(`${label} erledigt`, "success"); await draw(r.output); refresh?.(); }
-    catch (e) { await draw(e.message); window.notify?.(`${label} fehlgeschlagen`, "error"); }
+    try { const r = await g(op, body); window.notify?.(`${label} done`, "success"); await draw(r.output); refresh?.(); }
+    catch (e) { await draw(e.message); window.notify?.(`${label} failed`, "error"); }
   }
   async function draw(lastOutput = "") {
     const av = await sreq("/git/available");
-    if (!av.available) { box.innerHTML = `<div style="color:var(--warn)">⚠ Git ist auf dem Server nicht installiert.</div>`; return; }
+    if (!av.available) { box.innerHTML = `<div style="color:var(--warn)">⚠ Git is not installed on the server.</div>`; return; }
     let st;
     try { st = await g("status"); } catch (e) { box.innerHTML = `<div style="color:var(--danger)">${esc(e.message)}</div>`; return; }
     if (!st.repo) {
       box.innerHTML = `
-        <p style="color:var(--subtext);margin-top:0">Dieser Ordner ist noch kein Git-Repository.</p>
-        <div style="display:flex;gap:8px;margin-bottom:16px"><button class="btn-primary" data-init>Hier ein Repository anlegen (git init)</button></div>
-        <h3 style="margin:0 0 8px">Repository hierher klonen</h3>
-        <div class="form-row"><label>URL</label><input type="text" data-url placeholder="https://github.com/firma/projekt.git"></div>
+        <p style="color:var(--subtext);margin-top:0">This folder is not a Git repository yet.</p>
+        <div style="display:flex;gap:8px;margin-bottom:16px"><button class="btn-primary" data-init>Create a repository here (git init)</button></div>
+        <h3 style="margin:0 0 8px">Clone a repository here</h3>
+        <div class="form-row"><label>URL</label><input type="text" data-url placeholder="https://github.com/company/project.git"></div>
         <div style="display:flex;gap:10px">
           <div class="form-row" style="flex:1"><label>Ordnername (optional)</label><input type="text" data-cname></div>
           <div class="form-row" style="flex:1"><label>Branch (optional)</label><input type="text" data-cbranch></div></div>
         <div style="display:flex;gap:10px">
-          <div class="form-row" style="flex:1"><label>Benutzer (optional)</label><input type="text" data-cuser></div>
-          <div class="form-row" style="flex:1"><label>Token / Passwort (optional)</label><input type="password" data-ctoken></div></div>
-        <button class="btn-primary" data-clone>Klonen</button>
+          <div class="form-row" style="flex:1"><label>User (optional)</label><input type="text" data-cuser></div>
+          <div class="form-row" style="flex:1"><label>Token / password (optional)</label><input type="password" data-ctoken></div></div>
+        <button class="btn-primary" data-clone>Clone</button>
         <pre data-out style="display:none;margin-top:10px;max-height:200px;overflow:auto;background:var(--panel-2);padding:8px;border-radius:6px;font-size:11.5px;white-space:pre-wrap"></pre>`;
       out(lastOutput);
       box.querySelector("[data-init]").addEventListener("click", () => run("init", {}, "git init"));
       box.querySelector("[data-clone]").addEventListener("click", () => run("clone", {
         url: box.querySelector("[data-url]").value.trim(), name: box.querySelector("[data-cname]").value.trim() || null,
         branch: box.querySelector("[data-cbranch]").value.trim() || null, username: box.querySelector("[data-cuser]").value.trim() || null,
-        token: box.querySelector("[data-ctoken]").value || null }, "Klonen"));
+        token: box.querySelector("[data-ctoken]").value || null }, "Clone"));
       return;
     }
     const br = await g("branches").catch(() => ({ branches: [] }));
@@ -256,7 +256,7 @@ async function gitDialog(path, refresh) {
     box.innerHTML = `
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
         <span>🌿 <b>${esc(st.branch || "?")}</b></span>
-        ${st.remote ? `<span style="color:var(--subtext)">→ ${esc(st.remote)}</span>` : `<span style="color:var(--warn)">kein Remote</span>`}
+        ${st.remote ? `<span style="color:var(--subtext)">→ ${esc(st.remote)}</span>` : `<span style="color:var(--warn)">no remote</span>`}
         ${st.ahead ? `<span class="btn btn-sm active" style="pointer-events:none">↑ ${st.ahead}</span>` : ""}
         ${st.behind ? `<span class="btn btn-sm btn-warn" style="pointer-events:none">↓ ${st.behind}</span>` : ""}
         <span style="flex:1"></span>
@@ -271,17 +271,17 @@ async function gitDialog(path, refresh) {
         <button class="btn" data-op="push" ${st.remote && w ? "" : "disabled"}>⬆ Push</button>
         <button class="btn-primary" data-op="sync" ${st.remote && w ? "" : "disabled"}>⇅ Sync</button>
         <span style="flex:1"></span>
-        <button class="btn btn-sm" data-remote ${w ? "" : "disabled"}>🔑 Remote & Zugang</button>
-        <button class="btn btn-sm" data-log>🕘 Verlauf</button>
+        <button class="btn btn-sm" data-remote ${w ? "" : "disabled"}>🔑 Remote & access</button>
+        <button class="btn btn-sm" data-log>🕘 History</button>
       </div>
       <div style="border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:10px">
         <div style="display:flex;justify-content:space-between;margin-bottom:6px">
-          <b>Änderungen (${st.files.length})</b>${st.files.length ? `<button class="btn btn-sm" data-diff>Diff anzeigen</button>` : ""}</div>
+          <b>Changes (${st.files.length})</b>${st.files.length ? `<button class="btn btn-sm" data-diff>Show diff</button>` : ""}</div>
         ${st.files.length ? `<div style="max-height:140px;overflow:auto;font-family:ui-monospace,monospace;font-size:12px">
           ${st.files.map((f) => `<div><span style="color:var(--accent);display:inline-block;width:26px">${esc(f.code)}</span>${esc(f.file)}</div>`).join("")}</div>
-          <div style="display:flex;gap:8px;margin-top:8px"><input type="text" data-msg placeholder="Commit-Nachricht" style="flex:1" ${w ? "" : "disabled"}>
+          <div style="display:flex;gap:8px;margin-top:8px"><input type="text" data-msg placeholder="Commit message" style="flex:1" ${w ? "" : "disabled"}>
           <button class="btn-primary" data-commit ${w ? "" : "disabled"}>✔ Commit</button></div>`
-          : `<div style="color:var(--subtext)">Keine Änderungen – alles committet.</div>`}
+          : `<div style="color:var(--subtext)">No changes – everything committed.</div>`}
       </div>
       <pre data-out style="display:none;max-height:240px;overflow:auto;background:var(--panel-2);padding:8px;border-radius:6px;font-size:11.5px;white-space:pre-wrap"></pre>`;
     out(lastOutput);
@@ -291,33 +291,33 @@ async function gitDialog(path, refresh) {
     }));
     box.querySelector("[data-commit]")?.addEventListener("click", () => {
       const msg = box.querySelector("[data-msg]").value.trim();
-      if (!msg) { window.notify?.("Bitte eine Commit-Nachricht eingeben", "warn"); return; }
+      if (!msg) { window.notify?.("Please enter a commit message", "warn"); return; }
       run("commit", { message: msg }, "Commit");
     });
-    box.querySelector("[data-diff]")?.addEventListener("click", async () => { out((await g("diff")).diff || "(kein Unterschied)"); });
+    box.querySelector("[data-diff]")?.addEventListener("click", async () => { out((await g("diff")).diff || "(no difference)"); });
     box.querySelector("[data-log]").addEventListener("click", async () => {
       const r = await g("log", { limit: 50 });
-      out(r.commits.map((c) => `${c.hash.slice(0, 8)}  ${c.date.slice(0, 16).replace("T", " ")}  ${c.author}\n          ${c.subject}`).join("\n") || "(keine Commits)");
+      out(r.commits.map((c) => `${c.hash.slice(0, 8)}  ${c.date.slice(0, 16).replace("T", " ")}  ${c.author}\n          ${c.subject}`).join("\n") || "(no commits)");
     });
-    box.querySelector("[data-branch]")?.addEventListener("change", (e) => run("checkout", { branch: e.target.value }, "Branch-Wechsel"));
+    box.querySelector("[data-branch]")?.addEventListener("change", (e) => run("checkout", { branch: e.target.value }, "Branch switch"));
     box.querySelector("[data-newbranch]")?.addEventListener("click", async () => {
-      const n = await uiPrompt("Neuer Branch", { placeholder: "feature/name" });
-      if (n?.trim()) run("checkout", { branch: n.trim(), create: true }, "Branch anlegen");
+      const n = await uiPrompt("New branch", { placeholder: "feature/name" });
+      if (n?.trim()) run("checkout", { branch: n.trim(), create: true }, "Create branch");
     });
     box.querySelector("[data-remote]")?.addEventListener("click", async () => {
-      const m2 = modal("Remote & Zugang", `
+      const m2 = modal("Remote & access", `
         <div class="form-row"><label>Remote-URL (origin)</label><input type="text" data-u value="${esc(st.remote || "")}"></div>
-        <div class="form-row"><label>Benutzer</label><input type="text" data-n value="${esc(st.username || "")}"></div>
-        <div class="form-row"><label>Token / Passwort ${st.has_token ? "(gespeichert – leer lassen zum Behalten)" : ""}</label><input type="password" data-t></div>
-        <label style="margin-bottom:10px"><input type="checkbox" data-clear> Gespeicherten Token löschen</label>
-        <div style="font-size:12px;color:var(--subtext);margin-bottom:10px">Der Token wird verschlüsselt auf dem Server gespeichert und nie in das Repository geschrieben.</div>
-        <button class="btn-primary" data-s>Speichern</button>`);
+        <div class="form-row"><label>User</label><input type="text" data-n value="${esc(st.username || "")}"></div>
+        <div class="form-row"><label>Token / password ${st.has_token ? "(saved – leave empty to keep it)" : ""}</label><input type="password" data-t></div>
+        <label style="margin-bottom:10px"><input type="checkbox" data-clear> Delete the saved token</label>
+        <div style="font-size:12px;color:var(--subtext);margin-bottom:10px">The token is stored encrypted on the server and never written into the repository.</div>
+        <button class="btn-primary" data-s>Save</button>`);
       m2.el.querySelector("[data-s]").addEventListener("click", async () => {
         const tok = m2.el.querySelector("[data-t]").value;
         const body = { url: m2.el.querySelector("[data-u]").value.trim(), username: m2.el.querySelector("[data-n]").value.trim() };
         if (m2.el.querySelector("[data-clear]").checked) body.token = "";
         else if (tok) body.token = tok;
-        try { await g("remote", body); m2.close(); draw(); window.notify?.("Gespeichert", "success"); }
+        try { await g("remote", body); m2.close(); draw(); window.notify?.("Saved", "success"); }
         catch (e) { window.notify?.(e.message, "error"); }
       });
     });
@@ -328,16 +328,16 @@ async function gitDialog(path, refresh) {
 // ------------------------------------------------------------------ Browser
 export async function renderSpacesBrowser(root, opts = {}) {
   let path = opts.path || "";
-  let info = null;            // Antwort von /fs/list
-  let meta = null;            // Antwort von /api/spaces
+  let info = null;            // answer of /fs/list
+  let meta = null;            // answer of /api/spaces
   const history = [];
 
   root.innerHTML = `
     <div class="spb" style="display:flex;flex-direction:column;height:100%;min-height:0;font-size:13px">
       <div style="display:flex;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--border);flex-wrap:wrap">
-        <button class="btn btn-icon btn-sm" data-a="back" title="Zurück">←</button>
-        <button class="btn btn-icon btn-sm" data-a="up" title="Übergeordneter Ordner">↑</button>
-        <button class="btn btn-icon btn-sm" data-a="refresh" title="Aktualisieren">⟳</button>
+        <button class="btn btn-icon btn-sm" data-a="back" title="Back">←</button>
+        <button class="btn btn-icon btn-sm" data-a="up" title="Parent folder">↑</button>
+        <button class="btn btn-icon btn-sm" data-a="refresh" title="Refresh">⟳</button>
         <div data-crumbs style="flex:1;min-width:120px;display:flex;gap:2px;align-items:center;overflow:hidden;white-space:nowrap"></div>
         <span data-tools style="display:flex;gap:6px;flex-wrap:wrap"></span>
       </div>
@@ -377,24 +377,24 @@ export async function renderSpacesBrowser(root, opts = {}) {
     const t = [];
     const head = path.split("/")[0];
     if (info?.writable) {
-      t.push(`<button class="btn btn-sm" data-a="mkdir">📁 Neuer Ordner</button>`);
-      t.push(`<button class="btn btn-sm" data-a="newfile">📝 Neue Datei</button>`);
-      t.push(`<button class="btn-primary btn-sm" data-a="upload">⬆ Hochladen</button>`);
+      t.push(`<button class="btn btn-sm" data-a="mkdir">📁 New folder</button>`);
+      t.push(`<button class="btn btn-sm" data-a="newfile">📝 New file</button>`);
+      t.push(`<button class="btn-primary btn-sm" data-a="upload">⬆ Upload</button>`);
       t.push(`<button class="btn btn-sm" data-a="git">🌿 Git</button>`);
     }
-    if (info?.can_share && path.split("/").length > (head === "Mein Space" ? 1 : 2)) t.push(`<button class="btn btn-sm" data-a="share">🔗 Ordner freigeben</button>`);
+    if (info?.can_share && path.split("/").length > (head === "My space" ? 1 : 2)) t.push(`<button class="btn btn-sm" data-a="share">🔗 Share folder</button>`);
     if (head === "Teams" && path.split("/").length === 1 && meta?.can_create?.team) t.push(`<button class="btn-primary btn-sm" data-a="newteam">＋ Teamspace</button>`);
-    if (head === "Öffentlich" && path.split("/").length === 1 && meta?.can_create?.public) t.push(`<button class="btn-primary btn-sm" data-a="newpublic">＋ Public Space</button>`);
+    if (head === "Public" && path.split("/").length === 1 && meta?.can_create?.public) t.push(`<button class="btn-primary btn-sm" data-a="newpublic">＋ Public Space</button>`);
     const sp = currentSpace();
-    if (sp && sp.level >= 3 && path.split("/").length === 2) t.push(`<button class="btn btn-sm" data-a="editspace">⚙️ Space verwalten</button>`);
-    if (!path) t.push(`<button class="btn btn-sm" data-a="myshares">🔗 Meine Freigaben</button>`);
+    if (sp && sp.level >= 3 && path.split("/").length === 2) t.push(`<button class="btn btn-sm" data-a="editspace">⚙️ Manage space</button>`);
+    if (!path) t.push(`<button class="btn btn-sm" data-a="myshares">🔗 My shares</button>`);
     $("[data-tools]").innerHTML = t.join("");
   }
 
   function currentSpace() {
     const [head, name] = path.split("/");
     if (!meta || !name) return null;
-    const kind = head === "Teams" ? "team" : head === "Öffentlich" ? "public" : null;
+    const kind = head === "Teams" ? "team" : head === "Public" ? "public" : null;
     return kind ? meta.spaces.find((s) => s.kind === kind && s.name === name) : null;
   }
 
@@ -405,24 +405,24 @@ export async function renderSpacesBrowser(root, opts = {}) {
     const rows = info.entries;
     list.innerHTML = rows.length ? `
       <table class="data-table" style="width:100%">
-        <thead><tr><th style="text-align:left">Name</th><th style="width:90px;text-align:right">Größe</th>
-          <th style="width:160px">Geändert</th><th style="width:130px"></th></tr></thead>
+        <thead><tr><th style="text-align:left">Name</th><th style="width:90px;text-align:right">Size</th>
+          <th style="width:160px">Modified</th><th style="width:130px"></th></tr></thead>
         <tbody>${rows.map((e, i) => `
           <tr data-i="${i}" style="cursor:pointer">
             <td style="max-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${ICON(e)} ${esc(e.name)}</td>
             <td style="text-align:right;color:var(--subtext)">${e.is_dir ? "" : fmtSize(e.size)}</td>
             <td style="color:var(--subtext);white-space:nowrap">${e.mtime ? new Date(e.mtime).toLocaleString([], { dateStyle: "short", timeStyle: "short" }) : ""}</td>
             <td style="text-align:right;white-space:nowrap">
-              ${!e.is_dir ? `<button class="btn-tool" data-dl="${i}" title="Herunterladen">⬇</button>` : ""}
-              ${info.writable && !e.virtual ? `<button class="btn-tool" data-ren="${i}" title="Umbenennen">✏️</button>` : ""}
-              ${info.can_share && !e.virtual ? `<button class="btn-tool" data-sh="${i}" title="Freigeben">🔗</button>` : ""}
-              ${info.writable && !e.virtual ? `<button class="btn-tool" data-del="${i}" title="Löschen">🗑️</button>` : ""}
+              ${!e.is_dir ? `<button class="btn-tool" data-dl="${i}" title="Download">⬇</button>` : ""}
+              ${info.writable && !e.virtual ? `<button class="btn-tool" data-ren="${i}" title="Rename">✏️</button>` : ""}
+              ${info.can_share && !e.virtual ? `<button class="btn-tool" data-sh="${i}" title="Share">🔗</button>` : ""}
+              ${info.writable && !e.virtual ? `<button class="btn-tool" data-del="${i}" title="Delete">🗑️</button>` : ""}
             </td></tr>`).join("")}</tbody></table>`
-      : `<div style="padding:20px;color:var(--subtext);text-align:center">${info.virtual ? "Hier ist noch nichts." : "Leerer Ordner – Dateien hierher ziehen oder „Hochladen“."}</div>`;
+      : `<div style="padding:20px;color:var(--subtext);text-align:center">${info.virtual ? "Nothing here yet." : "Empty folder – drag files here or “Upload”."}</div>`;
     const foot = [];
-    if (!info.virtual) foot.push(info.writable ? "✏️ Schreibzugriff" : "👁 nur lesen");
-    if (!path && meta?.personal) foot.push(`Mein Space: ${fmtSize(meta.personal.used)}${meta.quota_mb ? ` von ${meta.quota_mb} MB` : ""}`);
-    foot.push(`${rows.length} Einträge`);
+    if (!info.virtual) foot.push(info.writable ? "✏️ write access" : "👁 read only");
+    if (!path && meta?.personal) foot.push(`My space: ${fmtSize(meta.personal.used)}${meta.quota_mb ? ` of ${meta.quota_mb} MB` : ""}`);
+    foot.push(`${rows.length} entries`);
     $("[data-foot]").innerHTML = foot.map((x) => `<span>${esc(x)}</span>`).join("");
 
     list.querySelectorAll("tr[data-i]").forEach((tr) => tr.addEventListener("dblclick", () => open(rows[+tr.dataset.i])));
@@ -437,13 +437,13 @@ export async function renderSpacesBrowser(root, opts = {}) {
     on("data-dl", (e) => download(join(path, e.name)).catch((x) => window.notify?.(x.message, "error")));
     on("data-sh", (e) => shareDialog(join(path, e.name), { space_id: info.space_id, space_rel: join(info.space_rel, e.name) }));
     on("data-ren", async (e) => {
-      const n = await uiPrompt("Umbenennen", { value: e.name });
+      const n = await uiPrompt("Rename", { value: e.name });
       if (!n?.trim() || n === e.name) return;
       try { await sreq("/fs/move", { method: "POST", body: JSON.stringify({ src: join(path, e.name), dst: join(path, n.trim()) }) }); go(path, false); }
       catch (x) { window.notify?.(x.message, "error"); }
     });
     on("data-del", async (e) => {
-      if (!(await uiConfirm(`„${e.name}“ löschen?`, { description: e.is_dir ? "Der Ordner wird mit allem Inhalt gelöscht." : "", okText: "Löschen", danger: true }))) return;
+      if (!(await uiConfirm(`Delete “${e.name}”?`, { description: e.is_dir ? "The folder is deleted with all its content." : "", okText: "Delete", danger: true }))) return;
       try { await sreq("/fs/delete", { method: "POST", body: JSON.stringify({ path: join(path, e.name) }) }); go(path, false); }
       catch (x) { window.notify?.(x.message, "error"); }
     });
@@ -463,11 +463,11 @@ export async function renderSpacesBrowser(root, opts = {}) {
       const text = await res.text();
       const m = modal(e.name, `<textarea data-t spellcheck="false" style="width:100%;height:55vh;font-family:ui-monospace,monospace"
           ${info.writable ? "" : "readonly"}></textarea>
-        ${info.writable ? `<div style="margin-top:8px"><button class="btn-primary" data-save>Speichern</button></div>` : ""}`, { wide: true });
+        ${info.writable ? `<div style="margin-top:8px"><button class="btn-primary" data-save>Save</button></div>` : ""}`, { wide: true });
       m.el.querySelector("[data-t]").value = text;
       m.el.querySelector("[data-save]")?.addEventListener("click", async () => {
         try { await sreq("/fs/write", { method: "POST", body: JSON.stringify({ path: p, text: m.el.querySelector("[data-t]").value }) });
-          window.notify?.("Gespeichert", "success"); m.close(); go(path, false); }
+          window.notify?.("Saved", "success"); m.close(); go(path, false); }
         catch (x) { window.notify?.(x.message, "error"); }
       });
       return;
@@ -480,8 +480,8 @@ export async function renderSpacesBrowser(root, opts = {}) {
     const fd = new FormData();
     fd.append("path", path);
     for (const f of files) fd.append("files", f);
-    $("[data-foot]").innerHTML = `<span>⬆ Lade ${files.length} Datei(en) hoch …</span>`;
-    try { await sreq("/fs/upload", { method: "POST", body: fd }); window.notify?.(`${files.length} Datei(en) hochgeladen`, "success"); }
+    $("[data-foot]").innerHTML = `<span>⬆ Uploading ${files.length} file(s) …</span>`;
+    try { await sreq("/fs/upload", { method: "POST", body: fd }); window.notify?.(`${files.length} file(s) uploaded`, "success"); }
     catch (e) { window.notify?.(e.message, "error"); }
     go(path, false);
   }
@@ -495,7 +495,7 @@ export async function renderSpacesBrowser(root, opts = {}) {
     else if (a === "refresh") { meta = await sreq("").catch(() => meta); go(path, false); }
     else if (a === "upload") $("[data-file]").click();
     else if (a === "mkdir" || a === "newfile") {
-      const n = await uiPrompt(a === "mkdir" ? "Neuer Ordner" : "Neue Datei", { placeholder: a === "mkdir" ? "Ordnername" : "datei.txt" });
+      const n = await uiPrompt(a === "mkdir" ? "New folder" : "New file", { placeholder: a === "mkdir" ? "Folder name" : "file.txt" });
       if (!n?.trim()) return;
       try {
         if (a === "mkdir") await sreq("/fs/mkdir", { method: "POST", body: JSON.stringify({ path: join(path, n.trim()) }) });
@@ -524,28 +524,28 @@ export async function renderSpacesBrowser(root, opts = {}) {
 
 async function mySharesDialog() {
   const all = await sreq("/shares");
-  const m = modal("Meine Freigaben", all.mine.length ? all.mine.map((s) => `
+  const m = modal("My shares", all.mine.length ? all.mine.map((s) => `
     <div style="display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--border)">
       <span>${s.is_dir ? "📁" : "📄"}</span>
       <div style="flex:1;min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.space_name)} / ${esc(s.path)}</div>
-        <div style="font-size:11.5px;color:var(--subtext)">${s.kind === "link" ? "🔗 Link (nur Angemeldete)" : `👥 ${s.users.length} Benutzer · ${s.groups.length} Gruppen${s.write ? " · darf ändern" : ""}`}
-        ${s.exists ? "" : " · ⚠ Ziel fehlt"}</div></div>
-      ${s.kind === "link" ? `<button class="btn btn-sm" data-copy="${esc(location.origin + "/#space-share=" + s.token)}">Kopieren</button>` : ""}
-      <button class="btn btn-sm btn-danger" data-del="${esc(s.id)}">Entfernen</button></div>`).join("")
-    : `<div style="color:var(--subtext)">Du hast noch nichts freigegeben.</div>`, { wide: true });
+        <div style="font-size:11.5px;color:var(--subtext)">${s.kind === "link" ? "🔗 Link (signed-in users only)" : `👥 ${s.users.length} users · ${s.groups.length} groups${s.write ? " · may change" : ""}`}
+        ${s.exists ? "" : " · ⚠ target missing"}</div></div>
+      ${s.kind === "link" ? `<button class="btn btn-sm" data-copy="${esc(location.origin + "/#space-share=" + s.token)}">Copy</button>` : ""}
+      <button class="btn btn-sm btn-danger" data-del="${esc(s.id)}">Remove</button></div>`).join("")
+    : `<div style="color:var(--subtext)">You have not shared anything yet.</div>`, { wide: true });
   m.el.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () => {
-    navigator.clipboard?.writeText(b.dataset.copy); window.notify?.("Link kopiert", "success");
+    navigator.clipboard?.writeText(b.dataset.copy); window.notify?.("Link copied", "success");
   }));
   m.el.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
     await sreq(`/shares/${b.dataset.del}`, { method: "DELETE" }); m.close(); mySharesDialog();
   }));
 }
 
-// ------------------------------------------------------------------ Link-Freigabe öffnen
+// ------------------------------------------------------------------ open a link share
 export async function openShareLink(token) {
   let info;
   try { info = await sreq(`/s/${encodeURIComponent(token)}`); }
-  catch (e) { window.notify?.(`Freigabe: ${e.message}`, "error"); return; }
+  catch (e) { window.notify?.(`Share: ${e.message}`, "error"); return; }
   const base = `/s/${encodeURIComponent(token)}`;
   const m = modal(`🔗 ${info.name} (von ${info.owner_name})`, `<div data-v>Lade …</div>`, { wide: true });
   const box = m.el.querySelector("[data-v]");
@@ -553,7 +553,7 @@ export async function openShareLink(token) {
     if (!info.is_dir) {
       box.innerHTML = `<p>${ICON({ name: info.name })} ${esc(info.name)} · ${fmtSize(info.size)}</p>
         ${isImage(info.name) ? `<img data-img style="max-width:100%;max-height:60vh;display:block;margin:0 auto 10px">` : ""}
-        <button class="btn-primary" data-dl>⬇ Herunterladen</button>`;
+        <button class="btn-primary" data-dl>⬇ Download</button>`;
       if (isImage(info.name)) box.querySelector("[data-img]").src = await blobUrl(`/api/spaces${base}/download?inline=1`);
       box.querySelector("[data-dl]").addEventListener("click", async () => {
         const u = await blobUrl(`/api/spaces${base}/download`);
@@ -565,7 +565,7 @@ export async function openShareLink(token) {
     box.innerHTML = `<div style="margin-bottom:6px;color:var(--subtext)">/${esc(sub)}</div>
       ${sub ? `<div data-up style="cursor:pointer;padding:4px 0">↑ ..</div>` : ""}
       ${r.entries.map((e) => `<div data-e="${esc(e.name)}" data-dir="${e.is_dir ? 1 : 0}" style="cursor:pointer;padding:4px 0;border-bottom:1px solid var(--border)">
-        ${ICON(e)} ${esc(e.name)} <span style="color:var(--subtext);font-size:11.5px">${e.is_dir ? "" : fmtSize(e.size)}</span></div>`).join("") || "<i>leer</i>"}`;
+        ${ICON(e)} ${esc(e.name)} <span style="color:var(--subtext);font-size:11.5px">${e.is_dir ? "" : fmtSize(e.size)}</span></div>`).join("") || "<i>empty</i>"}`;
     box.querySelector("[data-up]")?.addEventListener("click", () => show(sub.split("/").slice(0, -1).join("/")));
     box.querySelectorAll("[data-e]").forEach((el) => el.addEventListener("click", async () => {
       const p = join(sub, el.dataset.e);
@@ -579,21 +579,21 @@ export async function openShareLink(token) {
 
 // ------------------------------------------------------------------ App
 export async function renderSpacesApp(body, win) {
-  // bytera://space/<name>: Namen aus dem Link zum echten Pfad aufloesen
-  // (Teams/<name>, Öffentlich/<name> oder "Mein Space"). Findet er nichts,
-  // oeffnet er die Space-Uebersicht.
+  // bytera://space/<name>: resolve names from the link to the real path
+  // (Teams/<name>, Public/<name> or "My space"). If it finds nothing,
+  // it opens the space overview.
   let path = win?.props?.path || "";
   const wanted = win?.props?.openSpace;
   if (wanted && !path) {
     try {
       const meta = await sreq("");
       const n = String(wanted).toLowerCase();
-      if (n === "mein space" || n === "my" || n === "personal") path = "Mein Space";
+      if (n === "mein space" || n === "my" || n === "personal") path = "My space";
       else {
         const sp = (meta.spaces || []).find((x) => (x.name || "").toLowerCase() === n);
-        if (sp) path = (sp.kind === "team" ? "Teams/" : "Öffentlich/") + sp.name;
+        if (sp) path = (sp.kind === "team" ? "Teams/" : "Public/") + sp.name;
       }
-    } catch { /* egal - dann Uebersicht */ }
+    } catch { /* never mind - then the overview */ }
   }
   return renderSpacesBrowser(body, { path, win });
 }

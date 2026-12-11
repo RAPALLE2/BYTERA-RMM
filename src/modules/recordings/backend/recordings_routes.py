@@ -1,12 +1,12 @@
 """
 routers/recordings_routes.py
 ------------------------------
-REST-Schnittstelle für die aufgezeichneten Remote-Screen-Sessions.
+REST interface for the recorded remote screen sessions.
 
-Endpunkte:
-  GET    /api/recordings              -> Liste aller Aufzeichnungen (Metadaten)
-  GET    /api/recordings/{id}/frames  -> alle Frames einer Aufzeichnung (zum Abspielen)
-  DELETE /api/recordings/{id}         -> eine Aufzeichnung löschen (Datei + Eintrag)
+Endpoints:
+  GET    /api/recordings              -> list of all recordings (metadata)
+  GET    /api/recordings/{id}/frames  -> all frames of a recording (for playback)
+  DELETE /api/recordings/{id}         -> delete a recording (file + entry)
 """
 
 import json
@@ -32,15 +32,15 @@ async def upload_recording(
     hostname: str = "",
     user: dict = Depends(get_current_user),
 ):
-    """Nimmt eine im Browser aufgenommene 1:1-Video-Aufzeichnung (WebM) als
-    Roh-Body entgegen und speichert sie. Metadaten als Query-Parameter -
-    so wird keine multipart-Bibliothek benötigt."""
+    """Takes a 1:1 video recording (WebM) recorded in the browser as a
+    raw body and stores it. Metadata as query parameters -
+    so no multipart library is needed."""
     if not can_access_client(user, client_id):
-        raise HTTPException(403, "Kein Zugriff auf diesen Client")
+        raise HTTPException(403, "No access to this client")
 
     data = await request.body()
     if not data:
-        raise HTTPException(400, "Leere Aufzeichnung")
+        raise HTTPException(400, "Empty recording")
 
     RECORDINGS_DIR.mkdir(exist_ok=True)
     dest = RECORDINGS_DIR / f"{client_id}_{int(time.time())}.webm"
@@ -58,41 +58,41 @@ async def upload_recording(
 
 @router.get("/{rec_id}/video")
 def get_recording_video(rec_id: str, user: dict = Depends(get_current_user)):
-    """Streamt die WebM-Datei einer Video-Aufzeichnung."""
+    """Streams the WebM file of a video recording."""
     require_perm(user, "see_replay")
     rec = db.get_recording(rec_id)
     if not rec:
-        raise HTTPException(404, "Aufzeichnung nicht gefunden")
+        raise HTTPException(404, "Recording not found")
     path = pathlib.Path(rec["file_path"])
     if not path.exists():
-        raise HTTPException(404, "Aufzeichnungs-Datei fehlt")
-    # Ansehen einer Aufzeichnung ist selbst ein Eingriff in die Rechte der
-    # aufgezeichneten Person und wird deshalb protokolliert (Art. 32 - die
-    # Kontrolle darüber, WER auf die Daten zugreift, gehört zur Sicherheit).
+        raise HTTPException(404, "Recording file missing")
+    # Viewing a recording is itself an intrusion into the rights of the
+    # recorded person and is therefore logged (Art. 32 GDPR - control
+    # over WHO accesses the data is part of security).
     db.add_audit_entry(user.get("username"), "recording.viewed",
                        target=rec.get("client_hostname"),
-                       details=f"Video-Aufzeichnung von {rec.get('username') or 'unbekannt'} angesehen")
+                       details=f"Video recording of {rec.get('username') or 'unknown'} viewed")
     return FileResponse(str(path), media_type="video/webm", filename=path.name)
 
 
 @router.get("")
 def list_recordings(user: dict = Depends(get_current_user)):
-    """Alle Aufzeichnungen als Liste (neueste zuerst)."""
+    """All recordings as a list (newest first)."""
     require_perm(user, "see_replay")
-    # Aufräumen: Replays, deren Datei nicht mehr existiert (gelöscht wurde),
-    # aus der Datenbank entfernen. Das Audit-Log bleibt unberührt.
+    # Cleanup: remove replays whose file no longer exists (was deleted)
+    # from the database. The audit log stays untouched.
     pruned = db.prune_missing_recordings()
     if pruned:
-        print(f"[recordings] {pruned} Replay-Eintrag/-Einträge ohne Datei aus der DB entfernt.")
+        print(f"[recordings] removed {pruned} replay entry/entries without a file from the DB.")
     recordings = db.list_recordings()
-    # Dauer berechnen für die Anzeige + prüfen, ob die Datei (noch) existiert.
-    # (Nach dem Prune oben normalerweise immer true - der Flag schützt gegen
-    # Dateien, die WÄHREND der Sitzung verschwinden.)
+    # Compute the duration for the display + check whether the file (still) exists.
+    # (After the prune above normally always true - the flag protects against
+    # files that vanish DURING the session.)
     for r in recordings:
         try:
             r["file_exists"] = bool(r.get("file_path")) and pathlib.Path(r["file_path"]).exists()
         except OSError:
-            r["file_exists"] = True   # nicht prüfbar -> nicht fälschlich sperren
+            r["file_exists"] = True   # cannot be checked -> do not block wrongly
         if r["ended_at"]:
             r["duration_ms"] = r["ended_at"] - r["started_at"]
         else:
@@ -103,21 +103,21 @@ def list_recordings(user: dict = Depends(get_current_user)):
 @router.get("/{rec_id}/frames")
 def get_recording_frames(rec_id: str, user: dict = Depends(get_current_user)):
     """
-    Liefert alle Frames einer Aufzeichnung zum Abspielen.
-    Jeder Frame: {t: Zeit-Offset in ms, w, h, img: Base64-JPEG}.
+    Returns all frames of a recording for playback.
+    Each frame: {t: time offset in ms, w, h, img: Base64 JPEG}.
     """
     require_perm(user, "see_replay")
     rec = db.get_recording(rec_id)
     if not rec:
-        raise HTTPException(404, "Aufzeichnung nicht gefunden")
+        raise HTTPException(404, "Recording not found")
 
     path = pathlib.Path(rec["file_path"])
     if not path.exists():
-        raise HTTPException(404, "Aufzeichnungs-Datei fehlt (evtl. bereits gelöscht)")
+        raise HTTPException(404, "Recording file missing (maybe already deleted)")
 
     db.add_audit_entry(user.get("username"), "recording.viewed",
                        target=rec.get("client_hostname"),
-                       details=f"Aufzeichnung von {rec.get('username') or 'unbekannt'} abgespielt")
+                       details=f"Recording of {rec.get('username') or 'unknown'} played")
 
     frames = []
     with open(path, "r", encoding="utf-8") as f:
@@ -134,7 +134,7 @@ def get_recording_frames(rec_id: str, user: dict = Depends(get_current_user)):
 
 @router.delete("/{rec_id}")
 def delete_recording(rec_id: str, user: dict = Depends(get_current_user)):
-    """Löscht eine Aufzeichnung (Datei + Datenbank-Eintrag)."""
+    """Deletes a recording (file + database entry)."""
     require_perm(user, "delete_replay")
     rec = db.delete_recording(rec_id)
     if rec:

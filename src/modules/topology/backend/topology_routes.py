@@ -1,25 +1,25 @@
 """
 topology_routes.py (Modul "topology")
 -------------------------------------
-REST-Schnittstelle fuer die Netzwerk-Topologie-Karte.
+REST interface for the network topology map.
 
-  POST /api/topology/discover/start            Erkennung als BACKEND-JOB starten (?target=&via=<Node>)
-                                               (laeuft schon eine fuer diese Quelle -> die laufende)
-  Fortschritt/Abbruch ueber den Core-Job-Dienst: /api/bgjobs (kind "topology.discover",
-  key = Quelle), live per Socket "bgjob:update".
-  GET  /api/topology/map?source=               gespeicherte Karte + Bearbeitungen + Agent-Zuordnung
-  PUT  /api/topology/map?source=               Bearbeitungen (Positionen, eigene Knoten ...) speichern
-  GET  /api/topology/sources                   Quellen, fuer die schon Karten existieren
-  GET  /api/topology/agents                    Agents, die man Knoten zuweisen kann
-  GET  /api/topology/prefs                     eigene Ansicht (Hintergrund, Raster) - je Benutzer
+  POST /api/topology/discover/start            start the discovery as a BACKEND JOB (?target=&via=<node>)
+                                               (if one is already running for this source -> the running one)
+  Progress/cancel via the core job service: /api/bgjobs (kind "topology.discover",
+  key = source), live via the socket "bgjob:update".
+  GET  /api/topology/map?source=               stored map + edits + agent mapping
+  PUT  /api/topology/map?source=               save edits (positions, own nodes ...)
+  GET  /api/topology/sources                   sources for which maps already exist
+  GET  /api/topology/agents                    agents that can be assigned to nodes
+  GET  /api/topology/prefs                     own view (background, grid) - per user
   PUT  /api/topology/prefs
 
-"Quelle" ist "backend" oder die Client-ID einer Node (Erkennung lief im Netz der Node).
-Die Erkennung haengt NICHT an der Browser-Sitzung: Das Backend verfolgt den Job
-(auch den auf einer Node), speichert das Ergebnis selbst und meldet Aenderungen
-an alle Dashboards ("bgjob:update", "topology:changed").
-Agent-Zuordnung: ein erkanntes Geraet gehoert zu einem Agenten, wenn MAC oder IP
-zu den Live-Messwerten bzw. der bekannten IP des Clients passt.
+"Source" is "backend" or the client ID of a node (the discovery ran in the node's network).
+The discovery does NOT depend on the browser session: the backend follows the job
+(also the one on a node), stores the result itself and reports changes
+to all dashboards ("bgjob:update", "topology:changed").
+Agent mapping: a discovered device belongs to an agent when MAC or IP
+match the live metrics or the known IP of the client.
 """
 
 import asyncio
@@ -47,10 +47,10 @@ def _norm_mac(mac: str | None) -> str:
 
 
 # ------------------------------------------------------------------
-# Agent-Zuordnung: erkannte Geraete <-> installierte Agenten
+# Agent mapping: discovered devices <-> installed agents
 # ------------------------------------------------------------------
 def _agent_index(user: dict) -> tuple[dict, dict]:
-    """(MAC -> Client, IP -> Client) fuer alle Clients, die der Benutzer sehen darf."""
+    """(MAC -> client, IP -> client) for all clients the user may see."""
     by_mac: dict[str, dict] = {}
     by_ip: dict[str, dict] = {}
     for c in db.list_clients():
@@ -82,7 +82,7 @@ def _check_source(user: dict, source: str) -> None:
     if source == "backend" or store.is_custom_map(source):
         return
     if not can_access_client(user, source):
-        raise HTTPException(404, "Quelle nicht gefunden")
+        raise HTTPException(404, "Source not found")
 
 
 def _attach_agents(result: dict, user: dict) -> dict:
@@ -105,15 +105,15 @@ def _attach_agents(result: dict, user: dict) -> dict:
 
 
 # ------------------------------------------------------------------
-# Erkennung (Discovery) als Backend-Job
+# Discovery as a backend job
 # ------------------------------------------------------------------
 JOB_KIND = "topology.discover"
-_PHASES = {"queued": "wartet", "ping": "Geräte suchen (Ping-Sweep)",
-           "trace": "Weg ins Internet verfolgen", "fingerprint": "Geräte untersuchen (Ports)"}
+_PHASES = {"queued": "waiting", "ping": "searching devices (ping sweep)",
+           "trace": "tracing the way to the internet", "fingerprint": "examining devices (ports)"}
 
 
 async def notify_changed(source: str, origin: str = "", what: str = "map") -> None:
-    """Alle Dashboards: Karte/Bearbeitungen dieser Quelle haben sich geaendert."""
+    """All dashboards: the map/edits of this source have changed."""
     try:
         from app.sockets import sio
         await sio.emit("topology:changed", {"source": source, "origin": origin, "what": what},
@@ -123,12 +123,12 @@ async def notify_changed(source: str, origin: str = "", what: str = "map") -> No
 
 
 def _mirror(job: bgjobs.BgJob, j: dict) -> None:
-    """Stand der Erkennung (topo_discovery-Job) in den Backend-Job uebernehmen."""
+    """Take over the state of the discovery (topo_discovery job) into the backend job."""
     phase = j.get("phase") or ""
     pct, detail = 0.0, _PHASES.get(phase, phase)
     if phase == "ping" and j.get("total_hosts"):
         pct = j["done_hosts"] / j["total_hosts"] * 80
-        detail += f" · {j['done_hosts']}/{j['total_hosts']} Adressen · {j.get('found', 0)} gefunden"
+        detail += f" · {j['done_hosts']}/{j['total_hosts']} addresses · {j.get('found', 0)} found"
     elif phase == "trace":
         pct = 84
     elif phase == "fingerprint":
@@ -157,7 +157,7 @@ def _make_runner(source: str, target: str | None, via: str):
             async def status():
                 j = get_job(jid)
                 if not j:
-                    raise RuntimeError("Erkennung verschwunden")
+                    raise RuntimeError("Discovery vanished")
                 return {k: v for k, v in j.items() if k != "cancel"}
 
             async def cancel():
@@ -174,10 +174,10 @@ def _make_runner(source: str, target: str | None, via: str):
             try:
                 j = await status()
                 fails = 0
-            except Exception as e:            # Node kurz weg -> nicht sofort aufgeben
+            except Exception as e:            # node briefly gone -> do not give up at once
                 fails += 1
                 if fails >= 15:
-                    raise RuntimeError(f"Node antwortet nicht mehr: {e}")
+                    raise RuntimeError(f"The node no longer answers: {e}")
                 await asyncio.sleep(2)
                 continue
             _mirror(job, j)
@@ -186,10 +186,10 @@ def _make_runner(source: str, target: str | None, via: str):
             await asyncio.sleep(0.8)
 
         if j["status"] == "error":
-            raise RuntimeError(j.get("error") or "Erkennung fehlgeschlagen")
+            raise RuntimeError(j.get("error") or "Discovery failed")
         result = j.get("result")
         if j["status"] == "done" and result:
-            await db.call(store.set_map, source, result)   # Ergebnis speichert das BACKEND
+            await db.call(store.set_map, source, result)   # the BACKEND stores the result
             await notify_changed(source, what="map")
         devices = sum(1 for n in (result or {}).get("nodes", []) if str(n.get("id", "")).startswith("dev:"))
         return {"devices": devices, "label": (result or {}).get("label", ""), "source": source}
@@ -210,21 +210,21 @@ async def discover_start(target: str | None = None, via: str = "",
     # the two are the same, as before.
     if map_id:
         if not store.is_custom_map(map_id):
-            raise HTTPException(400, "Ungültige Karte")
+            raise HTTPException(400, "Invalid map")
         source = map_id
     else:
         source = via or "backend"
     if via:
         from app import node_manager
         if not can_access_client(user, via):
-            raise HTTPException(404, "Node nicht gefunden")
+            raise HTTPException(404, "Node not found")
         try:
             node_manager.require_module(via, "topology")
         except node_manager.NodeError as e:
             raise HTTPException(409, str(e))
-    label = (target or "").strip() or "eigenes Netz"
+    label = (target or "").strip() or "own network"
     job, new = bgjobs.start(
-        JOB_KIND, source, title=f"Topologie-Erkennung ({label})", user=user,
+        JOB_KIND, source, title=f"Topology discovery ({label})", user=user,
         perm="network_scan",
         may_see=(lambda u: can_access_client(u, via)) if via else None,
         runner=_make_runner(source, target, via),
@@ -235,7 +235,7 @@ async def discover_start(target: str | None = None, via: str = "",
 
 
 # ------------------------------------------------------------------
-# Karte + Bearbeitungen
+# Map + edits
 # ------------------------------------------------------------------
 def _icon_fields(c: dict) -> dict:
     """What the frontend needs to pick the agent's icon (js/app/deviceicons.js clientIconType)."""
@@ -300,10 +300,10 @@ async def put_map(source: str = "backend", origin: str = "", overrides: dict = B
     require_perm(user, "network_scan")
     _check_source(user, source)
     if not isinstance(overrides, dict):
-        raise HTTPException(400, "Bearbeitungen fehlen")
+        raise HTTPException(400, "Edits missing")
     saved = await db.call(store.set_overrides, source, overrides)
     db.add_audit_entry(user["username"], "topology.edit", target=source)
-    await notify_changed(source, origin=origin[:40], what="overrides")   # andere Fenster/Benutzer live
+    await notify_changed(source, origin=origin[:40], what="overrides")   # other windows/users live
     return {"ok": True, "overrides": saved}
 
 
@@ -334,10 +334,10 @@ async def rename_map(body: dict = Body(...), user: dict = Depends(get_current_us
     require_perm(user, "network_scan")
     source = (body or {}).get("source") or ""
     if not store.is_custom_map(source):
-        raise HTTPException(400, "Nur eigene Karten lassen sich umbenennen")
+        raise HTTPException(400, "Only own maps can be renamed")
     r = await db.call(store.rename_map, source, (body or {}).get("label") or "")
     if not r.get("ok"):
-        raise HTTPException(400, "Umbenennen fehlgeschlagen")
+        raise HTTPException(400, "Renaming failed")
     db.add_audit_entry(user["username"], "topology.map.rename", target=source)
     await notify_changed(source, what="maps")
     return r
@@ -347,7 +347,7 @@ async def rename_map(body: dict = Body(...), user: dict = Depends(get_current_us
 async def delete_map(source: str = "", user: dict = Depends(get_current_user)):
     require_perm(user, "network_scan")
     if not store.is_custom_map(source):
-        raise HTTPException(400, "Nur eigene Karten lassen sich löschen")
+        raise HTTPException(400, "Only own maps can be deleted")
     r = await db.call(store.delete_source, source)
     db.add_audit_entry(user["username"], "topology.map.delete", target=source)
     await notify_changed(source, what="maps")
@@ -363,7 +363,7 @@ async def delete_node(source: str = "backend", origin: str = "",
     _check_source(user, source)
     ids = (body or {}).get("ids") if isinstance(body, dict) else None
     if not isinstance(ids, list):
-        raise HTTPException(400, "ids fehlen")
+        raise HTTPException(400, "ids missing")
     r = await db.call(store.delete_nodes, source, ids)
     db.add_audit_entry(user["username"], "topology.delete-node", target=source)
     await notify_changed(source, origin=origin[:40], what="map")

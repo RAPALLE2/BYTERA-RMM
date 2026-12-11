@@ -545,7 +545,7 @@ export const PRESETS = [
     charts: ["bar", "table"], format: fmtW,
     rows: (s) => onlineHosts(s).filter((c) => (c.metrics.gpus || [])[0]?.power != null).map((c) => ({ label: c.hostname, value: c.metrics.gpus[0].power, raw: fmtW(c.metrics.gpus[0].power) })).sort((a, b) => b.value - a.value),
   },
-  // ---------- Disk & Netzwerk je Client ----------
+  // ---------- disk & network per client ----------
   {
     id: "host.diskPct", scope: "perhost", group: "Disk", get label() { return t("mk_host_diskPct"); },
     charts: ["bar", "table", "pie"], unit: "%", format: fmtPct,

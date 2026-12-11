@@ -30,7 +30,7 @@ router = APIRouter(prefix="/api/privacy", tags=["privacy"])
 
 
 # ==================================================================
-# SELBSTBEDIENUNG - eigene Daten
+# SELF-SERVICE - own data
 # ==================================================================
 
 @router.get("/me")
@@ -49,8 +49,8 @@ def export_my_data(user: dict = Depends(get_current_user)):
     """Full access report as a JSON download (Art. 15 / Art. 20)."""
     data = privacy.export_user_data(user["id"])
     db.add_audit_entry(user.get("username"), "privacy.self_export",
-                       details="Eigene Daten exportiert")
-    name = f"auskunft-{user.get('username', 'benutzer')}-{time.strftime('%Y%m%d')}.json"
+                       details="Own data exported")
+    name = f"data-export-{user.get('username', 'user')}-{time.strftime('%Y%m%d')}.json"
     return Response(
         content=json.dumps(data, ensure_ascii=False, indent=2, default=str),
         media_type="application/json",
@@ -58,7 +58,7 @@ def export_my_data(user: dict = Depends(get_current_user)):
 
 
 class ErasureBody(BaseModel):
-    # 'account' = gesamtes Konto, 'content' = nur eigene Inhalte
+    # 'account' = whole account, 'content' = only own content
     kind: str = "account"
     reason: str = ""
 
@@ -75,10 +75,11 @@ def request_erasure(body: ErasureBody, user: dict = Depends(get_current_user)):
     open_already = [r for r in privacy.list_erasure_requests("open")
                     if r["user_id"] == user["id"]]
     if open_already:
-        raise HTTPException(400, "Es liegt bereits ein offener Antrag vor")
+        raise HTTPException(400, "There is already an open request")
     rid = privacy.create_erasure_request(user, body.kind, body.reason or "")
     return {"id": rid, "status": "open",
-            "hinweis": "Der Antrag wird innerhalb eines Monats bearbeitet (Art. 12 Abs. 3 DSGVO)."}
+            "note": "The request is processed within one month (Art. 12(3) GDPR).",
+            "hinweis": "The request is processed within one month (Art. 12(3) GDPR)."}   # legacy key
 
 
 @router.get("/me/erasure-request")
@@ -87,7 +88,7 @@ def my_erasure_requests(user: dict = Depends(get_current_user)):
 
 
 # ==================================================================
-# VERWALTUNG
+# MANAGEMENT
 # ==================================================================
 
 @router.get("/report")
@@ -103,7 +104,7 @@ class RetentionBody(BaseModel):
 
 @router.put("/retention")
 def set_retention(body: RetentionBody, user: dict = Depends(get_current_user)):
-    """Aufbewahrungsfristen setzen. 0 = unbegrenzt (bewusste Entscheidung)."""
+    """Set retention periods. 0 = unlimited (a deliberate decision)."""
     require_perm(user, "manage_privacy")
     known = {r["key"] for r in privacy.RETENTION}
     changed = []
@@ -163,7 +164,7 @@ def export_user(user_id: str, user: dict = Depends(get_current_user)):
 
 
 class EraseBody(BaseModel):
-    # 'anonymize' = Nachweise bleiben ohne Personenbezug, 'hard' = alles weg
+    # 'anonymize' = records stay without personal reference, 'hard' = everything gone
     mode: str = "anonymize"
     confirm_username: str = ""
 

@@ -1,11 +1,11 @@
-# cli_extra.py (Modul "console") - Gruppierung + Navigation + Spaces + Editor
+# cli_extra.py (module "console") - grouping + navigation + spaces + editor
 # ----------------------------------------------------------------------------
-# Ergaenzt die Konsole um:
-#   * Gruppen in der Hilfe (GROUP-Zuordnung der bestehenden Befehle)
-#   * zustandsbehaftete Navigation im Relay-Explorer: cd / pwd, ls/cat nutzen das
+# Adds to the console:
+#   * groups in the help (GROUP assignment of the existing commands)
+#   * stateful navigation in the relay explorer: cd / pwd, ls/cat use the
 #   * Spaces im Terminal: spaces ls | cd | cat | tree
-#   * edit <gerät> <datei> : einfacher Vollbild-Texteditor (wie nano) ueber das Relay
-# Alles baut auf dem vorhandenen Befehls- und App-Gerüst auf (commands.py, shell.py).
+#   * edit <device> <file> : simple full-screen text editor (like nano) via the relay
+# Everything builds on the existing command and app framework (commands.py, shell.py).
 from __future__ import annotations
 
 import base64
@@ -28,11 +28,11 @@ def _set_cwd(con, client_id: str, path: str) -> None:
 
 def _join(cwd: str, rel: str) -> str:
     rel = (rel or "").replace("\\", "/")
-    if rel.startswith("/") or (len(rel) > 1 and rel[1] == ":"):   # absolut (unix/windows)
+    if rel.startswith("/") or (len(rel) > 1 and rel[1] == ":"):   # absolute (unix/windows)
         base = rel
     else:
         base = (cwd.rstrip("/") + "/" + rel) if cwd else rel
-    # . und .. aufloesen
+    # resolve . and ..
     parts = []
     for seg in base.replace("\\", "/").split("/"):
         if seg in ("", "."):
@@ -48,22 +48,22 @@ def _join(cwd: str, rel: str) -> str:
     return out
 
 
-@command("pwd", "pwd <gerät>", "Aktuellen Ordner im Relay-Explorer zeigen", args=("client",))
+@command("pwd", "pwd <device>", "Show the current folder in the relay explorer", args=("client",))
 async def _pwd(con, argv):
     c = resolve(con, argv[0] if argv else None)
     con.line(_cwd(con, c["id"]) or "/")
 
 
-@command("cd", "cd <gerät> <pfad>", "In einen Ordner auf dem Gerät wechseln (.. = zurück)", args=("client",))
+@command("cd", "cd <device> <path>", "Change into a folder on the device (.. = back)", args=("client",))
 async def _cd(con, argv):
     if len(argv) < 2:
-        raise UsageError("Gerät und Pfad angeben (z. B. cd pc1 /etc)")
+        raise UsageError("Specify device and path (e.g. cd pc1 /etc)")
     c = resolve(con, argv[0])
     need(con, c, "c_explorer_view")
     need_online(c)
     from app.sockets import request_fs_list
     target = _join(_cwd(con, c["id"]), argv[1])
-    await request_fs_list(c["id"], target)   # wirft, wenn es den Ordner nicht gibt
+    await request_fs_list(c["id"], target)   # raises if the folder does not exist
     _set_cwd(con, c["id"], target)
     con.line(f"{GREY}{target or '/'}{RST}")
 
@@ -77,12 +77,12 @@ async def _ls_cwd(con, argv):
     entries = await request_fs_list(c["id"], path)
     rows = [[f"{BLUE}{e.get('name')}/{RST}" if (e.get("is_dir") or e.get("isDir") or e.get("type") == "dir") else str(e.get("name")),
              "" if (e.get("is_dir") or e.get("isDir")) else _fmt_b(e.get("size"))] for e in entries]
-    table(con, rows, ["Name", "Größe"]) if rows else con.line(f"{GREY}(leer){RST}")
+    table(con, rows, ["Name", "Size"]) if rows else con.line(f"{GREY}(empty){RST}")
 
 
 async def _cat_cwd(con, argv):
     if len(argv) < 2:
-        raise UsageError("Gerät und Datei angeben")
+        raise UsageError("Specify device and file")
     c = resolve(con, argv[0])
     need(con, c, "c_explorer_view")
     need_online(c)
@@ -92,7 +92,7 @@ async def _cat_cwd(con, argv):
         raise CommandError(res["error"])
     raw = base64.b64decode(res.get("data") or res.get("content") or "")
     if len(raw) > 262144:
-        raise CommandError("Datei zu groß für die Anzeige (max. 256 KB)")
+        raise CommandError("File too big to show (max. 256 KB)")
     con.line(raw.decode("utf-8", errors="replace").rstrip())
 
 
@@ -108,31 +108,31 @@ def _fmt_b(b):
     return f"{b:.1f}P"
 
 
-# ls/cat so umbiegen, dass sie den aktuellen Ordner (cd) beruecksichtigen.
+# Bend ls/cat so they take the current folder (cd) into account.
 REGISTRY["ls"].fn = _ls_cwd
 REGISTRY["cat"].fn = _cat_cwd
 
 
 # ---------------------------------------------------------------- Spaces im Terminal
 def _spaces_vfs():
-    # Spaces-Modul ueber den Modul-Lader holen (pfadunabhaengig, nur wenn aktiv).
+    # Get the spaces module through the module loader (independent of paths, only if active).
     from app import modules as _m
     vfs = _m.use("spaces", "vfs")
     store = _m.use("spaces", "store")
     if not vfs or not store:
-        raise CommandError("Spaces-Modul ist nicht aktiv")
+        raise CommandError("The spaces module is not active")
     return vfs, store
 
 
-@command("spaces", "spaces ls [pfad] | cd <pfad> | cat <datei> | tree [pfad]",
-         "Spaces im Terminal durchstöbern (Teams/<n>, Öffentlich/<n>, „Mein Space“)",
+@command("spaces", "spaces ls [path] | cd <path> | cat <file> | tree [path]",
+         "Browse spaces in the terminal (Teams/<n>, Public/<n>, “My space”)",
          module="spaces", group="Spaces",
          args=(["ls", "cd", "cat", "tree"],))
 async def _spaces(con, argv):
     try:
         vfs, _store = _spaces_vfs()
     except Exception as e:
-        raise CommandError(f"Spaces-Modul nicht verfügbar: {e}")
+        raise CommandError(f"Spaces module not available: {e}")
     sub = (argv[0] if argv else "ls").lower()
     cwd = getattr(con, "_spaces_cwd", "")
 
@@ -141,9 +141,9 @@ async def _spaces(con, argv):
 
     if sub == "cd":
         if len(argv) < 2:
-            raise UsageError("Pfad angeben (z. B. spaces cd Teams/Projekt)")
+            raise UsageError("Specify the path (e.g. spaces cd Teams/Project)")
         target = _join(cwd, argv[1])
-        vfs.listdir(con.user, parts(target))     # wirft, wenn unzulaessig/leer-unbekannt
+        vfs.listdir(con.user, parts(target))     # raises if not allowed/unknown
         con._spaces_cwd = target
         con.line(f"{GREY}{target or '/'}{RST}")
         return
@@ -152,15 +152,15 @@ async def _spaces(con, argv):
         entries = vfs.listdir(con.user, parts(path))
         rows = [[f"{BLUE}{e.get('name')}/{RST}" if e.get("is_dir") else str(e.get("name")),
                  "" if e.get("is_dir") else _fmt_b(e.get("size"))] for e in entries]
-        table(con, rows, ["Name", "Größe"]) if rows else con.line(f"{GREY}(leer){RST}")
+        table(con, rows, ["Name", "Size"]) if rows else con.line(f"{GREY}(empty){RST}")
         return
     if sub == "cat":
         if len(argv) < 2:
-            raise UsageError("Datei angeben")
+            raise UsageError("Specify the file")
         p = vfs.file_path(con.user, parts(_join(cwd, argv[1])))
         raw = p.read_bytes()
         if len(raw) > 262144:
-            raise CommandError("Datei zu groß (max. 256 KB)")
+            raise CommandError("File too big (max. 256 KB)")
         con.line(raw.decode("utf-8", errors="replace").rstrip())
         return
     if sub == "tree":
@@ -178,14 +178,14 @@ async def _spaces(con, argv):
                 pass
         walk(path, 0)
         return
-    raise UsageError(f"Unbekannt: {sub}")
+    raise UsageError(f"Unknown: {sub}")
 
 
 # ---------------------------------------------------------------- Editor (Vollbild)
 class _Editor:
-    """Einfacher Vollbild-Texteditor (wie ein kleines nano) fuer das Terminal.
-    Pfeiltasten, Eingabe, Enter, Backspace/Entf, Pos1/Ende; Strg+S speichert,
-    Strg+Q/Esc beendet."""
+    """Simple full-screen text editor (like a small nano) for the terminal.
+    Arrow keys, typing, Enter, Backspace/Del, Home/End; Ctrl+S saves,
+    Ctrl+Q/Esc quits."""
 
     def __init__(self, con, title, text, on_save):
         self.con, self.title, self.on_save = con, title, on_save
@@ -193,7 +193,7 @@ class _Editor:
         self.cy = self.cx = self.top = 0
         self.running = True
         self.dirty = False
-        self.msg = "Strg+S speichern · Strg+Q beenden"
+        self.msg = "Ctrl+S save · Ctrl+Q quit"
 
     def stop(self):
         self.running = False
@@ -218,9 +218,9 @@ class _Editor:
             try:
                 self.on_save("\n".join(self.lines))
                 self.dirty = False
-                self.msg = f"{GREEN}Gespeichert.{RST}  Strg+S speichern · Strg+Q beenden"
+                self.msg = f"{GREEN}Saved.{RST}  Ctrl+S save · Ctrl+Q quit"
             except Exception as e:
-                self.msg = f"{RED}Speichern fehlgeschlagen: {e}{RST}"
+                self.msg = f"{RED}Saving failed: {e}{RST}"
         elif k == "up":
             self.cy -= 1
         elif k == "down":
@@ -276,7 +276,7 @@ class _Editor:
             self.lines[self.cy] = ln[:self.cx] + "    " + ln[self.cx:]
             self.cx += 4
             self.dirty = True
-        elif len(k) == 1 and (k >= " "):          # druckbares Zeichen
+        elif len(k) == 1 and (k >= " "):          # printable character
             self.lines[self.cy] = ln[:self.cx] + k + ln[self.cx:]
             self.cx += 1
             self.dirty = True
@@ -298,7 +298,7 @@ class _Editor:
             else:
                 out.append(f"{GREY}~{RST}{ESC}[K\r\n")
         out.append(f"{ESC}[7m {self.msg} {ESC}[0m{ESC}[K")
-        # Cursor positionieren (Zeile 2..., Spalte 1-basiert)
+        # Position the cursor (line 2..., column 1-based)
         out.append(f"{ESC}[{(self.cy - self.top) + 2};{self.cx + 1}H")
         self.con.w("".join(out))
 
@@ -310,11 +310,11 @@ class _Editor:
             await asyncio.sleep(0.05)
 
 
-@command("edit", "edit <gerät> <datei>", "Textdatei auf dem Gerät im Editor bearbeiten",
-         args=("client",), group="Dateien (Relay)")
+@command("edit", "edit <device> <file>", "Edit a text file on the device in the editor",
+         args=("client",), group="Files (relay)")
 async def _edit(con, argv):
     if len(argv) < 2:
-        raise UsageError("Gerät und Datei angeben")
+        raise UsageError("Specify device and file")
     c = resolve(con, argv[0])
     need(con, c, "c_explorer_view")
     need_online(c)
@@ -325,14 +325,14 @@ async def _edit(con, argv):
         raise CommandError(res["error"])
     raw = base64.b64decode(res.get("data") or res.get("content") or "")
     if len(raw) > 262144:
-        raise CommandError("Datei zu groß zum Bearbeiten (max. 256 KB)")
+        raise CommandError("File too big to edit (max. 256 KB)")
     text = raw.decode("utf-8", errors="replace")
 
     saved = {"ok": False}
 
     def on_save(new_text):
-        # key() laeuft synchron im Event-Loop (vom awaitenden feed() aufgerufen),
-        # deshalb den Schreibvorgang als Task starten.
+        # key() runs synchronously in the event loop (called from the awaiting feed()),
+        # therefore start the write as a task.
         import asyncio
         data = base64.b64encode(new_text.encode("utf-8")).decode("ascii")
         asyncio.get_event_loop().create_task(
@@ -341,19 +341,19 @@ async def _edit(con, argv):
         db.add_audit_entry(con.user["username"], "console.edit", target=c["id"], details=path)
 
     await con.run_app(_Editor(con, f"{c['hostname']}: {argv[1]}", text, on_save))
-    con.line(f"{GREEN}Editor beendet.{RST}" if saved["ok"] else f"{GREY}Editor beendet (nicht gespeichert).{RST}")
+    con.line(f"{GREEN}Editor closed.{RST}" if saved["ok"] else f"{GREY}Editor closed (not saved).{RST}")
 
 
-# ---------------------------------------------------------------- Gruppen zuordnen (ganz am Ende,
-# damit auch die oben neu definierten Befehle cd/pwd/edit/spaces schon registriert sind).
+# ---------------------------------------------------------------- assign groups (at the very end,
+# so the commands cd/pwd/edit/spaces defined above are registered already).
 _GROUPS = {
-    "Allgemein": ["help", "clear", "exit", "whoami", "modules", "audit"],
-    "Geräte": ["clients", "info", "top", "shell", "exec", "ps", "kill", "reboot", "shutdown", "agent"],
-    "Dateien (Relay)": ["ls", "cat", "cd", "pwd", "edit"],
+    "General": ["help", "clear", "exit", "whoami", "modules", "audit", "tui"],
+    "Devices": ["clients", "info", "top", "shell", "exec", "ps", "kill", "reboot", "shutdown", "agent"],
+    "Files (relay)": ["ls", "cat", "cd", "pwd", "edit"],
     "Spaces": ["spaces"],
     "Docker": ["docker"],
-    "Netzwerk": ["net", "pve"],
-    "Verwaltung": ["api", "user", "group", "module", "settings", "storage", "web"],
+    "Network": ["net", "pve"],
+    "Administration": ["api", "user", "group", "module", "settings", "storage", "web"],
 }
 for _grp, _names in _GROUPS.items():
     for _n in _names:

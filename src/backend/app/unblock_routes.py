@@ -2,47 +2,47 @@
 """
 src/backend/app/unblock_routes.py
 -----------------------
-Loest HTTP-Endpunkte von der Ereignisschleife, die sie unnoetig blockieren.
+Releases HTTP endpoints from the event loop that block it needlessly.
 
 Das Problem
 -----------
-Fast alle Endpunkte des Backends sind als 'async def' geschrieben. Das klingt
-richtig, ist es hier aber oft nicht: Wer 'async def' schreibt, laeuft DIREKT
-in der einen Ereignisschleife, die gleichzeitig alle Agentenverbindungen,
-den Healthcheck und jede andere Anfrage bedient.
+Almost all endpoints of the backend are written as 'async def'. That sounds
+right, but here it often is not: whoever writes 'async def' runs DIRECTLY
+in the one event loop that at the same time serves all agent connections,
+the health check and every other request.
 
-Solange in so einer Funktion nur 'await' auf echte Nebenlaeufigkeit steht,
-ist das genau richtig. Steht darin aber gar kein 'await', sondern nur
-synchrone Arbeit - vor allem SQLite-Zugriffe -, dann steht die gesamte
-Schleife fuer die Dauer dieser Arbeit still. Bei wenigen Geraeten faellt das
-nicht auf. Bei vielen wird daraus genau das Bild, das wir hatten: Der
-Healthcheck laeuft in sein Zeitlimit, der Reverse Proxy meldet einen
-Zeitueberlauf, Agenten fliegen raus - und der Prozess selbst ist voellig
-gesund.
+As long as such a function only contains 'await' on real concurrency,
+that is exactly right. But if there is no 'await' at all, only
+synchronous work - above all SQLite access -, the whole
+loop stands still for the duration of that work. With few devices you do
+not notice. With many it becomes exactly the picture we had: the
+health check runs into its time limit, the reverse proxy reports a
+timeout, agents get dropped - and the process itself is completely
+healthy.
 
-Die Loesung ist in FastAPI eingebaut: Ein Endpunkt, der als gewoehnliches
-'def' geschrieben ist, wird automatisch in einem Arbeits-Thread ausgefuehrt.
-Die Schleife bleibt frei. Man muss also nur ein Schluesselwort entfernen -
-aber eben nur dort, wo es wirklich sicher ist.
+The solution is built into FastAPI: an endpoint written as a plain
+'def' is automatically run in a worker thread.
+The loop stays free. So you only have to remove one keyword -
+but only where it is really safe.
 
-Was dieses Werkzeug tut
------------------------
-Es liest die Router mit dem Syntaxbaum (nicht mit Textsuche) und stellt eine
-Funktion NUR dann um, wenn ALLE Bedingungen erfuellt sind:
+What this tool does
+-------------------
+It reads the routers with the syntax tree (not with a text search) and converts a
+function ONLY if ALL conditions are met:
 
-  * Sie ist ein Endpunkt (Dekorator @router.get/post/...).
-  * Sie enthaelt kein 'await', kein 'async with', kein 'async for'.
-  * Sie fasst nichts an, was an die Schleife gebunden ist: asyncio, sio,
-    create_task, ensure_future, run_in_executor, send_to_agent, den
-    Socket-Zustand.
+  * It is an endpoint (decorator @router.get/post/...).
+  * It contains no 'await', no 'async with', no 'async for'.
+  * It touches nothing that is bound to the loop: asyncio, sio,
+    create_task, ensure_future, run_in_executor, send_to_agent, the
+    socket state.
 
-Trifft auch nur eines davon nicht zu, bleibt die Funktion unveraendert.
-Lieber ein blockierender Endpunkt zu viel als ein kaputter.
+If even one of these does not apply, the function stays unchanged.
+Better one blocking endpoint too many than a broken one.
 
-Aufruf
-------
-    python src/backend/app/unblock_routes.py --dry-run     # nur anzeigen
-    python src/backend/app/unblock_routes.py --apply       # umstellen
+Usage
+-----
+    python src/backend/app/unblock_routes.py --dry-run     # only show
+    python src/backend/app/unblock_routes.py --apply       # convert
 """
 
 from __future__ import annotations
@@ -55,17 +55,17 @@ import sys
 ROUTE_DECORATORS = {"get", "post", "put", "patch", "delete", "head",
                     "options", "api_route"}
 
-# Alles, was an die Ereignisschleife gebunden ist. Taucht einer dieser Namen
-# in der Funktion auf, wird sie NICHT angefasst - selbst wenn kein 'await'
-# darin steht. Beispiel: ein Aufruf von asyncio.ensure_future() braucht eine
-# laufende Schleife und wuerde in einem Arbeits-Thread scheitern.
+# Everything that is bound to the event loop. If one of these names appears
+# in the function, it is NOT touched - even if there is no 'await'
+# in it. Example: a call of asyncio.ensure_future() needs a
+# running loop and would fail in a worker thread.
 LOOP_BOUND = {
     "asyncio", "sio", "ensure_future", "create_task", "get_event_loop",
     "new_event_loop", "run_coroutine_threadsafe", "run_in_executor",
     "send_to_agent", "gather", "wait_for", "Future", "state",
     "request_exec", "websocket", "StreamingResponse",
-    # 'emit' ist ohne 'await' schon heute verdaechtig - so eine Funktion
-    # wandert erst recht nicht in einen Arbeits-Thread.
+    # 'emit' without 'await' is already suspicious today - such a function
+    # certainly does not move to a worker thread.
     "emit", "notifier", "broadcast", "UploadFile", "BackgroundTasks",
 }
 
@@ -79,7 +79,7 @@ def route_kind(fn: ast.AsyncFunctionDef) -> str | None:
 
 
 def blockers(fn: ast.AsyncFunctionDef) -> set[str]:
-    """Was spricht dagegen, diese Funktion umzustellen?"""
+    """What speaks against converting this function?"""
     found: set[str] = set()
     for node in ast.walk(fn):
         if isinstance(node, ast.Await):
@@ -98,7 +98,7 @@ def process(path: pathlib.Path, apply: bool) -> tuple[int, int, list[str]]:
     try:
         tree = ast.parse(source)
     except SyntaxError as e:
-        print(f"  ! {path.name}: nicht lesbar ({e})")
+        print(f"  ! {path.name}: not readable ({e})")
         return 0, 0, []
 
     lines = source.splitlines(keepends=True)
@@ -118,7 +118,7 @@ def process(path: pathlib.Path, apply: bool) -> tuple[int, int, list[str]]:
         line = lines[idx]
         stripped = line.lstrip()
         if not stripped.startswith("async def "):
-            continue      # Dekorator mehrzeilig o.ae. - Finger weg
+            continue      # multi-line decorator or similar - hands off
         indent = line[:len(line) - len(stripped)]
         changes.append((idx, indent + stripped[len("async "):]))
         names.append(fn.name)
@@ -141,7 +141,7 @@ def main() -> int:
 
     root = pathlib.Path(args.dir)
     if not root.is_dir():
-        print(f"Verzeichnis {root} nicht gefunden - bitte aus backend/ aufrufen.")
+        print(f"Directory {root} not found - please call from backend/.")
         return 2
 
     grand_total = grand_changed = 0
@@ -150,16 +150,16 @@ def main() -> int:
         grand_total += total
         grand_changed += changed
         if changed:
-            print(f"  {path.name}: {changed}/{total} Endpunkte "
-                  f"{'umgestellt' if apply else 'umstellbar'}")
+            print(f"  {path.name}: {changed}/{total} endpoints "
+                  f"{'converted' if apply else 'convertible'}")
 
     print()
-    print(f"Endpunkte gesamt        : {grand_total}")
-    print(f"{'Umgestellt' if apply else 'Umstellbar'}              : {grand_changed}")
-    print(f"Bleiben auf der Schleife: {grand_total - grand_changed} "
-          f"(brauchen sie auch)")
+    print(f"Endpoints total         : {grand_total}")
+    print(f"{'Converted' if apply else 'Convertible'}             : {grand_changed}")
+    print(f"Stay on the loop: {grand_total - grand_changed} "
+          f"(they need it)")
     if not apply:
-        print("\nNichts veraendert. Mit --apply wird umgestellt.")
+        print("\nNothing changed. Use --apply to convert.")
     return 0
 
 

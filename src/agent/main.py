@@ -505,7 +505,7 @@ DEVICE_NAME = os.getenv("DEVICE_NAME") or socket.gethostname()
 # keep the device dialogs in German.
 AGENT_LANG = (os.getenv("AGENT_LANG", "en") or "en").strip().lower()[:2]
 if AGENT_LANG not in ("de", "en"):
-    AGENT_LANG = "de"
+    AGENT_LANG = "en"
 
 _AGENT_TEXTS = {
     "de": {
@@ -583,7 +583,7 @@ _AGENT_TEXTS = {
 
 def _at(key: str, **kw) -> str:
     """Text for the device dialogs in the language from AGENT_LANG."""
-    tbl = _AGENT_TEXTS.get(AGENT_LANG) or _AGENT_TEXTS["de"]
+    tbl = _AGENT_TEXTS.get(AGENT_LANG) or _AGENT_TEXTS["en"]
     txt = tbl.get(key) or _AGENT_TEXTS["de"].get(key) or key
     return txt.format(**kw) if kw else txt
 
@@ -1385,7 +1385,7 @@ async def connect():
             # Is a remote session currently running? After a reconnect this lets
             # the backend know whether the stream continues or must be restarted.
             "screen_active": bool(_screen_stream.get("active")),
-            "screen_flow": 1,                      # kennt ACK-Flusskontrolle
+            "screen_flow": 1,                      # knows ACK flow control
             "vdisplay": _vdisplay_status() if IS_WINDOWS else {"supported": False},
             "multiuser_select": IS_WINDOWS,
             "registry": IS_WINDOWS,

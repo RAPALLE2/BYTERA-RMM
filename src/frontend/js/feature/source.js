@@ -1,13 +1,13 @@
 // apps/source.js
 // --------------
-// Admin-"Source"-Werkzeuge (nur Super-Admin). Drei Bereiche:
-//   - Shell:      Live-Konsole auf dem Backend-Host (PTY über Socket.IO).
-//   - Explorer:   Dateibaum über backend/frontend/agent inkl. Datei-Editor.
-//   - Datenbank:  Tabellen ansehen + beliebiges SQL (inkl. Key/Value & Arrays).
-//   - Migration:  Kompletten Stand exportieren und auf einer anderen Instanz
-//                 wieder einspielen (Datenbank + Aufzeichnungen + Medien).
+// Admin "Source" tools (super admin only). Areas:
+//   - Shell:      live console on the backend host (PTY via Socket.IO).
+//   - Explorer:   file tree over backend/frontend/agent incl. file editor.
+//   - Database:   view tables + any SQL (incl. key/value & arrays).
+//   - Migration:  export the complete state and install it on another instance
+//                 again (database + recordings + media).
 //
-// Wird vom Settings-Tab "Source" aufgerufen: renderSource(container).
+// Called by the settings tab "Source": renderSource(container).
 
 import { api, getToken } from "../app/api.js";
 import { helpDot } from "../app/help.js";
@@ -21,9 +21,9 @@ export function renderSource(container) {
   container.innerHTML = `
     <div id="src-runtime" style="margin-bottom:10px"></div>
     <div style="display:flex;gap:6px;margin-bottom:10px">
-      <button class="tab-btn active" data-src="log">🖥️ Backend-Ausgabe</button>
+      <button class="tab-btn active" data-src="log">🖥️ Backend output</button>
       <button class="tab-btn" data-src="explorer">📁 Explorer</button>
-      <button class="tab-btn" data-src="db">🗄️ Datenbank</button>
+      <button class="tab-btn" data-src="db">🗄️ Database</button>
       <button class="tab-btn" data-src="migrate">📦 Migration</button>
       <button class="tab-btn" data-src="diag">🩺 Diagnose</button>
     </div>
@@ -47,16 +47,16 @@ export function renderSource(container) {
   tabs.forEach((b) => b.addEventListener("click", () => show(b.dataset.src)));
   show("log");
 
-  // Aufräumen, wenn der Container aus dem DOM verschwindet (Tab-Wechsel/Fenster zu).
+  // Clean up when the container disappears from the DOM (tab change/window closed).
   return () => { if (cleanup) { try { cleanup(); } catch {} } };
 }
 
 // ---------------------------------------------------------------
-// 0) Installationsart: Docker-Container oder natives Programm
+// 0) Installation kind: Docker container or native program
 //
-// Im Container sind Port und gebundene Adresse beim Container-Start fest
-// verdrahtet. Wer sie in backend/.env ändert, sperrt sich aus (der Container
-// mappt weiter den alten Port). Darum steht der Hinweis hier ganz oben.
+// In the container, port and bound address are fixed when the container starts.
+// Whoever changes them in backend/.env locks themselves out (the container
+// keeps mapping the old port). That is why the hint is at the very top here.
 // ---------------------------------------------------------------
 async function renderRuntimeBanner(host) {
   if (!host) return;
@@ -64,7 +64,7 @@ async function renderRuntimeBanner(host) {
   try {
     info = await api.sourceRuntime();
   } catch {
-    // Älteres Backend ohne /api/source/runtime -> einfach nichts anzeigen.
+    // Older backend without /api/source/runtime -> simply show nothing.
     host.innerHTML = "";
     return;
   }
@@ -98,16 +98,16 @@ async function renderRuntimeBanner(host) {
 }
 
 // ---------------------------------------------------------------
-// 1) Backend-Ausgabe (Live-Log, read-only) + Backend-Neustart
+// 1) Backend output (live log, read-only) + backend restart
 // ---------------------------------------------------------------
 function renderBackendLog(panel) {
   panel.innerHTML = `
     <div style="font-size:12px;color:var(--subtext);margin-bottom:6px">
-      Live-Ausgabe des laufenden Backends (<code>main.py</code>) — stdout/stderr, read-only.
+      Live output of the running backend (<code>main.py</code>) — stdout/stderr, read-only.
     </div>
     <div style="display:flex;flex-direction:column;height:440px;background:#0b0f14;border:1px solid var(--border);border-radius:8px;overflow:hidden">
       <div style="display:flex;gap:6px;padding:6px 8px;border-bottom:1px solid var(--border);align-items:center">
-        <span style="font-size:11px;color:var(--subtext)">Backend-Ausgabe (folgt automatisch der neuesten Zeile)</span>
+        <span style="font-size:11px;color:var(--subtext)">Backend output (automatically follows the newest line)</span>
         <span style="flex:1"></span>
         <select id="src-log-fmt" title="Export-Format" style="width:auto"
 >
@@ -115,32 +115,32 @@ function renderBackendLog(panel) {
           <option value="xml">XML</option>
           <option value="txt">TXT</option>
         </select>
-        <button class="btn" id="src-log-download" title="Kompletten Log herunterladen">⬇ Export</button>
-        <button class="btn" id="src-log-clear">🗑 Leeren</button>
-        <button class="btn btn-warn" id="src-log-restart">🔄 Backend neu starten</button>
-        <button class="btn btn-danger" id="src-log-stop">📴 Backend stoppen</button>
+        <button class="btn" id="src-log-download" title="Download the complete log">⬇ Export</button>
+        <button class="btn" id="src-log-clear">🗑 Clear</button>
+        <button class="btn btn-warn" id="src-log-restart">🔄 Restart backend</button>
+        <button class="btn btn-danger" id="src-log-stop">📴 Stop backend</button>
       </div>
       <div id="src-log-host" style="flex:1;min-height:0"></div>
-      <div id="src-log-status" style="font-size:11px;color:var(--subtext);padding:2px 8px;border-top:1px solid var(--border)">Verbinde…</div>
+      <div id="src-log-status" style="font-size:11px;color:var(--subtext);padding:2px 8px;border-top:1px solid var(--border)">Connecting…</div>
     </div>
   `;
   const host = panel.querySelector("#src-log-host");
   const statusEl = panel.querySelector("#src-log-status");
 
-  // MiniTerm nur zur ANZEIGE (keine Eingabe). Zeigt immer die neuesten Zeilen.
+  // MiniTerm only for DISPLAY (no input). Always shows the newest lines.
   const term = new MiniTerm(host, { onData: () => {}, onResize: () => {} });
   const ro = new ResizeObserver(() => { try { term.fit(); } catch {} });
   ro.observe(host);
 
   let gotHistory = false;
-  // Kompletter Roh-Log als Puffer (für den Export). ANSI-Farbcodes werden
-  // beim Export entfernt, im Terminal aber normal angezeigt.
+  // Complete raw log as buffer (for the export). ANSI colour codes are
+  // removed on export but shown normally in the terminal.
   let logBuffer = "";
   const onHistory = (p) => {
     gotHistory = true;
     logBuffer += p.data || "";
     term.write(p.data || "");
-    statusEl.textContent = "Verbunden — Live-Ausgabe.";
+    statusEl.textContent = "Connected — live output.";
   };
   const onLine = (p) => { logBuffer += p.data || ""; term.write(p.data || ""); };
   dashboardSocket.on("backend-log-history", onHistory);
@@ -156,7 +156,7 @@ function renderBackendLog(panel) {
 
   panel.querySelector("#src-log-clear").addEventListener("click", () => { term.write("\x1b[2J\x1b[H"); });
 
-  // --- Export des kompletten Logs (JSON / XML / TXT) ---
+  // --- export of the complete log (JSON / XML / TXT) ---
   panel.querySelector("#src-log-download").addEventListener("click", () => {
     const fmt = panel.querySelector("#src-log-fmt").value;
     exportLogText(logBuffer, "backend-log", fmt);
@@ -178,7 +178,7 @@ function renderBackendLog(panel) {
   panel.querySelector("#src-log-stop").addEventListener("click", async () => {
     const ok = await uiConfirm(t("src_stop_q"), {
       description: t("src_stop_full_desc"),
-      okText: "Stoppen", danger: true,
+      okText: "Stop", danger: true,
     });
     if (!ok) return;
     try {
@@ -196,8 +196,8 @@ function renderBackendLog(panel) {
 }
 
 // ---------------------------------------------------------------
-// Export-Helfer: Log-Text als JSON / XML / TXT herunterladen.
-// ANSI-Escape-Sequenzen (Farben etc.) werden entfernt.
+// Export helper: download log text as JSON / XML / TXT.
+// ANSI escape sequences (colours etc.) are removed.
 // ---------------------------------------------------------------
 export function exportLogText(raw, baseName, fmt) {
   const clean = String(raw || "").replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, "");
@@ -219,7 +219,7 @@ export function exportLogText(raw, baseName, fmt) {
 }
 
 // ---------------------------------------------------------------
-// 2) Datei-Explorer
+// 2) File explorer
 // ---------------------------------------------------------------
 async function renderExplorer(panel) {
   panel.innerHTML = `
@@ -254,11 +254,11 @@ async function renderExplorer(panel) {
   const saveBtn = panel.querySelector("#src-file-save");
   const contentEl = panel.querySelector("#src-file-content");
   let openPath = null;
-  let curDir = "src/backend";   // aktuell geöffneter Ordner (für ZIP-Ziel)
+  let curDir = "src/backend";   // currently opened folder (for the ZIP target)
 
-  // --- dist/ leeren ---
-  // Dort sammeln sich die gebauten Agent-Installationspakete: jeder Build legt
-  // neue Dateien ab, alte Versionen bleiben liegen.
+  // --- empty dist/ ---
+  // The built agent installation packages collect there: every build stores
+  // new files, old versions stay.
   panel.querySelector("#src-clear-dist").addEventListener("click", async () => {
     if (!(await uiConfirm(t("src_dist_confirm"), { danger: true }))) return;
     const status = panel.querySelector("#src-zip-status");
@@ -270,7 +270,7 @@ async function renderExplorer(panel) {
         ? r.note
         : t("src_dist_cleared", { n: r.removed, kb }) +
           (r.errors && r.errors.length ? ` — ${r.errors.length} ${t("errors")}` : "");
-      // Ansicht auffrischen, falls dist gerade offen ist.
+      // Refresh the view if dist is open right now.
       if (curDir === "dist" || String(curDir).startsWith("dist/")) loadDir(curDir);
     } catch (e) {
       status.textContent = e.message;
@@ -291,7 +291,7 @@ async function renderExplorer(panel) {
       const where = res.project_update ? t("src_project_root") : ("/" + (res.dest || ""));
       zipStatus.textContent = t("src_extracted", { n: res.count, where });
       window.notify?.(t("src_extracted_from", { n: res.count, name: f.name, where }) + (res.skipped?.length ? ` (${t("src_skipped", { n: res.skipped.length })})` : ""), "success", 8000);
-      loadDir(curDir);   // Ansicht aktualisieren
+      loadDir(curDir);   // refresh the view
       if (res.modules_reloaded?.length)
         window.notify?.(`Module code reloaded: ${res.modules_reloaded.join(", ")}`, "success", 6000);
       for (const [mid, err] of Object.entries(res.module_errors || {}))
@@ -308,16 +308,16 @@ async function renderExplorer(panel) {
       zipStatus.textContent = "";
       window.notify?.(t("src_zip_fail", { err: e.message }), "error", 10000);
     } finally {
-      zipInput.value = "";   // gleiche Datei erneut wählbar machen
+      zipInput.value = "";   // make the same file selectable again
     }
   });
 
 
-  // --- Neuer Ordner / Neue Datei im aktuellen Verzeichnis ---
+  // --- new folder / new file in the current directory ---
   panel.querySelector("#src-new-dir").addEventListener("click", async () => {
     const name = await uiPrompt(t("src_newdir"), {
       description: t("src_foldername", { path: curDir || t("src_root") }),
-      placeholder: "z.B. scripts" });
+      placeholder: "e.g. scripts" });
     if (!name || !name.trim()) return;
     try {
       await api.sourceMkdir(joinPath(curDir, name.trim()));
@@ -328,14 +328,14 @@ async function renderExplorer(panel) {
   panel.querySelector("#src-new-file").addEventListener("click", async () => {
     const name = await uiPrompt(t("src_newfile"), {
       description: t("src_filename", { path: curDir || t("src_root") }),
-      placeholder: "z.B. notes.txt" });
+      placeholder: "e.g. notes.txt" });
     if (!name || !name.trim()) return;
     try {
       const p = joinPath(curDir, name.trim());
       await api.sourceNewFile(p);
       window.notify?.(t("src_file_created", { name: name.trim() }), "success");
       await loadDir(curDir);
-      openFile(p);   // direkt im Editor öffnen
+      openFile(p);   // open directly in the editor
     } catch (e) { window.notify?.(t("src_file_create_fail", { err: e.message }), "error"); }
   });
 
@@ -353,7 +353,7 @@ async function renderExplorer(panel) {
   async function loadDir(path) {
     try {
       const d = await api.sourceList(path);
-      curDir = d.path || "";     // aktuellen Ordner für den ZIP-Upload merken
+      curDir = d.path || "";     // remember the current folder for the ZIP upload
       pathEl.textContent = "/" + (d.path || "");
       const up = d.path ? `<div class="src-row" data-dir="${esc(d.parent)}" style="padding:6px 8px;cursor:pointer;font-size:12px">📁 ..</div>` : "";
       entriesEl.innerHTML = up + d.entries.map((e) => {
@@ -364,7 +364,7 @@ async function renderExplorer(panel) {
         return `<div class="src-row" ${attr} style="padding:6px 8px;cursor:pointer;font-size:12px;border-top:1px solid var(--border);display:flex;align-items:center;gap:6px">
           <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${icon} ${esc(e.name)}</span>
           ${sub}
-          <button class="btn btn-sm" data-ren="${esc(full)}" title="Umbenennen / Verschieben">✏️</button>
+          <button class="btn btn-sm" data-ren="${esc(full)}" title="Rename / move">✏️</button>
           <button class="btn btn-danger btn-sm" data-del="${esc(full)}" data-isdir="${e.type === "dir" ? "1" : ""}" title="${t("delete")}">🗑</button>
         </div>`;
       }).join("");
@@ -372,22 +372,22 @@ async function renderExplorer(panel) {
         el.addEventListener("click", () => loadDir(el.dataset.dir)));
       entriesEl.querySelectorAll("[data-file]").forEach((el) =>
         el.addEventListener("click", () => openFile(el.dataset.file)));
-      // Umbenennen / Verschieben (Pfad relativ zum Projekt editierbar)
+      // Rename / move (path relative to the project is editable)
       entriesEl.querySelectorAll("[data-ren]").forEach((btn) =>
         btn.addEventListener("click", async (ev) => {
           ev.stopPropagation();
           const src = btn.dataset.ren;
-          const dst = await uiPrompt("Umbenennen / Verschieben", {
-            description: "Neuer Pfad (relativ zur Projekt-Wurzel):", value: src });
+          const dst = await uiPrompt("Rename / move", {
+            description: "New path (relative to the project root):", value: src });
           if (!dst || dst.trim() === "" || dst.trim() === src) return;
           try {
             await api.sourceRename(src, dst.trim());
-            window.notify?.("Umbenannt: " + src + " → " + dst.trim(), "success");
+            window.notify?.("Renamed: " + src + " → " + dst.trim(), "success");
             if (openPath === src) { openPath = dst.trim(); nameEl.textContent = "/" + openPath; }
             loadDir(curDir);
           } catch (e) { window.notify?.(t("src_rename_fail", { err: e.message }), "error"); }
         }));
-      // Löschen (Ordner rekursiv -> doppelte Nachfrage)
+      // Delete (folders recursively -> double confirmation)
       entriesEl.querySelectorAll("[data-del]").forEach((btn) =>
         btn.addEventListener("click", async (ev) => {
           ev.stopPropagation();
@@ -438,7 +438,7 @@ async function renderExplorer(panel) {
 function joinPath(dir, name) { return dir ? `${dir}/${name}` : name; }
 
 // ---------------------------------------------------------------
-// 3) Datenbank
+// 3) Database
 // ---------------------------------------------------------------
 async function renderDb(panel) {
   panel.innerHTML = `
@@ -474,7 +474,7 @@ async function renderDb(panel) {
   const sqlInput = panel.querySelector("#src-sql");
   const toolbarEl = panel.querySelector("#src-db-toolbar");
   const tnameEl = panel.querySelector("#src-db-tname");
-  let curTable = null;   // aktuell geladene Tabelle (fuer Editier-Aktionen)
+  let curTable = null;   // currently loaded table (for edit actions)
 
   async function loadTables() {
     try {
@@ -490,11 +490,11 @@ async function renderDb(panel) {
   }
   loadTables();
 
-  // ---- Neu laden (Tabellenliste + aktuell geöffnete Tabelle) ----
+  // ---- reload (table list + currently open table) ----
   panel.querySelector("#src-db-reload").addEventListener("click", () => {
     loadTables();
     if (curTable) loadTable(curTable);
-    window.notify?.("Datenbank-Ansicht neu geladen.", "info", 2500);
+    window.notify?.("Database view reloaded.", "info", 2500);
   });
 
   // ---- Backup ----
@@ -505,16 +505,16 @@ async function renderDb(panel) {
     if (!ok) return;
     try {
       const r = await api.sourceDbBackup();
-      window.notify?.(`Backup erstellt: ${r.path} (${formatBytes(r.size)})`, "success", 8000);
+      window.notify?.(`Backup created: ${r.path} (${formatBytes(r.size)})`, "success", 8000);
     } catch (e) { window.notify?.(t("src_backup_fail", { err: e.message }), "error"); }
   });
 
-  // ---- Tabelle erstellen ----
+  // ---- create table ----
   panel.querySelector("#src-db-newtable").addEventListener("click", async () => {
     const name = await uiPrompt(t("src_newtable_name"), { placeholder: t("src_newtable_ph") });
     if (!name || !name.trim()) return;
-    const cols = await uiPrompt("Spalten-Definition (SQL)", {
-      description: 'z.B.:  id INTEGER PRIMARY KEY, name TEXT, created_at INTEGER',
+    const cols = await uiPrompt("Column definition (SQL)", {
+      description: 'e.g.:  id INTEGER PRIMARY KEY, name TEXT, created_at INTEGER',
       placeholder: "id INTEGER PRIMARY KEY, name TEXT" });
     if (!cols || !cols.trim()) return;
     try {
@@ -525,7 +525,7 @@ async function renderDb(panel) {
     } catch (e) { window.notify?.(t("src_create_fail", { err: e.message }), "error"); }
   });
 
-  // ---- Tabelle löschen (doppelte Nachfrage) ----
+  // ---- delete table (double confirmation) ----
   panel.querySelector("#src-db-droptable").addEventListener("click", async () => {
     if (!curTable) return;
     const ok = await uiConfirmTwice(t("src_table_drop_q", { table: curTable }), {
@@ -543,7 +543,7 @@ async function renderDb(panel) {
     } catch (e) { window.notify?.(t("src_delete_fail", { err: e.message }), "error"); }
   });
 
-  // ---- Zeile einfügen ----
+  // ---- insert row ----
   panel.querySelector("#src-db-addrow").addEventListener("click", async () => {
     if (!curTable) return;
     try {
@@ -554,7 +554,7 @@ async function renderDb(panel) {
   });
 
   function renderTable(columns, rows, rowids = null, editable = false) {
-    if (!rows.length) { resultEl.innerHTML = `<div style="padding:10px;color:var(--subtext)">Keine Zeilen.</div>`; return; }
+    if (!rows.length) { resultEl.innerHTML = `<div style="padding:10px;color:var(--subtext)">No rows.</div>`; return; }
     const canEdit = editable && rowids;
     const head = columns.map((c) => `<th style="text-align:left;padding:6px 8px;position:sticky;top:0;background:var(--panel);border-bottom:1px solid var(--border)">${esc(c)}</th>`).join("")
       + (canEdit ? `<th style="position:sticky;top:0;background:var(--panel);border-bottom:1px solid var(--border)"></th>` : "");
@@ -568,7 +568,7 @@ async function renderDb(panel) {
 
     if (!canEdit) return;
 
-    // Zeile löschen
+    // delete row
     resultEl.querySelectorAll("[data-delrow]").forEach((btn) =>
       btn.addEventListener("click", async () => {
         const rid = Number(btn.dataset.delrow);
@@ -582,7 +582,7 @@ async function renderDb(panel) {
         } catch (e) { window.notify?.(t("src_delete_fail", { err: e.message }), "error"); }
       }));
 
-    // Zelle per RECHTSKLICK löschen (auf NULL setzen) - mit doppelter Nachfrage.
+    // Clear a cell with a RIGHT-CLICK (set to NULL) - with double confirmation.
     resultEl.querySelectorAll("td[data-col]").forEach((td) =>
       td.addEventListener("contextmenu", async (e) => {
         e.preventDefault();
@@ -600,25 +600,25 @@ async function renderDb(panel) {
         } catch (err) { window.notify?.(t("src_delete_fail", { err: err.message }), "error"); }
       }));
 
-    // Zelle per Doppelklick editieren (leerer Wert nach Nachfrage = NULL / Zelle leeren)
+    // Edit a cell with a double-click (an empty value after confirmation = NULL / clear cell)
     resultEl.querySelectorAll("td[data-col]").forEach((td) =>
       td.addEventListener("dblclick", async () => {
         const tr = td.closest("tr");
         const rid = Number(tr.dataset.rowid);
         const colName = columns[Number(td.dataset.col)];
         const oldVal = td.title;
-        const val = await uiPrompt(`"${curTable}"."${colName}" (rowid ${rid}) bearbeiten`, {
+        const val = await uiPrompt(`Edit "${curTable}"."${colName}" (rowid ${rid})`, {
           description: t("src_cell_hint"), value: oldVal });
         if (val === null) return;
         let newVal = val;
         if (val === "") {
-          const ok = await uiConfirm("Zelle leeren (NULL setzen)?", { okText: "Zelle leeren", danger: true });
+          const ok = await uiConfirm("Clear the cell (set NULL)?", { okText: "Clear cell", danger: true });
           if (!ok) return;
           newVal = null;
         }
         try {
           await api.sourceDbSetCell(curTable, rid, colName, newVal);
-          window.notify?.("Zelle gespeichert.", "success");
+          window.notify?.("Cell saved.", "success");
           loadTable(curTable);
         } catch (e) { window.notify?.(t("src_save_fail", { err: e.message }), "error"); }
       }));
@@ -629,7 +629,7 @@ async function renderDb(panel) {
     try {
       const d = await api.sourceDbTable(name, 300, 0);
       curTable = name;
-      tnameEl.textContent = `Tabelle: ${name} (${d.total} Zeilen)`;
+      tnameEl.textContent = `Table: ${name} (${d.total} rows)`;
       toolbarEl.style.display = "flex";
       renderTable(d.columns, d.rows, d.rowids || null, true);
     } catch (e) { resultEl.innerHTML = `<div style="padding:10px;color:var(--danger)">${esc(e.message)}</div>`; }
@@ -643,8 +643,8 @@ async function renderDb(panel) {
       curTable = null; toolbarEl.style.display = "none";
       if (d.kind === "rows") renderTable(d.columns, d.rows);
       else {
-        resultEl.innerHTML = `<div style="padding:10px;color:var(--online)">OK — ${d.rowcount} Zeile(n) betroffen.</div>`;
-        loadTables();   // Counts / neue Tabellen aktualisieren
+        resultEl.innerHTML = `<div style="padding:10px;color:var(--online)">OK — ${d.rowcount} row(s) affected.</div>`;
+        loadTables();   // refresh counts / new tables
       }
     } catch (e) { resultEl.innerHTML = `<div style="padding:10px;color:var(--danger)">${esc(e.message)}</div>`; }
   }
@@ -653,15 +653,15 @@ async function renderDb(panel) {
 }
 
 // ---------------------------------------------------------------
-// 4) Migration - komplette Instanz auf einen anderen Server umziehen
+// 4) Migration - move a complete instance to another server
 //
-// Der Export nimmt die GESAMTE Datenbank mit (Clients, Benutzer, Rechte,
-// Einstellungen, Dashboard-Widgets, Tickets, Skripte, Audit-Log …) sowie die
-// Aufzeichnungen, die Medien-Bibliothek und das Branding. Auf dem Zielsystem
-// wird dasselbe Archiv wieder eingespielt.
+// The export takes the WHOLE database along (clients, users, permissions,
+// settings, dashboard widgets, tickets, scripts, audit log …) as well as the
+// recordings, the media library and the branding. On the target system
+// the same archive is installed again.
 // ---------------------------------------------------------------
 async function renderMigrate(host) {
-  host.innerHTML = `<div style="padding:8px;color:var(--subtext);font-size:13px">Ermittle Umfang…</div>`;
+  host.innerHTML = `<div style="padding:8px;color:var(--subtext);font-size:13px">Determining size…</div>`;
 
   let info;
   try {
@@ -705,12 +705,12 @@ async function renderMigrate(host) {
         </label>
         <label style="display:flex;gap:8px;align-items:center;font-size:13px;padding:3px 0;cursor:pointer">
           <input type="checkbox" id="mg-modules" checked />
-          <span>Module – aktivierte Module, Modul-Einstellungen und Modul-Daten
-            <span style="color:var(--subtext)">(${(info.modules?.enabled || []).length} aktiv, ${t("mg_files", { n: d.module_data?.files || 0 })}, ${mb(d.module_data?.size || 0)})</span></span>
+          <span>Modules – enabled modules, module settings and module data
+            <span style="color:var(--subtext)">(${(info.modules?.enabled || []).length} active, ${t("mg_files", { n: d.module_data?.files || 0 })}, ${mb(d.module_data?.size || 0)})</span></span>
         </label>
         <label style="display:flex;gap:8px;align-items:center;font-size:13px;padding:3px 0;cursor:pointer">
           <input type="checkbox" id="mg-storage" checked />
-          <span>Speicher – Spaces, Deployment-Ordner, Client-Pakete
+          <span>Storage – Spaces, deployment folders, client packages
             <span style="color:var(--subtext)">(${t("mg_files", { n: d.storage?.files || 0 })}, ${mb(d.storage?.size || 0)})</span></span>
         </label>
         <label style="display:flex;gap:8px;align-items:center;font-size:13px;padding:3px 0;cursor:pointer">
@@ -719,9 +719,9 @@ async function renderMigrate(host) {
             ${helpDot(t("mg_secrets_help"))}</span>
         </label>
         <div id="mg-secret-warn" style="font-size:12px;margin-top:6px;padding:6px 8px;border-radius:6px;background:var(--panel-2);border-left:3px solid var(--warn,#f5a524)">
-          Ohne Geheimnisse: Agenten können sich beim neuen Server nicht anmelden (anderer Agent-Token – beim Umzug
-          unten dann den neuen Token angeben), und verschlüsselte Modul-Daten (Proxmox-Zugänge, API-Codes) sind dort nicht lesbar.
-          ${info.sql_external ? "<br><b>Achtung:</b> Das SQL-Modul nutzt eine externe Datenbank – deren Verbindung wandert nur mit den Geheimnissen mit." : ""}
+          Without secrets: agents cannot log in to the new server (different agent token – when moving
+          enter the new token below then), and encrypted module data (Proxmox access, API codes) cannot be read there.
+          ${info.sql_external ? "<br><b>Attention:</b> the SQL module uses an external database – its connection only moves along with the secrets." : ""}
         </div>
         <div style="font-size:12px;color:var(--subtext);margin-top:6px">
           ${t("mg_est_size")}: <b id="mg-size">${mb(info.total_size)}</b> (${t("mg_before_zip")})
@@ -759,11 +759,11 @@ async function renderMigrate(host) {
       <div id="mg-import-msg" style="font-size:12px;color:var(--subtext);margin-top:8px;white-space:pre-wrap"></div>
       <input type="file" id="mg-input" accept=".zip" hidden />
 
-      <h3 style="margin:22px 0 4px;font-size:14px">🚚 Agenten zum neuen Server umziehen</h3>
+      <h3 style="margin:22px 0 4px;font-size:14px">🚚 Move agents to the new server</h3>
       <p style="color:var(--subtext);font-size:13px;margin:0 0 8px">
-        Auf dem <b>alten</b> Server ausführen, nachdem die Migration auf dem neuen eingespielt ist. Jeder Agent bekommt die
-        Adresse des neuen Servers, startet neu und meldet sich dort mit derselben Geräte-ID – <b>ohne Agent-Update vorab</b>.
-        Offline-Agenten folgen automatisch, sobald sie wieder online sind (solange dieser Server läuft).
+        Run on the <b>old</b> server after the migration has been installed on the new one. Every agent gets the
+        address of the new server, restarts and registers there with the same device ID – <b>without an agent update beforehand</b>.
+        Offline agents follow automatically as soon as they are online again (as long as this server is running).
       </p>
       <div id="mg-rd" style="border:1px solid var(--border);border-radius:8px;padding:10px">Lade …</div>
     </div>`;
@@ -779,7 +779,7 @@ async function renderMigrate(host) {
     storage: host.querySelector("#mg-storage").checked,
   });
 
-  // Geschätzte Größe an die Auswahl anpassen.
+  // Adjust the estimated size to the selection.
   const recalc = () => {
     const o = opts();
     let total = info.database.size;
@@ -798,9 +798,9 @@ async function renderMigrate(host) {
   host.querySelector("#mg-export").addEventListener("click", () => {
     const msg = host.querySelector("#mg-export-msg");
     msg.textContent = t("mg_building");
-    // Der Server baut das Archiv erst beim Abruf; bei vielen Aufzeichnungen
-    // dauert das eine Weile. Deshalb ein einfacher Link statt fetch:
-    // der Browser zeigt den Fortschritt dann selbst an.
+    // The server only builds the archive when it is fetched; with many recordings
+    // that takes a while. Therefore a simple link instead of fetch:
+    // the browser then shows the progress itself.
     window.location.href = api.migrateExportUrl(opts());
     setTimeout(() => { msg.textContent = ""; }, 20000);
   });
@@ -852,47 +852,47 @@ async function renderMigrate(host) {
 }
 
 
-// Server-Umzug: Agenten zum neuen Backend schicken (Backend: source_routes.py)
+// Server move: send agents to the new backend (backend: source_routes.py)
 async function drawRedirect(box) {
   let st;
   try { st = await api.migrateRedirectState(); } catch (e) { box.innerHTML = `<span style="color:var(--danger)">${esc(e.message)}</span>`; return; }
   box.innerHTML = st.active ? `
-      <div style="font-size:13px;margin-bottom:8px">✅ <b>Umzug aktiv</b> → <code>${esc(st.target)}</code>${st.has_token ? " (mit neuem Agent-Token)" : ""}</div>
-      <div style="font-size:12px;color:var(--subtext);margin-bottom:8px">Noch hier verbunden: <b>${st.agents_online}</b> von ${st.agents_total} Agenten.
-        Umgezogene Agenten verschwinden hier und erscheinen auf dem neuen Server. Agenten, die sich hier noch melden, werden automatisch weitergeschickt.</div>
+      <div style="font-size:13px;margin-bottom:8px">✅ <b>Move active</b> → <code>${esc(st.target)}</code>${st.has_token ? " (with new agent token)" : ""}</div>
+      <div style="font-size:12px;color:var(--subtext);margin-bottom:8px">Still connected here: <b>${st.agents_online}</b> of ${st.agents_total} agents.
+        Moved agents disappear here and appear on the new server. Agents that still report here are forwarded automatically.</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn" id="rd-refresh">⟳ Aktualisieren</button>
-        <button class="btn btn-danger" id="rd-stop">Umzug beenden</button></div>`
+        <button class="btn" id="rd-refresh">⟳ Refresh</button>
+        <button class="btn btn-danger" id="rd-stop">End move</button></div>`
     : `
-      <div class="form-row"><label>Adresse des neuen Servers</label>
-        <input type="text" id="rd-url" placeholder="https://rmm-neu.firma.de oder http://10.0.0.20:4000"></div>
-      <div class="form-row"><label>Agent-Token des neuen Servers <span style="color:var(--subtext)">(nur nötig, wenn die Geheimnisse NICHT mitgenommen wurden)</span></label>
-        <input type="text" id="rd-token" placeholder="leer lassen = gleicher Token" autocomplete="off"></div>
+      <div class="form-row"><label>Address of the new server</label>
+        <input type="text" id="rd-url" placeholder="https://rmm-new.company.com or http://10.0.0.20:4000"></div>
+      <div class="form-row"><label>Agent token of the new server <span style="color:var(--subtext)">(only needed if the secrets were NOT taken along)</span></label>
+        <input type="text" id="rd-token" placeholder="leave empty = same token" autocomplete="off"></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <button class="btn" id="rd-test">Verbindung testen</button>
-        <button class="btn-primary" id="rd-go">🚚 Alle Agenten umziehen (${st.agents_online} online, ${st.agents_total - st.agents_online} offline)</button>
+        <button class="btn" id="rd-test">Test connection</button>
+        <button class="btn-primary" id="rd-go">🚚 Move all agents (${st.agents_online} online, ${st.agents_total - st.agents_online} offline)</button>
         <span id="rd-msg" style="font-size:12px;color:var(--subtext)"></span></div>`;
   const msg = (t2, bad) => { const m = box.querySelector("#rd-msg"); if (m) { m.textContent = t2; m.style.color = bad ? "var(--danger)" : "var(--subtext)"; } };
   box.querySelector("#rd-refresh")?.addEventListener("click", () => drawRedirect(box));
   box.querySelector("#rd-stop")?.addEventListener("click", async () => {
-    if (!(await uiConfirm("Umzug beenden?", { description: "Agenten, die sich hier noch melden, bleiben dann hier. Bereits umgezogene Agenten bleiben beim neuen Server.", okText: "Beenden" }))) return;
+    if (!(await uiConfirm("End the move?", { description: "Agents that still report here then stay here. Agents that already moved stay on the new server.", okText: "End" }))) return;
     await api.migrateRedirectStop(); drawRedirect(box);
   });
   box.querySelector("#rd-test")?.addEventListener("click", async () => {
-    msg("Teste …");
+    msg("Testing …");
     try { const r = await api.migrateRedirectTest(box.querySelector("#rd-url").value); msg((r.ok ? "✅ " : "❌ ") + r.detail, !r.ok); }
     catch (e) { msg("❌ " + e.message, true); }
   });
   box.querySelector("#rd-go")?.addEventListener("click", async () => {
     const url = box.querySelector("#rd-url").value.trim();
-    if (!url) { msg("Bitte die Adresse des neuen Servers eingeben.", true); return; }
-    if (!(await uiConfirm(`Alle Agenten zu ${url} umziehen?`, {
-      description: "Jeder Agent startet kurz neu und verbindet sich danach mit dem neuen Server. Vorher prüfen: Ist die Migration "
-        + "dort eingespielt und erreichen die Geräte die neue Adresse?", okText: "Umziehen", danger: true }))) return;
-    msg("Starte Umzug …");
+    if (!url) { msg("Please enter the address of the new server.", true); return; }
+    if (!(await uiConfirm(`Move all agents to ${url}?`, {
+      description: "Every agent restarts briefly and then connects to the new server. Check first: is the migration "
+        + "installed there and can the devices reach the new address?", okText: "Move", danger: true }))) return;
+    msg("Starting move …");
     try {
       const r = await api.migrateRedirectStart(url, box.querySelector("#rd-token").value.trim());
-      window.notify?.(`Umzug gestartet: ${r.triggered} Agent(en) jetzt, ${r.offline} folgen beim nächsten Verbinden`, "success", 9000);
+      window.notify?.(`Move started: ${r.triggered} agent(s) now, ${r.offline} follow on the next connect`, "success", 9000);
       drawRedirect(box);
     } catch (e) { msg("❌ " + e.message, true); }
   });
@@ -902,14 +902,14 @@ async function drawRedirect(box) {
 // ---------------------------------------------------------------
 // Diagnose / Wartungsmodus
 //
-// Zweck: Wenn Backend oder Agenten "nach kurzer Zeit" abstürzen, steht die
-// Ursache fast nie in der Fehlermeldung. Sie steht in der Kurve davor -
-// Speicher, der stetig wächst; Dateideskriptoren, die nicht zurückkommen;
-// Hintergrundschleifen, die still sterben. Der Wartungsmodus schreibt genau
-// das mit, auf beiden Seiten und in einer gemeinsamen Zeitachse.
+// Purpose: when the backend or agents crash "after a short time", the
+// cause is almost never in the error message. It is in the curve before it -
+// memory that keeps growing; file descriptors that do not come back;
+// background loops that die silently. The maintenance mode records exactly
+// that, on both sides and on a common timeline.
 //
-// Der Ringpuffer läuft IMMER mit, nur das Wegschreiben hängt am Schalter.
-// Deshalb sind beim Einschalten die letzten Minuten schon dabei.
+// The ring buffer ALWAYS runs along, only writing it out depends on the switch.
+// So when it is switched on the last minutes are already included.
 // ---------------------------------------------------------------
 function renderDiagnostics(host) {
   host.innerHTML = `
@@ -917,34 +917,34 @@ function renderDiagnostics(host) {
       <div id="dg-state" style="border:1px solid var(--border);border-radius:9px;padding:12px"></div>
 
       <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
-        <label style="font-size:12px;color:var(--subtext)">Laufzeit
+        <label style="font-size:12px;color:var(--subtext)">Duration
           <select id="dg-min" style="display:block;margin-top:4px">
-            <option value="60">1 Stunde</option>
-            <option value="120" selected>2 Stunden</option>
-            <option value="480">8 Stunden</option>
-            <option value="1440">24 Stunden</option>
-            <option value="0">Bis zum Abschalten</option>
+            <option value="60">1 hour</option>
+            <option value="120" selected>2 hours</option>
+            <option value="480">8 hours</option>
+            <option value="1440">24 hours</option>
+            <option value="0">Until switched off</option>
           </select>
         </label>
-        <label style="font-size:12px;color:var(--subtext);flex:1;min-width:200px">Grund (steht im Log)
-          <input id="dg-reason" type="text" placeholder="z.B. Absturz nach ca. 10 min"
+        <label style="font-size:12px;color:var(--subtext);flex:1;min-width:200px">Reason (written to the log)
+          <input id="dg-reason" type="text" placeholder="e.g. crash after approx. 10 min"
                  style="display:block;width:100%;margin-top:4px">
         </label>
         <label style="font-size:12px;display:flex;align-items:center;gap:6px;padding-bottom:6px">
-          <input type="checkbox" id="dg-agents" checked> Agenten mitschreiben
+          <input type="checkbox" id="dg-agents" checked> Record agents too
         </label>
-        <button class="btn-primary" id="dg-toggle">Einschalten</button>
+        <button class="btn-primary" id="dg-toggle">Switch on</button>
         <button class="btn" id="dg-bundle">⬇️ Diagnosepaket</button>
-        <button class="btn" id="dg-clear">🗑️ Logs leeren</button>
+        <button class="btn" id="dg-clear">🗑️ Clear logs</button>
       </div>
 
       <div id="dg-errors" style="border:1px solid var(--border);border-radius:9px;padding:10px"></div>
       <div id="dg-metrics" style="border:1px solid var(--border);border-radius:9px;padding:10px"></div>
 
       <div style="display:flex;align-items:center;gap:8px">
-        <b style="font-size:13px">Live-Ausgabe</b>
+        <b style="font-size:13px">Live output</b>
         <label style="font-size:12px;display:flex;align-items:center;gap:5px;margin-left:auto">
-          <input type="checkbox" id="dg-follow" checked> mitlaufen
+          <input type="checkbox" id="dg-follow" checked> follow
         </label>
         <button class="btn" id="dg-refresh">⟳</button>
       </div>
@@ -973,53 +973,53 @@ function renderDiagnostics(host) {
       return;
     }
     active = !!st.active;
-    $("#dg-toggle").textContent = active ? "Ausschalten" : "Einschalten";
+    $("#dg-toggle").textContent = active ? "Switch off" : "Switch on";
     $("#dg-agents").checked = st.agents_included !== false;
 
     const c = st.counters || {};
     $("#dg-state").innerHTML = `
       <div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap">
         <span style="font-size:15px">${active ? "🟢" : "⚪"}</span>
-        <b>${active ? "Wartungsmodus läuft" : "Wartungsmodus aus"}</b>
+        <b>${active ? "Maintenance mode running" : "Maintenance mode off"}</b>
         ${active && st.until ? `<span style="color:var(--subtext);font-size:12px">
-          bis ${new Date(st.until).toLocaleString()}</span>` : ""}
+          until ${new Date(st.until).toLocaleString()}</span>` : ""}
         <span style="margin-left:auto;font-size:12px;color:var(--subtext)">
-          Fehler: <b>${c.errors || 0}</b> · Warnungen: <b>${c.warnings || 0}</b>
+          Errors: <b>${c.errors || 0}</b> · Warnings: <b>${c.warnings || 0}</b>
           · Agentenfehler: <b>${c.agent_errors || 0}</b>
         </span>
       </div>
       <div style="margin-top:7px;font-size:12px;padding:6px 9px;border-radius:7px;
            background:${(st.loop_dumps || 0) > 0 ? "#ff4d6d18" : "var(--panel-2)"}">
-        Ereignisschleife: längste Blockade <b>${(st.loop_worst_s ?? 0).toFixed
+        Event loop: longest block <b>${(st.loop_worst_s ?? 0).toFixed
           ? st.loop_worst_s.toFixed(1) : st.loop_worst_s || 0}s</b>
-        · Stack-Abzüge: <b>${st.loop_dumps || 0}</b>
+        · Stack dumps: <b>${st.loop_dumps || 0}</b>
         ${(st.loop_dumps || 0) > 0
-          ? `<span style="color:var(--danger,#ff4d6d)"> – siehe
-             backend-blockaden.log im Diagnosepaket, dort steht die
-             blockierende Zeile.</span>`
-          : `<span style="color:var(--subtext)"> – alles flüssig.</span>`}
+          ? `<span style="color:var(--danger,#ff4d6d)"> – see
+             backend-blockaden.log in the diagnostics package, it contains the
+             blocking line.</span>`
+          : `<span style="color:var(--subtext)"> – everything smooth.</span>`}
       </div>
       <div style="font-size:11.5px;color:var(--subtext);margin-top:6px">
-        Verzeichnis: ${esc(st.dir || "")}
+        Directory: ${esc(st.dir || "")}
         ${(st.files || []).length
           ? "· " + st.files.map((f) => `${esc(f.name)} (${fmtBytes(f.size)})`).join(" · ")
-          : "· noch keine Dateien"}
+          : "· no files yet"}
       </div>`;
 
     renderMetrics(st.samples || []);
     renderErrors(st.error_codes || {});
   }
 
-  // Fehler nach Kenncode. Das ist die Ansicht, die man zuerst braucht:
-  // Ein Blick sagt, WELCHE Art Fehler auftritt und wie oft - ohne dass
-  // man erst hunderte Protokollzeilen durchsehen muss.
+  // Errors by code. That is the view you need first:
+  // one look tells WHICH kind of error occurs and how often - without
+  // having to read through hundreds of log lines first.
   function renderErrors(summary) {
     const box = $("#dg-errors");
     const counters = summary.counters || {};
     const codes = Object.entries(counters);
     if (!codes.length) {
       box.innerHTML = `<span style="color:var(--online,#3ecf8e);font-size:12.5px">
-        ✓ Keine Fehler gemeldet.</span>`;
+        ✓ No errors reported.</span>`;
       return;
     }
     const rows = codes.map(([code, n]) => {
@@ -1034,35 +1034,35 @@ function renderDiagnostics(host) {
     }).join("");
     box.innerHTML = `
       <div style="font-size:12px;color:var(--subtext);margin-bottom:5px">
-        Fehler nach Kenncode (insgesamt ${summary.total || 0}) – nach dem Code
-        lässt sich im Protokoll und in <code>docker logs</code> suchen.
+        Errors by code (${summary.total || 0} in total) – you can search for the code
+        in the log and in <code>docker logs</code>.
       </div>
       <table style="font-size:12px;border-collapse:collapse;width:100%">${rows}</table>`;
   }
 
-  // Die Messwerte sind das eigentliche Werkzeug: Eine Kurve, die stetig
-  // steigt und nie zurückkommt, zeigt das Leck deutlicher als jeder
-  // Stacktrace. Deshalb hier Anfang und Ende nebeneinander.
+  // The measured values are the actual tool: a curve that keeps
+  // rising and never comes back shows the leak more clearly than any
+  // stack trace. Therefore start and end side by side here.
   function renderMetrics(samples) {
     const box = $("#dg-metrics");
     if (!samples.length) {
       box.innerHTML = `<span style="color:var(--subtext);font-size:12px">
-        Noch keine Messpunkte – der erste kommt nach wenigen Sekunden.</span>`;
+        No measuring points yet – the first one comes after a few seconds.</span>`;
       return;
     }
     const first = samples[0];
     const last = samples[samples.length - 1];
     const keys = [
-      ["rss_mb", "Speicher (MB)"], ["fds", "Dateideskriptoren"],
-      ["threads", "Threads"], ["tasks", "asyncio-Aufgaben"],
-      ["conns", "Sockets"], ["agents", "Agenten"],
-      ["pending", "offene Anfragen"], ["tunnels", "VPN-Tunnel"],
-      ["inflight", "Anfragen in Arbeit"], ["lag_max", "größte Loop-Verzög. (s)"],
+      ["rss_mb", "Memory (MB)"], ["fds", "File descriptors"],
+      ["threads", "Threads"], ["tasks", "asyncio tasks"],
+      ["conns", "Sockets"], ["agents", "Agents"],
+      ["pending", "open requests"], ["tunnels", "VPN tunnels"],
+      ["inflight", "requests in progress"], ["lag_max", "largest loop delay (s)"],
     ];
     const rows = keys.filter(([k]) => last[k] !== undefined).map(([k, label]) => {
       const a = Number(first[k] ?? 0), b = Number(last[k] ?? 0);
       const grow = b - a;
-      // Deutlich markieren, was wächst - das ist der Hinweis auf ein Leck.
+      // Clearly mark what grows - that is the hint at a leak.
       const color = grow > 0 && a > 0 && b > a * 1.5
         ? "var(--danger,#ff4d6d)" : grow > 0 ? "var(--warn,#f5a524)" : "var(--subtext)";
       return `<tr>
@@ -1074,12 +1074,12 @@ function renderDiagnostics(host) {
     }).join("");
     box.innerHTML = `
       <div style="font-size:12px;color:var(--subtext);margin-bottom:5px">
-        Verlauf über ${Math.round((last.t - first.t) / 60000)} Minuten
-        (${samples.length} Messpunkte) – stetig steigende Werte deuten auf ein Leck.
+        History over ${Math.round((last.t - first.t) / 60000)} minutes
+        (${samples.length} measuring points) – values that keep rising point to a leak.
       </div>
       <table style="font-size:12px;border-collapse:collapse">
         <tr style="color:var(--subtext)"><td></td><td style="text-align:right">Start</td>
-        <td style="text-align:right">jetzt</td><td style="text-align:right">Δ</td></tr>
+        <td style="text-align:right">now</td><td style="text-align:right">Δ</td></tr>
         ${rows}
       </table>`;
   }
@@ -1089,9 +1089,9 @@ function renderDiagnostics(host) {
       const text = await api.diagTail(400);
       const pre = $("#dg-log");
       const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 40;
-      pre.textContent = text || "(noch nichts)";
+      pre.textContent = text || "(nothing yet)";
       if ($("#dg-follow").checked && atBottom) pre.scrollTop = pre.scrollHeight;
-    } catch { /* Log-Abruf darf die Ansicht nicht stören */ }
+    } catch { /* fetching the log must not disturb the view */ }
   }
 
   $("#dg-toggle").addEventListener("click", async () => {
@@ -1107,24 +1107,24 @@ function renderDiagnostics(host) {
   });
 
   $("#dg-bundle").addEventListener("click", async () => {
-    // Über fetch statt Direktlink, weil der Download den Auth-Header braucht.
+    // Via fetch instead of a direct link because the download needs the auth header.
     try {
       const res = await fetch(api.diagBundleUrl(), {
         headers: { Authorization: `Bearer ${getToken() || ""}` },
       });
-      if (!res.ok) throw new Error(`Fehler ${res.status}`);
+      if (!res.ok) throw new Error(`Error ${res.status}`);
       const blob = await res.blob();
       const _u = URL.createObjectURL(blob);
       saveUrlAs(_u, `rmm-diagnose-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "")}.zip`);
       setTimeout(() => URL.revokeObjectURL(_u), 60000);
     } catch (e) {
-      window.notify?.("Download fehlgeschlagen: " + e.message, "error");
+      window.notify?.("Download failed: " + e.message, "error");
     }
   });
 
   $("#dg-clear").addEventListener("click", async () => {
-    if (!(await uiConfirm("Alle Diagnose-Logs löschen?",
-      { description: "Bereits heruntergeladene Pakete bleiben erhalten." }))) return;
+    if (!(await uiConfirm("Delete all diagnostic logs?",
+      { description: "Packages that were already downloaded are kept." }))) return;
     try { await api.diagClear(); await loadState(); await loadLog(); }
     catch (e) { window.notify?.(e.message, "error"); }
   });

@@ -81,7 +81,7 @@ export function renderNotifications(body, win) {
           <option value="custom" ${w.type !== "discord" ? "selected" : ""}>Custom</option>
         </select></div>
       <div class="form-row"><label>Name</label>
-        <input id="wf-name" value="${esc(w.name)}" placeholder="z.B. Alerts-Channel" /></div>
+        <input id="wf-name" value="${esc(w.name)}" placeholder="e.g. alerts channel" /></div>
       <div class="form-row"><label>Webhook URL</label>
         <input id="wf-url" value="${esc(w.url)}" placeholder="https://…" /></div>
       <div id="wf-custom" style="${(w.type || "custom") === "discord" ? "display:none" : ""}">

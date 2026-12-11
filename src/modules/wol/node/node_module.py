@@ -16,7 +16,7 @@ def _magic_packet(mac: str) -> bytes:
 def send_wol(ctx, data: dict) -> dict:
     macs = [m for m in (data.get("macs") or ([data["mac"]] if data.get("mac") else [])) if m]
     if not macs:
-        raise ValueError("Keine MAC-Adresse angegeben")
+        raise ValueError("No MAC address given")
     ports = data.get("ports") or [int(data.get("port") or 9), 7]
     targets = data.get("broadcasts") or ["255.255.255.255"]
     sent, errors = [], []

@@ -59,7 +59,7 @@ WIN_APPX = [  # (package name, label, remove by default)
     ("Microsoft.YourPhone", "Phone Link", True),
     ("Microsoft.MicrosoftOfficeHub", "Office-Hub / Microsoft 365", True),
     ("Microsoft.OutlookForWindows", "Outlook (neu)", False),
-    ("MSTeams", "Teams (privat)", True),
+    ("MSTeams", "Teams (personal)", True),
     ("Microsoft.Copilot", "Copilot-App", True),
     ("Microsoft.549981C3F5F10", "Cortana", True),
     ("Microsoft.GamingApp", "Xbox-App", True),
@@ -146,7 +146,7 @@ WIN_APPS = [
     ("firefox", "Mozilla Firefox", "Browser", "Mozilla.Firefox", "firefox", "firefox"),
     ("thunderbird", "Thunderbird", "Communication", "Mozilla.Thunderbird", "thunderbird", "thunderbird"),
     ("zoom", "Zoom", "Communication", "Zoom.Zoom", "zoom", "zoom"),
-    ("teams", "Microsoft Teams (Arbeit)", "Communication", "Microsoft.Teams", "", ""),
+    ("teams", "Microsoft Teams (work)", "Communication", "Microsoft.Teams", "", ""),
     ("7zip", "7-Zip", "Tools", "7zip.7zip", "7zip", "7zip"),
     ("notepadpp", "Notepad++", "Tools", "Notepad++.Notepad++", "notepadplusplus", "notepadplusplus"),
     ("everything", "Everything (search)", "Tools", "voidtools.Everything", "everything", "everything"),
@@ -292,7 +292,7 @@ def _words(v, what) -> list:
 
 def normalize(os_: str, cfg: dict) -> dict:
     if os_ not in ("windows", "linux"):
-        raise ProvisionError("Betriebssystem muss windows oder linux sein")
+        raise ProvisionError("The operating system must be windows or linux")
     c = _merge(defaults(os_), cfg or {})
     reboot = c["general"].get("reboot")
     if reboot not in ("never", "needed", "always"):
@@ -300,7 +300,7 @@ def normalize(os_: str, cfg: dict) -> dict:
     if os_ == "windows":
         known = {a for a, *_ in WIN_APPX}
         c["debloat"]["appx"] = [a for a in c["debloat"]["appx"] if a in known]
-        c["debloat"]["appx_custom"] = _words(c["debloat"]["appx_custom"], "Eigene Apps")
+        c["debloat"]["appx_custom"] = _words(c["debloat"]["appx_custom"], "Own apps")
         c["debloat"]["tweaks"] = [t for t in c["debloat"]["tweaks"] if t in {a for a, *_ in WIN_TWEAKS}]
         c["efficiency"]["options"] = [t for t in c["efficiency"]["options"] if t in {a for a, *_ in WIN_EFFICIENCY}]
         if c["efficiency"]["power_plan"] not in ("", "balanced", "high", "ultimate"):
@@ -309,7 +309,7 @@ def normalize(os_: str, cfg: dict) -> dict:
             v = c["efficiency"].get(k)
             c["efficiency"][k] = None if v in (None, "") else max(0, min(600, int(v)))
         c["w11d"]["params"] = [p for p in c["w11d"]["params"] if p in {a for a, *_ in W11D_PARAMS}]
-        extra = _words(c["w11d"]["extra"], "Win11Debloat-Schalter")
+        extra = _words(c["w11d"]["extra"], "Win11Debloat switches")
         bad = [x for x in extra if not _PARAM.match(x.lstrip("-"))]
         if bad:
             raise ProvisionError(f"Win11Debloat: invalid switch {bad[0]}")
@@ -324,7 +324,7 @@ def normalize(os_: str, cfg: dict) -> dict:
         if c["apps"]["engine"] not in ("winget", "choco", "ninite"):
             c["apps"]["engine"] = "winget"
         c["apps"]["ids"] = [a for a in c["apps"]["ids"] if a in {x[0] for x in WIN_APPS}]
-        c["apps"]["custom"] = _words(c["apps"]["custom"], "Eigene Pakete")
+        c["apps"]["custom"] = _words(c["apps"]["custom"], "Own packages")
         c["features"]["enable"] = _words(c["features"]["enable"], "Windows-Features")
         c["features"]["disable"] = _words(c["features"]["disable"], "Windows-Features")
         name = str(c["general"].get("computer_name") or "").strip()
@@ -337,7 +337,7 @@ def normalize(os_: str, cfg: dict) -> dict:
     else:
         c["options"] = [o for o in c["options"] if o in {a for a, *_ in LIN_OPTIONS}]
         c["packages"] = [p for p in c["packages"] if p in {a for a, *_ in LIN_PKGS}]
-        c["packages_custom"] = _words(c["packages_custom"], "Eigene Pakete")
+        c["packages_custom"] = _words(c["packages_custom"], "Own packages")
         hn = str(c["general"].get("hostname") or "").strip()
         if hn and not re.match(r"^[A-Za-z0-9\-{}]{1,63}$", hn):
             raise ProvisionError("Hostname: letters, digits, - and {SERIAL} only")
@@ -388,7 +388,7 @@ def render(os_: str, cfg: dict) -> str:
                                 "ssh_harden", "docker", "autoremove") if o in opts)
     steps += bool(c["general"]["hostname"] or c["general"]["timezone"]) + bool(c["custom"]["pre"].strip()) \
         + bool(c["custom"]["post"].strip())
-    head = [f"# Erzeugt: {time.strftime('%Y-%m-%d %H:%M:%S')}",
+    head = [f"# Generated:{time.strftime('%Y-%m-%d %H:%M:%S')}",
             f"TOTAL={steps}",
             f"CFG_HOSTNAME={q(c['general']['hostname'])}",
             f"CFG_TIMEZONE={q(c['general']['timezone'])}",
@@ -433,7 +433,7 @@ def get_preset(pid: str) -> dict | None:
 def save_preset(pid: str | None, name: str, os_: str, description: str, config: dict, user: str) -> dict:
     name = (name or "").strip()
     if not name:
-        raise ProvisionError("Name fehlt")
+        raise ProvisionError("Name missing")
     cfg = normalize(os_, config)
     with _lock:
         d = _load()
@@ -466,7 +466,7 @@ def client_os(client: dict) -> str:
 def _launch_cmd(os_: str, script: str) -> tuple[str, str]:
     """(command, shell) - writes the script to the client and starts it detached."""
     if os_ == "windows":
-        b64 = base64.b64encode(b"\xef\xbb\xbf" + script.encode("utf-8")).decode()   # BOM -> PS 5.1 liest UTF-8
+        b64 = base64.b64encode(b"\xef\xbb\xbf" + script.encode("utf-8")).decode()   # BOM -> PS 5.1 reads UTF-8
         lines = [f'>>"%D%\\run.b64" echo {b64[i:i + 4000]}' for i in range(0, len(b64), 4000)]
         cmd = "\r\n".join([
             f'set "D={WIN_DIR}"',
@@ -537,10 +537,10 @@ async def run_on_client(client_id: str, os_: str, script: str, log, *, progress=
     try:
         r = await request_exec(client_id, cmd, timeout_seconds=90, shell=shell)
     except Exception as exc:
-        return {"ok": False, "error": f"Start fehlgeschlagen: {exc}"}
+        return {"ok": False, "error": f"Start failed: {exc}"}
     out = (r.get("stdout") or "") + (r.get("stderr") or "")
     if "STARTED" not in out:
-        return {"ok": False, "error": f"Start fehlgeschlagen (Exit {r.get('code')}): {out.strip()[-600:]}"}
+        return {"ok": False, "error": f"Start failed (exit {r.get('code')}):{out.strip()[-600:]}"}
     log("Script transferred and started")
     seen, started, last_change, offline_since = 0, time.time(), time.time(), None
     state = {}
@@ -552,7 +552,7 @@ async def run_on_client(client_id: str, os_: str, script: str, log, *, progress=
                 log("Cancelled - execution on the client stopped")
             except Exception:
                 log("Cancelled - client unreachable, may keep running there")
-            return {"ok": False, "error": "abgebrochen", **state}
+            return {"ok": False, "error": "cancelled", **state}
         await asyncio.sleep(poll)
         if time.time() - started > timeout:
             return {"ok": False, "error": f"Timeout after {int(timeout / 3600)} h", **state}
@@ -579,7 +579,7 @@ async def run_on_client(client_id: str, os_: str, script: str, log, *, progress=
         if progress:
             progress(st)
         if st.get("state") in ("done", "failed"):
-            # letzte Zeilen noch abholen
+            # fetch the last lines too
             try:
                 pc, psh = _poll_cmd(os_, seen)
                 _st, lines = _parse_poll((await request_exec(client_id, pc, timeout_seconds=45, shell=psh)).get("stdout") or "")
@@ -589,7 +589,7 @@ async def run_on_client(client_id: str, os_: str, script: str, log, *, progress=
                 pass
             ok = st.get("state") == "done"
             return {"ok": ok, "errors": state["errors"], "reboot": bool(st.get("reboot")),
-                    "error": None if ok else (st.get("step") or "fehlgeschlagen")}
+                    "error": None if ok else (st.get("step") or "failed")}
         if time.time() - last_change > 3 * 3600:
             return {"ok": False, "error": "No output for 3 hours", **state}
 

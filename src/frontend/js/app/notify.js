@@ -1,15 +1,15 @@
 import { t } from "./i18n.js";
 // notify.js
 // ---------
-// Zeigt schöne, von oben einfahrende Benachrichtigungen/Fehlermeldungen.
-// Eigenschaften (wie gewünscht):
-//   - abgerundetes Fenster, das von oben hereinfährt
-//   - Box-Shadow in einer Farbe je nach Priorität (info/success/warn/error)
-//   - eine Leiste am unteren Rand, die den Ausblende-Countdown darstellt
-//   - X rechts zum sofortigen Schließen
-//   - bei Hover über die Box wird der Countdown angehalten
+// Shows nice notifications/error messages sliding in from the top.
+// Properties (as requested):
+//   - rounded window that slides in from the top
+//   - box shadow in a colour depending on the priority (info/success/warn/error)
+//   - a bar at the bottom edge that shows the hide countdown
+//   - X on the right to close at once
+//   - hovering over the box pauses the countdown
 //
-// Verwendung:  notify("Text", "error")  |  notify("Gespeichert", "success")
+// Usage:  notify("Text", "error")  |  notify("Saved", "success")
 
 const LEVELS = {
   info:    { color: "#4da6ff", icon: "ℹ️" },
@@ -19,8 +19,8 @@ const LEVELS = {
 };
 
 let container = null;
-// Aktive Benachrichtigungen mit "tag": eine neue Meldung gleichen Tags ersetzt
-// die vorherige (z.B. "Aktualisiere Client…" -> "Client aktualisiert").
+// Active notifications with a "tag": a new message with the same tag replaces
+// the previous one (e.g. "Updating client…" -> "Client updated").
 const _tagged = new Map();
 
 function ensureContainer() {
@@ -40,9 +40,9 @@ export function notify(message, level = "info", durationMs = 5000, opts = {}) {
   const cfg = LEVELS[level] || LEVELS.info;
   const root = ensureContainer();
 
-  // In der Benachrichtigungs-Zentrale aufzeichnen (dynamischer Import, um
-  // Zyklen zu vermeiden). Die zurueckgegebene id wird zum "als gelesen
-  // markieren" genutzt, sobald der Nutzer mit dem Toast interagiert.
+  // Record in the notification centre (dynamic import to
+  // avoid cycles). The returned id is used for "mark as
+  // read" as soon as the user interacts with the toast.
   let recordId = null;
   let markReadFn = null;
   import("./notifycenter.js").then((nc) => {
@@ -51,8 +51,8 @@ export function notify(message, level = "info", durationMs = 5000, opts = {}) {
   }).catch(() => {});
   const markAsRead = () => { if (recordId && markReadFn) { try { markReadFn(recordId); } catch {} } };
 
-  // Gibt es schon eine Meldung mit demselben Tag? -> sofort entfernen (die neue
-  // "aktualisiert die Situation", z.B. Erfolg ersetzt die laufende Fortschritts-Box).
+  // Is there already a message with the same tag? -> remove it at once (the new one
+  // "updates the situation", e.g. success replaces the running progress box).
   const tag = opts && opts.tag;
   if (tag && _tagged.has(tag)) {
     try { _tagged.get(tag)(); } catch {}
@@ -90,18 +90,18 @@ export function notify(message, level = "info", durationMs = 5000, opts = {}) {
 
   root.appendChild(box);
 
-  // Einfahren (nächster Frame, damit die Transition greift)
+  // Slide in (next frame so that the transition applies)
   requestAnimationFrame(() => {
     box.style.transform = "translateY(0)";
     box.style.opacity = "1";
   });
 
   const bar = box.querySelector(".notify-bar");
-  // Countdown per requestAnimationFrame steuern (robust: Hover pausiert, danach
-  // läuft der Balken exakt weiter statt zu verschwinden). Bewusst KEINE
-  // CSS-Transition auf dem Balken - wir setzen scaleX pro Frame selbst.
-  let remaining = durationMs;   // verbleibende Zeit in ms
-  let lastTs = null;            // Zeitstempel des letzten Frames
+  // Control the countdown via requestAnimationFrame (robust: hover pauses, afterwards
+  // the bar continues exactly instead of disappearing). Deliberately NO
+  // CSS transition on the bar - we set scaleX per frame ourselves.
+  let remaining = durationMs;   // remaining time in ms
+  let lastTs = null;            // timestamp of the last frame
   let rafId = null;
   let paused = false;
   let closed = false;
@@ -132,7 +132,7 @@ export function notify(message, level = "info", durationMs = 5000, opts = {}) {
 
   function resumeCountdown() {
     if (!paused || closed) return;
-    lastTs = null;             // Zeitbasis zurücksetzen, sonst großer "Sprung"
+    lastTs = null;             // reset the time base, otherwise a big "jump"
     paused = false;
     rafId = requestAnimationFrame(tick);
   }
@@ -147,18 +147,18 @@ export function notify(message, level = "info", durationMs = 5000, opts = {}) {
     setTimeout(() => box.remove(), 350);
   }
 
-  // Hover pausiert den Countdown - und gilt als "gelesen" (Interaktion).
+  // Hover pauses the countdown - and counts as "read" (interaction).
   box.addEventListener("mouseenter", () => { pauseCountdown(); markAsRead(); });
   box.addEventListener("mouseleave", resumeCountdown);
-  // WegXen gilt ebenfalls als gelesen.
+  // Closing with X counts as read too.
   box.querySelector(".notify-close").addEventListener("click", () => { markAsRead(); close(); });
-  // Aktions-Button (z.B. "Im Audit öffnen"): ausführen und Box schließen.
+  // Action button (e.g. "Open in audit"): run it and close the box.
   box.querySelector(".notify-action")?.addEventListener("click", () => {
     markAsRead();
     try { opts.action.onClick?.(); } catch {}
     close();
   });
-  // Jede sonstige Interaktion (Klick auf die Box) -> gelesen.
+  // Any other interaction (click on the box) -> read.
   box.addEventListener("mousedown", markAsRead);
 
   if (durationMs > 0) startCountdown();
@@ -172,14 +172,14 @@ function escapeHtml(text) {
   return div.innerHTML;
 }
 
-// Wie notify(), protokolliert Fehler/Warnungen aber ZUSÄTZLICH im Audit-Log
-// (best effort - schlägt das Logging fehl, wird die Box trotzdem angezeigt).
-// Weil der Eintrag im Audit landet, bekommt die Box neben dem ✕ einen
-// "Im Audit öffnen"-Button, der das Audit-Log öffnet und den Eintrag kurz
-// hervorhebt.
+// Like notify(), but ADDITIONALLY logs errors/warnings in the audit log
+// (best effort - if logging fails, the box is still shown).
+// Because the entry lands in the audit, the box gets an
+// "Open in audit" button next to the ✕, which opens the audit log and briefly
+// highlights the entry.
 export function notifyError(message, level = "error", context = null, durationMs = 8000) {
   const logged = level === "error" || level === "warn";
-  // Muss zum Backend-Format passen (audit_routes.log_client_error):
+  // Must match the backend format (audit_routes.log_client_error):
   const expectedDetails = context ? `[${context}] ${message}` : message;
   const opts = logged ? {
     action: {
@@ -187,8 +187,8 @@ export function notifyError(message, level = "error", context = null, durationMs
       onClick: () => {
         import("./windowmanager.js").then(({ openWindow }) => {
           openWindow({ key: "audit", appId: "audit", title: "Audit-Log", w: 720, h: 520 });
-          // Kurz warten, bis das Audit-Fenster gerendert ist und seinen
-          // Highlight-Listener registriert hat.
+          // Wait briefly until the audit window is rendered and has
+          // registered its highlight listener.
           setTimeout(() => window.dispatchEvent(new CustomEvent("audit-highlight", {
             detail: { needle: expectedDetails.slice(0, 120), ts: Date.now() },
           })), 400);
@@ -198,9 +198,9 @@ export function notifyError(message, level = "error", context = null, durationMs
   } : {};
   const close = notify(message, level, durationMs, opts);
   if (logged) {
-    // dynamischer Import, um Zyklen zu vermeiden
+    // dynamic import to avoid cycles
     import("./api.js").then(({ api }) => {
-      api.logError(message, level, context).catch(() => { /* egal */ });
+      api.logError(message, level, context).catch(() => { /* never mind */ });
     }).catch(() => {});
   }
   return close;

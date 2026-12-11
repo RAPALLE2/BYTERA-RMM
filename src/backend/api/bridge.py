@@ -1,13 +1,13 @@
-# api/bridge.py - Bruecke von /api/v1 zu ALLEN Dashboard-Routen
+# api/bridge.py - bridge from /api/v1 to ALL dashboard routes
 # ------------------------------------------------------------
-# Jede Funktion des Web-Dashboards laeuft ueber eine REST-Route unter /api/...
-# Die Bruecke ruft genau diese Routen auf - im selben Prozess (ASGI), ohne Netzwerk -
-# und zwar im Namen des API-Benutzers. Dadurch gelten automatisch dieselben
-# Rechte wie im Dashboard: Wer z.B. einen Client loeschen will, braucht das Recht
-# dafuer (c_delete) - die Pruefung macht die Dashboard-Route selbst.
+# Every function of the web dashboard runs through a REST route under /api/...
+# The bridge calls exactly these routes - in the same process (ASGI), without network -
+# on behalf of the API user. So the same permissions apply automatically as in
+# the dashboard: whoever wants to delete a client, for example, needs the
+# permission for it (c_delete) - the dashboard route checks it itself.
 #
-# Die Anmeldung fuer den inneren Aufruf ist ein normales, nur intern verwendetes
-# Dashboard-Token des API-Benutzers (verlaesst den Server nie).
+# The login for the inner call is a normal dashboard token of the API user that
+# is only used internally (it never leaves the server).
 
 from __future__ import annotations
 
@@ -16,21 +16,21 @@ from fastapi.responses import Response
 
 from app.auth import create_access_token
 
-# Diese Pfade ruft die Bruecke NICHT auf (Rekursion / nicht sinnvoll ueber die API).
+# The bridge does NOT call these paths (recursion / not useful through the API).
 BLOCKED_PREFIXES = ("/api/v1", "/api/apimod")
 HOP_HEADERS = {"content-length", "transfer-encoding", "connection", "keep-alive", "set-cookie"}
 
 
 async def forward(request: Request, user: dict | None, method: str, path: str, query: str = "",
                   body: bytes | None = None, content_type: str | None = None) -> Response:
-    """Dashboard-Route `path` (z.B. "/api/clients") als `user` aufrufen und die Antwort zurueckgeben."""
+    """Call dashboard route `path` (e.g. "/api/clients") as `user` and return the response."""
     if not path.startswith("/api/") or path.startswith(BLOCKED_PREFIXES):
         raise HTTPException(400, f"Path not reachable via the API: {path}")
     if ".." in path.split("/"):
         raise HTTPException(400, "Invalid path")
     app = request.scope.get("app")
     if app is None:
-        raise HTTPException(500, "Interne Anwendung nicht erreichbar")
+        raise HTTPException(500, "Internal application not reachable")
     if body is None:
         body = await request.body()
     headers = [
@@ -39,7 +39,7 @@ async def forward(request: Request, user: dict | None, method: str, path: str, q
         (b"x-rmm-api-bridge", b"1"),
         (b"user-agent", (request.headers.get("user-agent") or "rmm-api").encode()),
     ]
-    if user is not None:                 # ohne Benutzer = oeffentliche Route (z.B. /api/auth/login)
+    if user is not None:                 # without user = public route (e.g. /api/auth/login)
         headers.insert(0, (b"authorization", f"Bearer {create_access_token(user)}".encode()))
     ct = content_type or request.headers.get("content-type")
     if ct:
@@ -81,9 +81,9 @@ async def forward(request: Request, user: dict | None, method: str, path: str, q
 
 
 def internal_routes(app) -> list[dict]:
-    """Katalog aller Dashboard-Routen, die ueber die Bruecke erreichbar sind.
-    Quelle: das OpenAPI-Schema der Anwendung (FastAPI haengt eingebundene Router
-    verzoegert ein - app.routes allein zeigt sie nicht vollstaendig)."""
+    """Catalogue of all dashboard routes that can be reached through the bridge.
+    Source: the OpenAPI schema of the application (FastAPI mounts included routers
+    late - app.routes alone does not show them completely)."""
     out = []
     try:
         paths = app.openapi().get("paths", {})

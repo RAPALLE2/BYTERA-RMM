@@ -1,22 +1,22 @@
 // apps/terminal.js
 // ----------------
-// ECHTES interaktives Terminal. Der Agent hält eine dauerhafte Shell-Session
-// (PTY) offen; hier wird sie mit einem vollwertigen Terminal-Emulator
-// (terminalemu.js = xterm.js, LOKAL gebündelt, kein CDN -> funktioniert auch
-// im abgeschotteten LAN ohne Internet) verbunden: alle Farben (Truecolor),
-// alle Tasten (Pfeile, F-Tasten, Strg-/Alt-Kombos) und Maus-Unterstützung
+// REAL interactive terminal. The agent keeps a permanent shell session
+// (PTY) open; here it is connected to a full terminal emulator
+// (terminalemu.js = xterm.js, bundled LOCALLY, no CDN -> also works
+// in an isolated LAN without internet): all colours (truecolor),
+// all keys (arrows, F keys, Ctrl/Alt combos) and mouse support
 // (htop, mc, tmux, vim ...).
 //
-// Zusammenhängende Session: 'cd' wirkt dauerhaft, nano/vim & interaktive
-// Programme laufen, Verlauf per Pfeiltasten, Farben. Windows: cmd/powershell
-// wählbar (Agent spawnt die jeweilige .exe direkt).
+// Coherent session: 'cd' stays in effect, nano/vim & interactive
+// programs run, history via arrow keys, colours. Windows: cmd/powershell
+// selectable (the agent spawns the respective .exe directly).
 //
-// Anmelde-Modi (Linux/macOS):
-//   * Admin  -> wie bisher: direkte Root-Shell im PTY (der Agent läuft als root)
-//   * User   -> der Agent startet /bin/login im PTY: echte Username/Passwort-
-//               Abfrage über PAM, exakt wie an einer SSH-/TTY-Konsole.
-// Unter Windows gibt es nur die System-Shell (ein echter Benutzer-Login ist
-// dort ohne eigenen SSH-Server technisch nicht sauber möglich).
+// Login modes (Linux/macOS):
+//   * Admin  -> as before: direct root shell in the PTY (the agent runs as root)
+//   * User   -> the agent starts /bin/login in the PTY: real username/password
+//               prompt via PAM, exactly like on an SSH/TTY console.
+// On Windows there is only the system shell (a real user login is
+// technically not cleanly possible there without an own SSH server).
 
 import { esc, mapKeyboardText } from "../app/utils.js";
 import { exportLogText } from "./source.js";
@@ -35,7 +35,7 @@ export function renderTerminal(body, win) {
     `term-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
   let shellMode = isWindows ? "cmd" : "auto";
-  let loginMode = "admin";       // "admin" = direkte Root-/System-Shell, "user" = Login-Abfrage
+  let loginMode = "admin";       // "admin" = direct root/system shell, "user" = login prompt
   let term = null;
   // Diagnostics timers of the current session. openSession() may run several
   // times (restart, login-mode switch); without tracking, each call stacked a
@@ -44,11 +44,11 @@ export function renderTerminal(body, win) {
   let recheckTimer = null;
   function clearDiagTimers() { clearTimeout(diagTimer); clearTimeout(recheckTimer); diagTimer = null; recheckTimer = null; }
 
-  // Auswahl des Anmelde-Modus (auf Windows nur Admin, s.o.).
+  // Choice of the login mode (on Windows admin only, see above).
   const modeSel = `
-        <select id="term-mode-${win.key}" title="Admin = direkte Root-Shell (wie bisher). Benutzer-Login = Username/Passwort-Abfrage wie bei SSH.">
+        <select id="term-mode-${win.key}" title="Admin = direct root shell (as before). User login = username/password prompt like with SSH.">
           <option value="admin">🔐 Admin (Root-Shell)</option>
-          <option value="user"${isWindows ? ` disabled title="Unter Windows nicht verfügbar"` : ""}>👤 Benutzer-Login (wie SSH)</option>
+          <option value="user"${isWindows ? ` disabled title="Not available on Windows"` : ""}>👤 User login (like SSH)</option>
         </select>`;
 
   const shellBar = isWindows ? `
@@ -62,7 +62,7 @@ export function renderTerminal(body, win) {
           <option value="powershell">PowerShell</option>
         </select>
         ${modeSel}
-        <span style="font-size:11px;color:var(--subtext)">gilt beim (Neu-)Start</span>
+        <span style="font-size:11px;color:var(--subtext)">applies on (re)start</span>
         <span style="flex:1"></span>
         <span style="position:relative;display:inline-flex">
           <button class="btn" id="term-script-${win.key}" title="${t("term_pick_script")}" style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${t("term_script_btn")}</button>
@@ -78,7 +78,7 @@ export function renderTerminal(body, win) {
         </select>
         <button class="btn" id="term-export-${win.key}" title="${t("term_export")}">⬇ Export</button>
         <button class="btn" id="term-clear-${win.key}" title="${t("term_clear_title")}">🧹 Clear</button>
-        <button class="btn" id="term-restart-${win.key}">🔄 Neustart</button>
+        <button class="btn" id="term-restart-${win.key}">🔄 Restart</button>
         </span>
       </div>` : `
       <div style="display:flex;gap:6px;padding:6px 8px;border-bottom:1px solid var(--border);align-items:center;flex-wrap:wrap">
@@ -102,7 +102,7 @@ export function renderTerminal(body, win) {
         </select>
         <button class="btn" id="term-export-${win.key}" title="${t("term_export")}">⬇ Export</button>
         <button class="btn" id="term-clear-${win.key}" title="${t("term_clear_title")}">🧹 Clear</button>
-        <button class="btn" id="term-restart-${win.key}">🔄 Neustart</button>
+        <button class="btn" id="term-restart-${win.key}">🔄 Restart</button>
         </span>
       </div>`;
 
@@ -116,7 +116,7 @@ export function renderTerminal(body, win) {
         <span style="color:var(--subtext)">${t("vnc_send_text")}</span>
         <select id="term-layout-${win.key}" title="${t("term_layout_full")}"
 >
-          <option value="raw">1:1 (empfohlen)</option>
+          <option value="raw">1:1 (recommended)</option>
           <option value="us">US-Layout</option>
           <option value="de">DE-Layout</option>
         </select>
@@ -130,7 +130,7 @@ export function renderTerminal(body, win) {
     </div>
   `;
 
-  // ---- Browser-Vollbild (wie Remote Screen / Guacamole): Button toggelt ----
+  // ---- browser full screen (like remote screen / Guacamole): button toggles ----
   const fsBtnT = body.querySelector(".term-fs-btn");
   if (fsBtnT) {
     const fsRoot = () => body.closest(".rmm-window") || body;
@@ -153,23 +153,23 @@ export function renderTerminal(body, win) {
   const shellSel = body.querySelector(`#term-shell-${win.key}`);
   if (shellSel) shellSel.addEventListener("change", () => { shellMode = shellSel.value; });
 
-  // Anmelde-Modus: Umschalten startet die Session sofort neu, damit die
-  // Login-Abfrage (bzw. die Root-Shell) direkt erscheint.
+  // Login mode: switching restarts the session at once so that the
+  // login prompt (or the root shell) appears directly.
   const modeSelEl = body.querySelector(`#term-mode-${win.key}`);
   if (modeSelEl) modeSelEl.addEventListener("change", () => {
     loginMode = modeSelEl.value === "user" ? "user" : "admin";
     dashboardSocket.emit("term-close", { clientId, session: sessionId });
     statusEl.textContent = loginMode === "user"
-      ? "Starte Benutzer-Login …" : "Starte Admin-Shell …";
+      ? "Starting user login …" : "Starting admin shell …";
     setTimeout(openSession, 150);
     term?.focus();
   });
 
-  // --- Socket-Events (nach Session gefiltert) ---
+  // --- socket events (filtered by session) ---
   let gotOutput = false;
   let gotAck = false;
   let agentOnline = false;
-  let termLogBuffer = "";   // kompletter Roh-Log dieser Session (fuer den Export)
+  let termLogBuffer = "";   // complete raw log of this session (for the export)
   function onOutput(p) {
     if (p.session !== sessionId || !term) return;
     gotOutput = true;
@@ -178,7 +178,7 @@ export function renderTerminal(body, win) {
   }
   function onExit(p) {
     if (p.session !== sessionId || !term) return;
-    term.write("\r\n\x1b[33m[Session beendet]\x1b[0m\r\n");
+    term.write("\r\n\x1b[33m[Session ended]\x1b[0m\r\n");
     statusEl.textContent = t("term_session_ended");
   }
   function onAck(p) {
@@ -199,27 +199,27 @@ export function renderTerminal(body, win) {
       cols: term.cols, rows: term.rows,
       username: state.user?.username || "unknown",
     });
-    const modeLabel = loginMode === "user" ? "Benutzer-Login" : (isWindows ? shellMode : "Root-Shell");
+    const modeLabel = loginMode === "user" ? "user login" : (isWindows ? shellMode : "root shell");
     statusEl.textContent = `${t("vnc_connected")} (${modeLabel}). ${t("term_click_hint")}`;
-    // Präzise Diagnose, falls keine Ausgabe kam.
+    // Precise diagnosis in case no output came.
     //
-    // Das Fenster war 3 Sekunden. Das reicht auf einem LAN, aber nicht auf
-    // dem Weg Browser -> Cloudflare -> Backend -> Agent -> Shell-Start ->
-    // zurück. Eine PowerShell braucht beim ersten Start allein oft mehrere
-    // Sekunden. Die Folge: Das Terminal meldete "Verbindung fehlgeschlagen",
-    // obwohl die Sitzung gleich darauf ansprang - die Fehlermeldung stand
-    // dann mitten in der laufenden Shell.
+    // The window was 3 seconds. That is enough on a LAN, but not on
+    // the way browser -> Cloudflare -> backend -> agent -> shell start ->
+    // back. A PowerShell alone often needs several seconds on its first start.
+    // The result: the terminal reported "Connection failed",
+    // although the session started right after - the error message then stood
+    // in the middle of the running shell.
     //
-    // Deshalb: 12 Sekunden warten, und die Meldung nur schreiben, wenn bis
-    // dahin WIRKLICH nichts kam. Ein zweiter Blick nach 25 s räumt den
-    // Hinweis weg, falls die Sitzung doch noch startet.
+    // Therefore: wait 12 seconds, and only write the message if
+    // REALLY nothing came until then. A second look after 25 s clears the
+    // hint in case the session starts after all.
     diagTimer = setTimeout(() => {
       if (gotOutput || !term) return;
       if (!gotAck) {
         term.write(t("term_no_backend") + t("term_no_backend2") + t("term_restart_hint"));
         statusEl.textContent = t("term_backend_old");
       } else if (!agentOnline) {
-        term.write("\x1b[31m[Client ist offline]\x1b[0m\r\n" +
+        term.write("\x1b[31m[Client is offline]\x1b[0m\r\n" +
           t("term_agent_off"));
         statusEl.textContent = t("term_client_offline");
       } else {
@@ -230,22 +230,22 @@ export function renderTerminal(body, win) {
     }, 12000);
     win._termDiagTimer = diagTimer;
 
-    // Nachkontrolle: Kam die Ausgabe doch noch (langsame Shell, kurzer
-    // Netz-Aussetzer), soll der Status das auch sagen statt auf einer
-    // überholten Fehlermeldung stehen zu bleiben.
+    // Follow-up check: if the output came after all (slow shell, short
+    // network outage), the status should say so instead of staying on an
+    // outdated error message.
     recheckTimer = setTimeout(() => {
       if (!term || !gotOutput) return;
       statusEl.textContent = `${t("vnc_connected")} (${modeLabel}). ${t("term_click_hint")}`;
     }, 25000);
   }
 
-  // Terminal-Emulator aufbauen (xterm.js, lokal gebündelt - siehe terminalemu.js).
+  // Build the terminal emulator (xterm.js, bundled locally - see terminalemu.js).
   term = new Term(host, {
     onData: (data) => dashboardSocket.emit("term-input", { clientId, session: sessionId, data }),
     onResize: (cols, rows) => dashboardSocket.emit("term-resize", { clientId, session: sessionId, cols, rows }),
   });
 
-  // Bei Größenänderung des Fensters neu einpassen.
+  // Fit again when the window size changes.
   const ro = new ResizeObserver(() => { try { term.fit(); } catch {} });
   ro.observe(host);
   win._termRo = ro;
@@ -253,17 +253,17 @@ export function renderTerminal(body, win) {
   openSession();
   setTimeout(() => term.focus(), 50);
 
-  // --- Agent-Konsole: Log des Agenten (Historie + live) statt der Shell ---
+  // --- agent console: log of the agent (history + live) instead of the shell ---
   const agentHost = body.querySelector(`#term-agenthost-${win.key}`);
   const agentBtn = body.querySelector(`#term-agentcon-${win.key}`);
-  let agentTerm = null;          // eigener (read-only) MiniTerm fuer den Agent-Log
-  let agentView = false;         // gerade Agent-Konsole sichtbar?
-  let agentConLogBuffer = "";    // Puffer fuer den Export
+  let agentTerm = null;          // own (read-only) MiniTerm for the agent log
+  let agentView = false;         // agent console visible right now?
+  let agentConLogBuffer = "";    // buffer for the export
 
   function onAgentConsoleHistory(p) {
     if (!p || p.id !== clientId || !agentTerm) return;
     agentConLogBuffer = p.data || "";
-    agentTerm.write("\x1b[2J\x1b[H");   // Ansicht leeren, dann Historie schreiben
+    agentTerm.write("\x1b[2J\x1b[H");   // clear the view, then write the history
     agentTerm.write(p.data || "");
   }
   function onAgentConsoleLine(p) {
@@ -291,11 +291,11 @@ export function renderTerminal(body, win) {
     }
     if (on) {
       if (!agentTerm) {
-        // Nur Anzeige - Eingaben werden ignoriert (der Agent-Log ist read-only).
+        // Display only - input is ignored (the agent log is read-only).
         agentTerm = new Term(agentHost, { onData: () => {}, onResize: () => {} });
       }
-      statusEl.textContent = "Agent-Konsole (read-only) - Log des Agenten auf diesem Client.";
-      dashboardSocket.emit("agent-console-open", { clientId, username: state.user?.username || "unbekannt" });
+      statusEl.textContent = "Agent console (read-only) - log of the agent on this client.";
+      dashboardSocket.emit("agent-console-open", { clientId, username: state.user?.username || "unknown" });
       setTimeout(() => { try { agentTerm.fit(); } catch {} }, 30);
     } else {
       dashboardSocket.emit("agent-console-close", { clientId });
@@ -304,13 +304,13 @@ export function renderTerminal(body, win) {
     }
   }
   agentBtn?.addEventListener("click", () => setAgentView(!agentView));
-  // Groessenaenderungen auch fuer die Agent-Konsole einpassen
+  // Fit size changes for the agent console too
   const roAgent = new ResizeObserver(() => { try { agentTerm?.fit(); } catch {} });
   roAgent.observe(agentHost);
 
-  // --- Clear-Button: sendet den passenden Befehl an die Shell ---
-  // Windows-Shells (cmd/powershell) kennen 'cls', Unix-Shells 'clear'.
-  // --- Export des kompletten Terminal-Logs (JSON / XML / TXT) ---
+  // --- clear button: sends the matching command to the shell ---
+  // Windows shells (cmd/powershell) know 'cls', Unix shells 'clear'.
+  // --- export of the complete terminal log (JSON / XML / TXT) ---
   body.querySelector(`#term-export-${win.key}`)?.addEventListener("click", () => {
     const fmt = body.querySelector(`#term-fmt-${win.key}`)?.value || "json";
     const base = agentView ? `agent-console-${(clientName || clientId || "client")}` : `terminal-${(clientName || clientId || "client")}`;
@@ -323,10 +323,10 @@ export function renderTerminal(body, win) {
     term.focus();
   });
 
-  // --- Skript ausführen: gespeicherte Skripte laden (passend zum OS des
-  //     Clients gefiltert) und den Befehl direkt in die laufende Shell tippen.
-  //     Auswahl über ein durchsuchbares Menü MIT Ordnerstruktur.
-  //     Mehrzeilige Skripte werden Zeile für Zeile mit Enter gesendet. ---
+  // --- Run script: load saved scripts (filtered to the client's OS)
+  //     and type the command directly into the running shell.
+  //     Selection via a searchable menu WITH folder structure.
+  //     Multi-line scripts are sent line by line with Enter. ---
   const scriptBtn = body.querySelector(`#term-script-${win.key}`);
   const scriptMenu = body.querySelector(`#term-script-menu-${win.key}`);
   const scriptSearch = body.querySelector(`#term-script-search-${win.key}`);
@@ -345,7 +345,7 @@ export function renderTerminal(body, win) {
       scriptList.innerHTML = `<div style="color:var(--subtext);font-size:12px;padding:6px">${t("term_no_scripts")}</div>`;
       return;
     }
-    // Nach Ordnern gruppieren (Ordner alphabetisch, "ohne Ordner" zuletzt)
+    // Group by folders (folders alphabetically, "without folder" last)
     const groups = new Map();
     for (const sc of filtered) {
       const f = (sc.folder || "").trim();
@@ -383,18 +383,18 @@ export function renderTerminal(body, win) {
     e.stopPropagation();
     const show = scriptMenu.classList.contains("hidden");
     if (!show) { scriptMenu.classList.add("hidden"); return; }
-    // WICHTIG: Das Menü in den <body> hängen und FIXED positionieren - sonst
-    // wird es vom Fenster (overflow) abgeschnitten und "verschwindet" am Rand.
+    // IMPORTANT: attach the menu to <body> and position it FIXED - otherwise
+    // it is cut off by the window (overflow) and "disappears" at the edge.
     if (scriptMenu.parentElement !== document.body) document.body.appendChild(scriptMenu);
     scriptMenu.style.position = "fixed";
     scriptMenu.style.zIndex = "9200";
     const r = scriptBtn.getBoundingClientRect();
     const W = 280;
-    let left = Math.min(r.left, window.innerWidth - W - 8);   // rechts nicht raus
-    left = Math.max(8, left);                                  // links nicht raus
+    let left = Math.min(r.left, window.innerWidth - W - 8);   // not out on the right
+    left = Math.max(8, left);                                  // not out on the left
     scriptMenu.style.left = `${left}px`;
     scriptMenu.style.right = "auto";
-    // Unter dem Button, aber nie über den unteren Rand hinaus.
+    // Below the button, but never beyond the bottom edge.
     const maxH = Math.max(140, Math.min(320, window.innerHeight - r.bottom - 16));
     scriptMenu.style.top = `${r.bottom + 4}px`;
     scriptMenu.style.maxHeight = `${maxH}px`;
@@ -405,7 +405,7 @@ export function renderTerminal(body, win) {
   scriptSearch?.addEventListener("keydown", (e) => e.stopPropagation());
   scriptMenu?.addEventListener("click", (e) => e.stopPropagation());
   document.addEventListener("click", function closeMenu(e) {
-    // Terminal-Fenster geschlossen -> Menü (liegt jetzt im <body>) mit aufräumen.
+    // Terminal window closed -> also clean up the menu (it lives in <body> now).
     if (!document.body.contains(scriptBtn)) {
       document.removeEventListener("click", closeMenu);
       scriptMenu?.remove();
@@ -418,7 +418,7 @@ export function renderTerminal(body, win) {
 
   function runSelectedScript() {
     const sc = selectedScript;
-    if (!sc) { scriptBtn?.click(); return; }   // noch nichts gewählt -> Menü öffnen
+    if (!sc) { scriptBtn?.click(); return; }   // nothing chosen yet -> open the menu
     const lines = String(sc.command || "").replace(/\r\n/g, "\n").split("\n").filter((l) => l.trim() !== "");
     for (const line of lines) {
       dashboardSocket.emit("term-input", { clientId, session: sessionId, data: line + "\r" });
@@ -426,13 +426,13 @@ export function renderTerminal(body, win) {
     term.focus();
   }
   body.querySelector(`#term-script-run-${win.key}`)?.addEventListener("click", runSelectedScript);
-  // Bewusst KEIN Ausführen beim Auswählen im Dropdown - erst der ▶-Button
-  // sendet das Skript an die Shell.
+  // Deliberately NO running when choosing in the dropdown - only the ▶ button
+  // sends the script to the shell.
 
-  // --- Text-Sendebox (wie beim Remote Screen): kompletten Text auf einmal
-  //     an die Shell schicken. Der Text geht 1:1 als Zeichen in das PTY -
-  //     ein Tastaturlayout spielt dabei technisch keine Rolle, die Auswahl
-  //     ist zur Konsistenz mit dem Remote-Screen vorhanden. ---
+  // --- Text send box (like remote screen): send the complete text to the
+  //     shell at once. The text goes 1:1 as characters into the PTY -
+  //     a keyboard layout technically plays no role there, the choice
+  //     exists for consistency with the remote screen. ---
   const termTextInput = body.querySelector(`#term-text-${win.key}`);
   const termSendBtn = body.querySelector(`#term-send-${win.key}`);
   const termEnterChk = body.querySelector(`#term-enter-${win.key}`);
@@ -440,9 +440,9 @@ export function renderTerminal(body, win) {
   function sendTermText() {
     const text = termTextInput.value;
     if (!text) return;
-    // Layout-Kompensation (andersrum, auf Nutzerwunsch): "us" gewählt ->
-    // Zeichen werden vor dem Senden über die Positions-Tabelle ersetzt
-    // (Reverse-Effekt); "de"/"raw" = 1:1 senden.
+    // Layout compensation (the other way round, at user request): "us" chosen ->
+    // characters are replaced via the position table before sending
+    // (reverse effect); "de"/"raw" = send 1:1.
     const mapped = mapKeyboardText(text, termLayoutSel?.value || "raw");
     dashboardSocket.emit("term-input", {
       clientId, session: sessionId,
@@ -456,18 +456,18 @@ export function renderTerminal(body, win) {
     if (e.key === "Enter") { e.preventDefault(); sendTermText(); }
   });
 
-  // Neustart (auch für Shell-Wechsel auf Windows)
+  // Restart (also for switching the shell on Windows)
   body.querySelector(`#term-restart-${win.key}`)?.addEventListener("click", () => {
     dashboardSocket.emit("term-close", { clientId, session: sessionId });
-    statusEl.textContent = "Starte neu…";
+    statusEl.textContent = "Restarting…";
     setTimeout(openSession, 150);
     term.focus();
   });
 
-  // Aufräumen beim Schließen
+  // Clean up on close
   registerCleanup(win.key, () => {
     clearDiagTimers();
-    try { scriptMenu?.remove(); } catch {}   // Skript-Auswahlmenü (liegt im <body>)
+    try { scriptMenu?.remove(); } catch {}   // script selection menu (lives in <body>)
     dashboardSocket.off("term-output", onOutput);
     dashboardSocket.off("term-exit", onExit);
     dashboardSocket.off("term-ack", onAck);

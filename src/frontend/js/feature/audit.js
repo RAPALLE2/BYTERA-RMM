@@ -1,19 +1,19 @@
 // apps/audit.js
 // -------------
-// Zeigt das Audit-Log (Aktivitätsprotokoll): Logins, Terminal-Befehle,
-// Datei-Downloads, Client-/Benutzer-Änderungen, Screen-Sessions u.v.m.
-// Bei Screen-Sessions gibt es einen Button, der direkt zur Aufzeichnung führt.
+// Shows the audit log (activity log): logins, terminal commands,
+// file downloads, client/user changes, screen sessions and much more.
+// For screen sessions there is a button that leads directly to the recording.
 
 import { api } from "../app/api.js";
 import { esc } from "../app/utils.js";
 import { openWindow } from "../app/windowmanager.js";
 import { t } from "../app/i18n.js";
 
-// Aktionen menschenlesbar machen (mit Emoji für schnelle Orientierung)
-// Aktion -> Übersetzungsschlüssel. Bewusst NICHT die fertigen Texte:
-// diese Map wird beim Laden des Moduls einmal ausgewertet, fertige Texte
-// würden in der beim Laden aktiven Sprache einfrieren. Der Sprachwechsel
-// rendert nur neu, er lädt die Seite nicht neu.
+// Make actions human-readable (with emoji for quick orientation)
+// Action -> translation key. Deliberately NOT the finished texts:
+// this map is evaluated once when the module loads, finished texts
+// would freeze in the language active at load time. Changing the language
+// only re-renders, it does not reload the page.
 const ACTION_KEYS = {
   "settings.default_layout_set": "audit_settings_default_layout_set",
   "settings.default_layout_cleared": "audit_settings_default_layout_cleared",
@@ -68,7 +68,7 @@ const ACTION_KEYS = {
   "privacy.purge": "audit_privacy_purge",
 };
 
-// Auflösung erst beim Zugriff - dadurch stimmt die Sprache immer.
+// Resolved only on access - so the language is always right.
 const actionLabel = (a) => (ACTION_KEYS[a] ? t(ACTION_KEYS[a]) : a);
 
 export function renderAudit(body, win) {
@@ -80,7 +80,7 @@ export function renderAudit(body, win) {
           <option value="">${t("ad_all_users")}</option>
         </select>
         <select id="au-filter-kind-${win.key}">
-          <option value="">Alle Aktionen</option>
+          <option value="">All actions</option>
         </select>
         <span style="flex:1"></span>
         <button class="btn" id="au-refresh-${win.key}">🔄</button>
@@ -103,22 +103,22 @@ export function renderAudit(body, win) {
   const userSel = body.querySelector(`#au-filter-user-${win.key}`);
   const kindSel = body.querySelector(`#au-filter-kind-${win.key}`);
 
-  // Aktionen, die eine Remote-Session darstellen (für den Sammelfilter).
+  // Actions that represent a remote session (for the collective filter).
   const SESSION_ACTIONS = new Set([
     "screen.session_started", "guac.connect", "guac.recording",
     "terminal.exec", "terminal.session", "terminal.bulk_exec", "rdp.file_generated",
   ]);
 
-  let allEntries = [];        // ungefilterte Rohdaten
+  let allEntries = [];        // unfiltered raw data
   let sortKey = "ts";
-  let sortDir = -1;           // -1 = neueste zuerst
+  let sortDir = -1;           // -1 = newest first
 
-  let existingRecIds = null;   // Set der Replay-IDs, deren Datei noch existiert
+  let existingRecIds = null;   // set of replay IDs whose file still exists
 
-  // ---- Highlight aus einer Benachrichtigung ("📋 Im Audit öffnen") ----
-  // Das notify-System schickt "audit-highlight" mit einem Textausschnitt
-  // (needle) des Eintrags. Wir laden neu (der Eintrag ist ggf. gerade erst
-  // entstanden), scrollen zum passenden Eintrag und heben ihn kurz hervor.
+  // ---- highlight from a notification ("📋 Open in audit") ----
+  // The notify system sends "audit-highlight" with a text excerpt
+  // (needle) of the entry. We reload (the entry may only just have been
+  // created), scroll to the matching entry and highlight it briefly.
   let pendingHighlight = null;
 
   function applyPendingHighlight() {
@@ -126,7 +126,7 @@ export function renderAudit(body, win) {
     const { needle, ts } = pendingHighlight;
     const cand = allEntries.find((e) =>
       (e.details || "").includes(needle) && Math.abs((e.ts || 0) - ts) < 10 * 60 * 1000);
-    if (!cand) return;   // (noch) nicht da - beim nächsten Render erneut versuchen
+    if (!cand) return;   // not there (yet) - try again on the next render
     pendingHighlight = null;
     const tr = tbody.querySelector(`[data-audit-id="${cand.id}"]`);
     if (!tr) return;
@@ -141,34 +141,34 @@ export function renderAudit(body, win) {
       return;
     }
     pendingHighlight = ev.detail || null;
-    // Filter zurücksetzen, damit der Eintrag sicher sichtbar ist.
+    // Reset the filters so that the entry is surely visible.
     userSel.value = ""; kindSel.value = "";
-    load();   // frisch laden (der Eintrag wurde evtl. gerade erst geschrieben)
+    load();   // load fresh (the entry may only just have been written)
   };
   window.addEventListener("audit-highlight", onHighlight);
 
   async function load() {
     try {
       allEntries = await api.getAuditLog();
-      // Welche Replays existieren noch? getRecordings() räumt fehlende Dateien
-      // serverseitig auf und liefert file_exists. Fehlt die Datei, wird im
-      // Audit-Log der "Replay ansehen"-Button durch einen Hinweis ersetzt.
+      // Which replays still exist? getRecordings() cleans up missing files
+      // on the server and returns file_exists. If the file is missing, the
+      // "View replay" button in the audit log is replaced by a hint.
       try {
         const recs = await api.getRecordings();
         existingRecIds = new Set(recs.filter((r) => r.file_exists !== false).map((r) => r.id));
-      } catch { existingRecIds = null; }   // Fehler -> nicht fälschlich sperren
-      // User-Filter-Dropdown mit den vorkommenden Benutzern füllen.
+      } catch { existingRecIds = null; }   // error -> do not lock wrongly
+      // Fill the user filter dropdown with the users that occur.
       const users = [...new Set(allEntries.map((e) => e.username).filter(Boolean))].sort();
       const cur = userSel.value;
       userSel.innerHTML = `<option value="">${t("ad_all_users")}</option>` +
         users.map((u) => `<option value="${esc(u)}">${esc(u)}</option>`).join("");
       userSel.value = cur;
 
-      // Aktions-Filter mit den tatsächlich vorkommenden Aktionen füllen
-      // (menschenlesbares Label, technischer Wert). "__sessions" bleibt oben.
+      // Fill the action filter with the actions that actually occur
+      // (human-readable label, technical value). "__sessions" stays on top.
       const actions = [...new Set(allEntries.map((e) => e.action).filter(Boolean))].sort();
       const curK = kindSel.value;
-      kindSel.innerHTML = `<option value="">Alle Aktionen</option>` +
+      kindSel.innerHTML = `<option value="">All actions</option>` +
         `<option value="__sessions">Nur Remote-Sessions</option>` +
         actions.map((a) => `<option value="${esc(a)}">${esc(actionLabel(a))}</option>`).join("");
       kindSel.value = curK;
@@ -221,7 +221,7 @@ export function renderAudit(body, win) {
           ? `<span style="color:var(--danger);font-size:12px">${t("ad_replay_gone")}</span>`
           : `<button class="btn" data-rec="${esc(recId)}">▶ ${t("view_recording")}</button>`;
       }
-      // Terminal-Sitzung (neu): kompakter Eintrag mit Replay-Verweis "rec:<id> ..."
+      // Terminal session (new): compact entry with a replay reference "rec:<id> ..."
       const termRec = e.action === "terminal.session" && (e.details || "").match(/^rec:([A-Za-z0-9_-]+)\s*(.*)$/);
       if (termRec) {
         recId = termRec[1];
@@ -230,10 +230,10 @@ export function renderAudit(body, win) {
           : `<button class="btn" data-rec="${esc(recId)}">▶ ${t("view_recording")}</button> `) +
           `<span style="font-size:11px">${esc(termRec[2] || "")}</span>`;
       }
-      // Terminal-Sitzung (alt): mehrzeiliger Verlauf -> aufklappbarer <pre>-Block.
+      // Terminal session (old): multi-line history -> expandable <pre> block.
       if (e.action === "terminal.session" && (e.details || "").includes("Sitzungsverlauf")) {
         const full = e.details;
-        detailsHtml = `<details><summary style="cursor:pointer">Sitzungsverlauf anzeigen</summary>` +
+        detailsHtml = `<details><summary style="cursor:pointer">Show session history</summary>` +
           `<pre style="white-space:pre-wrap;max-height:320px;overflow:auto;background:var(--panel-2);padding:8px;border-radius:6px;margin-top:6px;font-size:11px">${esc(full)}</pre></details>`;
       }
 
@@ -259,13 +259,13 @@ export function renderAudit(body, win) {
     );
   }
 
-  // Filter-Dropdowns + Spalten-Sortierung verkabeln
+  // Wire the filter dropdowns + column sorting
   userSel.addEventListener("change", render);
   kindSel.addEventListener("change", render);
   body.querySelectorAll("[data-sort]").forEach((th) =>
     th.addEventListener("click", () => {
       const key = th.dataset.sort;
-      if (sortKey === key) sortDir *= -1;      // gleiche Spalte -> Richtung umdrehen
+      if (sortKey === key) sortDir *= -1;      // same column -> reverse the direction
       else { sortKey = key; sortDir = key === "ts" ? -1 : 1; }
       render();
     })

@@ -3,5 +3,5 @@ from . import patching
 
 
 async def on_startup(ctx):
-    """Startet die Patch-Engine (geplante Scans/Installationen)."""
+    """Starts the patch engine (scheduled scans/installations)."""
     ctx.spawn("patching-engine", patching.engine)

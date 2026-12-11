@@ -1,18 +1,18 @@
 // clientmetrics.js
 // ----------------
-// Großer, modularer Metrik-Katalog für EINEN Client (Client-Detailansicht).
-// Gegenstück zu metriccatalog.js (Flotte): jedes Preset liest aus der bereits
-// vorhandenen Telemetrie EINES Clients (client.metrics) - keine Agent-Änderung
-// nötig. Presets werden in der Client-Ansicht als eigene Panels eingebunden
-// (dashlayout.js, Typ "cmetric") und können in mehreren Darstellungen gezeigt
-// werden: number, gauge, donut, line (Verlauf), bars (z.B. je Datenträger/Kern),
-// info (Text-Zeilen).
+// Large, modular metric catalogue for ONE client (client detail view).
+// Counterpart of metriccatalog.js (fleet): every preset reads from the already
+// existing telemetry of ONE client (client.metrics) - no agent change
+// needed. Presets are embedded in the client view as own panels
+// (dashlayout.js, type "cmetric") and can be shown in several views:
+// number, gauge, donut, line (history), bars (e.g. per disk/core),
+// info (text lines).
 //
-// Preset-Felder:
-//   id, group, label, charts:[kinds], unit?, format?(v), max?(client)|Zahl,
-//   value?(client)   -> Zahl (für number/gauge/donut/line)
-//   rows?(client)    -> [{label, value?, raw?}] (für bars/info)
-//   text?(client)    -> String (für info, einzeilig)
+// Preset fields:
+//   id, group, label, charts:[kinds], unit?, format?(v), max?(client)|number,
+//   value?(client)   -> number (for number/gauge/donut/line)
+//   rows?(client)    -> [{label, value?, raw?}] (for bars/info)
+//   text?(client)    -> string (for info, one line)
 
 import { esc, formatBytes, formatUptime } from "./utils.js";
 import { api } from "./api.js";
@@ -33,7 +33,7 @@ const fmtC = (v) => `${Math.round(v * 10) / 10} °C`;
 const fmtBps = (v) => `${formatBytes(v)}/s`;
 const fmtRpm = (v) => `${Math.round(v)} U/min`;
 
-// RAM-Modul hübsch beschreiben (Agent liefert Strings ODER Objekte).
+// Describe a RAM module nicely (the agent sends strings OR objects).
 function ramModuleDesc(mod) {
   if (typeof mod === "string") return mod;
   if (!mod || typeof mod !== "object") return String(mod ?? "—");
@@ -65,9 +65,9 @@ export const CLIENT_PRESETS = [
   { id: "c.cores", group: "CPU", get label() { return t("mk_c_cores"); },
     charts: ["info", "number"], value: (c) => num(m(c).cpuThreads),
     rows: (c) => [
-      { label: "Physische Kerne", raw: String(m(c).cpuCores ?? "—") },
-      { label: "Threads (logisch)", raw: String(m(c).cpuThreads ?? "—") },
-      { label: "Max. Takt", raw: m(c).cpuMaxFreq ? fmtMHz(m(c).cpuMaxFreq) : "—" },
+      { label: "Physical cores", raw: String(m(c).cpuCores ?? "—") },
+      { label: "Threads (logical)", raw: String(m(c).cpuThreads ?? "—") },
+      { label: "Max. clock", raw: m(c).cpuMaxFreq ? fmtMHz(m(c).cpuMaxFreq) : "—" },
     ] },
   { id: "c.procs", group: "CPU", get label() { return t("mk_c_procs"); },
     charts: ["number", "line"], value: (c) => num(m(c).procCount) },
@@ -125,8 +125,8 @@ export const CLIENT_PRESETS = [
   { id: "c.ramInfo", group: "RAM", get label() { return t("mk_c_ramInfo"); },
     charts: ["info"],
     rows: (c) => [
-      { label: "Gesamt", raw: m(c).memTotal ? formatBytes(m(c).memTotal) : "—" },
-      { label: "Belegt", raw: m(c).memUsed ? formatBytes(m(c).memUsed) : "—" },
+      { label: "Total", raw: m(c).memTotal ? formatBytes(m(c).memTotal) : "—" },
+      { label: "Used", raw: m(c).memUsed ? formatBytes(m(c).memUsed) : "—" },
       { label: "Frei", raw: m(c).memAvailable != null ? formatBytes(m(c).memAvailable) : "—" },
       { label: "Cache", raw: m(c).memCached ? formatBytes(m(c).memCached) : null },
       { label: "Puffer", raw: m(c).memBuffers ? formatBytes(m(c).memBuffers) : null },
@@ -154,11 +154,11 @@ export const CLIENT_PRESETS = [
     charts: ["number", "line", "info"], format: fmtBps,
     value: (c) => (m(c).diskRead != null ? (m(c).diskRead || 0) + (m(c).diskWrite || 0) : null),
     rows: (c) => [
-      { label: "Lesen", raw: m(c).diskRead != null ? fmtBps(m(c).diskRead) : "—" },
-      { label: "Schreiben", raw: m(c).diskWrite != null ? fmtBps(m(c).diskWrite) : "—" },
+      { label: "Read", raw: m(c).diskRead != null ? fmtBps(m(c).diskRead) : "—" },
+      { label: "Write", raw: m(c).diskWrite != null ? fmtBps(m(c).diskWrite) : "—" },
     ] },
 
-  // =============== Netzwerk ===============
+  // =============== network ===============
   { id: "c.netIn", group: "Netzwerk", get label() { return t("mk_c_netIn"); },
     charts: ["number", "line"], format: fmtBps, value: (c) => num(m(c).netIn) },
   { id: "c.netOut", group: "Netzwerk", get label() { return t("mk_c_netOut"); },
@@ -167,8 +167,8 @@ export const CLIENT_PRESETS = [
     charts: ["number", "line", "info"], format: fmtBps,
     value: (c) => (m(c).netIn != null ? (m(c).netIn || 0) + (m(c).netOut || 0) : null),
     rows: (c) => [
-      { label: "↓ Empfang", raw: m(c).netIn != null ? fmtBps(m(c).netIn) : "—" },
-      { label: "↑ Senden", raw: m(c).netOut != null ? fmtBps(m(c).netOut) : "—" },
+      { label: "↓ Receive", raw: m(c).netIn != null ? fmtBps(m(c).netIn) : "—" },
+      { label: "↑ Send", raw: m(c).netOut != null ? fmtBps(m(c).netOut) : "—" },
     ] },
   { id: "c.pingGoogle", group: "Netzwerk", get label() { return t("mk_c_pingGoogle"); },
     charts: ["number", "line", "gauge"], format: fmtMs, max: 200,
@@ -177,7 +177,7 @@ export const CLIENT_PRESETS = [
     charts: ["number", "line", "gauge"], format: fmtMs, max: 200,
     value: (c) => num(m(c).ping?.cloudflare) },
 
-  // =============== Strom & Sensoren ===============
+  // =============== power & sensors ===============
   { id: "c.power", group: "Strom & Sensoren", get label() { return t("mk_c_power"); },
     charts: ["number", "line", "gauge"], format: fmtW, max: 300,
     value: (c) => num(m(c).powerWatts) },
@@ -208,12 +208,12 @@ export const CLIENT_PRESETS = [
       if (!b) return [{ label: t("u_akku"), raw: t("u_nicht_vorhanden") }];
       return [
         { label: t("u_ladestand"), raw: `${b.percent}%` },
-        { label: "Netzteil", raw: b.plugged ? "angeschlossen ⚡" : "getrennt" },
-        { label: "Restlaufzeit", raw: b.secsleft ? formatUptime(b.secsleft) : "—" },
+        { label: "Power supply", raw: b.plugged ? "plugged in ⚡" : "unplugged" },
+        { label: "Remaining time", raw: b.secsleft ? formatUptime(b.secsleft) : "—" },
       ];
     } },
 
-  // =============== Hardware (statisch) ===============
+  // =============== hardware (static) ===============
   { id: "c.cpuModel", group: "Hardware", get label() { return t("mk_c_cpuModel"); },
     charts: ["info"], text: (c) => m(c).cpuModel || "—" },
   { id: "c.gpuModel", group: "Hardware", get label() { return t("mk_c_gpuModel"); },
@@ -236,7 +236,7 @@ export const CLIENT_PRESETS = [
       { label: "CPU", raw: m(c).cpuModel || "—" },
       { label: "GPU", raw: (m(c).gpuModels || []).join(", ") || "—" },
       { label: "RAM", raw: (m(c).ramModules || []).map(ramModuleDesc).join(", ") || (m(c).memTotal ? formatBytes(m(c).memTotal) : "—") },
-      { label: "Architektur", raw: m(c).arch || c.arch || "—" },
+      { label: "Architecture", raw: m(c).arch || c.arch || "—" },
       { label: "OS", raw: `${c.platform || "?"} ${c.release || ""}`.trim() },
       { label: "IP", raw: c.ip || "—" },
       { label: "Agent", raw: c.agent_version || "—" },
@@ -247,7 +247,7 @@ export const CLIENT_PRESETS = [
     charts: ["number"], format: (v) => formatUptime(v),
     value: (c) => num(m(c).uptime) },
 
-  // =============== Netzwerk-Identität (statisch) ===============
+  // =============== network identity (static) ===============
   { id: "c.ipAddr", group: "Identität", get label() { return t("mk_c_ipAddr"); },
     charts: ["info"], text: (c) => c.ip || m(c).ip || "—" },
   { id: "c.macAddr", group: "Identität", get label() { return t("mk_c_macAddr"); },
@@ -272,8 +272,8 @@ export const CLIENT_PRESETS = [
     charts: ["info"],
     rows: (c) => [
       { label: "Hostname", raw: m(c).hostname || c.hostname || "—" },
-      { label: "IP-Adresse", raw: c.ip || m(c).ip || "—" },
-      { label: "MAC-Adresse", raw: m(c).mac || "—" },
+      { label: "IP address", raw: c.ip || m(c).ip || "—" },
+      { label: "MAC address", raw: m(c).mac || "—" },
       { label: "Interfaces", raw: String((m(c).interfaces || []).length || "—") },
       { label: "OS", raw: `${c.platform || "?"} ${c.release || ""}`.trim() || "—" },
       { label: t("u_geraetetyp"), raw: ({ vm: "VM", lxc: "LXC", physical: t("u_physisch") }[c.device_type || "physical"]) },
@@ -282,9 +282,9 @@ export const CLIENT_PRESETS = [
 
 export function clientPresetById(id) { return CLIENT_PRESETS.find((p) => p.id === id) || null; }
 
-// Zusätzliche Ansichten, die automatisch für JEDES passende Client-Preset
-// verfügbar sind: Wert-Presets bekommen area/spark/progress/ring/stat,
-// Zeilen-Presets zusätzlich columns.
+// Extra views that are automatically available for EVERY matching client preset:
+// value presets get area/spark/progress/ring/stat,
+// row presets additionally columns.
 export const CLIENT_VALUE_EXTRA_KINDS = ["area", "spark", "progress", "ring", "stat"];
 export function availableClientKinds(preset) {
   if (!preset) return ["number"];
@@ -292,7 +292,7 @@ export function availableClientKinds(preset) {
   const add = (k) => { if (!kinds.includes(k)) kinds.push(k); };
   if (preset.value) for (const k of CLIENT_VALUE_EXTRA_KINDS) add(k);
   if (preset.rows) add("columns");
-  // Kreis-Darstellungen gegenseitig anbieten (wie im Dashboard):
+  // Offer the circle views to each other (like in the dashboard):
   if (kinds.includes("pie") || (preset.rows && kinds.includes("donut"))) { add("pie"); add("donut"); }
   if (preset.value && (kinds.includes("gauge") || kinds.includes("donut") || kinds.includes("ring"))) {
     add("gauge"); add("donut"); add("ring");
@@ -301,21 +301,21 @@ export function availableClientKinds(preset) {
 }
 
 // -----------------------------------------------------------------
-// Verfügbarkeit nach Gerätetyp: VMs und vor allem LXC-Container haben keinen
-// direkten Hardwarezugriff - Sensoren (Temperatur/Lüfter/Strom), physische
-// Hardware-Infos und GPU-Telemetrie sind dort nicht sinnvoll. Solche Presets
-// werden für VM/LXC-Clients ausgeblendet (im "+"-Picker und als Panel).
+// Availability by device type: VMs and above all LXC containers have no
+// direct hardware access - sensors (temperature/fan/power), physical
+// hardware info and GPU telemetry make no sense there. Such presets
+// are hidden for VM/LXC clients (in the "+" picker and as panel).
 // -----------------------------------------------------------------
-// Gruppen, die auf VM/LXC komplett wegfallen (kein echter Hardwarezugriff):
+// Groups that drop out completely on VM/LXC (no real hardware access). The group names are keys (German), see below:
 const HIDE_GROUPS_VM = new Set(["Strom & Sensoren", "GPU", "Hardware"]);
 const HIDE_GROUPS_LXC = new Set(["Strom & Sensoren", "GPU", "Hardware"]);
-// Einzelne Presets, die zusätzlich wegfallen:
+// Single presets that drop out additionally:
 const HIDE_IDS_VM = new Set(["c.cpuTemp", "c.cpuFreq", "c.cpuFreqPerCore"]);
 const HIDE_IDS_LXC = new Set([
   "c.cpuTemp", "c.cpuFreq", "c.cpuFreqPerCore",
-  "c.diskRead", "c.diskWrite", "c.diskIO",     // Container sehen Host-IO
-  "c.disks", "c.diskPct",                        // Datenträger = Host
-  "c.uptime",                                   // = Host-Uptime, irreführend
+  "c.diskRead", "c.diskWrite", "c.diskIO",     // containers see host IO
+  "c.disks", "c.diskPct",                        // disks = host
+  "c.uptime",                                   // = host uptime, misleading
 ]);
 
 // device_type: 'physical' | 'vm' | 'lxc'
@@ -345,34 +345,34 @@ export function formatClientValue(preset, v) {
 }
 
 // -----------------------------------------------------------------
-// Rollierende Verlaufs-Historie je (Client, Panel) für Linien-Charts.
-// Wird bei jedem Render fortgeschrieben (Client-Ansicht rendert bei jedem
-// Metrik-Tick neu); doppelte Punkte < 2 s werden übersprungen.
+// Rolling history per (client, panel) for line charts.
+// Continued on every render (the client view re-renders on every
+// metrics tick); duplicate points < 2 s are skipped.
 // -----------------------------------------------------------------
 const _hist = new Map();
 const MAX_POINTS = 120;
-// Welche Presets haben persistierte Backend-Historie? Mapping preset-id ->
-// Feld in der metrics_history-Tabelle (ts, cpu, ram, net_in, net_out).
+// Which presets have a persisted backend history? Mapping preset id ->
+// field in the metrics_history table (ts, cpu, ram, net_in, net_out).
 const _HIST_FIELD = {
   "c.cpuLoad": "cpu",
   "c.ramPct": "ram",
   "c.netIn": "net_in",
   "c.netOut": "net_out",
 };
-const _seeded = new Set();            // (client:panel)-Keys, die bereits geseedet wurden
+const _seeded = new Set();            // (client:panel) keys that were already seeded
 const _seedInFlight = new Set();
 
-// Verlaufs-Widgets (line/area/spark/stat) einmalig mit der im Backend
-// gespeicherten Historie vorbefuellen, damit sie nach dem Oeffnen/Reload nicht
-// bei 0 starten. Funktioniert fuer JEDE Metrik: pro historischem Messpunkt wird
-// die value()-Funktion des Presets auf die gespeicherte Momentaufnahme (p.m)
-// angewandt - so bekommen auch Ping/Temperatur/Leistung/... eine Historie, nicht
-// nur cpu/ram/net (die zusaetzlich als eigene Felder vorliegen).
+// Pre-fill history widgets (line/area/spark/stat) once with the history stored
+// in the backend, so that they do not start at 0 after opening/reloading.
+// Works for EVERY metric: for each historic measuring point the
+// value() function of the preset is applied to the stored snapshot (p.m)
+// - so ping/temperature/power/... get a history too, not
+// only cpu/ram/net (which additionally exist as own fields).
 function seedHistoryFromBackend(client, panel, preset, rerender) {
   const key = `${client.id}:${panel.id}`;
   if (_seeded.has(key) || _seedInFlight.has(key)) return;
   if (!preset || typeof preset.value !== "function") return;
-  const directField = _HIST_FIELD[preset.id];   // Schnellpfad fuer cpu/ram/net
+  const directField = _HIST_FIELD[preset.id];   // fast path for cpu/ram/net
   _seedInFlight.add(key);
   api.getMetricsHistory(client.id).then((res) => {
     const pts = (res && res.points) || [];
@@ -383,8 +383,8 @@ function seedHistoryFromBackend(client, panel, preset, rerender) {
         if (directField && p[directField] != null) {
           val = Number(p[directField]);
         } else if (p.m) {
-          // Momentaufnahme als "Client" verpacken und die Preset-Wertfunktion
-          // darauf anwenden (identisch zur Live-Darstellung).
+          // Wrap the snapshot as a "client" and apply the preset value function
+          // to it (identical to the live display).
           try { val = preset.value({ metrics: p.m }); } catch { val = null; }
         }
         if (val == null || !isFinite(val)) continue;
@@ -419,30 +419,30 @@ function resolveMax(preset, client) {
 }
 
 // -----------------------------------------------------------------
-// Renderer: füllt ein Ziel-Element mit der gewählten Darstellung.
+// Renderer: fills a target element with the chosen view.
 //   panel = { id, metric:<preset id>, kind }
 //
-// DESIGN-PRINZIP (identisch zum Dashboard/dashwidgets.js):
-//   Jede Darstellung ist auf eine 1x1-Rasterzelle optimiert (feste natürliche
-//   Größe, gut lesbare Schriften) und wird per scaleToContainer proportional
-//   auf die tatsächliche Panelgröße skaliert - 2x2 = gleicher Inhalt, gleiche
-//   Proportionen, ~doppelt so groß.
+// DESIGN PRINCIPLE (identical to the dashboard/dashwidgets.js):
+//   Every view is optimized for a 1x1 grid cell (fixed natural
+//   size, readable fonts) and is scaled proportionally to the actual panel size
+//   via scaleToContainer - 2x2 = same content, same
+//   proportions, ~twice as big.
 //
-// HOVER-PRINZIP:
-//   - Einzelwerte: Widget-Tooltip mit Titel + exaktem Live-Wert.
-//   - Zeilen (info/bars/columns, z.B. "Systeminfo (kompakt)"): Hover PRO
-//     ZEILE - die Zeile wird hervorgehoben und der Tooltip zeigt Label +
-//     vollständigen Wert GENAU DIESER Zeile (z.B. "CPU" + CPU-Modellname).
-//   - Verläufe (line/area/spark): getimestampter Hover wie das Netzwerk-
-//     Diagramm im Metrics-Panel (Hover-Linie, Punkt, Uhrzeit + Wert).
+// HOVER PRINCIPLE:
+//   - Single values: widget tooltip with title + exact live value.
+//   - Rows (info/bars/columns, e.g. "System info (compact)"): hover PER
+//     ROW - the row is highlighted and the tooltip shows label +
+//     complete value of EXACTLY THIS row (e.g. "CPU" + CPU model name).
+//   - Histories (line/area/spark): timestamped hover like the network
+//     chart in the metrics panel (hover line, point, time + value).
 // -----------------------------------------------------------------
 
-// Natürliche Inhaltsgröße einer 1x1-Zelle (Body ~240x104). Alle
-// Darstellungen sind auf GENAU diese Box designt und füllen sie aus.
+// Natural content size of a 1x1 cell (body ~240x104). All
+// views are designed for EXACTLY this box and fill it.
 const NAT_W = 240;
-const NAT_H = 88;   // echte 1x1-Bodyhöhe (~150px-Zelle minus Kopf/Padding)
+const NAT_H = 88;   // real 1x1 body height (~150px cell minus header/padding)
 
-// Zeilen-Hover: Zeile hervorheben + Tooltip mit dem Wert dieser Zeile.
+// Row hover: highlight the row + tooltip with the value of this row.
 function bindRowHover(rowEl, tipFn) {
   rowEl.style.borderRadius = rowEl.style.borderRadius || "6px";
   rowEl.style.cursor = "default";
@@ -451,12 +451,12 @@ function bindRowHover(rowEl, tipFn) {
   rowEl.addEventListener("mouseleave", () => { rowEl.style.background = ""; hideFleetTip(); });
 }
 
-// "+N weitere"-Hinweiszeile für gekürzte Listen (Tooltip zeigt den Rest).
+// "+N more" hint row for shortened lists (tooltip shows the rest).
 function moreNote(hidden) {
   if (!hidden.length) return null;
   const el = document.createElement("div");
   el.style.cssText = "font-size:11.5px;color:var(--subtext);padding:2px 4px;cursor:default";
-  el.textContent = `+ ${hidden.length} weitere`;
+  el.textContent = `+ ${hidden.length} more`;
   attachHoverTip(el, () => hidden.slice(0, 15).map((r) => `${esc(r.label)}: <b>${esc(r.raw != null ? r.raw : String(r.value ?? "—"))}</b>`).join("<br>")
     + (hidden.length > 15 ? `<br><span style="color:var(--subtext)">…</span>` : ""));
   return el;
@@ -465,23 +465,23 @@ function moreNote(hidden) {
 export function renderClientMetric(target, client, panel) {
   target.innerHTML = "";
   const preset = clientPresetById(panel.metric);
-  if (!preset) { target.innerHTML = `<div style="color:var(--subtext);font-size:12px">Unbekannte Metrik.</div>`; return; }
+  if (!preset) { target.innerHTML = `<div style="color:var(--subtext);font-size:12px">Unknown metric.</div>`; return; }
   const kind = panel.kind && availableClientKinds(preset).includes(panel.kind) ? panel.kind : preset.charts[0];
   const v = preset.value ? preset.value(client) : null;
 
-  // Skalier-Holder: 1x1-optimierter Inhalt wächst proportional mit der Zelle.
+  // Scale holder: content optimized for 1x1 grows proportionally with the cell.
   const holder = document.createElement("div");
   holder.className = "cmetric-fit-holder";
   holder.style.cssText = "width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden;min-width:0;min-height:0";
   target.appendChild(holder);
-  const _t = target;            // Original für Hover-Bindung
-  target = holder;              // Diagramme rendern in den Holder
+  const _t = target;            // original for hover binding
+  target = holder;              // charts render into the holder
 
-  // Widget-weiter Wert-Tooltip NUR für Einzelwert-Darstellungen; Zeilen-,
-  // Segment- und Verlaufs-Darstellungen haben feinere Per-Element-Hover
-  // (sonst überdeckte der Widget-Tooltip - z.B. "Systeminfo (kompakt)" -
-  // den Wert des gehoverten Elements). Listener nur EINMAL anhängen, die
-  // Tooltip-Funktion (_tipFn) wird pro Render neu gesetzt (null = aus).
+  // Widget-wide value tooltip ONLY for single-value views; row,
+  // segment and history views have finer per-element hovers
+  // (otherwise the widget tooltip - e.g. "System info (compact)" - covered
+  // the value of the hovered element). Attach listeners only ONCE, the
+  // tooltip function (_tipFn) is set anew per render (null = off).
   if (!_t._hoverTipAttached) {
     _t._hoverTipAttached = true;
     attachHoverTip(_t, () => (typeof _t._tipFn === "function" ? _t._tipFn() : null));
@@ -499,8 +499,8 @@ export function renderClientMetric(target, client, panel) {
       return `<b>${esc(panel.title || preset.label)}</b><br>${esc(txt)}${maxTxt}`;
     };
   } else if (isSingleText) {
-    // Einzeiliger Text (z.B. CPU-Modell): Tooltip mit dem VOLLEN Wert
-    // (falls die Anzeige abgeschnitten ist).
+    // One-line text (e.g. CPU model): tooltip with the FULL value
+    // (in case the display is cut off).
     _t._tipFn = () => `<b>${esc(panel.title || preset.label)}</b><br>${esc(preset.text ? preset.text(client) : formatClientValue(preset, v))}`;
   } else {
     _t._tipFn = null;
@@ -516,8 +516,8 @@ export function renderClientMetric(target, client, panel) {
   }
 
   if (kind === "gauge") {
-    // Halbkreis-Gauge SEITLICH: Bogen links auf voller Höhe, rechts GROSSER
-    // Wert + Label - kein Überlappen, volle Boxausnutzung.
+    // Half-circle gauge SIDEWAYS: arc on the left at full height, on the right a BIG
+    // value + label - no overlap, full use of the box.
     const max = resolveMax(preset, client);
     const p = v === null ? 0 : Math.max(0, Math.min(100, (v / max) * 100));
     const gw = 148, gh = NAT_H, cx = gw / 2, cy = gh - 4, r = 66, stroke = 15;
@@ -542,8 +542,8 @@ export function renderClientMetric(target, client, panel) {
     scaleToContainer(holder); return;
   }
 
-  // Kategorische Verteilung (rows) als Pie oder mehrsegmentiger Donut -
-  // buildFleetDonut bringt Per-Segment-Hover (Highlight + Tooltip) mit.
+  // Categorical distribution (rows) as pie or multi-segment donut -
+  // buildFleetDonut brings per-segment hover (highlight + tooltip).
   if ((kind === "pie" || kind === "donut") && preset.rows && !preset.value) {
     const segs = (preset.rows(client) || []).filter((r) => (r.value || 0) > 0)
       .map((r, i) => ({ label: r.label, count: r.value, color: r.color, items: r.items }));
@@ -555,7 +555,7 @@ export function renderClientMetric(target, client, panel) {
   }
 
   if (kind === "donut") {
-    // Donut SEITLICH (links), rechts großer Wert + Label - volle 1x1-Box.
+    // Donut SIDEWAYS (left), on the right big value + label - full 1x1 box.
     const max = resolveMax(preset, client);
     const frac = v === null ? 0 : Math.max(0, Math.min(1, v / max));
     const size = 88, sw = 13, r = (size - sw) / 2 - 1, cx = size / 2, cy = size / 2;
@@ -582,13 +582,13 @@ export function renderClientMetric(target, client, panel) {
   }
 
   if (kind === "line" || kind === "area" || kind === "spark") {
-    // Verlaufs-Widgets: einmalig mit Backend-Historie vorbefuellen (cpu/ram/
-    // net), damit sie nach dem Oeffnen/Reload sofort den Verlauf zeigen statt
-    // bei 0 zu starten. Nach dem Seeden wird neu gerendert.
+    // History widgets: pre-fill once with backend history (cpu/ram/
+    // net), so that they show the history right after opening/reloading instead of
+    // starting at 0. After seeding it re-renders.
     seedHistoryFromBackend(client, panel, preset,
       () => renderClientMetric(target, client, panel));
-    // Getimestampter Verlauf (wie das Netzwerk-Diagramm im Metrics-Panel),
-    // füllt die komplette 1x1-Box: Kopfzeile oben, Chart nutzt den Rest.
+    // Timestamped history (like the network chart in the metrics panel),
+    // fills the complete 1x1 box: header row on top, the chart uses the rest.
     const h = pushHistory(`${client.id}:${panel.id}`, v);
     const data = h.v.length ? h.v : [v ?? 0];
     const ts = h.ts.length ? h.ts : [Date.now()];
@@ -630,7 +630,7 @@ export function renderClientMetric(target, client, panel) {
   }
 
   if (kind === "ring") {
-    // Ring SEITLICH (links), rechts großer Wert + Label - volle 1x1-Box.
+    // Ring SIDEWAYS (left), on the right big value + label - full 1x1 box.
     const max = resolveMax(preset, client) || 100;
     const pct = Math.max(0, Math.min(100, ((v || 0) / max) * 100));
     const size = 86, stroke = 10, r = (size - stroke) / 2 - 1, cx = size / 2, cy = size / 2;
@@ -655,7 +655,7 @@ export function renderClientMetric(target, client, panel) {
   }
 
   if (kind === "stat") {
-    // Auch der Stat-Trend nutzt Backend-Historie (z.B. Ping als Stat).
+    // The stat trend uses backend history too (e.g. ping as stat).
     seedHistoryFromBackend(client, panel, preset,
       () => renderClientMetric(target, client, panel));
     const h = pushHistory(`${client.id}:${panel.id}`, v);
@@ -685,9 +685,9 @@ export function renderClientMetric(target, client, panel) {
   }
 
   if (kind === "columns") {
-    // Säulendiagramm in fester 1x1-Box: die Säulen teilen sich die VOLLE
-    // Breite auf. Hover: Säule hervorheben, andere dimmen, Tooltip mit
-    // Label + exaktem Wert.
+    // Column chart in a fixed 1x1 box: the columns share the FULL
+    // width. Hover: highlight the column, dim the others, tooltip with
+    // label + exact value.
     const all = (preset.rows ? preset.rows(client) : []);
     const rows = all.slice(0, 6), hidden = all.slice(6);
     const W = NAT_W, H = NAT_H;
@@ -719,8 +719,8 @@ export function renderClientMetric(target, client, panel) {
     wrap.innerHTML = rows.length
       ? `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${grid}
           <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="var(--subtext)" stroke-width="1.5"/>${bars}
-          ${hidden.length ? `<text x="${W - padR}" y="${padT - 4}" text-anchor="end" font-size="8" fill="var(--subtext)">+${hidden.length} weitere</text>` : ""}</svg>`
-      : `<span style="color:var(--subtext);font-size:12px">Keine Daten</span>`;
+          ${hidden.length ? `<text x="${W - padR}" y="${padT - 4}" text-anchor="end" font-size="8" fill="var(--subtext)">+${hidden.length} more</text>` : ""}</svg>`
+      : `<span style="color:var(--subtext);font-size:12px">No data</span>`;
     target.appendChild(wrap);
     const cols = wrap.querySelectorAll(".ccol");
     cols.forEach((el) => {
@@ -737,8 +737,8 @@ export function renderClientMetric(target, client, panel) {
   }
 
   if (kind === "bars") {
-    // Horizontale Balken: nutzt die ganze 1x1-Fläche aus, mit größeren Texten
-    // und breiteren Tracks. Der Rest bleibt per "+N weitere" erreichbar.
+    // Horizontal bars: uses the whole 1x1 area, with bigger texts
+    // and wider tracks. The rest stays reachable via "+N more".
     const all = preset.rows ? preset.rows(client) : [];
     const rows = all.slice(0, 6), hidden = all.slice(6);
     const max = Math.max(1, ...rows.map((r) => r.value || 0), 100);
@@ -752,26 +752,26 @@ export function renderClientMetric(target, client, panel) {
         <span class="wbar-label" style="flex:0 0 66px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--subtext)">${esc(r.label)}</span>
         <span class="wbar-track" style="flex:1;min-width:0;height:${th}px;border-radius:${Math.ceil(th / 2)}px;background:var(--panel-2);overflow:hidden"><span class="wbar-fill" style="display:block;height:100%;width:${(((r.value || 0) / max) * 100).toFixed(1)}%;background:var(--accent);border-radius:${Math.ceil(th / 2)}px"></span></span>
         <span class="wbar-val" style="flex:0 0 38px;text-align:right;font-weight:700;font-variant-numeric:tabular-nums">${esc(r.raw != null ? r.raw : String(Math.round(r.value || 0)))}</span>
-      </div>`).join("") || `<span style="color:var(--subtext);font-size:14px">Keine Daten</span>`;
+      </div>`).join("") || `<span style="color:var(--subtext);font-size:14px">No data</span>`;
     target.appendChild(wrap);
     if (hidden.length) wrap.appendChild(moreNote(hidden));
     wrap.querySelectorAll(".wbar-row").forEach((rowEl) => {
       const row = rows[+rowEl.dataset.i];
       if (!row) return;
-      bindRowHover(rowEl, () => `<b>${esc(row.label)}</b> — ${esc(row.raw != null ? row.raw : String(Math.round(row.value || 0)))} <span style="color:var(--subtext)">(${Math.round(((row.value || 0) / max) * 100)}% vom Maximum)</span>`);
+      bindRowHover(rowEl, () => `<b>${esc(row.label)}</b> — ${esc(row.raw != null ? row.raw : String(Math.round(row.value || 0)))} <span style="color:var(--subtext)">(${Math.round(((row.value || 0) / max) * 100)}% of maximum)</span>`);
     });
     scaleToContainer(holder); return;
   }
 
-  // info (Standard-Fallback): Zeilenliste oder einzeiliger Text.
+  // info (default fallback): row list or one-line text.
   if (preset.rows) {
-    // Zeilenliste (z.B. "Systeminfo (kompakt)"): Hover PRO ZEILE - die Zeile
-    // wird hervorgehoben und der Tooltip zeigt Label + VOLLSTÄNDIGEN Wert
-    // genau dieser Zeile (z.B. "CPU" + kompletter CPU-Modellname, auch wenn
-    // die Anzeige abgeschnitten ist).
+    // Row list (e.g. "System info (compact)"): hover PER ROW - the row
+    // is highlighted and the tooltip shows label + COMPLETE value
+    // of exactly this row (e.g. "CPU" + complete CPU model name, even if
+    // the display is cut off).
     const rows = preset.rows(client);
-    // Volle Breite/Höhe nutzen, besonders wenn Info-Widgets in Ordnern liegen.
-    // Keine feste NAT_W-Breite mehr: der Text darf den kompletten Ordner nach rechts nutzen.
+    // Use the full width/height, especially when info widgets live in folders.
+    // No fixed NAT_W width any more: the text may use the complete folder to the right.
     const wrap = document.createElement("div");
     wrap.dataset.stretch = "fill";
     wrap.className = "status-info widget-info-fill";
@@ -807,11 +807,11 @@ export function renderClientMetric(target, client, panel) {
   scaleToContainer(holder);
 }
 
-// Gruppennamen werden NUR für die Anzeige übersetzt. Der Wert von
-// preset.group bleibt unverändert, weil er als Schlüssel dient:
-// presetAvailable() prüft ihn gegen HIDE_GROUPS_VM/_LXC. Würde man ihn
-// übersetzen, greifen diese Filter still nicht mehr und VMs bekämen
-// plötzlich GPU- und Hardware-Panels angeboten.
+// Group names are translated ONLY for display. The value of
+// preset.group stays unchanged because it serves as a key:
+// presetAvailable() checks it against HIDE_GROUPS_VM/_LXC. If it were
+// translated, these filters would silently stop working and VMs would
+// suddenly be offered GPU and hardware panels.
 export function groupLabel(group) {
   const keys = {"CPU": "mg_cpu", "GPU": "mg_gpu", "RAM": "mg_ram", "Disk": "mg_disk", "Netzwerk": "mg_netzwerk", "Strom & Sensoren": "mg_strom_sensoren", "Hardware": "mg_hardware", "System": "mg_system", "Identität": "mg_identit_t", "Flotte": "mg_flotte", "Verteilung": "mg_verteilung", "Strom": "mg_strom", "Sensorik": "mg_sensorik", "Temperatur": "mg_temperatur", "Updates": "mg_updates"};
   return keys[group] ? t(keys[group]) : group;

@@ -1,22 +1,22 @@
 # deployment_routes.py (Modul "deployment")
 # -----------------------------------------
-# Deployment-Server (frueher Teil des Relay-Moduls):
+# Deployment server (formerly part of the relay module):
 #
-#   Oeffentliche Seite (OHNE Anmeldung, nur wenn freigeschaltet):
-#     GET /deployment                 eigene HTML-Seite oder automatische Dateiliste
-#     GET /deployment/<pfad>          Datei/Unterordner
-#   Einstellungen (Recht manage_deployment; URLs unveraendert fuer api.js):
+#   Public page (WITHOUT login, only when enabled):
+#     GET /deployment                 own HTML page or automatic file list
+#     GET /deployment/<path>          file/subfolder
+#   Settings (right manage_deployment; URLs unchanged for api.js):
 #     GET/POST /api/storage/deployment    {html, title, public}
-#   Dateien verwalten (Recht manage_deployment) - geht auch ohne Relay-Modul:
-#     GET  /api/deployment/files?path=     Liste
+#   Manage files (right manage_deployment) - also works without the relay module:
+#     GET  /api/deployment/files?path=     list
 #     POST /api/deployment/upload          multipart: path, files[]
 #     POST /api/deployment/mkdir           {path}
 #     POST /api/deployment/delete          {path}
 #     POST /api/deployment/move            {src, dst}
 #     GET  /api/deployment/download?path=
 #
-# ACHTUNG: Alles im Ordner ist bei aktiver Freigabe fuer jeden mit dem Link
-# abrufbar. Der Schalter steht standardmaessig auf AUS.
+# NOTE: with active sharing everything in the folder can be fetched by everyone
+# with the link. The switch is OFF by default.
 
 import mimetypes
 import urllib.parse as _up
@@ -35,7 +35,7 @@ router = APIRouter(tags=["deployment"])
 
 
 def _manage(user) -> None:
-    # Recht "Deployment-Server verwalten" (Rechteverwaltung -> Allgemein)
+    # Right "Manage deployment server" (permission management -> general)
     require_perm(user, "manage_deployment")
 
 
@@ -43,9 +43,9 @@ def _err(e: Exception):
     if isinstance(e, PermissionError):
         raise HTTPException(403, str(e))
     if isinstance(e, FileNotFoundError):
-        raise HTTPException(404, "Nicht gefunden")
+        raise HTTPException(404, "Not found")
     if isinstance(e, FileExistsError):
-        raise HTTPException(409, f"Existiert bereits: {e}")
+        raise HTTPException(409, f"Already exists: {e}")
     raise HTTPException(500, str(e))
 
 
@@ -72,7 +72,7 @@ async def upload(path: str = Form(""), files: list[UploadFile] = File(...), user
     _manage(user)
     saved = []
     for f in files:
-        name = Path(f.filename or "datei").name
+        name = Path(f.filename or "file").name
         try:
             store.write(path.rstrip("/") + "/" + name, await f.read())
         except Exception as e:
@@ -121,12 +121,12 @@ def download(path: str, user: dict = Depends(get_current_user)):
     except Exception as e:
         _err(e)
     if not p.is_file():
-        raise HTTPException(404, "Nicht gefunden")
+        raise HTTPException(404, "Not found")
     return FileResponse(p, filename=p.name)
 
 
 # ------------------------------------------------------------------
-# Einstellungen der Deployment-Seite
+# Settings of the deployment page
 # ------------------------------------------------------------------
 
 class DeploySettings(BaseModel):
@@ -152,22 +152,22 @@ def set_deployment(body: DeploySettings,
     if body.public is not None:
         db.set_setting(store.SETTING_PUBLIC, "1" if body.public else "0")
         db.add_audit_entry(user["username"], "deployment.public",
-                           details="an" if body.public else "aus")
+                           details="on" if body.public else "off")
     return {"ok": True, "public": store.is_public()}
 
 
 # ==================================================================
-# Oeffentliche Seite: /deployment  und  /deployment/<datei>
+# Public page: /deployment  and  /deployment/<file>
 # ==================================================================
-# KEIN Login. Deshalb haengt alles am Schalter 'deployment_public'.
+# NO login. Therefore everything depends on the switch 'deployment_public'.
 
-_OFF = PlainTextResponse("Die Deployment-Seite ist nicht freigegeben.",
+_OFF = PlainTextResponse("The deployment page is not shared.",
                          status_code=404)
 
 
 def _serve(parts: list[str]):
-    """Ausliefern ueber den Hosting-Kern des Moduls "webserver" (gleicher Code wie fuer Websites):
-    eigene HTML-Startseite (Einstellung), sonst index.html, sonst automatische Dateiliste."""
+    """Deliver via the hosting core of the module "webserver" (same code as for websites):
+    own HTML start page (setting), otherwise index.html, otherwise an automatic file list."""
     from app import modules
     wh = modules.use("webserver", "webhost")
     return wh.serve(store.base(), parts, PUBLIC_BASE,
@@ -175,8 +175,8 @@ def _serve(parts: list[str]):
                     custom_html=db.get_setting(store.SETTING_HTML) or "", listing=True)
 
 
-# Oeffentliche Adresse: rmm.url/web/deploy (Ordner storage/web/deploy). Die
-# fruehere Adresse /deployment leitet dauerhaft dorthin um.
+# Public address: rmm.url/web/deploy (folder storage/web/deploy). The
+# former address /deployment redirects there permanently.
 PUBLIC_BASE = "/web/deploy"
 
 

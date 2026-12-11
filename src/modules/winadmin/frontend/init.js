@@ -1,12 +1,12 @@
 // init.js (Modul "winadmin") - Windows: Registry-Editor + Windows-Updates
 // --------------------------------------------------------------------------
-// Fügt bei WINDOWS-Maschinen zwei Panel-Aktionen hinzu. Beide öffnen ein
-// ECHTES FENSTER (Fenstermanager: verschieben, minimieren, Taskleiste, mehrere
-// Clients gleichzeitig) statt eines Popups:
-//   🗝️ Registry          (Recht c_registry)               -> App "winadmin-registry"
-//   ⬇️ Windows-Updates   (Recht c_win_update/c_patch_view) -> App "winadmin-updates"
-//                         Automatik aus/ein + Patching des Clients (Modul patching)
-// Die Fenster selbst stehen in windows.js.
+// Adds two panel actions for WINDOWS machines. Both open a
+// REAL WINDOW (window manager: move, minimize, taskbar, several
+// clients at the same time) instead of a popup:
+//   🗝️ Registry          (right c_registry)               -> app "winadmin-registry"
+//   ⬇️ Windows updates   (right c_win_update/c_patch_view) -> app "winadmin-updates"
+//                         automation off/on + patching of the client (module patching)
+// The windows themselves live in windows.js.
 
 import { registerClientAction } from "/js/app/modules.js";
 import { hasClientPerm } from "/js/app/state.js";

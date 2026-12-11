@@ -1,5 +1,5 @@
 # module.py (Modul "canary") - IP-Tracker & Canary-Tokens
-# Beim Aktivieren optional den DNS-Canary-Server starten (Einstellung).
+# On enabling optionally start the DNS canary server (setting).
 from app import modules
 
 from . import dns_server
@@ -14,9 +14,9 @@ def on_startup(ctx):
     if str(s.get("dns_enabled", False)).lower() in ("1", "true", "yes") or s.get("dns_enabled") is True:
         try:
             dns_server.start(int(s.get("dns_port") or 53), str(s.get("dns_answer_ip") or "0.0.0.0"))
-            ctx.log("DNS-Canary-Server gestartet")
+            ctx.log("DNS canary server started")
         except Exception as e:      # noqa: BLE001
-            ctx.log(f"DNS-Canary-Server nicht gestartet: {e}")
+            ctx.log(f"DNS canary server not started: {e}")
 
 
 def on_shutdown(ctx):

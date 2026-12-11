@@ -1,8 +1,8 @@
 // apps/gaminghub.js
 // -----------------
-// Gaming Hub: EIN Fenster für alle Spiele. Zeigt eine Übersicht (Kacheln)
-// und rendert das gewählte Spiel direkt im selben Fenster (mit Zurück-Button).
-// Neue Spiele werden einfach in GAMES registriert.
+// Gaming hub: ONE window for all games. Shows an overview (tiles)
+// and renders the chosen game directly in the same window (with a back button).
+// New games are simply registered in GAMES.
 import { renderTowerDefense } from "./towerdefense.js";
 import { renderGameOfLife } from "./gameoflife.js";
 import { renderWordle, renderSudoku, renderSnake, renderMinesweeper, renderTetris } from "./minigames.js";
@@ -10,9 +10,9 @@ import { api } from "/js/app/api.js";
 import { esc } from "/js/app/utils.js";
 import { t } from "/js/app/i18n.js";
 
-// Score still ans Backend melden (gespeichert wird nur der persönliche
-// Bestwert pro Spiel). Wird von den Spielen aufgerufen; Fehler (z.B. offline)
-// werden ignoriert, ein NEUER Bestwert wird gefeiert.
+// Report a score silently to the backend (only the personal best value
+// per game is stored). Called by the games; errors (e.g. offline)
+// are ignored, a NEW best value is celebrated.
 export function reportScore(game, score) {
   if (!Number.isFinite(score) || score <= 0) return;
   api.submitGameScore(game, Math.round(score)).then((res) => {
@@ -34,7 +34,7 @@ const GAMES = [
     render: renderGameOfLife,
   },
   {
-    id: "wordle", icon: "🟩", title: "Wordle des Tages",
+    id: "wordle", icon: "🟩", title: "Wordle of the day",
     desc: t("u_errate_das_deutsche_5_buchstaben_w"),
     render: renderWordle,
   },
@@ -68,7 +68,7 @@ export function renderGamingHub(body, win) {
           <div style="flex:1">
             <h2 style="margin:0 0 4px">🎮 Gaming Hub</h2>
             <p style="color:var(--subtext);font-size:13px;margin:0">
-              Kurze Pause verdient? Alle Spiele an einem Ort.
+              Earned a short break? All games in one place.
             </p>
           </div>
           <button class="btn" id="gh-scores">🏆 Scoreboard</button>
@@ -90,7 +90,7 @@ export function renderGamingHub(body, win) {
     body.querySelector("#gh-scores").addEventListener("click", showScoreboard);
   }
 
-  // ---------------- Scoreboard (Top-Score pro Benutzer, pro Spiel) ----------------
+  // ---------------- scoreboard (top score per user, per game) ----------------
   async function showScoreboard() {
     body.innerHTML = `
       <div style="display:flex;flex-direction:column;height:100%;background:var(--panel)">
@@ -102,7 +102,7 @@ export function renderGamingHub(body, win) {
         </div>
         <div id="gh-sc" style="flex:1;overflow:auto;padding:14px 18px;display:grid;
              grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;align-content:start">
-          <div style="color:var(--subtext)">Lade Bestenlisten…</div>
+          <div style="color:var(--subtext)">Loading leaderboards…</div>
         </div>
       </div>`;
     body.querySelector("#gh-back").addEventListener("click", showMenu);
@@ -123,7 +123,7 @@ export function renderGamingHub(body, win) {
                   <td style="padding:3px 6px;text-align:right;font-weight:700;font-variant-numeric:tabular-nums">${e.score}</td>
                 </tr>`).join("")}
             </table>`
-          : `<div style="color:var(--subtext);font-size:12px">Noch keine Einträge - sei der Erste! 🎯</div>`}
+          : `<div style="color:var(--subtext);font-size:12px">No entries yet - be the first! 🎯</div>`}
         </div>`).join("");
     } catch (e) {
       scEl.innerHTML = `<div style="color:var(--danger)">${t("gh_scoreboard_failed")}: ${esc(e.message)}<br>
@@ -144,7 +144,7 @@ export function renderGamingHub(body, win) {
       </div>
     `;
     body.querySelector("#gh-back").addEventListener("click", showMenu);
-    // Das Spiel rendert in den eigenen Container (gleiche Signatur wie Apps).
+    // The game renders into its own container (same signature as apps).
     game.render(body.querySelector("#gh-game"), win);
   }
 

@@ -1,58 +1,58 @@
-# BYTERA RMM - Backend Abhängigkeiten
-# Installieren mit: pip install -r src/backend/data/requirements.txt
+# BYTERA RMM - backend dependencies
+# Install with: pip install -r src/backend/data/requirements.txt
 #
-# Diese EINE Datei enthaelt alle Abhaengigkeiten des CORE (Laufzeit UND Bau-Werkzeuge,
-# frueher getrennt in requirements-build.txt).
-# Pakete OPTIONALER MODULE stehen NICHT hier, sondern im Feld "pip" der module.json
-# des Moduls und werden erst beim Aktivieren installiert (z.B. paramiko im Modul 'relay').
+# This ONE file contains all dependencies of the CORE (runtime AND build tools,
+# previously separate in requirements-build.txt).
+# Packages of OPTIONAL MODULES are NOT listed here but in the field "pip" of the
+# module's module.json and are only installed when the module is enabled (e.g. paramiko in module 'relay').
 #
-# Untere Grenzen (>=) statt fester Versionen, damit pip eine stimmige
-# Kombination wählt (verhindert z.B. aiohttp/socketio-Versionskonflikte).
+# Lower bounds (>=) instead of fixed versions so that pip picks a consistent
+# combination (prevents e.g. aiohttp/socketio version conflicts).
 
-fastapi>=0.115.0          # Web-Framework für die REST-API
-uvicorn[standard]>=0.32.0 # ASGI-Server, der FastAPI ausführt
-python-socketio>=5.11.0   # Echtzeit-Verbindungen (Agenten + Dashboard)
-python-dotenv>=1.0.0      # Liest .env Dateien für Konfiguration
-bcrypt>=4.2.0             # Sicheres Passwort-Hashing (direkt, ohne passlib)
-PyJWT>=2.9.0              # Login-Tokens (JWT)
-qrcode>=7.4               # QR-Code fuer die Zwei-Faktor-Einrichtung. Fehlt es,
-                          # zeigt die Oberflaeche das Geheimnis zum Abtippen.
-python-multipart>=0.0.9   # Datei-Uploads und Formulare (FastAPI braucht es fuer
-                          # UploadFile/Form - ohne das startet die App NICHT,
-                          # sobald ein Router einen Upload anbietet)
-pydantic>=2.9.0          # Datenvalidierung für die API
-psutil>=6.0.0            # Laufwerksauflistung für "dieser Server" im Datei-Explorer
-cryptography>=42.0.0    # Verschlüsselt das Konto-Passwort für den Explorer-Relay (Digest/WebDAV)
-Pillow>=10.0.0         # Bildverarbeitung für die (optionale) serverseitige Screen-Aufnahme
-# ldap3 (LDAP/Active Directory) gehoert jetzt zum Modul "sso" und wird beim
-# Aktivieren des Moduls installiert (src/modules/backend/sso/module.json).
+fastapi>=0.115.0          # web framework for the REST API
+uvicorn[standard]>=0.32.0 # ASGI server that runs FastAPI
+python-socketio>=5.11.0   # real-time connections (agents + dashboard)
+python-dotenv>=1.0.0      # reads .env files for configuration
+bcrypt>=4.2.0             # secure password hashing (directly, without passlib)
+PyJWT>=2.9.0              # login tokens (JWT)
+qrcode>=7.4               # QR code for the two-factor setup. If it is missing,
+                          # the UI shows the secret to type in.
+python-multipart>=0.0.9   # file uploads and forms (FastAPI needs it for
+                          # UploadFile/Form - without it the app does NOT start
+                          # as soon as a router offers an upload)
+pydantic>=2.9.0          # data validation for the API
+psutil>=6.0.0            # drive listing for "this server" in the file explorer
+cryptography>=42.0.0    # encrypts the account password for the explorer relay (Digest/WebDAV)
+Pillow>=10.0.0         # image processing for the (optional) server-side screen capture
+# ldap3 (LDAP/Active Directory) now belongs to the module "sso" and is installed
+# when the module is enabled (src/modules/sso/module.json).
 
-# --- Optional, EXPERIMENTELL ---
-# pyrdp aktiviert das eingebettete RDP-Streaming für headless VMs (Button
-# "Im Browser versuchen"). Es ist ein Security-Forschungswerkzeug und KEIN
-# polierter RDP-Client - das Bild kann unvollständig sein oder abbrechen.
-# Der zuverlässige Weg ist immer der native ".rdp"-Download (mstsc).
-# Zum Aktivieren die folgende Zeile einkommentieren:
+# --- optional, EXPERIMENTAL ---
+# pyrdp enables the embedded RDP streaming for headless VMs (button
+# "Try in browser"). It is a security research tool and NOT a
+# polished RDP client - the picture can be incomplete or break off.
+# The reliable way is always the native ".rdp" download (mstsc).
+# To enable it, uncomment the following line:
 # pyrdp-mitm>=2.1.0
 
-# --- Externe SQL-Datenbank (Einstellungen -> Datenbank) ---
-# Die Treiber werden IMMER mitinstalliert. Frueher waren sie auskommentiert -
-# dann scheiterte das Umschalten auf MySQL/PostgreSQL mit "Treiber fehlt", und
-# man musste erst von Hand pip aufrufen. Beide Pakete sind klein und ziehen
-# keine schweren Abhaengigkeiten nach.
+# --- External SQL database (Settings -> Database) ---
+# The drivers are ALWAYS installed. They used to be commented out -
+# then switching to MySQL/PostgreSQL failed with "driver missing", and
+# you first had to call pip by hand. Both packages are small and pull in
+# no heavy dependencies.
 PyMySQL>=1.1.0            # MySQL / MariaDB
 psycopg2-binary>=2.9.0    # PostgreSQL
 
-# --- Bau-Abhaengigkeiten (src/backend/app/build_installers.py) ---
-# NUR noetig, wenn Windows-Installationspakete gebaut werden sollen. Das
-# Build-Skript installiert diese Pakete bei Bedarf selbst nach.
+# --- build dependencies (src/backend/app/build_installers.py) ---
+# ONLY needed if Windows installation packages are to be built. The
+# build script installs these packages itself when needed.
 #
-# Fuer die MSI wird zusaetzlich WiX v3 gebraucht. Das ist KEIN Python-Paket;
-# build_installers.py laedt die offiziellen Binaries (candle.exe/light.exe)
-# einmalig nach %LOCALAPPDATA%\.rmm-build\wix314 herunter - ohne Setup und ohne
-# Administratorrechte. Alternativ WiX v3 normal installieren, dann werden
-# candle/light aus dem PATH benutzt.
+# The MSI additionally needs WiX v3. That is NOT a Python package;
+# build_installers.py downloads the official binaries (candle.exe/light.exe)
+# once to %LOCALAPPDATA%\.rmm-build\wix314 - without setup and without
+# administrator rights. Alternatively install WiX v3 normally, then
+# candle/light from the PATH are used.
 #
-# Die Linux-Pakete (.deb/.rpm/.run) brauchen KEINE Python-Pakete, nur
-# dpkg-deb bzw. rpmbuild - und das .run gar nichts.
-pyinstaller>=6.0          # baut ByteraRmmAgent-Setup.exe (Onefile, --uac-admin)
+# The Linux packages (.deb/.rpm/.run) need NO Python packages, only
+# dpkg-deb or rpmbuild - and the .run nothing at all.
+pyinstaller>=6.0          # builds ByteraRmmAgent-Setup.exe (Onefile, --uac-admin)

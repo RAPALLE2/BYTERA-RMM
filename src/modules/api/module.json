@@ -3,7 +3,7 @@
   "id": "api",
   "name": "REST-API",
   "version": "1.0.0",
-  "description": "Steuert alles, was das Web-Dashboard kann, per REST-API (/api/v1): Benutzer, Rechte, Clients/Agenten, Module, Apps, Einstellungen, Nodes … Zugang nur für Konten mit dem Recht „API benutzen“ (Vorlage „API-Benutzer“), je Aufruf zusätzlich das passende Recht wie im Dashboard. Betriebsarten: ohne Benutzer, mit Benutzer, mit Benutzer (secure, langer Code mit einstellbarer Laufzeit). Mit Aufrufprotokoll.",
+  "description": "Controls everything the web dashboard can do via a REST API (/api/v1): users, rights, clients/agents, modules, apps, settings, nodes … Access only for accounts with the right “Use API” (template “API users”), and per call additionally the matching right as in the dashboard. Modes: without user, with user, with user (secure, long code with a configurable lifetime). With a call log.",
   "author": "BYTERA",
   "category": "System",
   "icon": "🔌",
@@ -21,63 +21,63 @@
   "settings": [
     {
       "key": "mode",
-      "label": "Betriebsart",
+      "label": "Mode",
       "type": "select",
       "default": "secure",
       "options": [
         {
           "value": "open",
-          "label": "Ohne Benutzer (keine Anmeldung, läuft als API-Benutzer)"
+          "label": "Without user (no login, runs as the API user)"
         },
         {
           "value": "user",
-          "label": "Mit Benutzer (Anmeldung, Sitzung)"
+          "label": "With user (login, session)"
         },
         {
           "value": "secure",
-          "label": "Mit Benutzer (secure) – langer Code bei jeder Anfrage"
+          "label": "With user (secure) – long code with every request"
         }
       ]
     },
     {
       "key": "token_lifetime",
-      "label": "Gültigkeit des Codes (secure)",
+      "label": "Validity of the code (secure)",
       "type": "select",
       "default": "8h",
       "options": [
         {
           "value": "1h",
-          "label": "1 Stunde"
+          "label": "1 hour"
         },
         {
           "value": "8h",
-          "label": "8 Stunden"
+          "label": "8 hours"
         },
         {
           "value": "24h",
-          "label": "24 Stunden"
+          "label": "24 hours"
         },
         {
           "value": "7d",
-          "label": "7 Tage"
+          "label": "7 days"
         },
         {
           "value": "35d",
-          "label": "35 Tage"
+          "label": "35 days"
         },
         {
           "value": "1y",
-          "label": "1 Jahr"
+          "label": "1 year"
         },
         {
           "value": "never",
-          "label": "Unbegrenzt"
+          "label": "Unlimited"
         }
       ]
     },
     {
       "key": "key_rotation",
-      "label": "API-Schlüssel automatisch rotieren nach (API-Konten)",
+      "label": "Rotate API keys automatically after (API accounts)",
       "type": "select",
       "default": "never",
       "options": [
@@ -87,33 +87,33 @@
         },
         {
           "value": "1h",
-          "label": "1 Stunde"
+          "label": "1 hour"
         },
         {
           "value": "8h",
-          "label": "8 Stunden"
+          "label": "8 hours"
         },
         {
           "value": "24h",
-          "label": "24 Stunden"
+          "label": "24 hours"
         },
         {
           "value": "7d",
-          "label": "7 Tage"
+          "label": "7 days"
         },
         {
           "value": "35d",
-          "label": "35 Tage"
+          "label": "35 days"
         },
         {
           "value": "1y",
-          "label": "1 Jahr"
+          "label": "1 year"
         }
       ]
     },
     {
       "key": "key_grace_minutes",
-      "label": "Alter Schlüssel gilt nach einer Rotation noch … Minuten",
+      "label": "After a rotation the old key stays valid for … minutes",
       "type": "number",
       "default": 60,
       "min": 0,
@@ -121,7 +121,7 @@
     },
     {
       "key": "session_minutes",
-      "label": "Sitzung läuft ab nach … Minuten ohne Aufruf (Modus „mit Benutzer“)",
+      "label": "Session expires after … minutes without a call (mode “with user”)",
       "type": "number",
       "default": 60,
       "min": 5,
@@ -129,19 +129,19 @@
     },
     {
       "key": "service_user",
-      "label": "API-Benutzer für „ohne Benutzer“ (Benutzername)",
+      "label": "API user for “without user” (user name)",
       "type": "string",
       "default": ""
     },
     {
       "key": "allow_ips",
-      "label": "Erlaubte IP-Adressen/Netze (leer = alle), z. B. 10.0.0.0/8, 192.168.1.5",
+      "label": "Allowed IP addresses/networks (empty = all), e.g. 10.0.0.0/8, 192.168.1.5",
       "type": "string",
       "default": ""
     },
     {
       "key": "log_days",
-      "label": "Aufrufprotokoll aufbewahren (Tage)",
+      "label": "Keep the call log (days)",
       "type": "number",
       "default": 30,
       "min": 1,

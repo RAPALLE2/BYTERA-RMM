@@ -164,7 +164,7 @@ async function cloneDialog(C, g, after) {
 
 async function resizeDialog(C, g, base, after) {
   let cfg = {};
-  try { cfg = (await preq(base)).config || {}; } catch { /* egal */ }
+  try { cfg = (await preq(base)).config || {}; } catch { /* never mind */ }
   const disks = Object.keys(cfg).filter((k) => /^(scsi|sata|ide|virtio)\d+$/.test(k) && !/media=cdrom/.test(String(cfg[k])) || k === "rootfs" || /^mp\d+$/.test(k));
   const ov = overlay(`<h3 style="margin:0 0 12px;display:flex;align-items:center;gap:6px">${icon("resize", 16)} Grow disk — ${esc(g.name || g.vmid)}</h3>
     <div style="display:grid;grid-template-columns:140px 1fr;gap:8px 10px;align-items:center">

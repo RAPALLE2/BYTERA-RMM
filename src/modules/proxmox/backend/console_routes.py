@@ -56,12 +56,12 @@ def console_start(cid: str, node: str, gtype: str, vmid: int, user: dict = Depen
     _pve(cl.ticket)                                          # password login required (409 with token)
     res = _pve(cl.call, "POST", f"/nodes/{node}/{gtype}/{int(vmid)}/vncproxy", {"websocket": 1})
     if not res or "port" not in res or "ticket" not in res:
-        raise HTTPException(502, "Proxmox hat keinen Konsolen-Zugang geliefert")
+        raise HTTPException(502, "Proxmox delivered no console access")
     _purge()
     sid = secrets.token_urlsafe(24)
     _sessions[sid] = {"user_id": user["id"], "cid": cid, "node": node, "gtype": gtype, "vmid": int(vmid),
                       "port": int(res["port"]), "vncticket": res["ticket"], "expires": time.time() + SESSION_TTL}
-    _audit(user, cid, "console", f"{gtype}/{vmid} auf {node}")
+    _audit(user, cid, "console", f"{gtype}/{vmid} on {node}")
     return {"sid": sid, "ws": f"/api/proxmox/{cid}/console/ws?sid={sid}", "password": res["ticket"]}
 
 
@@ -109,7 +109,7 @@ async def console_ws(websocket: WebSocket, cid: str, sid: str = ""):
     loop = asyncio.get_running_loop()
     try:
         cl = pve_client.client_for(cid)
-        base = await loop.run_in_executor(None, cl.base)                 # (Relay-Tunnel ggf. aufbauen)
+        base = await loop.run_in_executor(None, cl.base)                 # (build the relay tunnel if needed)
         pve_ticket, _ = await loop.run_in_executor(None, cl.ticket)
         u = urllib.parse.urlparse(base)
         cfg = cl.cfg
@@ -170,10 +170,10 @@ async def webui(cid: str, node: str, gtype: str, vmid: int, body: WebUiBody, req
             raise HTTPException(409, "With \"RMM relay\" Proxmox is not directly reachable for your browser - choose \"via forwarding\"")
         host = cfg.get("host") if cfg.get("addr_mode") == "custom" else ((db.get_client(cid) or {}).get("ip") or "")
         if not host:
-            raise HTTPException(409, "Keine Adresse bekannt")
+            raise HTTPException(409, "No address known")
         if ":" in host and not host.startswith("["):
             host = f"[{host}]"
-        _audit(user, cid, "webui", f"direkt {gtype}/{vmid}")
+        _audit(user, cid, "webui", f"direct {gtype}/{vmid}")
         return {"url": f"https://{host}:{port}/?{query}", "via": "direct"}
     if body.via != "forward":
         raise HTTPException(400, "via must be direct or forward")

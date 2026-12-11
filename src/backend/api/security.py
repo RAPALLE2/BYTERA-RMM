@@ -1,25 +1,25 @@
-# api/security.py - Anmeldung an der REST-API
+# api/security.py - login to the REST API
 # --------------------------------------------
-# Drei Betriebsarten (Modul-Einstellung "mode"):
+# Three operating modes (module setting "mode"):
 #
-#   open    "ohne Benutzer"  - keine Anmeldung. Jeder Aufruf laeuft als der in den
-#                              Einstellungen gewaehlte API-Benutzer (mit dessen Rechten).
-#                              Nur sinnvoll zusammen mit einer IP-Freigabeliste!
-#   user    "mit Benutzer"   - POST /api/v1/auth/login (Benutzer + Passwort [+ 2FA]) oeffnet
-#                              eine Sitzung (Cookie "rmm_api_session" oder Header X-API-Session).
-#                              Sie laeuft nach "session_minutes" ohne Aufruf ab.
-#   secure  "mit Benutzer (secure)" - Login liefert einen langen Code. Er muss bei JEDER
-#                              Anfrage mitgeschickt werden (Authorization: Bearer <code> oder
-#                              X-API-Token). Laufzeit: Einstellung "token_lifetime".
+#   open    "without user"  - no login. Every call runs as the API user chosen in
+#                              the settings (with their permissions).
+#                              Only sensible together with an IP allow list!
+#   user    "with user"      - POST /api/v1/auth/login (user + password [+ 2FA]) opens
+#                              a session (cookie "rmm_api_session" or header X-API-Session).
+#                              It expires after "session_minutes" without a call.
+#   secure  "with user (secure)" - login returns a long code. It has to be sent with EVERY
+#                              request (Authorization: Bearer <code> or
+#                              X-API-Token). Lifetime: setting "token_lifetime".
 #
-# So entsteht der secure-Code:
-#   1. zufaelliger Geheimwert (48 Byte)
-#   2. JWT mit Token-ID, Benutzer, Geheimwert und Ablauf - signiert mit eigenem API-Schluessel
-#   3. das JWT wird verschluesselt (Fernet/AES) -> das ist der Code fuer den Aufrufer
-#   4. in der Datenbank liegt nur SHA-256(Code) + Token-ID
-# Pruefen: entschluesseln -> Signatur + Ablauf pruefen -> Token-ID nachschlagen ->
-#          Hash vergleichen -> nicht widerrufen -> Benutzer existiert + hat "use_api".
-# "Alle Tokens ablaufen lassen" (Modul-Einstellungen) widerruft sofort alles.
+# How the secure code is built:
+#   1. random secret (48 bytes)
+#   2. JWT with token ID, user, secret value and expiry - signed with an own API key
+#   3. the JWT is encrypted (Fernet/AES) -> that is the code for the caller
+#   4. the database only holds SHA-256(code) + token ID
+# Check: decrypt -> check signature + expiry -> look up token ID ->
+#          compare hash -> not revoked -> user exists + has "use_api".
+# "Expire all tokens" (module settings) revokes everything at once.
 
 from __future__ import annotations
 
@@ -75,7 +75,7 @@ def issue_secure_token(user: dict, ip: str, label: str = "") -> dict:
 
 
 def verify_secure_token(code: str) -> tuple[dict, dict]:
-    """-> (user, token_row). Wirft HTTPException(401) bei jedem Fehler."""
+    """-> (user, token_row). Raises HTTPException(401) on every error."""
     from cryptography.fernet import InvalidToken
     try:
         signed = _fernet().decrypt(code.encode()).decode()
@@ -84,23 +84,23 @@ def verify_secure_token(code: str) -> tuple[dict, dict]:
     try:
         payload = jwt.decode(signed, _api_key(), algorithms=["HS256"])
     except jwt.ExpiredSignatureError:
-        raise HTTPException(401, "API-Code abgelaufen - bitte neu anmelden")
+        raise HTTPException(401, "API code expired - please log in again")
     except jwt.InvalidTokenError:
         raise HTTPException(401, "API code invalid")
     row = store.get_token(payload.get("jti", ""))
     if not row or row["kind"] != "secure" or not hmac.compare_digest(row["token_hash"], store.sha(code)):
-        raise HTTPException(401, "API-Code unbekannt")
+        raise HTTPException(401, "API code unknown")
     if row["revoked"]:
-        raise HTTPException(401, "API-Code wurde widerrufen")
+        raise HTTPException(401, "API code was revoked")
     if row["expires"] and row["expires"] < store.now():
-        raise HTTPException(401, "API-Code abgelaufen - bitte neu anmelden")
+        raise HTTPException(401, "API code expired - please log in again")
     user = db.get_user_by_id(row["user_id"])
     if not user or user["id"] != payload.get("sub"):
-        raise HTTPException(401, "Benutzer existiert nicht mehr")
+        raise HTTPException(401, "User no longer exists")
     return user, row
 
 
-# ------------------------------------------------------------------ user (Sitzung)
+# ------------------------------------------------------------------ user (session)
 def open_session(user: dict, ip: str) -> dict:
     minutes = int(store.setting("session_minutes") or 60)
     sid = secrets.token_urlsafe(32)
@@ -114,28 +114,28 @@ def verify_session(sid: str, ip: str) -> tuple[dict, dict]:
     if not row or row["kind"] != "session" or row["revoked"]:
         raise HTTPException(401, "No valid API session - please sign in (POST /api/v1/auth/login)")
     if row["expires"] and row["expires"] < store.now():
-        raise HTTPException(401, "API-Sitzung abgelaufen - bitte neu anmelden")
+        raise HTTPException(401, "API session expired - please log in again")
     user = db.get_user_by_id(row["user_id"])
     if not user:
-        raise HTTPException(401, "Benutzer existiert nicht mehr")
-    store.touch_token(row["id"], ip, store.now() + int(row.get("idle") or 3600))   # Leerlauf verlaengern
+        raise HTTPException(401, "User no longer exists")
+    store.touch_token(row["id"], ip, store.now() + int(row.get("idle") or 3600))   # extend the idle time
     return user, row
 
 
-# ------------------------------------------------------------------ pro Anfrage
+# ------------------------------------------------------------------ per request
 def _bearer(request: Request) -> str:
     h = request.headers.get("authorization", "")
     return h[7:].strip() if h.lower().startswith("bearer ") else ""
 
 
 def resolve(request: Request) -> dict:
-    """Ermittelt den API-Benutzer fuer diese Anfrage (je nach Betriebsart).
-    Legt request.state.api_user / api_token_id / api_mode ab."""
+    """Determines the API user for this request (depending on the operating mode).
+    Stores request.state.api_user / api_token_id / api_mode."""
     mode = store.setting("mode") or "secure"
     ip = client_ip(request)
     request.state.api_mode = mode
     if not store.ip_allowed(ip):
-        raise HTTPException(403, f"Zugriff von {ip} ist nicht freigegeben")
+        raise HTTPException(403, f"Access from {ip} is not allowed")
     token_id = ""
     if mode == "open":
         name = (store.setting("service_user") or "").strip()
@@ -145,18 +145,18 @@ def resolve(request: Request) -> dict:
     elif mode == "user":
         sid = request.headers.get("x-api-session") or request.cookies.get(SESSION_COOKIE) or ""
         if not sid:
-            raise HTTPException(401, "Bitte zuerst anmelden: POST /api/v1/auth/login")
+            raise HTTPException(401, "Please log in first: POST /api/v1/auth/login")
         user, row = verify_session(sid, ip)
         token_id = row["id"]
     else:
         code = request.headers.get("x-api-token") or _bearer(request)
         if not code:
-            raise HTTPException(401, "API-Code fehlt (Authorization: Bearer <code>) - Login: POST /api/v1/auth/login")
+            raise HTTPException(401, "API code missing (Authorization: Bearer <code>) - login: POST /api/v1/auth/login")
         user, row = verify_secure_token(code)
         store.touch_token(row["id"], ip)
         token_id = row["id"]
-    request.state.api_user = user            # auch bei Ablehnung im Protokoll sichtbar
+    request.state.api_user = user            # visible in the log even when rejected
     request.state.api_token_id = token_id
     if not may_use_api(user):
-        raise HTTPException(403, "Fehlendes Recht: use_api (REST-API benutzen)")
+        raise HTTPException(403, "Missing right: use_api (use REST API)")
     return user

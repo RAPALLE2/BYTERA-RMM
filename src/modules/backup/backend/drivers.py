@@ -1,13 +1,13 @@
 """
-drivers.py (Modul "backup") - Dateizugriff des BACKENDS auf Speicherziele.
+drivers.py (module "backup") - file access of the BACKEND to storage targets.
 
-Gebraucht fuer die Wege "Backend" und "ueber Backend": Der Client spricht
-das restic-REST-Protokoll mit dem Backend (rest_routes.py), und das Backend
-legt die (bereits verschluesselten!) Daten hier ab - lokal oder auf einem
-NAS per SMB, SFTP oder FTP(S).
+Needed for the ways "backend" and "via backend": the client speaks
+the restic REST protocol with the backend (rest_routes.py), and the backend
+puts the (already encrypted!) data here - locally or on a
+NAS via SMB, SFTP or FTP(S).
 
-Alle Methoden sind synchron (Aufruf ueber asyncio.to_thread).
-Pfade sind immer relativ ("<repo>/data/ab/abcd..."), mit "/" getrennt.
+All methods are synchronous (called via asyncio.to_thread).
+Paths are always relative ("<repo>/data/ab/abcd..."), separated by "/".
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ def _clean(rel: str) -> str:
     return "/".join(parts)
 
 
-# ------------------------------------------------------------------ lokal
+# ------------------------------------------------------------------ local
 class Local:
     def __init__(self, cfg: dict):
         self.root = Path(cfg.get("path") or LOCAL_ROOT)
@@ -40,7 +40,7 @@ class Local:
     def _p(self, rel: str) -> Path:
         p = (self.root / _clean(rel)).resolve()
         if not str(p).startswith(str(self.root.resolve())):
-            raise DriverError("Pfad ausserhalb des Speicherziels")
+            raise DriverError("Path outside the storage target")
         return p
 
     def stat(self, rel):
@@ -94,7 +94,7 @@ class Smb:
         try:
             import smbclient
         except ImportError:
-            raise DriverError("Python-Paket 'smbprotocol' fehlt (Modul neu aktivieren installiert es)")
+            raise DriverError("Python package 'smbprotocol' missing (enabling the module again installs it)")
         self.sc = smbclient
         self.server = cfg["server"]
         self.base = "\\\\" + cfg["server"] + "\\" + cfg["share"].strip("\\/")
@@ -164,7 +164,7 @@ class Sftp:
         try:
             import paramiko  # noqa: F401
         except ImportError:
-            raise DriverError("Python-Paket 'paramiko' fehlt (Modul neu aktivieren installiert es)")
+            raise DriverError("Python package 'paramiko' missing (enabling the module again installs it)")
         self.cfg = cfg
         self.base = (cfg.get("path") or "").rstrip("/")
 
@@ -311,7 +311,7 @@ class Ftp:
                     f.abort()
                 except ftplib.all_errors:
                     pass
-                self._ftp = None          # nach ABORT Verbindung frisch aufbauen
+                self._ftp = None          # after ABORT set up the connection fresh
         data = buf.getvalue()
         return data if length is None else data[:length]
 
@@ -375,10 +375,10 @@ _ilock = threading.Lock()
 
 
 def driver_for(storage: dict):
-    """Treiber-Instanz je Speicherziel (wird bei Konfig-Aenderung neu gebaut)."""
+    """Driver instance per storage target (rebuilt on configuration changes)."""
     cls = _DRIVERS.get(storage.get("type"))
     if cls is None:
-        raise DriverError(f"Speicherziel-Typ {storage.get('type')!r} wird vom Backend nicht beschrieben")
+        raise DriverError(f"Storage target type {storage.get('type')!r} is not written by the backend")
     key = (storage["id"], repr(sorted((k, str(v)) for k, v in storage.items())))
     with _ilock:
         d = _inst.get(key)
@@ -388,12 +388,12 @@ def driver_for(storage: dict):
 
 
 def test(storage: dict) -> dict:
-    """Verbindungstest: Ordner anlegen, Datei schreiben, lesen, loeschen."""
+    """Connection test: create a folder, write a file, read it, delete it."""
     d = driver_for(storage)
     probe = ".bytera-test"
     d.write(probe, io.BytesIO(b"bytera"))
     ok = d.read(probe) == b"bytera"
     d.delete(probe)
     if not ok:
-        raise DriverError("Testdatei konnte nicht korrekt zurückgelesen werden")
+        raise DriverError("The test file could not be read back correctly")
     return {"ok": True, **(d.usage() or {})}

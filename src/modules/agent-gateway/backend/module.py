@@ -1,5 +1,5 @@
-# module.py (Modul "agent-gateway") - der eigentliche Teil laeuft auf den Nodes
-# (src/modules/node/agent-gateway). Im Backend ist nichts zu tun: die weitergereichten
-# Agent-Verbindungen kommen wie jede andere an und werden ganz normal verarbeitet.
+# module.py (module "agent-gateway") - the actual part runs on the nodes
+# (src/modules/agent-gateway/node). Nothing to do in the backend: the passed-on
+# agent connections arrive like any other and are processed completely normally.
 def on_startup(ctx):
-    ctx.log("Agent-Gateway bereit (Node-Modul je Node aktivieren)")
+    ctx.log("agent gateway ready (enable the node module per node)")

@@ -47,7 +47,7 @@
     "params": [
       {
         "key": "tunnel_token",
-        "label": "Tunnel-Token (setzt das Modul selbst)",
+        "label": "Tunnel token (set by the module itself)",
         "type": "secret",
         "default": ""
       }

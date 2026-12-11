@@ -1,9 +1,9 @@
-# node_module.py (Node-Teil von Modul "topology")
+# node_module.py (node part of the module "topology")
 # ------------------------------------------------
-# Topologie-Erkennung IM NETZ DIESER NODE (statt vom RMM-Server aus).
-# topo_discovery.py ist dieselbe Datei wie im Backend-Teil (nur Standardbibliothek).
+# Topology discovery IN THE NETWORK OF THIS NODE (instead of from the RMM server).
+# topo_discovery.py is the same file as in the backend part (standard library only).
 #   "topo-start"   {target}    -> {job_id}
-#   "topo-status"  {job_id}    -> Job (Fortschritt, bei Abschluss "result" = Graph)
+#   "topo-status"  {job_id}    -> job (progress, on completion "result" = graph)
 #   "topo-cancel"  {job_id}    -> {ok}
 import importlib.util
 from pathlib import Path
@@ -21,7 +21,7 @@ async def topo_start(ctx, data: dict) -> dict:
 def topo_status(ctx, data: dict) -> dict:
     job = td.get_job(str(data.get("job_id") or ""))
     if not job:
-        raise RuntimeError("Erkennung nicht gefunden (evtl. abgelaufen)")
+        raise RuntimeError("Discovery not found (maybe expired)")
     return {k: v for k, v in job.items() if k != "cancel"}
 
 

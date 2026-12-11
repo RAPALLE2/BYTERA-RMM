@@ -1,19 +1,19 @@
 """
 routers/ai_routes.py
 --------------------
-AI-Chat: Benutzer legen API-Verbindungen an (API-URL, API-Key, Modell) und
-chatten dann über einen Backend-Proxy mit dem Modell.
+AI chat: users create API connections (API URL, API key, model) and
+then chat with the model via a backend proxy.
 
-Sichtbarkeit pro Verbindung (wählt der Ersteller):
-  'private' -> nur der Ersteller
-  'all'     -> alle Benutzer
-  'shared'  -> nur bestimmte Benutzer/Gruppen (ai_connection_shares)
+Visibility per connection (chosen by the creator):
+  'private' -> only the creator
+  'all'     -> all users
+  'shared'  -> only certain users/groups (ai_connection_shares)
 
-WICHTIG: Der API-Key verlässt das Backend nie - auch der Eigentümer bekommt
-ihn nach dem Speichern nicht mehr zurück (nur "gesetzt"-Status). Der Chat
-läuft als Proxy: das Frontend schickt Nachrichten, das Backend ruft die
-API auf (OpenAI-kompatibles /chat/completions-Format; Anthropic-URLs werden
-automatisch im Messages-Format angesprochen).
+IMPORTANT: the API key never leaves the backend - even the owner does not get
+it back after saving (only the "set" status). The chat
+runs as a proxy: the frontend sends messages, the backend calls the
+API (OpenAI-compatible /chat/completions format; Anthropic URLs are
+addressed automatically in the Messages format).
 """
 
 import json
@@ -34,8 +34,8 @@ router = APIRouter(prefix="/api/ai", tags=["ai"])
 
 
 # ------------------------------------------------------------------
-# Datenbank-Helfer (bewusst hier statt in db.py, um db.py schlank zu halten;
-# genutzt wird die zentrale Verbindung über db._conn wie in anderen Routern).
+# Database helpers (deliberately here instead of in db.py to keep db.py lean;
+# the central connection via db._conn is used like in other routers).
 # ------------------------------------------------------------------
 
 def _conn():
@@ -50,7 +50,7 @@ def _shares_of(conn_id: str) -> list[dict]:
 
 
 def _user_may_use(user: dict, row: dict) -> bool:
-    """Darf der Benutzer diese Verbindung SEHEN/NUTZEN?"""
+    """May the user SEE/USE this connection?"""
     if is_super_admin(user) or row["owner_user_id"] == user["id"]:
         return True
     vis = row["visibility"]
@@ -68,7 +68,7 @@ def _user_may_use(user: dict, row: dict) -> bool:
 
 
 def _public(row: dict, user: dict) -> dict:
-    """Verbindung OHNE API-Key ausliefern."""
+    """Deliver a connection WITHOUT the API key."""
     out = {
         "id": row["id"], "name": row["name"], "model": row["model"],
         "visibility": row["visibility"],
@@ -84,7 +84,7 @@ def _public(row: dict, user: dict) -> dict:
 
 
 # ------------------------------------------------------------------
-# CRUD für Verbindungen
+# CRUD for connections
 # ------------------------------------------------------------------
 
 class ShareEntry(BaseModel):
@@ -96,23 +96,23 @@ class ConnectionBody(BaseModel):
     name: str
     api_url: str
     model: str
-    api_key: str | None = None            # beim Bearbeiten: None = Key behalten
+    api_key: str | None = None            # when editing: None = keep the key
     visibility: str = "private"           # 'private' | 'all' | 'shared'
     shares: list[ShareEntry] = []
 
 
 def _validate_body(body: ConnectionBody, need_key: bool):
     if not body.name.strip():
-        raise HTTPException(400, "Name fehlt")
+        raise HTTPException(400, "Name missing")
     url = (body.api_url or "").strip()
     if not url.lower().startswith(("http://", "https://")):
-        raise HTTPException(400, "API-URL muss mit http(s):// beginnen")
+        raise HTTPException(400, "The API URL must start with http(s)://")
     if not body.model.strip():
-        raise HTTPException(400, "Modell fehlt")
+        raise HTTPException(400, "Model missing")
     if body.visibility not in ("private", "all", "shared"):
-        raise HTTPException(400, "Ungültige Sichtbarkeit")
+        raise HTTPException(400, "Invalid visibility")
     if need_key and not (body.api_key or "").strip():
-        raise HTTPException(400, "API-Key fehlt")
+        raise HTTPException(400, "API key missing")
 
 
 def _save_shares(conn_id: str, shares: list[ShareEntry]):
@@ -155,12 +155,12 @@ def update_connection(conn_id: str, body: ConnectionBody,
                             user: dict = Depends(get_current_user)):
     row = _conn().execute("SELECT * FROM ai_connections WHERE id = ?", (conn_id,)).fetchone()
     if not row:
-        raise HTTPException(404, "Verbindung nicht gefunden")
+        raise HTTPException(404, "Connection not found")
     row = dict(row)
     if row["owner_user_id"] != user["id"] and not is_super_admin(user):
-        raise HTTPException(403, "Nur der Ersteller kann die Verbindung bearbeiten")
+        raise HTTPException(403, "Only the creator can edit the connection")
     _validate_body(body, need_key=False)
-    new_key = (body.api_key or "").strip() or row["api_key"]   # leer = Key behalten
+    new_key = (body.api_key or "").strip() or row["api_key"]   # empty = keep the key
     _conn().execute(
         "UPDATE ai_connections SET name=?, api_url=?, api_key=?, model=?, visibility=? WHERE id=?",
         (body.name.strip(), body.api_url.strip(), new_key, body.model.strip(),
@@ -175,9 +175,9 @@ def update_connection(conn_id: str, body: ConnectionBody,
 def delete_connection(conn_id: str, user: dict = Depends(get_current_user)):
     row = _conn().execute("SELECT * FROM ai_connections WHERE id = ?", (conn_id,)).fetchone()
     if not row:
-        raise HTTPException(404, "Verbindung nicht gefunden")
+        raise HTTPException(404, "Connection not found")
     if row["owner_user_id"] != user["id"] and not is_super_admin(user):
-        raise HTTPException(403, "Nur der Ersteller kann die Verbindung löschen")
+        raise HTTPException(403, "Only the creator can delete the connection")
     _conn().execute("DELETE FROM ai_connections WHERE id = ?", (conn_id,))
     _conn().execute("DELETE FROM ai_connection_shares WHERE connection_id = ?", (conn_id,))
     _conn().commit()
@@ -185,7 +185,7 @@ def delete_connection(conn_id: str, user: dict = Depends(get_current_user)):
     return {"ok": True}
 
 
-# Auswahl-Listen für den Freigabe-Dialog (Name + ID reichen).
+# Selection lists for the share dialog (name + ID are enough).
 @router.get("/share-subjects")
 def share_subjects(user: dict = Depends(get_current_user)):
     users = [{"id": u["id"], "label": u.get("display_name") or u["username"]}
@@ -209,13 +209,13 @@ class ChatBody(BaseModel):
 
 
 def _call_ai(api_url: str, api_key: str, model: str, messages: list[dict]) -> str:
-    """Blockierender API-Aufruf (läuft im Executor). Nutzt nur die
-    Standardbibliothek (urllib), damit keine neue Abhängigkeit nötig ist."""
+    """Blocking API call (runs in the executor). Uses only the
+    standard library (urllib), so no new dependency is needed."""
     url = api_url.rstrip("/")
     is_anthropic = "anthropic" in url.lower()
 
     if is_anthropic:
-        # Anthropic Messages-API: system separat, eigener Auth-Header.
+        # Anthropic Messages API: system separately, own auth header.
         if not url.endswith("/v1/messages"):
             url += "/v1/messages"
         system = "\n".join(m["content"] for m in messages if m["role"] == "system")
@@ -228,8 +228,8 @@ def _call_ai(api_url: str, api_key: str, model: str, messages: list[dict]) -> st
         headers = {"Content-Type": "application/json", "x-api-key": api_key,
                    "anthropic-version": "2023-06-01"}
     else:
-        # OpenAI-kompatibel (OpenAI, Azure-Gateways, Ollama, LM Studio,
-        # OpenRouter, vLLM, ...): /chat/completions mit Bearer-Token.
+        # OpenAI-compatible (OpenAI, Azure gateways, Ollama, LM Studio,
+        # OpenRouter, vLLM, ...): /chat/completions with a bearer token.
         if not url.endswith("/chat/completions"):
             if url.endswith("/v1"):
                 url += "/chat/completions"
@@ -246,11 +246,11 @@ def _call_ai(api_url: str, api_key: str, model: str, messages: list[dict]) -> st
             data = json.loads(resp.read().decode("utf-8", errors="replace"))
     except urllib.error.HTTPError as e:
         detail = e.read().decode("utf-8", errors="replace")[:500]
-        raise HTTPException(502, f"AI-API Fehler {e.code}: {detail}")
+        raise HTTPException(502, f"AI API error {e.code}: {detail}")
     except Exception as e:
-        raise HTTPException(502, f"AI-API nicht erreichbar: {e}")
+        raise HTTPException(502, f"AI API not reachable: {e}")
 
-    # Antwort-Text aus beiden Formaten extrahieren.
+    # Extract the answer text from both formats.
     if is_anthropic:
         parts = data.get("content") or []
         text = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
@@ -262,17 +262,17 @@ def _call_ai(api_url: str, api_key: str, model: str, messages: list[dict]) -> st
             msg = choices[0].get("message") or {}
             if msg.get("content"):
                 return msg["content"]
-    raise HTTPException(502, "AI-API lieferte keine verwertbare Antwort")
+    raise HTTPException(502, "The AI API returned no usable answer")
 
 
 @router.post("/chat")
 async def chat(body: ChatBody, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     async def _work(job):
-        job.update(phase='ai.chat', detail="KI-Antwort wird erstellt")
+        job.update(phase='ai.chat', detail="Creating the AI answer")
         return await _chat_impl(body=body, user=user)
-    return await bgjobs.run('ai.chat', None, title="KI-Antwort wird erstellt", user=user, work=_work,
+    return await bgjobs.run('ai.chat', None, title="Creating the AI answer", user=user, work=_work,
                             background=background, private=True)
 
 
@@ -280,12 +280,12 @@ async def _chat_impl(body: ChatBody, user: dict = Depends(get_current_user)):
     row = _conn().execute("SELECT * FROM ai_connections WHERE id = ?",
                           (body.connection_id,)).fetchone()
     if not row:
-        raise HTTPException(404, "Verbindung nicht gefunden")
+        raise HTTPException(404, "Connection not found")
     row = dict(row)
     if not _user_may_use(user, row):
-        raise HTTPException(403, "Keine Berechtigung für diese Verbindung")
+        raise HTTPException(403, "No permission for this connection")
     if len(body.messages) > 100:
-        raise HTTPException(400, "Zu viele Nachrichten")
+        raise HTTPException(400, "Too many messages")
     messages = [{"role": m.role, "content": m.content} for m in body.messages
                 if m.role in ("user", "assistant", "system")]
     loop = asyncio.get_event_loop()

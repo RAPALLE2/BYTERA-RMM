@@ -1,13 +1,13 @@
 """
-REST-API des BYTERA RMM (/api/v1).
+REST API of BYTERA RMM (/api/v1).
 
-Dieser Ordner wird NICHT vom Core geladen. Das Modul "api"
-(src/modules/backend/api) haengt die Router ein, wenn es aktiviert ist:
-  routes.router        /api/v1/...     die eigentliche API
-  routes.admin_router  /api/apimod/... Verwaltung (Tokens, Protokoll) fuer die Modul-Einstellungen
+This folder is NOT loaded by the core. The module "api"
+(src/modules/api/backend) mounts the routers when it is enabled:
+  routes.router        /api/v1/...     the actual API
+  routes.admin_router  /api/apimod/... administration (tokens, log) for the module settings
 
-Dateien:
-  security.py  Betriebsarten (open | user | secure), Tokens/Sitzungen, Benutzer pro Anfrage
-  bridge.py    Bruecke zu ALLEN Dashboard-Routen (gleiche Rechtepruefung wie im Dashboard)
-  store.py     Tabellen api_tokens / api_log, Einstellungen, IP-Freigabe
+Files:
+  security.py  operating modes (open | user | secure), tokens/sessions, user per request
+  bridge.py    bridge to ALL dashboard routes (same permission check as in the dashboard)
+  store.py     tables api_tokens / api_log, settings, IP allow list
 """

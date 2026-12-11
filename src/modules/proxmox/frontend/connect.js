@@ -59,7 +59,7 @@ export async function openConnectionDialog(client, onDone) {
       <label style="font-weight:600;display:block;margin:6px 0 4px">Address</label>
       <label class="pxchk"><input type="radio" name="pxa" value="local"> Local address of the agent: <b>${esc(info.agent_ip || "unknown")}</b></label>
       <label class="pxchk"><input type="radio" name="pxa" value="custom"> Custom address:
-        <input data-f="host" value="${esc(c.host || "")}" placeholder="pve.firma.lan / 10.0.0.5" style="flex:1;margin-left:6px"></label>
+        <input data-f="host" value="${esc(c.host || "")}" placeholder="pve.company.lan / 10.0.0.5" style="flex:1;margin-left:6px"></label>
       <label class="pxchk"><input type="radio" name="pxa" value="relay"> RMM relay (through the agent), target at the agent:
         <input data-f="relay_host" value="${esc(c.relay_host || "127.0.0.1")}" style="width:130px;margin-left:6px"></label>
       <div class="form-row" style="margin-top:6px"><label>Port</label><input data-f="port" type="number" min="1" max="65535" value="${esc(String(c.port || 8006))}" style="width:110px"></div>

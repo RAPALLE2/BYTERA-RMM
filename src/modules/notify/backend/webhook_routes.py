@@ -1,9 +1,9 @@
 # webhook_routes.py (Modul "notify")
 # ----------------------------------
-# Webhook-Verwaltung (frueher router/admin_routes.py, URLs unveraendert):
+# Webhook management (formerly router/admin_routes.py, URLs unchanged):
 #   GET/POST /api/admin/webhooks, PATCH/DELETE /api/admin/webhooks/{id},
 #   POST /api/admin/webhooks/{id}/test
-# Recht: Administrator (wie bisher).
+# Right: administrator (as before).
 
 import json
 
@@ -25,8 +25,8 @@ class WebhookBody(BaseModel):
     name: str
     url: str
     type: str = "custom"   # "discord" | "custom"
-    # Custom-Webhooks: eigene HTTP-Header (JSON-Objekt als String) und ein
-    # Body-Template mit Platzhaltern {head} {body} {message} {client} {tenant}
+    # Custom webhooks: own HTTP headers (JSON object as a string) and a
+    # body template with placeholders {head} {body} {message} {client} {tenant}
     # {location} {service} {level} {timestamp}. Leer = Standard-JSON.
     headers: str | None = None
     body_template: str | None = None
@@ -61,7 +61,7 @@ def update_webhook(webhook_id: str, body: WebhookUpdateBody,
                          user: dict = Depends(get_current_user)):
     require_admin(user)
     if not db.get_webhook(webhook_id):
-        raise HTTPException(404, "Webhook nicht gefunden")
+        raise HTTPException(404, "Webhook not found")
     fields = body.model_dump(exclude_unset=True)
     if "enabled" in fields:
         fields["enabled"] = int(fields["enabled"])
@@ -79,13 +79,13 @@ def update_webhook(webhook_id: str, body: WebhookUpdateBody,
 
 @router.post("/webhooks/{webhook_id}/test")
 async def test_webhook(webhook_id: str, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     require_admin(user)
     async def _work(job):
-        job.update(phase='notify.test', detail="Webhook testen")
+        job.update(phase='notify.test', detail="Test webhook")
         return await asyncio.to_thread(_test_webhook_impl, webhook_id=webhook_id, user=user)
-    return await bgjobs.run('notify.test', None, title="Webhook testen", user=user, work=_work,
+    return await bgjobs.run('notify.test', None, title="Test webhook", user=user, work=_work,
                             background=background, private=True)
 
 
@@ -93,7 +93,7 @@ def _test_webhook_impl(webhook_id: str, user: dict = Depends(get_current_user)):
     require_admin(user)
     webhook = db.get_webhook(webhook_id)
     if not webhook:
-        raise HTTPException(404, "Webhook nicht gefunden")
+        raise HTTPException(404, "Webhook not found")
     try:
         notification = build_notification(
             "This is a Test-Notification from BYTERA RMM.",
@@ -110,7 +110,7 @@ def _test_webhook_impl(webhook_id: str, user: dict = Depends(get_current_user)):
         import traceback
         traceback.print_exc()
 
-        raise HTTPException(502, f"Senden fehlgeschlagen: {e}")
+        raise HTTPException(502, f"Sending failed: {e}")
     return {"ok": True}
 
 

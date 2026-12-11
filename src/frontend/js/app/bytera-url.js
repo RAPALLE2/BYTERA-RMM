@@ -60,7 +60,7 @@ export function parseByteraUrl(raw) {
   if (q >= 0) {
     try {
       new URLSearchParams(rest.slice(q + 1)).forEach((v, k) => { query[k] = v; });
-    } catch { /* egal */ }
+    } catch { /* never mind */ }
     rest = rest.slice(0, q);
   }
   const parts = rest.split("/").filter(Boolean).map((p) => {
@@ -70,7 +70,7 @@ export function parseByteraUrl(raw) {
   return { kind: parts[0].toLowerCase(), parts: parts.slice(1), query, raw: raw.trim() };
 }
 
-/** Fuehrt einen bytera://-Link aus. true = erkannt (auch wenn Ziel fehlt). */
+/** Runs a bytera:// link. true = recognized (even if the target is missing). */
 export function resolveByteraUrl(raw) {
   const u = parseByteraUrl(raw);
   if (!u) return false;
@@ -166,14 +166,14 @@ export function consumeDeepLinkFromLocation() {
     else if (isByteraUrl(decodeURIComponent(location.hash.replace(/^#/, "")))) {
       target = decodeURIComponent(location.hash.replace(/^#/, ""));
     }
-  } catch { /* egal */ }
+  } catch { /* never mind */ }
   if (!target) return false;
   try {
     const url = new URL(location.href);
     url.searchParams.delete("go");
     if (isByteraUrl(decodeURIComponent(url.hash.replace(/^#/, "")))) url.hash = "";
     history.replaceState(null, "", url.toString());
-  } catch { /* egal */ }
+  } catch { /* never mind */ }
   // A little later: devices/modules must be loaded first.
   setTimeout(() => resolveByteraUrl(target), 400);
   return true;

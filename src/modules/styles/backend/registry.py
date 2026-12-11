@@ -25,11 +25,11 @@ def styles() -> list[dict]:
         try:
             meta = json.loads(f.read_text(encoding="utf-8"))
         except Exception as e:
-            print(f"[styles] {f}: ungueltiges JSON ({e}) - uebersprungen")
+            print(f"[styles] {f}: invalid JSON ({e}) - skipped")
             continue
         sid = str(meta.get("id") or d.name).strip().lower()
         if not _ID_RE.match(sid) or sid in seen:
-            print(f"[styles] {d.name}: ungueltige oder doppelte id '{sid}' - uebersprungen")
+            print(f"[styles] {d.name}: invalid or duplicate id '{sid}' - skipped")
             continue
         seen.add(sid)
         css = meta.get("css") or []

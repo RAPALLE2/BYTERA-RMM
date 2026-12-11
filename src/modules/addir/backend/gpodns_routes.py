@@ -42,7 +42,7 @@ def _perm(user):
 def _conn(cid: str) -> dict:
     c = store.get(cid)
     if not c:
-        raise HTTPException(404, "Verbindung nicht gefunden")
+        raise HTTPException(404, "Connection not found")
     return c
 
 
@@ -81,7 +81,7 @@ def _run_backend(conn: dict, op: str, args: dict):
         fs = adcore.SmbFs(f"\\\\{host}\\SYSVOL\\{dom}", host, user, pw) if needs_fs else None
         fallback = None
         if op in ("admx_tree", "admx_policy", "admx_set", "configured"):
-            try:   # Rueckfall ohne Central Store: PolicyDefinitions des DC (Admin-Freigabe C$)
+            try:   # fallback without central store: PolicyDefinitions of the DC (admin share C$)
                 fallback = adcore.SmbFs(f"\\\\{host}\\C$\\Windows\\PolicyDefinitions", host, user, pw)
             except Exception:
                 fallback = None
@@ -98,7 +98,7 @@ async def _run(cid: str, op: str, args: dict):
         except (adcore.CoreError, ldap_client.AdError) as exc:
             raise HTTPException(400, str(exc))
         except OSError as exc:
-            raise HTTPException(502, f"SYSVOL/SMB nicht erreichbar: {exc}")
+            raise HTTPException(502, f"SYSVOL/SMB not reachable: {exc}")
     from app import node_manager
     try:
         node_manager.require_module(via, "addir")
@@ -141,7 +141,7 @@ def set_exec(cid: str, body: ExecBody, user: dict = Depends(get_current_user)):
             c["via"] = (body.via or "").strip()
         return c
     if not store.update(upd):
-        raise HTTPException(404, "Verbindung nicht gefunden")
+        raise HTTPException(404, "Connection not found")
     return {"ok": True, "via": body.via}
 
 
@@ -149,7 +149,7 @@ def set_exec(cid: str, body: ExecBody, user: dict = Depends(get_current_user)):
 async def core_op(cid: str, op: str, args: dict | None = None, user: dict = Depends(get_current_user)):
     _perm(user)
     if op not in adcore.Core.OPS:
-        raise HTTPException(404, "Unbekannte Operation")
+        raise HTTPException(404, "Unknown operation")
     res = await _run(cid, op, args or {})
     if op in WRITE_OPS:
         try:

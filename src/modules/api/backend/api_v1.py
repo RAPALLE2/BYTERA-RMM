@@ -1,4 +1,4 @@
-# api_v1.py (Modul "api") - haengt die REST-API aus src/backend/api ein.
-# Der Code der API liegt bewusst NICHT im Modul, sondern in src/backend/api;
-# der Core laedt ihn nie selbst - nur dieses Modul, wenn es aktiv ist.
+# api_v1.py (module "api") - mounts the REST API from src/backend/api.
+# The API code deliberately does NOT live in the module but in src/backend/api;
+# the core never loads it itself - only this module, when it is active.
 from api.routes import router  # noqa: F401

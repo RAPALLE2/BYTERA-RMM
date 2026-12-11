@@ -1,6 +1,6 @@
-# Abhaengigkeiten der NODE (src/node/main.py).
-# Die Node laeuft im selben Python wie der Agent - diese Pakete sind dort bereits
-# installiert. Die Datei dient der Dokumentation und fuer eine eigenstaendige Installation.
-python-socketio[asyncio_client]>=5.11.0   # Verbindung zum Backend (Namespace /node)
-aiohttp>=3.10.0                           # Transport fuer python-socketio
+# Dependencies of the NODE (src/node/main.py).
+# The node runs in the same Python as the agent - these packages are already
+# installed there. The file serves as documentation and for a standalone installation.
+python-socketio[asyncio_client]>=5.11.0   # connection to the backend (namespace /node)
+aiohttp>=3.10.0                           # transport for python-socketio
 cryptography>=41.0.0                      # end-to-end encryption to the backend

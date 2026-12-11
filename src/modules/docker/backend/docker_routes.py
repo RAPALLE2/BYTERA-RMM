@@ -1,15 +1,15 @@
-# docker_routes.py (Modul "docker") - Container verwalten
+# docker_routes.py (module "docker") - manage containers
 # ------------------------------------------------------
-#   GET    /api/docker/targets                         RMM-Server + Nodes (mit Docker-Stand)
-#   GET    /api/docker/stacks                          meine Stacks (Container-Stand je Stack)
+#   GET    /api/docker/targets                         RMM server + nodes (with Docker state)
+#   GET    /api/docker/stacks                          my stacks (container state per stack)
 #   POST   /api/docker/stacks                          {name, target, compose, deploy}   (manage_docker)
 #   GET    /api/docker/stacks/{id}                     Details + Container
 #   PUT    /api/docker/stacks/{id}                     {name?, compose?}                 (Stack-Admin)
 #   POST   /api/docker/stacks/{id}/action/{deploy|start|stop|restart|pull}
 #   POST   /api/docker/stacks/{id}/down                {volumes}                          (Stack-Admin)
-#   DELETE /api/docker/stacks/{id}?volumes=            Container entfernen + Stack loeschen
+#   DELETE /api/docker/stacks/{id}?volumes=            remove containers + delete the stack
 #   PATCH  /api/docker/stacks/{id}/members             {members}                          (Stack-Admin)
-#   GET    /api/docker/containers?target=              alle Container (manage_docker) / die meiner Stacks
+#   GET    /api/docker/containers?target=              all containers (manage_docker) / those of my stacks
 #   POST   /api/docker/containers/{target}/{cid}/action/{start|stop|restart|pause|unpause|kill|remove}
 #   GET    .../logs?tail=   .../stats   .../inspect    POST .../exec {cmd}
 #   GET    /api/docker/images?target=   POST /api/docker/images/pull {target, image}   DELETE /api/docker/images/{target}/{id}
@@ -42,7 +42,7 @@ def _err(e: Exception):
     if isinstance(e, (compose.ComposeError, ValueError)):
         raise HTTPException(400, str(e))
     if isinstance(e, KeyError):
-        raise HTTPException(404, "Nicht gefunden")
+        raise HTTPException(404, "Not found")
     raise HTTPException(500, str(e))
 
 
@@ -50,9 +50,9 @@ def _stack(user, sid: str, need: int) -> dict:
     st = stacks.get(sid)
     lv = stacks.level(user, st) if st else 0
     if not st or not lv:
-        raise HTTPException(404, "Stack nicht gefunden")
+        raise HTTPException(404, "Stack not found")
     if lv < need:
-        raise HTTPException(403, {1: "", 2: "Nur mit Rolle „Bedienen“", 3: "Nur mit Rolle „Admin“"}[need] or "Keine Berechtigung")
+        raise HTTPException(403, {1: "", 2: "Only with the role “Operate”", 3: "Only with the role “Admin”"}[need] or "No permission")
     return st
 
 
@@ -61,11 +61,11 @@ def _audit(user, act, details=""):
 
 
 # ------------------------------------------------------------------ Backend-Jobs
-# Alle Docker-Aufgaben (Deploy, Pull, Start/Stop, Exec, Image laden ...) laufen
-# als BACKEND-JOB (app/bgjobs.py): Neuladen bricht sie nicht ab, der Fortschritt
-# und das Log stehen live in der Aufgaben-Anzeige - fuer jeden Berechtigten.
+# All Docker tasks (deploy, pull, start/stop, exec, load image ...) run
+# as a BACKEND JOB (app/bgjobs.py): reloading does not abort them, progress
+# and log are live in the task view - for everyone entitled.
 class JobLog(list):
-    """Liste, die jede angehaengte Zeile sofort ins Job-Log schreibt."""
+    """List that writes every appended line into the job log right away."""
     def __init__(self, job):
         super().__init__()
         self._job = job
@@ -97,7 +97,7 @@ def _stack_may_see(sid: str):
     return lambda u: bool(stacks.get(sid)) and stacks.level(u, stacks.get(sid)) > 0
 
 
-# ------------------------------------------------------------------ Ziele
+# ------------------------------------------------------------------ targets
 @router.get("/targets")
 async def targets(user: dict = Depends(get_current_user)):
     out = [{"target": "local", "name": "RMM-Server", **(await engine.available("local"))}]
@@ -108,7 +108,7 @@ async def targets(user: dict = Depends(get_current_user)):
             if not can_access_client(user, cid):
                 continue
             c = db.get_client(cid) or {}
-            # Node-Modul "docker" muss auf der Node nachgeladen sein (seit Node 0.2.0 nicht mehr eingebaut)
+            # The node module "docker" must be loaded on the node (no longer built in since node 0.2.0)
             has = node_manager.node_has(cid, "docker")
             out.append({"target": f"node:{cid}", "name": f"Node {c.get('hostname') or n.get('hostname') or cid}",
                         "ok": bool(n.get("online") and has and (n.get("docker") or {}).get("running", (n.get("docker") or {}).get("installed"))),
@@ -124,7 +124,7 @@ class StackBody(BaseModel):
     name: str
     target: str = "local"
     compose: str = ""
-    source: str = "inline"          # "inline" = eigene Compose, "file" = Compose-Datei im Projektordner
+    source: str = "inline"          # "inline" = own compose, "file" = compose file in the project folder
     compose_file: str = "docker-compose.yml"
     deploy: bool = True
 
@@ -171,25 +171,25 @@ async def list_stacks(user: dict = Depends(get_current_user)):
 async def create_stack(body: StackBody, background: bool = False, user: dict = Depends(get_current_user)):
     require_perm(user, "manage_docker")
     if not stacks.target_ok(user, body.target):
-        raise HTTPException(404, "Ziel nicht gefunden")
+        raise HTTPException(404, "Target not found")
     try:
         st = stacks.create(body.name, body.target, body.compose, user, source=body.source, compose_file=body.compose_file)
     except Exception as e:
         _err(e)
-    _audit(user, "stack_created", f"{st['project']} auf {st['target']}")
+    _audit(user, "stack_created", f"{st['project']} on {st['target']}")
     if not body.deploy:
         return {"stack": _pub(stacks.get(st["id"]), user), "log": [], "ok": True}
 
     async def work(job):
         log = JobLog(job)
-        job.update(phase="deploy", detail="Stack wird bereitgestellt")
+        job.update(phase="deploy", detail="Deploying the stack")
         try:
             await stacks.deploy(st, log=log)
         except Exception as e:
             log.append(f"❌ {e}")
             return {"stack": _pub(stacks.get(st["id"]), user), "log": list(log), "ok": False}
         return {"stack": _pub(stacks.get(st["id"]), user), "log": list(log), "ok": True}
-    return await _djob("stack", st["id"], f"Docker-Stack „{st['name']}“ anlegen + bereitstellen", user,
+    return await _djob("stack", st["id"], f"Create + deploy Docker stack “{st['name']}”", user,
                        background, work, may_see=_stack_may_see(st["id"]), meta={"stack": st["id"]})
 
 
@@ -230,12 +230,12 @@ def stack_members(sid: str, body: MembersBody, user: dict = Depends(get_current_
 @router.post("/stacks/{sid}/action/{act}")
 async def stack_action(sid: str, act: str, background: bool = False, user: dict = Depends(get_current_user)):
     if act not in ("deploy", "pull", "start", "stop", "restart"):
-        raise HTTPException(400, "Unbekannte Aktion")
+        raise HTTPException(400, "Unknown action")
     st = _stack(user, sid, stacks.ADMIN if act in ("deploy", "pull") else stacks.OPERATE)
 
     async def work(job):
         log = JobLog(job)
-        job.update(phase=act, detail=f"{act} läuft")
+        job.update(phase=act, detail=f"{act} running")
         try:
             if act in ("deploy", "pull"):
                 await stacks.deploy(st, pull_images=(act == "pull"), log=log)
@@ -247,9 +247,9 @@ async def stack_action(sid: str, act: str, background: bool = False, user: dict 
             return {"ok": False, "log": list(log)}
         _audit(user, f"stack_{act}", st["project"])
         return {"ok": True, "log": list(log)}
-    names = {"deploy": "bereitstellen", "pull": "Images neu laden + bereitstellen", "start": "starten",
-             "stop": "stoppen", "restart": "neu starten"}
-    return await _djob("stack", sid, f"Docker-Stack „{st['name']}“ {names[act]}", user, background, work,
+    names = {"deploy": "deploy", "pull": "pull images again + deploy", "start": "start",
+             "stop": "stop", "restart": "restart"}
+    return await _djob("stack", sid, f"Docker stack “{st['name']}”: {names[act]}", user, background, work,
                        may_see=_stack_may_see(sid), meta={"stack": sid, "action": act})
 
 
@@ -258,13 +258,13 @@ async def stack_down(sid: str, body: DownBody, background: bool = False, user: d
     st = _stack(user, sid, stacks.ADMIN)
 
     async def work(job):
-        job.update(phase="down", detail="Container werden entfernt")
+        job.update(phase="down", detail="Removing the containers")
         log = await stacks.down(st, body.volumes)
         for ln in log:
             job.log(ln)
         _audit(user, "stack_down", f"{st['project']} (Volumes: {body.volumes})")
         return {"ok": True, "log": log}
-    return await _djob("stack", sid, f"Docker-Stack „{st['name']}“ herunterfahren", user, background, work,
+    return await _djob("stack", sid, f"Shut down Docker stack “{st['name']}”", user, background, work,
                        may_see=_stack_may_see(sid), meta={"stack": sid})
 
 
@@ -274,25 +274,25 @@ async def delete_stack(sid: str, volumes: bool = False, background: bool = False
     st = _stack(user, sid, stacks.ADMIN)
 
     async def work(job):
-        job.update(phase="delete", detail="Container werden entfernt, Stack wird gelöscht")
+        job.update(phase="delete", detail="Removing the containers, deleting the stack")
         log = []
         try:
             log = await stacks.down(st, volumes)
         except DockerError as e:
-            log.append(f"⚠ Container konnten nicht entfernt werden: {e}")
+            log.append(f"⚠ Containers could not be removed: {e}")
         for ln in log:
             job.log(ln)
         remove_publications(st)
         stacks.remove_entry(sid)
         _audit(user, "stack_deleted", f"{st['project']} (Volumes: {volumes})")
         return {"ok": True, "log": log}
-    return await _djob("stack", sid, f"Docker-Stack „{st['name']}“ löschen", user, background, work,
+    return await _djob("stack", sid, f"Delete Docker stack “{st['name']}”", user, background, work,
                        may_see=lambda u: stacks.manage_all(u) or u.get("username") == user.get("username"),
                        meta={"stack": sid})
 
 
-# ------------------------------------------------------------------ Veroeffentlichen
-#   GET    /api/docker/stacks/{id}/publish          Eintraege + Dienste mit ihren Container-Ports
+# ------------------------------------------------------------------ publishing
+#   GET    /api/docker/stacks/{id}/publish          entries + services with their container ports
 #   POST   /api/docker/stacks/{id}/publish          {mode: path|port, service, port, name?, public_port?}
 #   DELETE /api/docker/stacks/{id}/publish/{pid}
 class PublishBody(BaseModel):
@@ -306,12 +306,12 @@ class PublishBody(BaseModel):
 def _webserver():
     from app import modules
     if not modules.is_enabled("webserver"):
-        raise HTTPException(409, "Dafür muss das Modul „Webserver“ aktiv sein")
+        raise HTTPException(409, "This needs the module “Webserver” to be active")
     return modules.use("webserver", "sites")
 
 
 def _site_url(name: str) -> str:
-    return f"/docker/{name}/"   # oeffentliche Adresse der Docker-Weiterleitung
+    return f"/docker/{name}/"   # public address of the Docker forwarding
 
 
 @router.get("/stacks/{sid}/publish")
@@ -328,7 +328,7 @@ async def publish_list(sid: str, user: dict = Depends(get_current_user)):
             services[name] = sorted(ports)
     except Exception:
         services = {}
-    # Ports, die das Image selbst meldet (EXPOSE), aus den laufenden Containern ergaenzen
+    # Add ports the image reports itself (EXPOSE) from the running containers
     try:
         for c in await stacks.containers(st):
             if c.get("service") in services:
@@ -352,10 +352,10 @@ async def publish_list(sid: str, user: dict = Depends(get_current_user)):
 async def publish_add(sid: str, body: PublishBody, background: bool = False, user: dict = Depends(get_current_user)):
     st = _stack(user, sid, stacks.ADMIN)
     if body.mode not in ("path", "port") or not (1 <= body.port <= 65535):
-        raise HTTPException(400, "Ungültige Angaben")
+        raise HTTPException(400, "Invalid data")
     data, _ = compose.parse(st["compose"])
     if body.service not in data["services"]:
-        raise HTTPException(400, f"Dienst „{body.service}“ gibt es im Stack nicht")
+        raise HTTPException(400, f"Service “{body.service}” does not exist in the stack")
     if body.mode == "path":
         ws = _webserver()
         try:
@@ -366,11 +366,11 @@ async def publish_add(sid: str, body: PublishBody, background: bool = False, use
         entry = publish.new_entry("path", body.service, body.port, name=body.name.strip().lower())
     else:
         if not (1 <= body.public_port <= 65535):
-            raise HTTPException(400, "Bitte einen öffentlichen Port angeben")
+            raise HTTPException(400, "Please specify a public port")
         for other in stacks.all_stacks():
             if other["target"] == st["target"] and any(p.get("mode") == "port" and int(p.get("public_port", 0)) == body.public_port
                                                         for p in other.get("publish") or []):
-                raise HTTPException(409, f"Port {body.public_port} ist auf diesem Ziel schon vergeben (Stack „{other['name']}“)")
+                raise HTTPException(409, f"Port {body.public_port} is already taken on this target (stack “{other['name']}”)")
         entry = publish.new_entry("port", body.service, body.port, public_port=body.public_port)
     st = stacks.update(sid, {"publish": (st.get("publish") or []) + [entry]})
     _audit(user, "publish_add", f"{st['project']}/{body.service}:{body.port} -> "
@@ -385,7 +385,7 @@ async def publish_add(sid: str, body: PublishBody, background: bool = False, use
         except Exception as e:
             log.append(f"❌ {e}")
         return {"ok": True, "entry": entry, "log": list(log)}
-    return await _djob("stack", sid, f"Docker-Stack „{st['name']}“: Port freigeben + neu bereitstellen", user,
+    return await _djob("stack", sid, f"Docker stack “{st['name']}”: publish port + deploy again", user,
                        background, work, may_see=_stack_may_see(sid), meta={"stack": sid})
 
 
@@ -394,7 +394,7 @@ async def publish_remove(sid: str, pid: str, background: bool = False, user: dic
     st = _stack(user, sid, stacks.ADMIN)
     entry = next((p for p in st.get("publish") or [] if p.get("id") == pid), None)
     if not entry:
-        raise HTTPException(404, "Nicht gefunden")
+        raise HTTPException(404, "Not found")
     if entry["mode"] == "path":
         try:
             _webserver().remove(entry["name"])
@@ -412,12 +412,12 @@ async def publish_remove(sid: str, pid: str, background: bool = False, user: dic
         except Exception as e:
             log.append(f"❌ {e}")
         return {"ok": True, "log": list(log)}
-    return await _djob("stack", sid, f"Docker-Stack „{st['name']}“: Freigabe entfernen + neu bereitstellen", user,
+    return await _djob("stack", sid, f"Docker stack “{st['name']}”: remove publishing + deploy again", user,
                        background, work, may_see=_stack_may_see(sid), meta={"stack": sid})
 
 
 def remove_publications(st: dict) -> None:
-    """Beim Loeschen eines Stacks seine Weiterleitungen im Webserver mit entfernen."""
+    """When a stack is deleted, also remove its forwardings in the web server."""
     for p in st.get("publish") or []:
         if p.get("mode") == "path":
             try:
@@ -429,7 +429,7 @@ def remove_publications(st: dict) -> None:
 # ------------------------------------------------------------------ Container
 async def _ct_level(user, target: str, cid: str) -> tuple[int, dict]:
     if not stacks.target_ok(user, target):
-        raise HTTPException(404, "Ziel nicht gefunden")
+        raise HTTPException(404, "Target not found")
     try:
         info = await engine.call(target, "GET", f"/containers/{q(cid)}/json")
     except Exception as e:
@@ -440,7 +440,7 @@ async def _ct_level(user, target: str, cid: str) -> tuple[int, dict]:
     st = stacks.get(sid) if sid else None
     lv = stacks.level(user, st) if st else 0
     if not lv:
-        raise HTTPException(404, "Container nicht gefunden")
+        raise HTTPException(404, "Container not found")
     return lv, info
 
 
@@ -455,7 +455,7 @@ def _ct_public(c: dict) -> dict:
 @router.get("/containers")
 async def containers(target: str = "local", user: dict = Depends(get_current_user)):
     if not stacks.target_ok(user, target):
-        raise HTTPException(404, "Ziel nicht gefunden")
+        raise HTTPException(404, "Target not found")
     try:
         lst = await engine.call(target, "GET", "/containers/json?all=1")
     except Exception as e:
@@ -470,10 +470,10 @@ async def containers(target: str = "local", user: dict = Depends(get_current_use
 @router.post("/containers/{target}/{cid}/action/{act}")
 async def ct_action(target: str, cid: str, act: str, background: bool = False, user: dict = Depends(get_current_user)):
     if act not in CT_ACTIONS:
-        raise HTTPException(400, "Unbekannte Aktion")
+        raise HTTPException(400, "Unknown action")
     lv, info = await _ct_level(user, target, cid)
     if lv < (stacks.ADMIN if act == "remove" else stacks.OPERATE):
-        raise HTTPException(403, "Keine Berechtigung")
+        raise HTTPException(403, "No permission")
     name = info.get("Name", "").lstrip("/") or cid
 
     async def work(job):
@@ -482,7 +482,7 @@ async def ct_action(target: str, cid: str, act: str, background: bool = False, u
             await engine.call(target, "DELETE", f"/containers/{q(cid)}?force=1")
         else:
             await engine.call(target, "POST", f"/containers/{q(cid)}/{act}", timeout=120)
-        _audit(user, f"container_{act}", f"{name} auf {target}")
+        _audit(user, f"container_{act}", f"{name} on {target}")
         return {"ok": True}
     return await _djob("container", f"{target}:{cid}", f"Container „{name}“: {act}", user, background, work,
                        may_see=lambda u: stacks.target_ok(u, target), meta={"target": target, "container": cid})
@@ -523,7 +523,7 @@ async def ct_stats(target: str, cid: str, user: dict = Depends(get_current_user)
 @router.get("/containers/{target}/{cid}/inspect")
 async def ct_inspect(target: str, cid: str, user: dict = Depends(get_current_user)):
     lv, info = await _ct_level(user, target, cid)
-    if lv < stacks.ADMIN:          # Umgebungsvariablen koennen Passwoerter enthalten
+    if lv < stacks.ADMIN:          # environment variables can contain passwords
         info = {k: v for k, v in info.items() if k in ("Id", "Name", "State", "Created", "Image", "RestartCount")}
     return {"inspect": info}
 
@@ -535,12 +535,12 @@ class ExecBody(BaseModel):
 
 @router.post("/containers/{target}/{cid}/exec")
 async def ct_exec(target: str, cid: str, body: ExecBody, background: bool = False, user: dict = Depends(get_current_user)):
-    """Befehl im Container ausfuehren (ohne interaktive Sitzung) - Rolle "Bedienen"."""
+    """Run a command in the container (without an interactive session) - role "Operate"."""
     lv, info = await _ct_level(user, target, cid)
     if lv < stacks.OPERATE:
-        raise HTTPException(403, "Keine Berechtigung")
+        raise HTTPException(403, "No permission")
     if not body.cmd.strip():
-        raise HTTPException(400, "Befehl fehlt")
+        raise HTTPException(400, "Command missing")
     name = info.get("Name", "").lstrip("/") or cid
     _audit(user, "container_exec", f"{name}: {body.cmd[:150]}")
 
@@ -555,12 +555,12 @@ async def ct_exec(target: str, cid: str, body: ExecBody, background: bool = Fals
             job.log(str(out)[-20000:] if not isinstance(out, list) else "\n".join(map(str, out))[-20000:])
         job.update(detail=f"Exit-Code {res.get('ExitCode')}")
         return {"output": out, "exit_code": res.get("ExitCode")}
-    return await _djob("exec", None, f"Befehl in Container „{name}“: {body.cmd.strip().splitlines()[0][:50]}", user,
+    return await _djob("exec", None, f"Command in container “{name}”:{body.cmd.strip().splitlines()[0][:50]}", user,
                        background, work, may_see=lambda u: u.get("username") == user.get("username") or stacks.manage_all(u),
                        meta={"target": target, "container": cid})
 
 
-# ------------------------------------------------------------------ Images, Volumes, Netzwerke
+# ------------------------------------------------------------------ images, volumes, networks
 class PullBody(BaseModel):
     target: str = "local"
     image: str
@@ -569,7 +569,7 @@ class PullBody(BaseModel):
 def _need_manage(user, target):
     require_perm(user, "manage_docker")
     if not stacks.target_ok(user, target):
-        raise HTTPException(404, "Ziel nicht gefunden")
+        raise HTTPException(404, "Target not found")
 
 
 @router.get("/images")
@@ -590,9 +590,9 @@ async def image_pull(body: PullBody, background: bool = False, user: dict = Depe
 
     async def work(job):
         log = JobLog(job)
-        job.update(phase="pull", detail=f"{image} wird geladen")
+        job.update(phase="pull", detail=f"pulling {image}")
         await stacks.pull(body.target, image, log)
-        _audit(user, "image_pull", f"{image} auf {body.target}")
+        _audit(user, "image_pull", f"{image} on {body.target}")
         return {"ok": True, "log": list(log)}
     return await _djob("pull", f"{body.target}:{image}", f"Image „{image}“ laden ({body.target})", user,
                        background, work, may_see=lambda u: stacks.target_ok(u, body.target),
@@ -606,7 +606,7 @@ async def image_delete(target: str, iid: str, background: bool = False, user: di
     async def work(job):
         await engine.call(target, "DELETE", f"/images/{q(iid)}")
         return {"ok": True}
-    return await _djob("image_delete", f"{target}:{iid}", f"Image {iid} löschen ({target})", user, background, work,
+    return await _djob("image_delete", f"{target}:{iid}", f"Delete image {iid} ({target})", user, background, work,
                        may_see=lambda u: stacks.target_ok(u, target), meta={"target": target, "image": iid})
 
 
@@ -632,7 +632,7 @@ async def networks(target: str = "local", user: dict = Depends(get_current_user)
                           "project": (n.get("Labels") or {}).get("com.docker.compose.project")} for n in lst or []]}
 
 
-# ------------------------------------------------------------------ Container-Browser + Verzeichnis
+# ------------------------------------------------------------------ container browser + directory
 @router.get("/catalog")
 def get_catalog(user: dict = Depends(get_current_user)):
     return {"templates": catalog.templates()}
@@ -646,7 +646,7 @@ async def hub(q: str, user: dict = Depends(get_current_user)):
     try:
         res = await asyncio.get_running_loop().run_in_executor(None, catalog.hub_search, q.strip())
     except Exception as e:
-        raise HTTPException(502, f"Docker Hub nicht erreichbar: {e}")
+        raise HTTPException(502, f"Docker Hub not reachable: {e}")
     return {"results": res}
 
 
@@ -659,16 +659,16 @@ def hub_template(image: str, port: int = 0, user: dict = Depends(get_current_use
 @router.get("/directory")
 def directory(user: dict = Depends(get_current_user)):
     if not stacks.manage_all(user) and not any(s["level"] >= stacks.ADMIN for s in stacks.visible(user)):
-        raise HTTPException(403, "Nur für Stack-Admins")
+        raise HTTPException(403, "Only for stack admins")
     return {"users": [{"id": u["id"], "username": u["username"]} for u in db.list_users()],
             "groups": [{"id": g["id"], "name": g["name"], "is_ad_group": g.get("is_ad_group"), "permissions": g.get("permissions")}
                        for g in db.list_groups()]}
 
 
-# ------------------------------------------------------------------ Interaktive Konsole (WebSocket)
-# WS /api/docker/containers/{target}/{cid}/console  - Dashboard-Sitzung als Unterprotokoll "rmmtoken.<JWT>"
-# Docker exec mit TTY (bash, sonst sh). Browser -> Server: {"t":"i","d":"<Eingabe>"} | {"t":"r","c":cols,"r":rows}
-# Server -> Browser: Bytes der Terminal-Ausgabe. Nur Ziel "local" (Nodes: Befehlsmodus /exec).
+# ------------------------------------------------------------------ interactive console (WebSocket)
+# WS /api/docker/containers/{target}/{cid}/console  - dashboard session as subprotocol "rmmtoken.<JWT>"
+# Docker exec with TTY (bash, otherwise sh). Browser -> server: {"t":"i","d":"<input>"} | {"t":"r","c":cols,"r":rows}
+# Server -> browser: bytes of the terminal output. Only target "local" (nodes: command mode /exec).
 from fastapi import WebSocket  # noqa: E402
 
 
@@ -687,12 +687,12 @@ async def ct_console(websocket: WebSocket, target: str, cid: str):
         return
     await websocket.accept(subprotocol="rmm-console" if "rmm-console" in offered else None)
     if target != "local":
-        await websocket.send_bytes("\r\nDie interaktive Konsole gibt es für Container auf dem RMM-Server.\r\n"
-                                   "Für Node-Container bitte den Befehlsmodus nutzen.\r\n".encode())
+        await websocket.send_bytes("\r\nThe interactive console exists for containers on the RMM server.\r\n"
+                                   "For node containers please use the command mode.\r\n".encode())
         await websocket.close()
         return
     if not (info.get("State") or {}).get("Running"):
-        await websocket.send_bytes("\r\nDer Container läuft nicht.\r\n".encode())
+        await websocket.send_bytes("\r\nThe container is not running.\r\n".encode())
         await websocket.close()
         return
     writer = None
@@ -741,7 +741,7 @@ async def ct_console(websocket: WebSocket, target: str, cid: str):
             t.cancel()
     except Exception as e:      # noqa: BLE001
         try:
-            await websocket.send_bytes(f"\r\nKonsole beendet: {e}\r\n".encode())
+            await websocket.send_bytes(f"\r\nConsole ended: {e}\r\n".encode())
         except Exception:
             pass
     finally:

@@ -1,15 +1,15 @@
 // apps/gameoflife.js
 // ------------------
-// John Conways "Game of Life" (Teil des Gaming Hubs).
-// Regeln: Eine lebende Zelle mit 2-3 Nachbarn überlebt; eine tote Zelle mit
-// genau 3 Nachbarn wird geboren; alles andere stirbt/bleibt tot.
-// Zeichnen per Klick/Ziehen, Start/Pause, Einzelschritt, Zufall, Löschen,
-// Geschwindigkeits-Regler. Der Rand ist "verbunden" (Torus).
+// John Conway's "Game of Life" (part of the gaming hub).
+// Rules: a living cell with 2-3 neighbors survives; a dead cell with
+// exactly 3 neighbors is born; everything else dies/stays dead.
+// Draw by click/drag, start/pause, single step, random, clear,
+// speed slider. The border is "connected" (torus).
 export function renderGameOfLife(body, win) {
   body.innerHTML = `
     <div style="display:flex;flex-direction:column;height:100%;background:#0a1420">
       <style>
-        /* Hübscher Tempo-Regler (Gradient-Track + runder Daumen) */
+        /* Nice speed slider (gradient track + round thumb) */
         .gol-speed-wrap { display:flex;align-items:center;gap:8px;background:var(--panel);
           border:1px solid var(--border);border-radius:20px;padding:4px 12px }
         .gol-speed { -webkit-appearance:none;appearance:none;width:140px;height:6px;border-radius:3px;
@@ -27,8 +27,8 @@ export function renderGameOfLife(body, win) {
       </style>
       <div style="display:flex;gap:8px;align-items:center;padding:8px 12px;background:var(--panel-2);font-size:13px;flex-wrap:wrap">
         <button class="btn-primary" id="gol-play">▶ Start</button>
-        <button class="btn" id="gol-step">⏭ Schritt</button>
-        <button class="btn" id="gol-random">🎲 Zufall</button>
+        <button class="btn" id="gol-step">⏭ Step</button>
+        <button class="btn" id="gol-random">🎲 Random</button>
         <button class="btn" id="gol-clear">🧹 ${t("delete")}</button>
         <div class="gol-speed-wrap" title="Simulationstempo">
           <span>🐢</span>
@@ -36,11 +36,11 @@ export function renderGameOfLife(body, win) {
           <span>🐇</span>
           <span class="gol-speed-val" id="gol-speed-val">10 Gen/s</span>
         </div>
-        <button class="btn gol-speed-preset" data-speed="2">Langsam</button>
+        <button class="btn gol-speed-preset" data-speed="2">Slow</button>
         <button class="btn gol-speed-preset" data-speed="10">Normal</button>
         <button class="btn gol-speed-preset" data-speed="25">Turbo</button>
         <span style="flex:1"></span>
-        <span style="color:var(--subtext)">Generation: <b id="gol-gen">0</b> · Zellen: <b id="gol-count">0</b></span>
+        <span style="color:var(--subtext)">Generation: <b id="gol-gen">0</b> · Cells: <b id="gol-count">0</b></span>
       </div>
       <div style="flex:1;position:relative;overflow:hidden">
         <canvas id="gol-canvas" style="display:block;width:100%;height:100%;cursor:crosshair"></canvas>
@@ -54,7 +54,7 @@ export function renderGameOfLife(body, win) {
   const countEl = body.querySelector("#gol-count");
   const playBtn = body.querySelector("#gol-play");
 
-  const CELL = 12;                // Pixel pro Zelle
+  const CELL = 12;                // pixels per cell
   let cols = 60, rows = 40;
   let grid = new Uint8Array(cols * rows);
   let running = false;
@@ -71,7 +71,7 @@ export function renderGameOfLife(body, win) {
     const newCols = Math.max(10, Math.floor(canvas.width / CELL));
     const newRows = Math.max(10, Math.floor(canvas.height / CELL));
     if (newCols !== cols || newRows !== rows) {
-      // Bestehendes Muster in die neue Größe übernehmen (oben links).
+      // Take the existing pattern over into the new size (top left).
       const next = new Uint8Array(newCols * newRows);
       for (let y = 0; y < Math.min(rows, newRows); y++) {
         for (let x = 0; x < Math.min(cols, newCols); x++) {
@@ -89,7 +89,7 @@ export function renderGameOfLife(body, win) {
     countEl.textContent = alive;
   }
 
-  // Ein Simulationsschritt (Torus-Rand: gegenüberliegende Seiten verbunden).
+  // One simulation step (torus border: opposite sides connected).
   function step() {
     const next = new Uint8Array(cols * rows);
     for (let y = 0; y < rows; y++) {
@@ -113,14 +113,14 @@ export function renderGameOfLife(body, win) {
   function draw() {
     ctx.fillStyle = "#0a1420";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    // dezentes Gitter
+    // subtle grid
     ctx.strokeStyle = "#16283c";
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let x = 0; x <= cols; x++) { ctx.moveTo(x * CELL + 0.5, 0); ctx.lineTo(x * CELL + 0.5, rows * CELL); }
     for (let y = 0; y <= rows; y++) { ctx.moveTo(0, y * CELL + 0.5); ctx.lineTo(cols * CELL, y * CELL + 0.5); }
     ctx.stroke();
-    // lebende Zellen
+    // living cells
     ctx.fillStyle = "#3ecf8e";
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < cols; x++) {
@@ -138,7 +138,7 @@ export function renderGameOfLife(body, win) {
     animId = requestAnimationFrame(loop);
   }
 
-  // ---- Zeichnen per Klick/Ziehen (Linksklick setzt, mit Alt löscht) ----
+  // ---- drawing by click/drag (left click sets, with Alt it erases) ----
   let drawing = false, drawValue = 1;
   function cellAt(e) {
     const rect = canvas.getBoundingClientRect();
@@ -151,7 +151,7 @@ export function renderGameOfLife(body, win) {
     const c = cellAt(e);
     if (!c) return;
     drawing = true;
-    // Erster Klick bestimmt, ob gezeichnet oder radiert wird (Toggle-Gefühl).
+    // The first click decides whether to draw or erase (toggle feeling).
     drawValue = grid[c.y * cols + c.x] ? 0 : 1;
     grid[c.y * cols + c.x] = drawValue;
     countAlive();
@@ -163,7 +163,7 @@ export function renderGameOfLife(body, win) {
   });
   window.addEventListener("mouseup", () => { drawing = false; });
 
-  // ---- Steuerung ----
+  // ---- controls ----
   playBtn.addEventListener("click", () => {
     running = !running;
     playBtn.textContent = running ? "⏸ Pause" : "▶ Start";
@@ -188,12 +188,12 @@ export function renderGameOfLife(body, win) {
   body.querySelectorAll(".gol-speed-preset").forEach((b) =>
     b.addEventListener("click", () => applySpeed(b.dataset.speed)));
 
-  // Startmuster: ein Gleiter + ein Pulsar-artiger Block, damit sofort was passiert.
+  // Start pattern: a glider + a pulsar-like block, so something happens right away.
   function seed() {
     const put = (x, y) => { if (x >= 0 && y >= 0 && x < cols && y < rows) grid[y * cols + x] = 1; };
-    // Gleiter
+    // glider
     put(2, 1); put(3, 2); put(1, 3); put(2, 3); put(3, 3);
-    // kleines Oszillator-Kreuz in der Mitte
+    // small oscillator cross in the middle
     const cx = Math.floor(cols / 2), cy = Math.floor(rows / 2);
     for (let i = -2; i <= 2; i++) { put(cx + i, cy); put(cx, cy + i); }
     countAlive();

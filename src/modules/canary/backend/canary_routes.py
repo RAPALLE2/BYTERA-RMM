@@ -1,17 +1,17 @@
-# canary_routes.py (Modul "canary") - Verwaltung (Recht manage_canary)
+# canary_routes.py (module "canary") - management (right manage_canary)
 # --------------------------------------------------------------------
-#   GET    /api/canary/base                         oeffentliche Basis-Adresse (fuer die Links)
-#   GET    /api/canary/trackers                      IP-Tracker auflisten
-#   POST   /api/canary/trackers                      {name, redirect, open_url?} anlegen
-#   PATCH  /api/canary/trackers/{id}                 bearbeiten
-#   DELETE /api/canary/trackers/{id}                 loeschen
-#   GET    /api/canary/tokens                         Canary-Tokens auflisten
-#   POST   /api/canary/tokens                         {name, kind, note, redirect?, host?, file_kind?} anlegen
-#   DELETE /api/canary/tokens/{id}                    loeschen
-#   GET    /api/canary/tokens/{id}/qr.png             QR-Bild (kind qr)
-#   GET    /api/canary/tokens/{id}/snippets          fertige Links/HTML zum Kopieren
-#   GET    /api/canary/hits?ref=                      Treffer (alle oder zu einem Objekt)
-#   DELETE /api/canary/hits?ref=                      Treffer loeschen
+#   GET    /api/canary/base                         public base address (for the links)
+#   GET    /api/canary/trackers                      list IP trackers
+#   POST   /api/canary/trackers                      {name, redirect, open_url?} create
+#   PATCH  /api/canary/trackers/{id}                 edit
+#   DELETE /api/canary/trackers/{id}                 delete
+#   GET    /api/canary/tokens                         list canary tokens
+#   POST   /api/canary/tokens                         {name, kind, note, redirect?, host?, file_kind?} create
+#   DELETE /api/canary/tokens/{id}                    delete
+#   GET    /api/canary/tokens/{id}/qr.png             QR image (kind qr)
+#   GET    /api/canary/tokens/{id}/snippets          ready links/HTML to copy
+#   GET    /api/canary/hits?ref=                      hits (all or for one object)
+#   DELETE /api/canary/hits?ref=                      delete hits
 from __future__ import annotations
 
 import time
@@ -67,7 +67,7 @@ def list_trackers(request: Request, user: dict = Depends(get_current_user)):
 def create_tracker(body: TrackerBody, request: Request, user: dict = Depends(get_current_user)):
     _perm(user)
     if not body.name.strip():
-        raise HTTPException(400, "Name fehlt")
+        raise HTTPException(400, "Name missing")
     red = body.redirect.strip()
     if red and "://" not in red:
         red = "https://" + red
@@ -100,7 +100,7 @@ def update_tracker(tid: str, body: TrackerBody, request: Request, user: dict = D
         return t
     t = store.update(upd)
     if not t:
-        raise HTTPException(404, "Tracker nicht gefunden")
+        raise HTTPException(404, "Tracker not found")
     return {"ok": True, "tracker": _tracker_view(t, _base(request))}
 
 
@@ -121,8 +121,8 @@ class TokenBody(BaseModel):
     name: str = ""
     kind: str = "web"
     note: str = ""
-    redirect: str = ""          # web/qr: optionale Weiterleitung nach dem Treffer
-    host: str = ""              # dns: Token-Domain (z. B. canary.firma.de)
+    redirect: str = ""          # web/qr: optional redirect after the hit
+    host: str = ""              # dns: token domain (e.g. canary.company.com)
     file_kind: str = "docx"     # file: docx|pdf|xlsx
 
 
@@ -152,9 +152,9 @@ def list_tokens(request: Request, user: dict = Depends(get_current_user)):
 def create_token(body: TokenBody, request: Request, user: dict = Depends(get_current_user)):
     _perm(user)
     if body.kind not in KINDS:
-        raise HTTPException(400, "Unbekannte Token-Art")
+        raise HTTPException(400, "Unknown token kind")
     if not body.name.strip():
-        raise HTTPException(400, "Name fehlt")
+        raise HTTPException(400, "Name missing")
     base = _base(request)
     red = body.redirect.strip()
     if red and "://" not in red:
@@ -168,11 +168,11 @@ def create_token(body: TokenBody, request: Request, user: dict = Depends(get_cur
         if body.kind == "dns":
             host = body.host.strip().strip(".").lower()
             if not host or "." not in host:
-                raise ValueError("Für eine DNS-Canary bitte eine Domain angeben (z. B. canary.firma.de)")
+                raise ValueError("For a DNS canary please give a domain (e.g. canary.company.com)")
             t["host"] = host
         if body.kind == "file":
             if body.file_kind not in FILE_KINDS:
-                raise ValueError("Dateityp muss docx, pdf oder xlsx sein")
+                raise ValueError("The file type must be docx, pdf or xlsx")
             t["file_kind"] = body.file_kind
         d["tokens"][tid] = t
         return t
@@ -187,7 +187,7 @@ def create_token(body: TokenBody, request: Request, user: dict = Depends(get_cur
             t["file_name"] = fname
         except Exception as e:      # noqa: BLE001
             store.update(lambda d: d["tokens"].pop(t["id"], None))
-            raise HTTPException(500, f"Datei konnte nicht erzeugt werden: {e}")
+            raise HTTPException(500, f"The file could not be created: {e}")
     db.add_audit_entry(user["username"], "canary.token_created", details=f"{t['kind']}: {t['name']}")
     return {"ok": True, "token": _token_view(t, base)}
 
@@ -211,7 +211,7 @@ def token_qr(tid: str, request: Request, user: dict = Depends(get_current_user))
     _perm(user)
     t = store.get_token(tid)
     if not t or t["kind"] != "qr":
-        raise HTTPException(404, "Kein QR-Token")
+        raise HTTPException(404, "Not a QR token")
     png = files.make_qr_png(_base(request), t["slug"])
     return Response(png, media_type="image/png")
 
@@ -221,7 +221,7 @@ def token_snippets(tid: str, request: Request, user: dict = Depends(get_current_
     _perm(user)
     t = store.get_token(tid)
     if not t:
-        raise HTTPException(404, "Token nicht gefunden")
+        raise HTTPException(404, "Token not found")
     base = _base(request)
     slug = t["slug"]
     out = {"kind": t["kind"]}
@@ -233,15 +233,15 @@ def token_snippets(tid: str, request: Request, user: dict = Depends(get_current_
         out["url"] = f"{base}/c/{slug}"
     elif t["kind"] == "dns":
         out["host"] = t.get("host")
-        out["hint"] = ("Diese Domain per NS-Eintrag auf diesen Server delegieren. "
-                       "Ausgelöst wird der Alarm bei jeder DNS-Auflösung unterhalb der Domain.")
+        out["hint"] = ("Delegate this domain to this server via an NS record. "
+                       "The alarm is raised on every DNS resolution below the domain.")
     elif t["kind"] == "file":
         out["download_url"] = f"{base}/cf/{slug}"
         out["file_name"] = t.get("file_name")
     return out
 
 
-# ------------------------------------------------------------------ Treffer
+# ------------------------------------------------------------------ hits
 @router.get("/hits")
 def list_hits(ref: str = "", limit: int = 200, user: dict = Depends(get_current_user)):
     _perm(user)

@@ -3,7 +3,7 @@
   "id": "url-scheme",
   "name": "URL-Schema (bytera://)",
   "version": "1.0.0",
-  "description": "Internes Adress-Schema bytera://<bereich>/<ziel> (wie steam://...). Links im Dashboard, Deep-Links beim Laden (?go=bytera://...) und - mit der Desktop-App - das Betriebssystem-Schema bytera:// oeffnen direkt den passenden Bereich. Die globale Suchleiste nutzt dieses Modul zum Aufloesen eingegebener Adressen.",
+  "description": "Internal address scheme bytera://<area>/<target> (like steam://...). Links in the dashboard, deep links on load (?go=bytera://...) and - with the desktop app - the operating system scheme bytera:// open the matching area directly. The global search bar uses this module to resolve entered addresses.",
   "author": "BYTERA",
   "category": "System",
   "icon": "🔗",

@@ -1,21 +1,21 @@
 // notepad.js (Modul "collab", Teilfunktion "notepad")
 // ---------------------------------------------------
-// Notizheft:
-//   * "Schmierzettel" = temporäre Notizen (ohne Ordner). Sie bleiben bei
-//     Neustart/Update erhalten (Server), bis man auf "🧹 Aufräumen" klickt.
-//   * Ordner speichern Notizen dauerhaft; "Aufräumen" lässt sie in Ruhe.
-//   * Gespeichert wird automatisch beim Tippen.
+// Notebook:
+//   * "Scratch" = temporary notes (without a folder). They survive a
+//     restart/update (server) until you click "🧹 Clean up".
+//   * Folders keep notes permanently; "Clean up" leaves them alone.
+//   * Saving happens automatically while typing.
 // Backend: notepad_routes.py (/api/collab/notepad)
 
 import { getToken } from "/js/app/api.js";
 import { esc, uiConfirm, uiPrompt, uiChoice } from "/js/app/utils.js";
 import { registerCleanup } from "/js/app/windowmanager.js";
 
-const TEMP = "__temp__";       // Ansicht "Schmierzettel"
-// Notiz-IDs sind Pfade ("Ordner/Titel.md") - jedes Segment einzeln kodieren.
+const TEMP = "__temp__";       // view "Scratch"
+// Note IDs are paths ("folder/title.md") - encode every segment on its own.
 const encId = (id) => String(id).split("/").map(encodeURIComponent).join("/");
-// Automatisch vergebener Titel ("Notiz 2026-10-13 21.38.08") -> Titelfeld leer lassen
-const isAutoTitle = (t) => /^Notiz \d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.\d{2}( \(\d+\))?$/.test(t || "");
+// Automatically assigned title ("Note 2026-10-13 21.38.08") -> leave the title field empty
+const isAutoTitle = (t) => /^(?:Note|Notiz) \d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.\d{2}( \(\d+\))?$/.test(t || "");
 
 async function req(path, opts = {}) {
   const token = getToken() || "";
@@ -25,7 +25,7 @@ async function req(path, opts = {}) {
   });
   if (!res.ok) {
     let msg = res.statusText;
-    try { msg = (await res.json()).detail || msg; } catch { /* egal */ }
+    try { msg = (await res.json()).detail || msg; } catch { /* never mind */ }
     throw new Error(msg);
   }
   return res.json();
@@ -33,8 +33,8 @@ async function req(path, opts = {}) {
 
 export async function renderNotepad(body, win) {
   let data = { folders: [], notes: [] };
-  let view = TEMP;              // TEMP oder folder_id
-  let currentId = null;         // geöffnete Notiz
+  let view = TEMP;              // TEMP or folder_id
+  let currentId = null;         // opened note
   let saveTimer = null;
   let pending = null;           // {id, fields}
 
@@ -42,11 +42,11 @@ export async function renderNotepad(body, win) {
     <div class="np" style="display:flex;height:100%;min-height:0;font-size:13px">
       <aside style="width:200px;flex:none;border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0">
         <div style="padding:10px;display:flex;flex-direction:column;gap:6px">
-          <button class="btn-primary btn-block" id="np-new">＋ Neue Notiz</button>
+          <button class="btn-primary btn-block" id="np-new">＋ New note</button>
         </div>
         <div id="np-folders" style="flex:1;overflow:auto;padding:0 6px 6px"></div>
         <div style="padding:8px 10px;border-top:1px solid var(--border)">
-          <button class="btn btn-sm btn-block" id="np-newfolder">📁 Neuer Ordner</button>
+          <button class="btn btn-sm btn-block" id="np-newfolder">📁 New folder</button>
         </div>
       </aside>
       <section style="width:240px;flex:none;border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0">
@@ -63,40 +63,40 @@ export async function renderNotepad(body, win) {
 
   const $ = (s) => body.querySelector(s);
 
-  // ------------------------------------------------------------ Speichern
+  // ------------------------------------------------------------ saving
   async function flush() {
     clearTimeout(saveTimer); saveTimer = null;
     if (!pending) return;
     const { id, fields } = pending; pending = null;
     try {
       const n = await req(`/notes/${encId(id)}`, { method: "PATCH", body: JSON.stringify(fields) });
-      // Der Dateiname folgt dem Titel -> die ID kann sich geändert haben.
+      // The file name follows the title -> the ID may have changed.
       if (n.id !== id) {
         if (currentId === id) currentId = n.id;
         if (pending?.id === id) pending.id = n.id;
       }
       const local = data.notes.find((x) => x.id === id);
       if (local) {
-        // Objekt AKTUALISIEREN statt ersetzen: der Editor hält eine Referenz darauf
-        // und muss die neue ID kennen. Weitergetippten Text/Titel nicht überschreiben.
+        // UPDATE the object instead of replacing it: the editor holds a reference to it
+        // and must know the new ID. Do not overwrite text/title typed meanwhile.
         const { text: _t, title: _ti, ...rest } = n;
         Object.assign(local, rest);
       }
-      const st = $("#np-state"); if (st) st.textContent = "✓ gespeichert";
+      const st = $("#np-state"); if (st) st.textContent = "✓ saved";
       drawList();
-    } catch (e) { window.notify?.("Notiz nicht gespeichert: " + e.message, "error"); }
+    } catch (e) { window.notify?.("Note not saved: " + e.message, "error"); }
   }
   function queueSave(id, fields) {
     if (pending && pending.id !== id) flush();
     pending = { id, fields: { ...(pending?.fields || {}), ...fields } };
-    const st = $("#np-state"); if (st) st.textContent = "… speichert";
+    const st = $("#np-state"); if (st) st.textContent = "… saving";
     clearTimeout(saveTimer);
     saveTimer = setTimeout(flush, 600);
   }
   window.addEventListener("beforeunload", flush);
   if (win?.key) registerCleanup(win.key, () => { flush(); window.removeEventListener("beforeunload", flush); });
 
-  // ------------------------------------------------------------ Ordner
+  // ------------------------------------------------------------ folders
   function drawFolders() {
     const tempCount = data.notes.filter((n) => !n.folder_id).length;
     const item = (id, icon, name, count) => `
@@ -106,34 +106,34 @@ export async function renderNotepad(body, win) {
         <span style="font-size:11px;color:var(--subtext)">${count}</span>
       </div>`;
     $("#np-folders").innerHTML =
-      item(TEMP, "🗒️", "Schmierzettel", tempCount)
-      + `<div style="font-size:11px;color:var(--subtext);padding:10px 8px 4px">ORDNER</div>`
+      item(TEMP, "🗒️", "Scratch", tempCount)
+      + `<div style="font-size:11px;color:var(--subtext);padding:10px 8px 4px">FOLDERS</div>`
       + (data.folders.length
         ? data.folders.map((f) => item(f.id, "📁", f.name, data.notes.filter((n) => n.folder_id === f.id).length)).join("")
-        : `<div style="font-size:12px;color:var(--subtext);padding:4px 8px">Noch keine Ordner</div>`);
+        : `<div style="font-size:12px;color:var(--subtext);padding:4px 8px">No folders yet</div>`);
     $("#np-folders").querySelectorAll("[data-f]").forEach((el) =>
       el.addEventListener("click", async () => { await flush(); view = el.dataset.f; currentId = null; drawAll(); }));
   }
 
-  // ------------------------------------------------------------ Liste
+  // ------------------------------------------------------------ list
   function notesInView() {
     return data.notes.filter((n) => (view === TEMP ? !n.folder_id : n.folder_id === view));
   }
 
   function drawList() {
     const folder = data.folders.find((f) => f.id === view);
-    $("#np-viewname").textContent = view === TEMP ? "🗒️ Schmierzettel" : `📁 ${folder?.name || ""}`;
+    $("#np-viewname").textContent = view === TEMP ? "🗒️ Scratch" : `📁 ${folder?.name || ""}`;
     $("#np-viewtools").innerHTML = view === TEMP
-      ? `<button class="btn btn-sm btn-warn" id="np-clean" title="Alle temporären Notizen löschen (Ordner bleiben)">🧹 Aufräumen</button>`
-      : `<button class="btn-tool" id="np-rename" title="Ordner umbenennen">✏️</button>
-         <button class="btn-tool" id="np-delfolder" title="Ordner löschen">🗑️</button>`;
+      ? `<button class="btn btn-sm btn-warn" id="np-clean" title="Delete all temporary notes (folders stay)">🧹 Clean up</button>`
+      : `<button class="btn-tool" id="np-rename" title="Rename folder">✏️</button>
+         <button class="btn-tool" id="np-delfolder" title="Delete folder">🗑️</button>`;
     $("#np-clean")?.addEventListener("click", clean);
     $("#np-rename")?.addEventListener("click", renameFolder);
     $("#np-delfolder")?.addEventListener("click", deleteFolder);
 
     const list = notesInView();
     $("#np-list").innerHTML = list.length ? list.map((n) => {
-      const title = n.title || (n.text || "").split("\n")[0] || "Ohne Titel";
+      const title = n.title || (n.text || "").split("\n")[0] || "Untitled";
       const prev = (n.text || "").replace(/\s+/g, " ").slice(0, 80);
       return `<div data-n="${esc(n.id)}" style="padding:9px 12px;border-bottom:1px solid var(--border);cursor:pointer;
                 ${n.id === currentId ? "background:rgba(var(--accent-rgb),.10)" : ""}">
@@ -142,8 +142,8 @@ export async function renderNotepad(body, win) {
           <div style="font-size:10.5px;color:var(--subtext);margin-top:2px">${new Date(n.updated).toLocaleString()}</div>
         </div>`;
     }).join("") : `<div style="padding:14px;font-size:12.5px;color:var(--subtext)">${view === TEMP
-      ? "Keine temporären Notizen. Mit „＋ Neue Notiz“ eine anlegen."
-      : "Dieser Ordner ist leer. Notizen lassen sich über „In Ordner speichern“ hierher verschieben."}</div>`;
+      ? "No temporary notes. Create one with “＋ New note”."
+      : "This folder is empty. Notes can be moved here with “Save to folder”."}</div>`;
     $("#np-list").querySelectorAll("[data-n]").forEach((el) =>
       el.addEventListener("click", async () => { await flush(); currentId = el.dataset.n; drawList(); drawEditor(); }));
   }
@@ -154,29 +154,29 @@ export async function renderNotepad(body, win) {
     const box = $("#np-editor");
     if (!n) {
       box.innerHTML = `<div style="margin:auto;color:var(--subtext);font-size:13px;text-align:center;padding:20px">
-        Notiz auswählen oder neu anlegen.<br><span style="font-size:12px">Temporäre Notizen bleiben erhalten, bis du aufräumst.<br>
-        Gespeichert in deinem Space unter <b>${esc(data.location || "Mein Space/Notizen")}</b> (auch im Explorer und per Relay).</span></div>`;
+        Select a note or create a new one.<br><span style="font-size:12px">Temporary notes are kept until you clean up.<br>
+        Saved in your space under <b>${esc(data.location || "My space/Notes")}</b> (also in the explorer and via relay).</span></div>`;
       return;
     }
     const folderName = data.folders.find((f) => f.id === n.folder_id)?.name;
     box.innerHTML = `
       <div style="display:flex;gap:8px;align-items:center;padding:10px;border-bottom:1px solid var(--border);flex-wrap:wrap">
-        <input type="text" id="np-title" placeholder="${esc(isAutoTitle(n.title) ? n.title : "Titel")}" style="flex:1;min-width:120px"
+        <input type="text" id="np-title" placeholder="${esc(isAutoTitle(n.title) ? n.title : "Title")}" style="flex:1;min-width:120px"
           value="${esc(isAutoTitle(n.title) ? "" : (n.title || ""))}">
-        <button class="btn" id="np-move">${n.folder_id ? "📁 Verschieben" : "💾 In Ordner speichern"}</button>
-        <button class="btn btn-danger btn-icon" id="np-del" title="Notiz löschen">🗑️</button>
+        <button class="btn" id="np-move">${n.folder_id ? "📁 Move" : "💾 Save to folder"}</button>
+        <button class="btn btn-danger btn-icon" id="np-del" title="Delete note">🗑️</button>
       </div>
-      <textarea id="np-text" class="ui-raw" spellcheck="true" placeholder="Hier schreiben …"
+      <textarea id="np-text" class="ui-raw" spellcheck="true" placeholder="Write here …"
         style="flex:1;border:0;border-radius:0;resize:none;padding:12px;font-size:13.5px;line-height:1.55;background:transparent;box-shadow:none"></textarea>
       <div style="display:flex;justify-content:space-between;padding:4px 10px;font-size:11px;color:var(--subtext);border-top:1px solid var(--border)">
-        <span>${n.folder_id ? `📁 ${esc(folderName || "")}` : "🗒️ temporär"}</span><span id="np-state">✓ gespeichert</span>
+        <span>${n.folder_id ? `📁 ${esc(folderName || "")}` : "🗒️ temporary"}</span><span id="np-state">✓ saved</span>
       </div>`;
     const ta = $("#np-text");
     ta.value = n.text || "";
     $("#np-title").addEventListener("input", (e) => { n.title = e.target.value; queueSave(n.id, { title: n.title }); });
     ta.addEventListener("input", () => { n.text = ta.value; queueSave(n.id, { text: n.text }); });
     $("#np-del").addEventListener("click", async () => {
-      if (!(await uiConfirm("Notiz löschen?", { okText: "Löschen", danger: true }))) return;
+      if (!(await uiConfirm("Delete this note?", { okText: "Delete", danger: true }))) return;
       pending = null; clearTimeout(saveTimer);
       try {
         await req(`/notes/${encId(n.id)}`, { method: "DELETE" });
@@ -188,7 +188,7 @@ export async function renderNotepad(body, win) {
     if (!n.text && !n.title) ta.focus();
   }
 
-  // ------------------------------------------------------------ Aktionen
+  // ------------------------------------------------------------ actions
   async function newNote() {
     await flush();
     try {
@@ -200,21 +200,21 @@ export async function renderNotepad(body, win) {
 
   async function clean() {
     const count = data.notes.filter((n) => !n.folder_id).length;
-    if (!count) { window.notify?.("Keine temporären Notizen vorhanden.", "info"); return; }
-    if (!(await uiConfirm(`${count} temporäre Notiz${count === 1 ? "" : "en"} löschen?`,
-      { description: "Notizen in Ordnern bleiben erhalten.", okText: "Aufräumen", danger: true }))) return;
+    if (!count) { window.notify?.("There are no temporary notes.", "info"); return; }
+    if (!(await uiConfirm(`Delete ${count} temporary note${count === 1 ? "" : "s"}?`,
+      { description: "Notes in folders are kept.", okText: "Clean up", danger: true }))) return;
     await flush();
     try {
       await req("/clean", { method: "POST" });
       data.notes = data.notes.filter((n) => n.folder_id);
       if (!data.notes.some((n) => n.id === currentId)) currentId = null;
       drawAll();
-      window.notify?.("Schmierzettel aufgeräumt.", "success");
+      window.notify?.("Scratch cleaned up.", "success");
     } catch (e) { window.notify?.(e.message, "error"); }
   }
 
   async function newFolder() {
-    const name = await uiPrompt("Neuer Ordner", { placeholder: "Name des Ordners" });
+    const name = await uiPrompt("New folder", { placeholder: "Folder name" });
     if (!name?.trim()) return null;
     try {
       const f = await req("/folders", { method: "POST", body: JSON.stringify({ name: name.trim() }) });
@@ -227,9 +227,9 @@ export async function renderNotepad(body, win) {
   async function moveNote(n) {
     await flush();
     const opts = data.folders.filter((f) => f.id !== n.folder_id).map((f) => ({ label: `📁 ${f.name}`, value: f.id }));
-    if (n.folder_id) opts.unshift({ label: "🗒️ Zurück zu den Schmierzetteln (temporär)", value: TEMP });
-    opts.push({ label: "＋ Neuer Ordner …", value: "__new__" });
-    let target = await uiChoice("Notiz speichern in …", opts);
+    if (n.folder_id) opts.unshift({ label: "🗒️ Back to scratch (temporary)", value: TEMP });
+    opts.push({ label: "＋ New folder …", value: "__new__" });
+    let target = await uiChoice("Save note to …", opts);
     if (!target) return;
     if (target === "__new__") { const f = await newFolder(); if (!f) return; target = f.id; }
     try {
@@ -244,11 +244,11 @@ export async function renderNotepad(body, win) {
   async function renameFolder() {
     const f = data.folders.find((x) => x.id === view);
     if (!f) return;
-    const name = await uiPrompt("Ordner umbenennen", { value: f.name });
+    const name = await uiPrompt("Rename folder", { value: f.name });
     if (!name?.trim()) return;
     try {
       const nf = await req(`/folders/${encodeURIComponent(f.id)}`, { method: "PATCH", body: JSON.stringify({ name: name.trim() }) });
-      data = await req("");                 // IDs der Notizen im Ordner haben sich geändert
+      data = await req("");                 // the IDs of the notes in the folder have changed
       view = nf.id; currentId = null; drawAll();
     }
     catch (e) { window.notify?.(e.message, "error"); }
@@ -257,11 +257,11 @@ export async function renderNotepad(body, win) {
   async function deleteFolder() {
     const f = data.folders.find((x) => x.id === view);
     if (!f) return;
-    if (!(await uiConfirm(`Ordner „${f.name}“ löschen?`,
-      { description: "Die Notizen darin gehen nicht verloren - sie werden wieder zu temporären Notizen (Schmierzettel).", okText: "Löschen", danger: true }))) return;
+    if (!(await uiConfirm(`Delete folder “${f.name}”?`,
+      { description: "The notes in it are not lost - they become temporary notes (scratch) again.", okText: "Delete", danger: true }))) return;
     try {
       await req(`/folders/${encodeURIComponent(f.id)}`, { method: "DELETE" });
-      data = await req("");                 // Notizen liegen jetzt im Schmierzettel (neue IDs)
+      data = await req("");                 // notes are in scratch now (new IDs)
       view = TEMP; currentId = null; drawAll();
     } catch (e) { window.notify?.(e.message, "error"); }
   }

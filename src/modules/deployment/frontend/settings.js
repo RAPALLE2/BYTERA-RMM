@@ -1,8 +1,8 @@
 // settings.js (Modul "deployment")
 // ---------------------------------
-// Deployment-Server: öffentliche Seite /web/deploy (Einstellungen) und die
-// Dateien darin. Gezeigt in der Modul-App (Einstellungen) und als App
-// "Deployment" im Startmenü (Recht manage_settings).
+// Deployment server: public page /web/deploy (settings) and the
+// files in it. Shown in the modules app (settings) and as the app
+// "Deployment" in the start menu (right manage_settings).
 // Backend: deployment_routes.py
 
 import { api } from "/js/app/api.js";
@@ -18,8 +18,8 @@ export function renderDeploymentApp(body) {
 export async function renderDeploymentSettings(root) {
   root.innerHTML = `<div style="font-size:13px">
     <div class="tab-bar" style="padding-bottom:10px;border-bottom:1px solid var(--border);margin-bottom:12px">
-      <button class="tab-btn active" data-t="page">🌐 Seite</button>
-      <button class="tab-btn" data-t="files">📁 Dateien</button>
+      <button class="tab-btn active" data-t="page">🌐 Page</button>
+      <button class="tab-btn" data-t="files">📁 Files</button>
     </div>
     <div data-pane="page">
       <p style="color:var(--subtext);margin-top:0">${t("set_deploy_hint")}</p>
@@ -33,7 +33,7 @@ export async function renderDeploymentSettings(root) {
     if (b.dataset.t === "files") drawFiles();
   }));
 
-  // ---------------- Seite ----------------
+  // ---------------- page ----------------
     (async () => {
       const box = root.querySelector("#ge-deploy");
       if (!box) return;
@@ -69,9 +69,9 @@ export async function renderDeploymentSettings(root) {
             placeholder="${t("set_dep_html_ph")}"
             style="width:100%;font-family:ui-monospace,monospace">${esc(cfg.html || "")}</textarea>
           <div style="font-size:11.5px;margin-top:4px">
-            Wird der Code leer gelassen, zeigt die Seite automatisch alle Dateien
-            aus dem Ordner. Eigene Dateien verlinkst du mit
-            <code>/web/deploy/&lt;dateiname&gt;</code>, Bilder z.B. mit
+            If the code is left empty, the page automatically shows all files
+            from the folder. Link your own files with
+            <code>/web/deploy/&lt;filename&gt;</code>, images e.g. with
             <code>&lt;img src="/web/deploy/logo.png"&gt;</code>.
           </div>
         </div>
@@ -79,7 +79,7 @@ export async function renderDeploymentSettings(root) {
         <div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap">
           <button class="btn-primary" id="dep-save">${t("save")}</button>
           <a class="btn" href="/web/deploy" target="_blank" rel="noopener">${t("set_open_page")} ↗</a>
-          <span style="font-size:11.5px">Dateien verwaltest du unten unter „Dateien“.</span>
+          <span style="font-size:11.5px">Manage the files below under “Files”.</span>
         </div>`;
 
       box.querySelector("#dep-save").addEventListener("click", async (e) => {
@@ -92,7 +92,7 @@ export async function renderDeploymentSettings(root) {
             public: box.querySelector("#dep-public").checked,
           });
           cfg.public = res.public;
-          window.notify?.("Deployment-Seite gespeichert.", "success", 4000);
+          window.notify?.("Deployment page saved.", "success", 4000);
         } catch (err) {
           window.notify?.(err.message, "error", 9000);
         }
@@ -101,8 +101,8 @@ export async function renderDeploymentSettings(root) {
     })();
 
 
-  // ---------------- Dateien ----------------
-  // Gemeinsamer Datei-Manager des Moduls "webserver" (Deployment setzt den Webserver voraus)
+  // ---------------- files ----------------
+  // Shared file manager of the module "webserver" (deployment requires the web server)
   const pane = root.querySelector('[data-pane="files"]');
   async function drawFiles() {
     const { renderFileManager } = await import("/modules/frontend/webserver/files.js");

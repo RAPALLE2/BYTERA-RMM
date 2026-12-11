@@ -19,7 +19,7 @@ import { moduleRequest } from "/js/app/modules.js";
 import { registerCleanup } from "/js/app/windowmanager.js";
 import { watchJobs, cancelJob, jobDuration } from "/js/app/bgjobs.js";
 
-// Auswahl "Backend oder Node" fuellen (Nodes nur mit nachgeladenem Node-Modul "network")
+// Fill the choice "backend or node" (nodes only with the node module "network" loaded)
 function fillVia(sel, preset = "") {
   api.nodeChoices("network").then((r) => {
     for (const n of r.nodes || []) {
@@ -84,7 +84,7 @@ export function renderPortscan(body, win) {
     job = null;
     stopWatch = watchJobs({ kind: "network.portscan", key }, (j) => {
       job = j;
-      if (j?.meta?.ip && !ipInput.value.trim()) ipInput.value = j.meta.ip;   // nach Neuladen: IP wieder eintragen
+      if (j?.meta?.ip && !ipInput.value.trim()) ipInput.value = j.meta.ip;   // after reloading: enter the IP again
       showJob();
     });
   }
@@ -96,7 +96,7 @@ export function renderPortscan(body, win) {
     if (!job) return;
     if (running) {
       statusEl.textContent = (job.meta?.mode === "all" ? t("ps_scanning_all") : t("ps_scanning"))
-        + (job.by ? ` · gestartet von ${job.by}` : "") + ` · ${jobDuration(job)}`;
+        + (job.by ? ` · started by ${job.by}` : "") + ` · ${jobDuration(job)}`;
       resultEl.innerHTML = "";
       return;
     }
@@ -156,7 +156,7 @@ export function renderPortscan(body, win) {
   // (if a scan is already running for this IP, the window just attaches to it).
   if (presetIp) setTimeout(scan, 50);
   else {
-    watch(undefined);          // ohne IP: zuletzt gelaufenen Portscan zeigen (z.B. nach Neuladen)
+    watch(undefined);          // without IP: show the last port scan (e.g. after reloading)
     setTimeout(() => ipInput.focus(), 50);
   }
 }

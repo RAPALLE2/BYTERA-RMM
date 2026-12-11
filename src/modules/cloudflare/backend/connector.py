@@ -70,10 +70,10 @@ def ensure_binary() -> None:
         os.replace(tmp, b)
         marker.write_text(VERSION)
         _state["download"] = ""
-        _log(f"cloudflared {VERSION} geladen")
+        _log(f"cloudflared {VERSION} loaded")
     except Exception as e:
         _state["download"] = ""
-        _state["error"] = f"cloudflared konnte nicht geladen werden: {e}"
+        _state["error"] = f"cloudflared could not be loaded: {e}"
         raise
 
 
@@ -85,7 +85,7 @@ def _safe(fn):
     try:
         fn()
     except Exception as e:      # noqa: BLE001
-        _log(f"Fehler: {e}")
+        _log(f"error: {e}")
 
 
 def status() -> dict:
@@ -103,7 +103,7 @@ def start(token: str) -> None:
         th = _state.get("thread")
         if th and th.is_alive():               # Watcher already running (also during the restart pause)
             if changed and _state["proc"] and _state["proc"].poll() is None:
-                _state["proc"].terminate()     # neues Token -> mit neuem Token neu starten
+                _state["proc"].terminate()     # new token -> restart with the new token
             return
         th = threading.Thread(target=_supervise, daemon=True, name="cloudflared")
         _state["thread"] = th
@@ -145,20 +145,20 @@ def _supervise() -> None:
             p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env,
                                  stdin=subprocess.DEVNULL)
         except Exception as e:
-            _state["error"] = f"cloudflared startet nicht: {e}"
+            _state["error"] = f"cloudflared does not start: {e}"
             time.sleep(30)
             continue
         _state["proc"], _state["started"] = p, time.time()
-        _log("cloudflared gestartet")
+        _log("cloudflared started")
         for line in p.stdout:
             _log(line.replace(_state["token"], "***") if _state["token"] else line)
         rc = p.wait()
         _state["proc"] = None
         if not _state["want"]:
-            _log("cloudflared beendet")
+            _log("cloudflared stopped")
             break
         _state["restarts"] += 1
-        _log(f"cloudflared beendet (Code {rc}) – Neustart in {delay} s")
+        _log(f"cloudflared stopped (code {rc}) – restart in {delay} s")
         for _ in range(int(delay * 2)):
             if not _state["want"]:
                 break

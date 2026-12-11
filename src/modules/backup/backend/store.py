@@ -1,13 +1,13 @@
 """
-store.py (Modul "backup") - Speicherziele, Jobs, Katalog und Repo-Geheimnisse.
+store.py (module "backup") - storage targets, jobs, catalog and repo secrets.
 
-Ablage in data/modules/backup/:
-  storages.json  Speicherziele (wie storage.cfg bei Proxmox)
-  jobs.json      Backup-Jobs (Zeitplan, Ziel, Modus, Aufbewahrung ...)
-  catalog.json   Bekannte Backups je Client (vom Agenten gemeldet) +
-                 Namen/Notizen/Schutz, die wir selbst verwalten
-  secrets.json   restic-Passwoerter und REST-Zugangstoken je Repo
-                 (Repo = Client x Speicherziel). Datei ist 0600.
+Stored in data/modules/backup/:
+  storages.json  storage targets (like storage.cfg with Proxmox)
+  jobs.json      backup jobs (schedule, target, mode, retention ...)
+  catalog.json   known backups per client (reported by the agent) +
+                 names/notes/protection we manage ourselves
+  secrets.json   restic passwords and REST access tokens per repo
+                 (repo = client x storage target). The file is 0600.
 """
 
 from __future__ import annotations
@@ -54,12 +54,15 @@ def _write(name: str, data) -> None:
                 pass
 
 
-# ------------------------------------------------------------------ Speicherziele
+# ------------------------------------------------------------------ storage targets
 
 def storages() -> dict:
     d = _read("storages.json", {})
-    if "local" not in d:                         # Standard-Ziel: das Backend selbst
-        d["local"] = {"type": "backend", "label": "Backend (lokal)", "enabled": True}
+    if "local" not in d:                         # default target: the backend itself
+        d["local"] = {"type": "backend", "label": "Backend (local)", "enabled": True}
+        _write("storages.json", d)
+    elif d["local"].get("label") == "Backend (lokal)":      # default label of the German version
+        d["local"]["label"] = "Backend (local)"
         _write("storages.json", d)
     return d
 
@@ -70,7 +73,7 @@ def storage(sid: str) -> dict | None:
 
 
 def storage_public(sid: str, s: dict) -> dict:
-    """Ohne Geheimnisse (fuers Dashboard)."""
+    """Without secrets (for the dashboard)."""
     out = {k: (MASK if k in SECRET_FIELDS and v else v) for k, v in s.items()}
     if s.get("type") == "sftp" and s.get("private_key"):
         out["public_key"] = s.get("public_key", "")
@@ -80,7 +83,7 @@ def storage_public(sid: str, s: dict) -> dict:
 def save_storage(sid: str, data: dict) -> dict:
     d = storages()
     old = d.get(sid, {})
-    for k in SECRET_FIELDS:                      # maskierte Felder nicht ueberschreiben
+    for k in SECRET_FIELDS:                      # do not overwrite masked fields
         if data.get(k) == MASK:
             data[k] = old.get(k, "")
     d[sid] = data
@@ -127,10 +130,10 @@ def delete_job(jid: str) -> None:
     _write("jobs.json", d)
 
 
-# ------------------------------------------------------------------ Repo-Geheimnisse
+# ------------------------------------------------------------------ repo secrets
 
 def repo_secret(client_id: str, sid: str) -> dict:
-    """{password, token} fuer das Repo Client x Ziel (wird bei Bedarf erzeugt)."""
+    """{password, token} for the repo client x target (created when needed)."""
     key = f"{client_id}|{sid}"
     d = _read("secrets.json", {})
     if key not in d:
@@ -150,7 +153,7 @@ def repo_by_token(token: str) -> tuple[str, str] | None:
     return None
 
 
-# ------------------------------------------------------------------ Katalog
+# ------------------------------------------------------------------ catalog
 
 def catalog() -> dict:
     return _read("catalog.json", {})
@@ -158,7 +161,7 @@ def catalog() -> dict:
 
 def set_snapshots(client_id: str, sid: str, engine: str, snaps: list[dict],
                   route: str = "") -> None:
-    """Vom Agenten gemeldete Snapshot-Liste uebernehmen (Namen/Schutz bleiben)."""
+    """Take over the snapshot list reported by the agent (names/protection stay)."""
     d = catalog()
     key = f"{client_id}|{sid}"
     old = {s["id"]: s for s in d.get(key, {}).get("snapshots", [])}
@@ -192,8 +195,8 @@ def protected_ids(client_id: str, sid: str) -> list[str]:
     return [s["id"] for s in entry.get("snapshots", []) if s.get("protected")]
 
 
-# ------------------------------------------------------------------ OS-Snapshot-Namen
-# (VSS kennt keine Namen - wir merken sie uns hier)
+# ------------------------------------------------------------------ OS snapshot names
+# (VSS knows no names - we remember them here)
 
 def fs_snapshot_names() -> dict:
     return _read("fs_snapshot_names.json", {})

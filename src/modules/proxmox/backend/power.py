@@ -42,6 +42,6 @@ def start(user: dict, client_id: str) -> dict:
     from . import proxmox_routes as pr
     cl = pr._guest(user, g["host"], g["node"], g["type"], int(g["vmid"]), "pve_power")
     upid = pr._pve(cl.post, pr._gpath(g["node"], g["type"], int(g["vmid"])) + "/status/start")
-    pr._audit(user, g["host"], "guest.start", f"{g['type']}/{g['vmid']} auf {g['node']} (Einschalten)")
+    pr._audit(user, g["host"], "guest.start", f"{g['type']}/{g['vmid']} on {g['node']} (power on)")
     return {"ok": True, "upid": upid, "via": "proxmox",
-            "detail": f"{'VM' if g['type'] == 'qemu' else 'CT'} {g['vmid']} auf {g['host_name']} (Node {g['node']}) gestartet"}
+            "detail": f"{'VM' if g['type'] == 'qemu' else 'CT'} {g['vmid']} on {g['host_name']} (node {g['node']}) started"}

@@ -1,18 +1,18 @@
 """
 recording.py
 ------------
-Nimmt Remote-Screen-Sessions auf. Statt eines echten Videos (das aufwendige
-Kodierung bräuchte) speichern wir die einzelnen JPEG-Frames als "JSONL"-Datei:
-eine Zeile pro Frame mit Zeitstempel + Base64-Bild. Das ist einfach zu
-schreiben und beim Abspielen kann das Frontend die Frames einfach der Reihe
-nach mit den passenden Zeitabständen anzeigen (wie ein Daumenkino).
+Records remote screen sessions. Instead of a real video (which would need costly
+encoding) we store the single JPEG frames as a "JSONL" file:
+one line per frame with a timestamp + Base64 image. That is easy to
+write, and on playback the frontend can simply show the frames one after
+the other with the right time gaps (like a flip book).
 
-Vorteile dieses Ansatzes:
-- Kein Video-Codec/ffmpeg nötig (läuft überall)
-- Sehr einfach abzuspielen und zu spulen
-- Frames sind ohnehin schon als JPEG-Base64 vorhanden (vom Agent)
+Advantages of this approach:
+- No video codec/ffmpeg needed (runs everywhere)
+- Very easy to play and to seek
+- The frames already exist as JPEG Base64 anyway (from the agent)
 
-Aufbewahrung: siehe cleanup_old_recordings() - Standard 10 Tage.
+Retention: see cleanup_old_recordings() - default 10 days.
 """
 
 import json
@@ -21,16 +21,16 @@ import time
 
 from app import db
 
-# Ordner, in dem die Aufzeichnungs-Dateien liegen (neben der Datenbank)
+# Folder holding the recording files (next to the database)
 from app.paths import RECORDINGS_DIR
 RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
 
-# Aufbewahrungsdauer in Tagen
+# Retention in days
 RETENTION_DAYS = 10
 
 
 class ActiveRecording:
-    """Hält eine gerade laufende Aufzeichnung (offene Datei + Zähler)."""
+    """Holds a currently running recording (open file + counter)."""
 
     def __init__(self, rec_id: str, file_handle, file_path: str):
         self.rec_id = rec_id
@@ -40,14 +40,14 @@ class ActiveRecording:
         self.start_time = time.time()
 
 
-# client_id -> ActiveRecording (pro Client kann eine Aufzeichnung laufen)
+# client_id -> ActiveRecording (one recording can run per client)
 _active: dict[str, ActiveRecording] = {}
 
 
 def start_recording(client_id: str, client_hostname: str, username: str) -> str | None:
-    """Beginnt eine Aufzeichnung für einen Client. Gibt die Recording-ID zurück."""
+    """Starts a recording for a client. Returns the recording ID."""
     if client_id in _active:
-        return _active[client_id].rec_id  # läuft schon
+        return _active[client_id].rec_id  # already running
 
     filename = f"{client_id}_{int(time.time())}.jsonl"
     file_path = RECORDINGS_DIR / filename
@@ -59,11 +59,11 @@ def start_recording(client_id: str, client_hostname: str, username: str) -> str 
 
 
 def record_frame(client_id: str, image_b64: str, width: int, height: int) -> None:
-    """Schreibt einen Frame in die laufende Aufzeichnung (falls eine läuft)."""
+    """Writes a frame into the running recording (if one is running)."""
     rec = _active.get(client_id)
     if not rec:
         return
-    # Zeit-Offset seit Aufnahmebeginn (für korrektes Abspiel-Timing)
+    # Time offset since the start of the recording (for correct playback timing)
     offset_ms = int((time.time() - rec.start_time) * 1000)
     line = json.dumps({"t": offset_ms, "w": width, "h": height, "img": image_b64})
     rec.file.write(line + "\n")
@@ -71,7 +71,7 @@ def record_frame(client_id: str, image_b64: str, width: int, height: int) -> Non
 
 
 def stop_recording(client_id: str) -> None:
-    """Beendet die Aufzeichnung eines Clients und speichert die Metadaten."""
+    """Ends the recording of a client and stores the metadata."""
     rec = _active.pop(client_id, None)
     if not rec:
         return
@@ -84,23 +84,23 @@ def stop_recording(client_id: str) -> None:
 
 def abort_recording(client_id: str, only_if_empty: bool = True) -> bool:
     """
-    Bricht eine laufende Aufzeichnung ab und löscht sie SOFORT wieder
-    (Datei + DB-Eintrag). Wird genutzt, wenn das Screen-Streaming mit einem
-    Fehler startet (z.B. headless VM) - sonst bleibt ein leeres 0-Frame-Replay
-    in der Liste liegen.
+    Aborts a running recording and deletes it again AT ONCE
+    (file + DB entry). Used when screen streaming starts with an
+    error (e.g. headless VM) - otherwise an empty 0-frame replay
+    stays in the list.
 
-    only_if_empty=True (Standard): Nur löschen, wenn noch KEIN Frame
-    aufgezeichnet wurde - eine Session mit echtem Bildmaterial wird bei einem
-    späten Fehler nicht weggeworfen, sondern normal abgeschlossen.
+    only_if_empty=True (default): only delete when NO frame has been
+    recorded yet - a session with real footage is not thrown away on a
+    late error but finished normally.
 
-    WICHTIG: Der Audit-Log-Eintrag (screen.session_started) wird bewusst
-    NICHT angetastet - der Zugriffsversuch bleibt nachvollziehbar.
+    IMPORTANT: the audit log entry (screen.session_started) is deliberately
+    NOT touched - the access attempt stays traceable.
     """
     rec = _active.get(client_id)
     if not rec:
         return False
     if only_if_empty and rec.frame_count > 0:
-        # Es gibt schon Bildmaterial -> regulär beenden statt löschen.
+        # There is footage already -> end regularly instead of deleting.
         stop_recording(client_id)
         return False
     _active.pop(client_id, None)
@@ -117,21 +117,21 @@ def abort_recording(client_id: str, only_if_empty: bool = True) -> bool:
 
 
 # ------------------------------------------------------------------
-# TERMINAL-SITZUNGEN als Replay ("Screen-Recorder" fürs Terminal)
+# TERMINAL SESSIONS as a replay ("screen recorder" for the terminal)
 # ------------------------------------------------------------------
-# Statt jeden Befehl/jede Ausgabe einzeln zu loggen, wird die GESAMTE
-# PTY-Ausgabe einer Terminal-Sitzung mit Zeitstempeln mitgeschnitten
-# (Format 'term': eine JSONL-Zeile pro Ausgabe-Stück {"t": ms, "d": text}).
-# Der Recordings-Player spielt das wie ein Video über den Terminal-Emulator ab.
-# Gekeyt wird pro SESSION (nicht pro Client), da mehrere Terminal-Fenster
-# gleichzeitig auf demselben Client offen sein können.
+# Instead of logging every command/output separately, the WHOLE
+# PTY output of a terminal session is recorded with timestamps
+# (format 'term': one JSONL line per output chunk {"t": ms, "d": text}).
+# The recordings player plays it like a video through the terminal emulator.
+# Keyed per SESSION (not per client), because several terminal windows
+# can be open on the same client at the same time.
 
 _active_term: dict[str, ActiveRecording] = {}
 
 
 def start_term_recording(session: str, client_id: str, client_hostname: str,
                          username: str) -> str | None:
-    """Beginnt die Aufzeichnung einer Terminal-Sitzung. Gibt die Recording-ID zurück."""
+    """Starts the recording of a terminal session. Returns the recording ID."""
     if session in _active_term:
         return _active_term[session].rec_id
     filename = f"{client_id}_{int(time.time())}.term.jsonl"
@@ -144,7 +144,7 @@ def start_term_recording(session: str, client_id: str, client_hostname: str,
 
 
 def record_term_data(session: str, data: str) -> None:
-    """Schreibt ein Ausgabe-Stück der Shell in die laufende Terminal-Aufzeichnung."""
+    """Writes an output chunk of the shell into the running terminal recording."""
     rec = _active_term.get(session)
     if not rec or not data:
         return
@@ -154,8 +154,8 @@ def record_term_data(session: str, data: str) -> None:
 
 
 def stop_term_recording(session: str) -> str | None:
-    """Beendet die Terminal-Aufzeichnung. Leere Aufnahmen (0 Ausgaben) werden
-    sofort wieder gelöscht. Gibt die Recording-ID zurück (oder None)."""
+    """Ends the terminal recording. Empty recordings (0 outputs) are
+    deleted again at once. Returns the recording ID (or None)."""
     rec = _active_term.pop(session, None)
     if not rec:
         return None
@@ -176,8 +176,8 @@ def stop_term_recording(session: str) -> str | None:
 
 def cleanup_old_recordings() -> int:
     """
-    Löscht Aufzeichnungen, die älter als RETENTION_DAYS sind (Datei + DB-Eintrag).
-    Gibt die Anzahl gelöschter Aufzeichnungen zurück.
+    Deletes recordings older than RETENTION_DAYS (file + DB entry).
+    Returns the number of deleted recordings.
     """
     days = db.get_int_setting("replay_retention_days") or RETENTION_DAYS
     old = db.list_old_recordings(days)

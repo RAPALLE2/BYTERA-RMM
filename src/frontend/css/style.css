@@ -1,8 +1,8 @@
 /* ==========================================================
    BYTERA RMM - Styles
-   Alle Farben als CSS-Variablen (--Name), damit später ein
-   Light-Mode/eigene Farbpalette einfach durch Austauschen dieser
-   Variablen umsetzbar ist (siehe Kommentar am Dateiende).
+   All colours as CSS variables (--name), so that a light mode or
+   an own colour palette can later be done simply by replacing these
+   variables (see the comment at the end of the file).
    ========================================================== */
 
 :root {
@@ -18,7 +18,7 @@
   --accent-2-rgb: 56, 189, 248;
   --warn: #f5a524;
   --danger: #f75c5c;
-  --online: #22c55e;   /* fester Grünton für "online" - NICHT von der Farbpalette abhängig */
+  --online: #22c55e;   /* fixed green for "online" - NOT dependent on the colour palette */
 }
 
 * { box-sizing: border-box; }
@@ -37,7 +37,7 @@ body {
 
 .hidden { display: none !important; }
 
-/* ---------------- Login-Bildschirm ---------------- */
+/* ---------------- Login screen ---------------- */
 
 
 .login-screen {
@@ -97,8 +97,8 @@ body {
   width: 100%; padding: 9px 10px; border-radius: 6px;
   border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
 }
-/* Dropdown: eigene Darstellung, damit der Text nicht halb im Hintergrund liegt.
-   (Natives <select> uebernahm teils die durchscheinende Login-Flaeche.) */
+/* Dropdown: own rendering so that the text does not sit half in the background.
+   (the native <select> partly took over the translucent login surface.) */
 .login-box select {
   -webkit-appearance: none; -moz-appearance: none; appearance: none;
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8'><path d='M1 1l5 5 5-5' fill='none' stroke='%238fa3bd' stroke-width='1.5'/></svg>");
@@ -106,7 +106,7 @@ body {
 }
 .login-box select option { background: #141d2b; color: var(--text); }
 
-/* Aussehen von .btn-primary: siehe ui.css. Login: volle Breite, etwas höher. */
+/* Look of .btn-primary: see ui.css. Login: full width, a bit taller. */
 .login-box .btn-primary { width: 100%; margin-top: 20px; min-height: 38px; font-size: 13.5px; }
 
 .form-error {
@@ -115,7 +115,7 @@ body {
   padding: 8px 10px; border-radius: 6px;
 }
 
-/* ---------------- App-Grundgerüst ---------------- */
+/* ---------------- App skeleton ---------------- */
 
 .app {
   height: 100vh;
@@ -124,7 +124,7 @@ body {
   position: relative;
 }
 
-/* Kopfleiste */
+/* Header bar */
 .topbar {
   height: 48px; flex-shrink: 0;
   display: flex; align-items: center; justify-content: space-between;
@@ -152,7 +152,7 @@ body {
 .user-menu button:hover { background: rgba(255,255,255,0.06); }
 .user-menu hr { border-color: var(--border); margin: 4px 0; }
 
-/* Haupt-Bereich: Sidebar + Content */
+/* Main area: sidebar + content */
 .main-area { flex: 1; display: flex; min-height: 0; }
 
 .sidebar {
@@ -164,15 +164,15 @@ body {
 .sidebar.collapsed .sidebar-tree, .sidebar.collapsed .btn-add-client,
 .sidebar.collapsed .sidebar-header span, .sidebar.collapsed .sidebar-fav,
 .sidebar.collapsed .sidebar-section-label, .sidebar.collapsed .sidebar-nav-item { display: none; }
-/* Während des Ziehens keine Breiten-Animation (snappy), sonst "hinterherlaufen". */
+/* No width animation while dragging (snappy), otherwise it "lags behind". */
 .sidebar.resizing { transition: none; }
 
-/* Zieh-Griff am rechten Rand der Sidebar (wie bei den App-Panels). */
+/* Drag handle on the right edge of the sidebar (like the app panels). */
 .sidebar-resizer {
   width: 6px; flex-shrink: 0; cursor: col-resize; background: transparent;
   margin-left: -3px; z-index: 5; position: relative;
 }
-/* ---- Schönere Scrollbars (horizontal + vertikal) ---- */
+/* ---- Nicer scrollbars (horizontal + vertical) ---- */
 * {
   scrollbar-width: thin;                                   /* Firefox */
   scrollbar-color: var(--border) transparent;
@@ -182,7 +182,7 @@ body {
 ::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--subtext) 45%, transparent);
   border-radius: 999px;
-  border: 3px solid transparent;                            /* schlanker Look */
+  border: 3px solid transparent;                            /* slim look */
   background-clip: content-box;
 }
 ::-webkit-scrollbar-thumb:hover {
@@ -190,7 +190,7 @@ body {
   background-clip: content-box;
 }
 ::-webkit-scrollbar-corner { background: transparent; }
-/* Beim Hovern über scrollbare Bereiche etwas kräftiger */
+/* A bit stronger when hovering scrollable areas */
 :hover::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--subtext) 60%, transparent);
   background-clip: content-box;
@@ -212,7 +212,7 @@ body {
 
 .sidebar-resizer:hover, .sidebar-resizer.active { background: var(--accent); opacity: 0.5; }
 
-/* Drag & Drop von Clients in der Sidebar */
+/* Drag & drop of clients in the sidebar */
 .tree-row[data-drag-client] { cursor: grab; }
 .tree-row.dragging { opacity: 0.45; }
 .tree-row.drag-over {
@@ -250,11 +250,11 @@ body {
 }
 .btn-add-client:hover { color: var(--accent); border-color: var(--accent); }
 
-/* Hauptinhalt */
+/* Main content */
 .main-content { flex: 1; overflow-y: auto; padding: 18px; }
 .empty-state { color: var(--subtext); text-align: center; margin-top: 80px; }
 
-/* Status/Metrics/Actions Raster (1x1 links, 2x1 rechts oben, Actions darunter links) */
+/* Status/metrics/actions grid (1x1 left, 2x1 top right, actions below left) */
 .dash-grid {
   display: grid; grid-template-columns: minmax(260px, 1fr) 2.2fr;
   gap: 14px; align-items: start;
@@ -277,7 +277,7 @@ body {
 .status-label { font-size: 15px; font-weight: 600; }
 
 .quick-actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
-/* .action-btn / .quick-actions button / .tab-btn: Aussehen siehe ui.css */
+/* .action-btn / .quick-actions button / .tab-btn: look see ui.css */
 .action-btn { display: flex; }
 
 .metrics-row { display: flex; gap: 20px; margin-top: 10px; flex-wrap: wrap; align-items: flex-start; }
@@ -287,14 +287,14 @@ body {
 .donut-value { font-size: 12px; text-align: center; margin-top: -70px; }
 .donut-value b { font-size: 16px; display: block; }
 
-/* Alle Verlaufs-Charts (CPU, RAM, Netzwerk) gleich groß */
+/* All history charts (CPU, RAM, network) the same size */
 .mini-chart { flex: 1 1 0; min-width: 220px; overflow: visible; }
 .mini-chart svg { width: 100%; height: auto; overflow: visible; }
 
 .notes-textarea {
-  /* Kleiner Innenabstand zum Container: Der Fokus-Glow (box-shadow) wurde
-     sonst vom scrollenden .dash-lp-body oben/seitlich abgeschnitten und war
-     nur unten und an den Ecken sichtbar. */
+  /* Small inner padding to the container: the focus glow (box-shadow) was
+     otherwise cut off by the scrolling .dash-lp-body at the top/sides and was
+     only visible at the bottom and in the corners. */
   box-sizing: border-box;
   width: calc(100% - 8px); min-height: 232px; height: calc(100% - 8px); margin: 4px;
   background: var(--panel-2); border: 1px solid var(--border);
@@ -306,25 +306,25 @@ body {
 }
 
 /* ----------------------------------------------------------------
-   Einheitliche, saubere Eingabefelder ÜBERALL
-   Bisher waren nur .form-row und .notes-textarea gestaltet - Felder in
-   Widgets (Notizen, Chat, Kommentare, Dialoge) sahen unfertig aus.
-   Diese Regeln greifen für alle Textfelder, ohne bestehende zu stören.
+   Uniform, clean input fields EVERYWHERE
+   Previously only .form-row and .notes-textarea were styled - fields in
+   widgets (notes, chat, comments, dialogs) looked unfinished.
+   These rules apply to all text fields without disturbing existing ones.
    ---------------------------------------------------------------- */
-/* Grundaussehen aller Eingabefelder/Dropdowns: siehe ui.css */
-/* Ungültige Eingaben (z.B. leeres Pflichtfeld nach dem Absenden) */
+/* Base look of all input fields/dropdowns: see ui.css */
+/* Invalid input (e.g. empty required field after submitting) */
 input.invalid, textarea.invalid {
   border-color: var(--danger);
   box-shadow: 0 0 0 3px rgba(255,77,109,.15);
 }
 
-/* Notiz-Formular im Widget: etwas luftiger und mit klarer Abgrenzung */
+/* Note form in the widget: a bit airier and clearly separated */
 .note-form textarea {
   min-height: 62px; padding: 9px 11px; font-size: 13px; line-height: 1.55;
 }
 .note-form { background: var(--panel-2); }
 
-/* Auswahl-Liste (Benutzer/Gruppen) - kompakt, aber gut lesbar */
+/* Selection list (users/groups) - compact but easy to read */
 .subject-picker .sp-scroll { background: var(--panel-2); }
 .subject-picker .sp-row:hover { background: rgba(255,255,255,.05); border-radius: 5px; }
 .subject-picker .sp-folder > summary::-webkit-details-marker { display: none; }
@@ -333,7 +333,7 @@ input.invalid, textarea.invalid {
 
 .actions-panel { display: flex; flex-direction: column; gap: 8px; }
 
-/* Übersichts-Panel rechts; Status-Panel links kann kleiner sein */
+/* Overview panel on the right; status panel on the left may be smaller */
 .dash-panel { min-height: auto; }
 .overview-content { min-height: 260px; }
 
@@ -342,20 +342,20 @@ input.invalid, textarea.invalid {
 .status-info > div {
   display: flex; justify-content: space-between; align-items: center;
   font-size: 12.5px; gap: 2px 10px;
-  /* Zu wenig Platz? Dann bricht der Wert automatisch in die naechste Zeile um
-     -> Label oben, Wert darunter (Betriebssystem / Debian ... / IP / Wert ...). */
+  /* Too little space? Then the value automatically wraps to the next line
+     -> label on top, value below (operating system / Debian ... / IP / value ...). */
   flex-wrap: wrap;
 }
 .status-info > div span { color: var(--subtext); }
 .status-info > div b { color: var(--text); text-align: right; word-break: break-word; margin-left: auto; }
 
-/* Zusatzinfo unter den Donuts (Cores/Threads, freier RAM) */
+/* Extra info below the donuts (cores/threads, free RAM) */
 .metric-sub { font-size: 11px; color: var(--subtext); text-align: center; margin-top: 4px; }
 
-/* Raster für Client-Kacheln in der aggregierten Ansicht */
+/* Grid for client tiles in the aggregated view */
 .client-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
 
-/* ---------------- Fenster (Terminal/Explorer/Settings/...) ---------------- */
+/* ---------------- Windows (terminal/explorer/settings/...) ---------------- */
 
 .window-layer { position: absolute; top: 48px; left: 0; right: 0; bottom: 40px; pointer-events: none; }
 
@@ -376,9 +376,9 @@ input.invalid, textarea.invalid {
   color: var(--subtext); cursor: pointer;
 }
 .rmm-window-titlebar button:hover { background: rgba(255,255,255,0.08); color: var(--text); }
-/* 📌 Anheften: standardmäßig gedimmt, angepinnt = Akzent-Hintergrund.
-   WICHTIG: Die Rotation liegt NUR auf dem Icon (.win-pin-glyph), damit die
-   Button-Box – und damit der Hover-/Angepinnt-Hintergrund – immer gerade bleibt. */
+/* 📌 Pin: dimmed by default, pinned = accent background.
+   IMPORTANT: the rotation is ONLY on the icon (.win-pin-glyph), so that the
+   button box – and with it the hover/pinned background – always stays straight. */
 .rmm-window-titlebar .win-link-btn { font-size: 12px; opacity: 0.6; transition: opacity 0.15s ease; display: inline-flex; align-items: center; justify-content: center; }
 .rmm-window-titlebar .win-link-btn:hover { opacity: 1; }
 .rmm-window-titlebar .win-pin-btn { font-size: 11px; filter: grayscale(1); opacity: 0.55; transition: opacity 0.15s ease; display: inline-flex; align-items: center; justify-content: center; }
@@ -387,7 +387,7 @@ input.invalid, textarea.invalid {
 .rmm-window-titlebar .win-pin-btn .win-pin-glyph { display: inline-block; transform: rotate(35deg); transition: transform 0.15s ease; }
 .rmm-window-titlebar .win-pin-btn.pinned .win-pin-glyph { transform: rotate(0deg); }
 
-/* Audit-Log: kurz hervorgehobener Eintrag (Sprung aus einer Benachrichtigung) */
+/* Audit log: briefly highlighted entry (jump from a notification) */
 @keyframes audit-flash {
   0%   { background: rgba(79,140,255,0.45); }
   70%  { background: rgba(79,140,255,0.28); }
@@ -399,7 +399,7 @@ tr.audit-flash td { animation: audit-flash 3s ease forwards; }
   position: absolute; right: 0; bottom: 0; width: 20px; height: 20px;
   cursor: nwse-resize; z-index: 10;
 }
-/* Sichtbare diagonale Griff-Linien in der Ecke */
+/* Visible diagonal grip lines in the corner */
 .rmm-window-resize-handle::after {
   content: ""; position: absolute; right: 3px; bottom: 3px;
   width: 10px; height: 10px;
@@ -410,7 +410,7 @@ tr.audit-flash td { animation: audit-flash 3s ease forwards; }
 }
 .rmm-window-resize-handle:hover::after { opacity: 1; }
 
-/* Kanten-Griffe zum Resizen (rechts und unten) */
+/* Edge grips for resizing (right and bottom) */
 .rmm-window-resize-edge-r {
   position: absolute; top: 0; right: 0; width: 6px; height: 100%;
   cursor: ew-resize; z-index: 9;
@@ -426,7 +426,7 @@ tr.audit-flash td { animation: audit-flash 3s ease forwards; }
   height: 40px; flex-shrink: 0; background: var(--panel); border-top: 1px solid var(--border);
   display: flex; align-items: center; gap: 6px; padding: 0 8px; position: relative; z-index: 900;
 }
-/* Nur die Knöpfe der echten Taskleiste - Knöpfe in Fenstern nutzen .btn (ui.css) */
+/* Only the buttons of the real taskbar - buttons in windows use .btn (ui.css) */
 .taskbar .taskbar-btn {
   height: 28px; padding: 0 10px; border-radius: var(--ui-radius, 6px); border: none; background: rgba(255,255,255,0.05);
   color: var(--text); cursor: pointer; font: inherit; font-size: 13px;
@@ -449,12 +449,12 @@ tr.audit-flash td { animation: audit-flash 3s ease forwards; }
 .taskbar-window-btn .tb-label {
   overflow: hidden; text-overflow: ellipsis; max-width: 150px;
 }
-/* Minimierte Fenster leicht abgesetzt, damit man sie in der Leiste erkennt */
+/* Minimized windows slightly set apart so that you recognize them in the bar */
 .taskbar-window-btn.minimized { opacity: .62; }
 
-/* Icon-Modus: bei vielen offenen Fenstern nur noch Symbole (Titel per Hover).
-   Die Buttons werden quadratisch und schrumpfen nicht weiter, damit die
-   Symbole gut treffbar bleiben. */
+/* Icon mode: with many open windows only symbols (title on hover).
+   The buttons become square and do not shrink any further, so that the
+   symbols stay easy to hit. */
 .taskbar-windows.icons-only .taskbar-window-btn {
   width: 34px; padding: 0; justify-content: center; gap: 0; position: relative;
 }
@@ -463,13 +463,13 @@ tr.audit-flash td { animation: audit-flash 3s ease forwards; }
   position: absolute; right: 3px; bottom: 3px; width: 6px; height: 6px;
   box-shadow: 0 0 0 1.5px var(--panel);
 }
-/* Scrollbalken der Leiste dezent halten */
+/* Keep the scrollbar of the bar subtle */
 .taskbar-windows { scrollbar-width: thin; }
 .taskbar-windows::-webkit-scrollbar { height: 5px; }
 .taskbar-windows::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 3px; }
 .taskbar-clock { font-size: 12px; color: var(--subtext); font-variant-numeric: tabular-nums; padding: 0 6px; }
 
-/* Großes DSM-artiges App-Menü (zentriertes Overlay) */
+/* Large DSM-like app menu (centred overlay) */
 .start-menu-overlay {
   position: fixed; inset: 0; z-index: 2000;
   background: rgba(8, 14, 24, 0.75); backdrop-filter: blur(6px);
@@ -499,7 +499,7 @@ tr.audit-flash td { animation: audit-flash 3s ease forwards; }
 }
 .start-menu-grid .app-icon { font-size: 34px; line-height: 1; }
 
-/* Startmenü-Popup (alte kleine Variante) */
+/* Start menu popup (old small variant) */
 .start-menu {
   position: absolute; left: 8px; bottom: 46px; width: 220px; background: var(--panel-2);
   border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,0.4);
@@ -529,7 +529,7 @@ tr.audit-flash td { animation: audit-flash 3s ease forwards; }
 .explorer-table td { padding: 5px 10px; border-top: 1px solid rgba(255,255,255,0.04); }
 .explorer-table tr:hover { background: rgba(255,255,255,0.03); cursor: default; }
 
-/* ---------------- Tabellen allgemein (Settings, Audit-Log) ---------------- */
+/* ---------------- Tables in general (settings, audit log) ---------------- */
 
 .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .data-table th { text-align: left; color: var(--subtext); padding: 8px 10px; border-bottom: 1px solid var(--border); }
@@ -551,7 +551,7 @@ tr.audit-flash td { animation: audit-flash 3s ease forwards; }
 }
 .form-error.hidden { display: none; }
 
-/* Einheitliche Datentabellen (Audit, Netzwerk, Benutzer) */
+/* Uniform data tables (audit, network, users) */
 .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .data-table thead th {
   text-align: left; padding: 10px 12px; color: var(--subtext);
@@ -562,15 +562,15 @@ tr.audit-flash td { animation: audit-flash 3s ease forwards; }
 .data-table tbody td { padding: 9px 12px; border-bottom: 1px solid var(--border); }
 .data-table tbody tr:hover { background: var(--panel-2); }
 
-/* Einheitliche Toolbar für Apps mit Kopfleiste (Explorer, Netzwerk, Audit) */
+/* Uniform toolbar for apps with a header bar (explorer, network, audit) */
 .explorer-toolbar {
   display: flex; align-items: center; gap: 8px;
   padding: 10px 14px; border-bottom: 1px solid var(--border);
   background: var(--panel-2);
 }
-/* Toolbar-Knöpfe & .tm-sort-btn: siehe ui.css */
+/* Toolbar buttons & .tm-sort-btn: see ui.css */
 
-/* Farbpaletten-Auswahl im Profil */
+/* Colour palette selection in the profile */
 .accent-swatch {
   width: 34px; height: 34px; border-radius: 50%; cursor: pointer;
   border: 2px solid transparent; padding: 0;
@@ -583,11 +583,11 @@ tr.audit-flash td { animation: audit-flash 3s ease forwards; }
 }
 
 /* ==========================================================
-   LIGHT MODE (Vorbereitung)
-   Wird aktiviert, indem body die Klasse "theme-light" bekommt
-   (siehe app.js). Einfach hier die Variablen für ein helles
-   Farbschema überschreiben - der Rest des CSS bleibt unverändert,
-   weil überall mit var(--...) statt festen Farben gearbeitet wird.
+   LIGHT MODE (preparation)
+   Enabled when body gets the class "theme-light"
+   (see app.js). Simply override the variables for a light
+   colour scheme here - the rest of the CSS stays unchanged,
+   because var(--...) is used everywhere instead of fixed colours.
    ========================================================== */
 body.theme-light {
   --bg: #f3f5f9;
@@ -602,13 +602,13 @@ body.theme-light {
 
 
 
-/* Checkboxen/Radios: siehe ui.css */
+/* Checkboxes/radios: see ui.css */
 
 /* ============================================================
-   ANIMATIONEN - überall etwas Leben (dezent, nicht aufdringlich)
+   ANIMATIONS - a bit of life everywhere (subtle, not intrusive)
    ============================================================ */
 
-/* Respektiert Nutzer, die Bewegung reduzieren möchten. */
+/* Respects users who want to reduce motion. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.001ms !important;
@@ -616,7 +616,7 @@ body.theme-light {
   }
 }
 
-/* ---- Fenster: öffnen / schließen / minimieren / maximieren ---- */
+/* ---- Windows: open / close / minimize / maximize ---- */
 @keyframes win-open {
   from { opacity: 0; transform: scale(0.92) translateY(8px); }
   to   { opacity: 1; transform: scale(1) translateY(0); }
@@ -635,7 +635,7 @@ body.theme-light {
 }
 .rmm-window.win-closing { animation: win-close 0.16s ease forwards; }
 .rmm-window.win-minimizing { animation: win-minimize 0.2s ease forwards; }
-/* Sanftes Wachsen/Schrumpfen beim Maximieren/Wiederherstellen. */
+/* Smooth growing/shrinking when maximizing/restoring. */
 .rmm-window.win-animate-geo {
   transition: left 0.2s cubic-bezier(0.22,1,0.36,1),
               top 0.2s cubic-bezier(0.22,1,0.36,1),
@@ -643,28 +643,28 @@ body.theme-light {
               height 0.2s cubic-bezier(0.22,1,0.36,1);
 }
 
-/* ---- Sidebar-Zeilen: Hover & Auswahlwechsel (Client im Tenant wechseln) ---- */
+/* ---- Sidebar rows: hover & selection change (switch client in tenant) ---- */
 .tree-row {
   transition: background 0.16s ease, color 0.16s ease,
               box-shadow 0.16s ease, transform 0.12s ease;
 }
-/* KEIN translateX beim Hover mehr: In Kombination mit dem Sidebar-Rerender
-   bei jedem Metrik-Tick sprangen die Client-Zeilen ständig 2px hin und her
-   ("mega rumbuggen"). Hervorhebung nur noch über Hintergrund/Akzentstreifen. */
+/* NO translateX on hover any more: combined with the sidebar re-render
+   on every metrics tick the client rows kept jumping 2px back and forth
+   ("mega buggy"). Highlighting only via background/accent stripe. */
 .tree-row:hover { box-shadow: inset 2px 0 0 var(--accent); }
 /* TODO: .row-anim { animation: row-in 0.18s ease; } */
 @keyframes row-in {
   from { opacity: 0; transform: translateX(-6px); }
   to   { opacity: 1; transform: translateX(0); }
 }
-/* TODO:Aufklappende Kinder gleiten herein. */
+/* TODO: expanding children slide in. */
 .tree-children { animation: children-in 0.18s ease; overflow: hidden; }
 /* TODO: @keyframes children-in {
   from { opacity: 0; max-height: 0; }
   to   { opacity: 1; max-height: 2000px; }
 }*/
 
-/* ---- Favoriten-Stern: Pop beim Umschalten ---- */
+/* ---- Favourite star: pop when toggling ---- */
 .fav-star {
   cursor: pointer;
   margin-left: 6px;
@@ -674,8 +674,8 @@ body.theme-light {
 }
 .tree-row:hover .fav-star { opacity: 1; }
 .fav-star.on { color: #f6c453; opacity: 1; }
-/* Zustände des durchschaltbaren Sterns */
-.fav-star.both { color: #f6c453; opacity: 1; }               /* gelb = Seitenleiste + Dashboard */
+/* States of the cycling star */
+.fav-star.both { color: #f6c453; opacity: 1; }               /* yellow = sidebar + dashboard */
 .fav-star.sb   { color: var(--accent); opacity: 1; }         /* Seitenleiste */
 .fav-star.db   { color: var(--accent-2); opacity: 1; }       /* Dashboard */
 .fav-star.both, .fav-star.sb, .fav-star.db { opacity: 1; }
@@ -687,7 +687,7 @@ body.theme-light {
   100% { transform: scale(1) rotate(0); }
 }
 
-/* ---- Sidebar-Navigation: Dashboard-Tab + Favoriten-Sektion ---- */
+/* ---- Sidebar navigation: dashboard tab + favourites section ---- */
 .sidebar-nav-item {
   display: flex; align-items: center; gap: 8px;
   padding: 8px 12px; margin: 4px 8px; border-radius: 8px;
@@ -720,8 +720,8 @@ body.theme-light {
 .fav-row { margin: 2px 6px; padding: 5px 8px; border-radius: 7px; cursor: pointer; }
 .fav-empty { font-size: 11px; color: var(--subtext); padding: 6px 12px; line-height: 1.4; }
 
-/* ★-Knopf direkt neben dem Text "Favoriten": legt eigene Favoriten an
-   (Apps, App-Unterseiten, Client-Sitzungen, Links). Bewusst NUR ein Stern. */
+/* ★ button right next to the text "Favorites": creates own favourites
+   (apps, app sub-pages, client sessions, links). Deliberately ONE star only. */
 .sidebar-fav-header .fav-title { flex: 1; }
 .fav-add-btn {
   border: none; background: transparent; color: var(--subtext);
@@ -736,7 +736,7 @@ body.theme-light {
 }
 .fav-add-btn:active { transform: scale(0.94); }
 
-/* Angeheftete Einträge (Pins) */
+/* Pinned entries (pins) */
 .fav-pin { display: flex; align-items: center; gap: 7px; }
 .fav-pin .fav-pin-ico { width: 16px; text-align: center; flex: none; }
 .fav-pin .fav-pin-del { opacity: 0; transition: opacity 0.16s ease; }
@@ -747,11 +747,11 @@ body.theme-light {
 }
 
 
-/* ---- Buttons: Rückmeldung beim Drücken OHNE Größenänderung ----
-   Wichtig: Knöpfe dürfen beim Klicken NICHT skalieren. Sonst wandert das
-   eigentliche Ziel (z.B. ein kleiner Knopf INNERHALB eines Knopfes) unter dem
-   Mauszeiger weg und ist nach der Animation nicht mehr getroffen. Statt
-   Geometrie ändern wir nur Helligkeit/Schatten - das Layout bleibt exakt. */
+/* ---- Buttons: feedback when pressed WITHOUT size change ----
+   Important: buttons must NOT scale when clicked. Otherwise the
+   actual target (e.g. a small button INSIDE a button) moves away under the
+   mouse pointer and is no longer hit after the animation. Instead of
+   geometry we only change brightness/shadow - the layout stays exact. */
 button, .btn-primary, .action-btn, .taskbar-btn {
   transition: background 0.15s ease, border-color 0.15s ease, filter 0.08s ease, box-shadow 0.15s ease, color 0.15s ease;
 }
@@ -760,9 +760,9 @@ button:active, .btn-primary:active, .action-btn:active, .taskbar-btn:active {
   filter: brightness(0.88);
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
 }
-/* Verschachtelte Knöpfe (Knopf im Knopf, z.B. Favoriten-Stern oder Löschen in
-   einer Zeile): Der äußere Bereich bleibt beim Drücken des inneren Knopfes
-   völlig unverändert stehen. */
+/* Nested buttons (button in button, e.g. favourite star or delete in
+   a row): the outer area stays completely unchanged when the inner
+   button is pressed. */
 button:active > button,
 .action-btn:active > button,
 .action-btn:active > a,
@@ -773,27 +773,27 @@ button:has(> button:active),
   box-shadow: none;
   transform: none;
 }
-/* Website-Zeilen im Websites-Widget (tragen data-ws): Die ganze Zeile darf
-   beim Drücken weder schrumpfen noch abdunkeln - sonst rutschen bzw.
-   verschwimmen Favoriten-Stern und Löschen-Knopf unter dem Cursor. */
+/* Website rows in the websites widget (carry data-ws): the whole row must
+   neither shrink nor darken when pressed - otherwise favourite star and
+   delete button slide or blur under the cursor. */
 .action-btn[data-ws]:active { transform: none; filter: none; box-shadow: none; }
 .action-btn[data-ws] > a { transition: filter 0.08s ease; }
 .action-btn[data-ws] > a:active { transform: none; filter: brightness(0.88); }
 
-/* ---- Taskbar-Fensterknöpfe: Hereingleiten nur bei NEUEN Knöpfen ----
-   Die Leiste wird nicht mehr komplett neu gebaut (siehe taskbar.js); die
-   Animation läuft daher nur einmal beim Öffnen eines Fensters und nicht mehr
-   bei jedem Klick. */
+/* ---- Taskbar window buttons: slide in only for NEW buttons ----
+   The bar is no longer rebuilt completely (see taskbar.js); the
+   animation therefore only runs once when a window opens and no longer
+   on every click. */
 .taskbar-window-btn.is-new { animation: row-in 0.16s ease; }
 
-/* ---- Modale/Panels: sanftes Erscheinen ---- */
+/* ---- Modals/panels: soft appearance ---- */
 .panel { transition: box-shadow 0.2s ease, transform 0.15s ease; }
 
 
 
 
-/* Dropdowns: siehe ui.css */
-/* ---- Snap-System: Windows-artige Fensteranordnung ---- */
+/* Dropdowns: see ui.css */
+/* ---- Snap system: Windows-like window arrangement ---- */
 .snap-preview {
   position: absolute;
   z-index: 9990;
@@ -809,8 +809,8 @@ button:has(> button:active),
               height 0.14s cubic-bezier(0.22,1,0.36,1),
               opacity 0.12s ease;
 }
-/* Unsichtbarer Griff auf der Trennlinie zwischen gesnappten Fenstern.
-   Ziehen resized alle angrenzenden Fenster gemeinsam. */
+/* Invisible grip on the divider between snapped windows.
+   Dragging resizes all adjacent windows together. */
 .snap-divider {
   position: absolute;
   z-index: 9500;
@@ -824,7 +824,7 @@ button:has(> button:active),
 }
 .snap-divider-v { cursor: ew-resize; }
 .snap-divider-h { cursor: ns-resize; }
-/* Snap-Assist: Auswahl "welches Fenster soll in diese Zone?" */
+/* Snap assist: choose "which window goes into this zone?" */
 .snap-assist {
   position: absolute;
   z-index: 9800;
@@ -870,9 +870,9 @@ button:has(> button:active),
 .snap-assist-tile .client-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 
 /* ================================================================ */
-/* Anpassbares Dashboard-Layout (dashlayout.js)                     */
+/* Customizable dashboard layout (dashlayout.js)                     */
 /* ================================================================ */
-/* .dash-edit-toggle: siehe ui.css */
+/* .dash-edit-toggle: see ui.css */
 .dash-edit-tools { display: inline-flex; gap: 6px; margin-left: 8px; }
 
 .dash-layout {
@@ -898,7 +898,7 @@ button:has(> button:active),
 .dash-lp-body.overview-content { min-height: 260px; }
 .dash-lp-body.actions-panel { display: flex; flex-direction: column; gap: 8px; }
 
-/* Edit-Modus: Karten wirken "fassbar" */
+/* Edit mode: cards look "grabbable" */
 .dash-layout.editing .dash-lp {
   outline: 1px dashed rgba(var(--accent-rgb), 0.4); outline-offset: 2px;
 }
@@ -910,7 +910,7 @@ button:has(> button:active),
   border: 2px dashed rgba(var(--accent-rgb), 0.5); border-radius: 10px;
   background: rgba(var(--accent-rgb), 0.06); min-height: 80px;
 }
-/* Breiten-Griff rechts (nur Edit) */
+/* Width grip on the right (edit only) */
 .dash-lp-resizer {
   position: absolute; top: 0; right: -7px; width: 12px; height: 100%;
   cursor: ew-resize; z-index: 3;
@@ -921,35 +921,35 @@ button:has(> button:active),
   transition: background 0.15s ease;
 }
 .dash-lp-resizer:hover::after { background: var(--accent); }
-/* Sub-Tabs im Ordner: im Edit ziehbar */
+/* Sub tabs in the folder: draggable in edit mode */
 .dash-layout.editing .dash-folder-tabs .tab-btn { cursor: grab; }
 
-/* Desktop-Drop-Hinweis beim Client-Ziehen */
+/* Desktop drop hint while dragging a client */
 .desktop-drop-hint {
   outline: 2px dashed var(--accent); outline-offset: -8px;
   background: rgba(var(--accent-rgb), 0.05);
 }
 
-/* Herausgelöstes Part-Fenster */
+/* Detached part window */
 .panelpart-wrap { display: flex; flex-direction: column; height: 100%; padding: 12px; box-sizing: border-box; }
 .panelpart-tabs { margin-bottom: 10px; }
 .panelpart-body { flex: 1; overflow: auto; }
 .panelpart-body.actions-panel { display: flex; flex-direction: column; gap: 8px; }
 
 /* ================================================================ */
-/* Modulare Dashboard-Widgets (fleetdash.js / dashwidgets.js)       */
+/* Modular dashboard widgets (fleetdash.js / dashwidgets.js)       */
 /* ================================================================ */
 .dash-widgets {
-  /* Grid-Parameter (Spalten/AutoRows/Gap) werden in fleetdash.js gesetzt -
-     EXAKT wie die Client-Ansicht (dashlayout), inkl. gridAutoRows=150px und
-     Reihen-Span pro Widget. Hier nur der Fallback. */
+  /* Grid parameters (columns/auto rows/gap) are set in fleetdash.js -
+     EXACTLY like the client view (dashlayout), incl. gridAutoRows=150px and
+     row span per widget. Only the fallback here. */
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   grid-auto-rows: 150px;
   gap: 14px;
   align-items: start;
 }
-.dash-w .dash-w-body { overflow: auto; min-width: 0; min-height: 0; }   /* zu klein -> scrollen statt ueberlaufen */
+.dash-w .dash-w-body { overflow: auto; min-width: 0; min-height: 0; }   /* too small -> scroll instead of overflow */
 .dash-w {
   position: relative;
   display: flex; flex-direction: column;
@@ -979,7 +979,7 @@ button:has(> button:active),
 .dash-w-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
 .dash-w-body::-webkit-scrollbar-thumb:hover { background: var(--accent); }
 
-/* Edit-Modus */
+/* Edit mode */
 .dash-widgets.editing .dash-w { outline: 1px dashed rgba(var(--accent-rgb), 0.4); outline-offset: 2px; }
 .dash-widgets.editing .dash-w-head { cursor: grab; }
 .dash-w.dragging { opacity: 0.95; box-shadow: 0 14px 44px rgba(0,0,0,0.55); cursor: grabbing; }
@@ -995,7 +995,7 @@ button:has(> button:active),
 }
 .dash-w-resizer:hover::after { background: var(--accent); }
 
-/* Einzelne Darstellungen */
+/* Individual views */
 .widget-number { text-align: center; padding: 10px 6px; }
 .widget-number .wn-value { font-size: 34px; font-weight: 800; line-height: 1.05; color: var(--text); }
 .widget-number .wn-label { font-size: 12px; color: var(--subtext); margin-top: 6px; }
@@ -1022,7 +1022,7 @@ button:has(> button:active),
 .widget-table td { padding: 5px 8px; border-bottom: 1px solid rgba(255,255,255,0.04); }
 .widget-table tbody tr:hover { background: var(--panel-2); }
 
-/* Herausgelöstes Widget-Fenster */
+/* Detached widget window */
 .fleetwidget-wrap { height: 100%; padding: 14px; box-sizing: border-box; overflow: auto; }
 .fleetwidget-wrap .dash-w-body { height: 100%; }
 
@@ -1057,9 +1057,9 @@ button:has(> button:active),
 .wp-item-kinds { font-size: 10.5px; color: var(--subtext); text-transform: uppercase; letter-spacing: 0.02em; }
 
 /* ================================================================ */
-/* Windows-artige Kachel-Resize-Griffe (paneltiling.js)             */
+/* Windows-like tile resize grips (paneltiling.js)             */
 /* ================================================================ */
-/* Griffe sind nur im Edit-Modus vorhanden (werden dann angehängt). */
+/* Grips only exist in edit mode (they are appended then). */
 .tile-grip { position: absolute; z-index: 4; }
 .tile-grip-x { top: 0; right: -6px; width: 12px; height: 100%; cursor: ew-resize; }
 .tile-grip-y { left: 0; bottom: -6px; height: 12px; width: 100%; cursor: ns-resize; }
@@ -1074,7 +1074,7 @@ button:has(> button:active),
 .tile-grip-x:hover::after, .tile-grip-y:hover::after { background: var(--accent); }
 .tile-resizing { box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.5) inset; }
 
-/* Ordner-Inhalt: eingeschobene Kind-Panels */
+/* Folder content: inserted child panels */
 .folder-children { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
 .folder-child {
   border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); overflow: hidden;
@@ -1090,13 +1090,13 @@ button:has(> button:active),
   border: 2px dashed rgba(var(--accent-rgb), 0.4); border-radius: 10px;
   padding: 16px; text-align: center; color: var(--subtext); font-size: 12px; margin-top: 8px;
 }
-/* Ordner als Ziel beim Einschieben eines Panels hervorheben */
+/* Highlight a folder as target when inserting a panel */
 .dash-lp.folder-hover {
   outline: 2px solid var(--accent); outline-offset: 2px;
   box-shadow: 0 0 0 4px rgba(var(--accent-rgb), 0.15);
 }
 
-/* ---- Client-Ansicht: Ordner-Tabs (dashlayout.js, wie Dashboard) ---- */
+/* ---- Client view: folder tabs (dashlayout.js, like the dashboard) ---- */
 .dash-folder-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
 .dash-folder-tab { user-select: none; }
 .dash-layout.editing .dash-folder-tab { cursor: grab; }
@@ -1107,7 +1107,7 @@ button:has(> button:active),
 .folder-active { min-height: 200px; }
 .dash-lp-body.folder-panel { display: flex; flex-direction: column; }
 
-/* ---- Telemetrie-Metrik-Panels in der Client-Ansicht (clientmetrics.js) ---- */
+/* ---- Telemetry metric panels in the client view (clientmetrics.js) ---- */
 .cmetric-body { display: flex; flex-direction: column; gap: 8px; }
 .cmetric-kinds { display: flex; gap: 4px; flex-wrap: wrap; }
 .cmetric-kind {
@@ -1119,53 +1119,53 @@ button:has(> button:active),
 .cmetric-holder { flex: 1; display: flex; flex-direction: column; justify-content: center; min-height: 90px; }
 .cmetric-holder .status-info { width: 100%; }
 
-/* Nicht verfügbare Metrik (VM/LXC) im Edit-Modus */
+/* Unavailable metric (VM/LXC) in edit mode */
 .cmetric-na { color: var(--subtext); font-size: 12px; padding: 12px; text-align: center;
   border: 1px dashed var(--border); border-radius: 8px; }
 
-/* ---- Flüssigeres Panel-Dragging & bessere Handhabung (dashlayout) ---- */
-/* Während eines Drags nichts markieren (kein blauer Text mehr). */
+/* ---- Smoother panel dragging & better handling (dashlayout) ---- */
+/* Select nothing during a drag (no more blue text). */
 body.dash-dragging, body.dash-dragging * { user-select: none !important; -webkit-user-select: none !important; cursor: grabbing !important; }
 
-/* Karten in ihre neue Position gleiten lassen (weiches Umsortieren). */
+/* Let cards glide into their new position (soft re-ordering). */
 .dash-layout .dash-lp { transition: box-shadow .18s ease; }
 .dash-layout.editing .dash-lp:not(.dragging) { transition: transform .18s cubic-bezier(.22,1,.36,1), box-shadow .18s ease; }
-/* Die gezogene Karte folgt dem Cursor ohne Transition (sofort), leicht angehoben. */
+/* The dragged card follows the cursor without transition (immediately), slightly lifted. */
 .dash-lp.dragging { transition: none !important; box-shadow: 0 18px 50px rgba(0,0,0,.55); opacity: .97; }
-/* Platzhalter weich mitwachsen/-schrumpfen. */
+/* Placeholder grows/shrinks softly. */
 .dash-lp-placeholder { transition: all .18s cubic-bezier(.22,1,.36,1); }
 
-/* Ordner als Drop-Ziel: bleibt an Ort und Stelle, pulsiert nur. */
+/* Folder as drop target: stays in place, only pulses. */
 .dash-lp.folder-hover {
   outline: 2px solid var(--accent); outline-offset: 2px;
   box-shadow: 0 0 0 5px rgba(var(--accent-rgb), .18);
   transform: scale(1.012);
 }
 
-/* Panel-Körper scrollt, wenn der Inhalt größer als die (evtl. verkleinerte)
-   Karte ist - Kopfzeile bleibt sichtbar. Die Karte ist eine Flex-Spalte; ihr
-   overflow bleibt sichtbar, damit die Resize-Griffe am Rand greifbar bleiben. */
+/* The panel body scrolls when the content is bigger than the (possibly shrunken)
+   card - the header stays visible. The card is a flex column; its
+   overflow stays visible so that the resize grips at the edge stay grabbable. */
 .dash-lp { display: flex; flex-direction: column; overflow: visible; }
 .dash-lp-body { flex: 1 1 auto; overflow: auto; min-height: 0; }
-/* Diagramm-Holder: sichtbarer Überlauf, damit der beim Hover verdickte
-   Donut-/Segment-Ring oben und unten nicht abgeschnitten wird. */
+/* Chart holder: visible overflow so that the donut/segment ring, which gets
+   thicker on hover, is not cut off at the top and bottom. */
 .cmetric-holder { overflow: visible; }
 .cmetric-holder svg, .dash-w-body svg { overflow: visible; }
 .dash-lp-body::-webkit-scrollbar { width: 8px; height: 8px; }
 .dash-lp-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
 .dash-lp-body::-webkit-scrollbar-thumb:hover { background: var(--accent); }
 
-/* Resize-Griffe im Edit deutlicher sicht- und greifbar machen. */
+/* Make resize grips clearly visible and grabbable in edit mode. */
 .dash-layout.editing .tile-grip-x::after,
 .dash-layout.editing .tile-grip-y::after { background: rgba(var(--accent-rgb), .55); }
 .dash-layout.editing .tile-grip-x:hover::after,
 .dash-layout.editing .tile-grip-y:hover::after { background: var(--accent); box-shadow: 0 0 8px rgba(var(--accent-rgb), .6); }
 
-/* Ziehbare Ordner-Tabs: klar als verschiebbar erkennbar. */
+/* Draggable folder tabs: clearly recognizable as movable. */
 .dash-folder-tab.tab-dragging { transform: scale(1.06); box-shadow: 0 4px 14px rgba(0,0,0,.4); z-index: 2; }
 
 /* ================================================================ */
-/* Festes Raster-Layout der Client-Ansicht (dashlayout.js)          */
+/* Fixed grid layout of the client view (dashlayout.js)          */
 /* ================================================================ */
 .dash-grid-layout { display: grid; position: relative; align-items: stretch; }
 .dash-grid-layout .dash-lp { display: flex; flex-direction: column; overflow: visible; min-height: 0; min-width: 0; }
@@ -1176,7 +1176,7 @@ body.dash-dragging, body.dash-dragging * { user-select: none !important; -webkit
 .dash-grid-layout.editing .dash-w-head { cursor: grab; }
 .dash-grid-layout .dash-lp:not(.dragging) { transition: box-shadow .18s ease; }
 
-/* Belegbare Leerzelle */
+/* Occupiable empty cell */
 .grid-empty-cell {
   border: 1.5px dashed var(--border); border-radius: 10px; background: rgba(255,255,255,0.015);
   color: var(--subtext); font-size: 22px; cursor: pointer; z-index: 0;
@@ -1187,7 +1187,7 @@ body.dash-dragging, body.dash-dragging * { user-select: none !important; -webkit
 .grid-empty-cell span { opacity: .6; }
 .grid-empty-cell:hover span { opacity: 1; }
 
-/* Ziel-Vorschau beim Ziehen (rastet an der Zelle ein) */
+/* Target preview while dragging (snaps to the cell) */
 .grid-drop-preview {
   z-index: 1; pointer-events: none; border-radius: 12px;
   background: rgba(var(--accent-rgb), 0.14); border: 2px solid rgba(var(--accent-rgb), 0.6);
@@ -1195,7 +1195,7 @@ body.dash-dragging, body.dash-dragging * { user-select: none !important; -webkit
   transition: grid-column .08s ease, grid-row .08s ease;
 }
 
-/* Eck-Griff (Breite + Höhe gleichzeitig) */
+/* Corner grip (width + height at the same time) */
 .tile-grip-xy { position: absolute; right: -6px; bottom: -6px; width: 18px; height: 18px; cursor: nwse-resize; z-index: 5; }
 .tile-grip-xy::after {
   content: ""; position: absolute; right: 4px; bottom: 4px; width: 9px; height: 9px;
@@ -1205,34 +1205,34 @@ body.dash-dragging, body.dash-dragging * { user-select: none !important; -webkit
 .dash-grid-layout.editing .tile-grip-x::after, .dash-grid-layout.editing .tile-grip-y::after { background: rgba(var(--accent-rgb), .55); }
 .tile-grip-xy:hover::after { border-color: var(--accent); }
 
-/* Status-Panel im Raster kompakter, damit es in 2 Rasterreihen passt */
+/* Status panel more compact in the grid so that it fits into 2 grid rows */
 .dash-grid-layout .dash-lp .status-label { font-size: 14px; }
 .dash-grid-layout .dash-lp .status-info { margin-top: 8px; gap: 3px; }
 .dash-grid-layout .dash-lp .status-info > div { font-size: 12px; }
 .dash-grid-layout .dash-lp .quick-actions { margin-top: 10px; gap: 6px; }
 
 
-/* --- Widget-Bedienelemente IMMER über den Diagrammen -------------------- */
-/* SVGs/Charts (teils overflow:visible) lagen über den Ansicht-Umschaltern - */
-/* dadurch waren die Buttons nicht klickbar. Die Bedienleisten bekommen eine */
-/* eigene Stapel-Ebene über allen Chart-Inhalten.                            */
-.cmetric-kinds {            /* Ansicht-Umschalter der Client-Widgets */
+/* --- Widget controls ALWAYS above the charts -------------------- */
+/* SVGs/charts (partly overflow:visible) lay above the view switchers -   */
+/* so the buttons could not be clicked. The control bars get their        */
+/* own stacking layer above all chart contents.                            */
+.cmetric-kinds {            /* view switcher of the client widgets */
   position: relative;
   z-index: 30;
 }
 .cmetric-kinds .cmetric-kind { position: relative; z-index: 31; }
-.dash-lp-head, .dash-lp-tools,      /* Kopf/Werkzeuge der Client-Panels */
-.dash-w-head, .dash-w-tools {       /* Kopf/Werkzeuge der Dashboard-Widgets */
+.dash-lp-head, .dash-lp-tools,      /* header/tools of the client panels */
+.dash-w-head, .dash-w-tools {       /* header/tools of the dashboard widgets */
   position: relative;
   z-index: 30;
 }
-.dash-w-kind { position: relative; z-index: 31; }   /* Ansicht-Select im Dashboard */
-.tile-grip { z-index: 32; }                          /* Resize-Griffe darüber */
+.dash-w-kind { position: relative; z-index: 31; }   /* view select in the dashboard */
+.tile-grip { z-index: 32; }                          /* resize grips above */
 .cmetric-holder svg, .dash-w-body svg { z-index: 0; }
 
 
-/* Dashboard-Eintrag in der Seitenleiste: ausgewählt EXAKT wie ein Client
-   (gleicher Verlauf, Akzentfarbe und Akzentstreifen wie .tree-row.selected). */
+/* Dashboard entry in the sidebar: selected EXACTLY like a client
+   (same gradient, accent colour and accent stripe as .tree-row.selected). */
 .sidebar-nav-item.selected {
   background: linear-gradient(90deg, rgba(var(--accent-2-rgb), 0.22), rgba(var(--accent-2-rgb), 0.08));
   color: var(--accent-2);
@@ -1241,16 +1241,16 @@ body.dash-dragging, body.dash-dragging * { user-select: none !important; -webkit
 .sidebar-nav-item.selected .nav-ico { color: var(--accent-2); }
 
 
-/* Fleet-Widgets teilen sich jetzt das Client-Raster (.dash-grid-layout):
-   volle Zellhöhe, gleiche Kartenoptik. */
+/* Fleet widgets now share the client grid (.dash-grid-layout):
+   full cell height, same card look. */
 .dash-grid-layout .dash-w { height: 100%; display: flex; flex-direction: column; min-height: 0; }
 .dash-grid-layout .dash-w .dash-w-body { flex: 1; min-height: 0; overflow: visible; }
 
 /* ------------------------------------------------------------------ */
-/* Widgets füllen die KOMPLETTE Rasterzelle aus (Client-Panels):       */
-/* Body bekommt die echte Resthöhe der Karte (wie .dash-w-body im      */
-/* Dashboard), damit der Skalierer den Inhalt auf die volle Boxgröße   */
-/* bringen kann.                                                       */
+/* Widgets fill the COMPLETE grid cell (client panels):              */
+/* the body gets the real remaining height of the card (like .dash-w-body in the */
+/* dashboard), so that the scaler can bring the content to the full box size. */
+/*                                                                     */
 /* ------------------------------------------------------------------ */
 .dash-lp { display: flex; flex-direction: column; }
 .dash-lp-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
@@ -1258,13 +1258,13 @@ body.dash-dragging, body.dash-dragging * { user-select: none !important; -webkit
 .cmetric-body { flex: 1 1 auto; min-height: 0; }
 .cmetric-holder { min-height: 0; }
 
-/* ---- Einklappbare Options-Leisten (Terminal/VNC/Guacamole) ---- */
-/* Desktop: .bar-opts ist "unsichtbarer" Wrapper (Kinder liegen direkt in der
-   Leiste, Layout wie zuvor), der Toggle-Knopf existiert nur am Handy. */
+/* ---- Collapsible option bars (terminal/VNC/Guacamole) ---- */
+/* Desktop: .bar-opts is an "invisible" wrapper (children sit directly in the
+   bar, layout as before), the toggle button only exists on phones. */
 .bar-opts { display: contents; }
 .bar-opts-toggle { display: none; }
 
-/* ---- Browser-Vollbild fuer Remote Screen / Guacamole ---- */
+/* ---- Browser full screen for remote screen / Guacamole ---- */
 .rmm-window:fullscreen {
   left: 0 !important; top: 0 !important;
   width: 100vw !important; height: 100vh !important;
@@ -1274,31 +1274,31 @@ body.dash-dragging, body.dash-dragging * { user-select: none !important; -webkit
 .rmm-window:fullscreen .rmm-window-resize-edge-r,
 .rmm-window:fullscreen .rmm-window-resize-edge-b { display: none; }
 
-/* ---- SVG-Icons (Ersatz fuer Emojis, Profil > Symbole) ---- */
+/* ---- SVG icons (replacement for emoji, Profile > Symbols) ---- */
 .svgicon {
   display: inline-block; width: 1.05em; height: 1.05em;
   vertical-align: -0.16em; line-height: 0; flex-shrink: 0;
 }
 .svgicon svg { width: 100%; height: 100%; display: block; }
-/* Grosse Kachel-Icons (Startmenue) skalieren ueber font-size automatisch mit */
+/* Large tile icons (start menu) scale automatically via font-size */
 .start-menu-grid .app-icon .svgicon { width: 1em; height: 1em; vertical-align: -0.1em; }
 
-/* SVG-Icons in Buttons/Leisten sauber vertikal zentrieren */
+/* Centre SVG icons in buttons/bars cleanly */
 button > .svgicon:only-child { vertical-align: middle; }
 .taskbar-btn .svgicon { vertical-align: middle; }
 
-/* --- widget overflow guard (herausgeloeste Panels/Fenster) --- */
+/* --- widget overflow guard (detached panels/windows) --- */
 .cmetric-fit-holder { overflow: hidden; }
 .cmetric-fit-holder > * { max-width: 100%; }
 .rmm-window-body .dash-w-body,
 .rmm-window-body .panelpart-body,
 .rmm-window-body .cmetric-fit-holder { min-width: 0; }
-/* Werte/Label in Kacheln nie horizontal ueberlaufen lassen */
+/* Never let values/labels in tiles overflow horizontally */
 .dash-w-body [style*="font-weight:800"],
 .cmetric-fit-holder [style*="font-weight:800"] { overflow-wrap: anywhere; }
 
 /* ============================================================
-   ANPASSBARES ANWENDUNGSMENÜ (startmenu.js)
+   CUSTOMIZABLE APPLICATION MENU (startmenu.js)
    ============================================================ */
 .start-menu-header .sm-tools { display: inline-flex; gap: 8px; }
 .start-menu-header .sm-tools button {
@@ -1307,12 +1307,12 @@ button > .svgicon:only-child { vertical-align: middle; }
 }
 .start-menu-header .sm-tools button:hover { border-color: var(--accent); }
 
-/* Live-Grid: freie Anordnung, gleiche Optik wie zuvor */
+/* Live grid: free arrangement, same look as before */
 .sm-live-grid {
   display: grid; gap: 14px;
-  grid-template-columns: repeat(5, minmax(0, 1fr)); /* wird von JS ueberschrieben */
+  grid-template-columns: repeat(5, minmax(0, 1fr)); /* overwritten by JS */
 }
-/* Leerer Rasterplatz: unsichtbar (haelt Position); im Bearbeiten-Modus sichtbar */
+/* Empty grid slot: invisible (keeps the position); visible in edit mode */
 .sm-cell-empty { min-height: 92px; border-radius: 12px; }
 .sm-cell-empty.sm-cell-visible {
   border: 1.5px dashed var(--border); background: rgba(255,255,255,0.02);
@@ -1334,7 +1334,7 @@ button > .svgicon:only-child { vertical-align: middle; }
 .sm-tile .app-icon .svgicon { width: 1em; height: 1em; vertical-align: -0.1em; }
 .sm-tile .sm-label { font-weight: 500; line-height: 1.25; }
 
-/* Ordner-Kachel: 2x2-Icon-Vorschau + Name + App-Anzahl */
+/* Folder tile: 2x2 icon preview + name + app count */
 .sm-folder { background: rgba(var(--accent-2-rgb),0.06); border-color: var(--border); }
 .sm-folder .sm-folder-icon {
   display: grid; grid-template-columns: 1fr 1fr; gap: 2px;
@@ -1346,7 +1346,7 @@ button > .svgicon:only-child { vertical-align: middle; }
 .sm-folder-name { font-weight: 700; }
 .sm-folder-count { font-size: 11px; color: var(--subtext); }
 
-/* Bearbeiten-Modus: Wackeln + Entfernen-Kreuz */
+/* Edit mode: wobble + remove cross */
 .start-menu-panel.sm-editing .sm-tile { cursor: grab; }
 .start-menu-panel.sm-editing .sm-tile:active { cursor: grabbing; }
 .sm-remove {
@@ -1356,7 +1356,7 @@ button > .svgicon:only-child { vertical-align: middle; }
 }
 .sm-remove:hover { filter: brightness(1.15); }
 
-/* Drag-Zustände */
+/* Drag states */
 .sm-tile.sm-dragging { opacity: 0.4; }
 .sm-tile.sm-drop-before { box-shadow: -3px 0 0 0 var(--accent); }
 .sm-tile.sm-drop-after { box-shadow: 3px 0 0 0 var(--accent); }
@@ -1364,7 +1364,7 @@ button > .svgicon:only-child { vertical-align: middle; }
   border-color: var(--accent); background: rgba(var(--accent-2-rgb),0.16);
 }
 
-/* Aufgeklappter Ordner (Drawer) über volle Breite */
+/* Opened folder (drawer) across the full width */
 .sm-folder-drawer {
   grid-column: 1 / -1;
   border: 1px solid var(--border); border-radius: 12px;
@@ -1389,7 +1389,7 @@ button > .svgicon:only-child { vertical-align: middle; }
   text-align: center; padding: 16px; border: 1px dashed var(--border); border-radius: 8px;
 }
 
-/* Mobil: kompaktere Kacheln */
+/* Mobile: more compact tiles */
 @media (max-width: 900px), ((pointer: coarse) and (orientation: portrait)) {
   .sm-live-grid { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; }
   .sm-tile { padding: 12px 6px; font-size: 11.5px; gap: 6px; min-height: 76px; }
@@ -1400,10 +1400,10 @@ button > .svgicon:only-child { vertical-align: middle; }
 .start-menu-panel .sm-catalog-hidden { display: none !important; }
 
 
-/* ---------------- Organigramm: Baumdiagramm ----------------
-   Klassische Kästchen-Darstellung mit Verbindungslinien, rein per CSS
-   (verschachtelte <ul>/<li>). Die Linien entstehen aus ::before/::after,
-   die erste und letzte Spalte bekommen die halbe waagerechte Linie. */
+/* ---------------- Org chart: tree diagram ----------------
+   Classic box view with connecting lines, pure CSS
+   (nested <ul>/<li>). The lines come from ::before/::after,
+   the first and last column get half of the horizontal line. */
 .oc-tree, .oc-tree ul {
   display: flex; justify-content: center; list-style: none;
   margin: 0; padding: 0; position: relative;
@@ -1413,7 +1413,7 @@ button > .svgicon:only-child { vertical-align: middle; }
   list-style: none; position: relative;
   padding: 20px 10px 0; text-align: center;
 }
-/* senkrechte Linie nach oben zum Elternteil */
+/* vertical line up to the parent */
 .oc-tree li::before, .oc-tree li::after {
   content: ""; position: absolute; top: 0; right: 50%;
   border-top: 1px solid var(--border); width: 50%; height: 20px;
@@ -1426,7 +1426,7 @@ button > .svgicon:only-child { vertical-align: middle; }
   border-right: 1px solid var(--border); border-radius: 0 5px 0 0;
 }
 .oc-tree li:first-child::after { border-radius: 5px 0 0 0; }
-/* Strich von der Elternbox nach unten */
+/* line from the parent box down */
 .oc-tree ul::before {
   content: ""; position: absolute; top: 0; left: 50%;
   border-left: 1px solid var(--border); width: 0; height: 20px;
@@ -1453,9 +1453,9 @@ button > .svgicon:only-child { vertical-align: middle; }
 .oc-toggle:hover { border-color: var(--accent); color: var(--accent); }
 
 /* ==========================================================
-   Hilfe-Fragezeichen (help.js)
-   Ersetzt lange Erklaertexte unter den Einstellungen: kleines "?"
-   neben dem Feature, Erklaerung erscheint beim Ueberfahren.
+   Help question marks (help.js)
+   Replaces long explanation texts below the settings: small "?"
+   next to the feature, the explanation appears on hover.
    ========================================================== */
 .help-dot {
   display: inline-flex;
@@ -1501,22 +1501,22 @@ button > .svgicon:only-child { vertical-align: middle; }
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
 }
 
-/* Unternavigation innerhalb eines Einstellungen-Reiters */
+/* Sub navigation inside a settings tab */
 .sub-nav {
   padding: 10px 14px 0;
 }
-/* .sub-nav button: siehe ui.css (identisch zu .tab-btn) */
+/* .sub-nav button: see ui.css (identical to .tab-btn) */
 
-/* Einzelfenster-Modus (Client-App: /?solo=terminal&client=...): nur das eine Fenster */
+/* Single window mode (client app: /?solo=terminal&client=...): only that one window */
 body.solo-mode .topbar, body.solo-mode .sidebar, body.solo-mode .sidebar-backdrop,
 body.solo-mode .taskbar, body.solo-mode .sidebar-resizer, body.solo-mode .main-content { display: none !important; }
 body.solo-mode .window-layer { inset: 0 !important; top: 0 !important; bottom: 0 !important; }
 body.solo-mode .rmm-window { inset: 0 !important; width: 100% !important; height: 100% !important;
   border-radius: 0 !important; border: 0 !important; }
-/* Fensterknöpfe aus: geschlossen wird das Fenster der Client-App selbst */
+/* Window buttons off: the window of the client app itself is closed */
 body.solo-mode .rmm-window-titlebar .win-controls { display: none !important; }
 
-/* Globale Suchleiste in der Topbar (bytera://-Adresse oder frei suchen) */
+/* Global search bar in the top bar (bytera:// address or free search) */
 .topbar-search { position: relative; flex: 1; max-width: 440px; margin: 0 16px; }
 .topbar-search > input {
   width: 100%; box-sizing: border-box; padding: 7px 12px; border-radius: 8px;
@@ -1538,11 +1538,11 @@ body.solo-mode .rmm-window-titlebar .win-controls { display: none !important; }
 @media (max-width: 760px) { .topbar-search { display: none; } }
 
 
-/* Widgets/Panels responsiv: Inhalte nicht ueber den Rand druecken ------------ */
+/* Responsive widgets/panels: do not push content over the edge ------------ */
 .dash-w-body, .dash-lp-body, .panelpart-body, .widget-fit-holder {
   min-width: 0; min-height: 0;
 }
-/* Zu schmal: Knopfreihen umbrechen statt abschneiden; Beschriftungen kuerzen. */
+/* Too narrow: wrap button rows instead of cutting them off; shorten labels. */
 .dash-lp-body.actions-panel, .panelpart-body.actions-panel,
 .quick-actions, .dash-w-head, .dash-lp-head {
   flex-wrap: wrap;
@@ -1553,5 +1553,5 @@ body.solo-mode .rmm-window-titlebar .win-controls { display: none !important; }
 .action-btn > span, .dash-w-title, .dash-lp-title, .tb-label {
   overflow: hidden; text-overflow: ellipsis;
 }
-/* Zu kurz: der Fensterinhalt bekommt eine vertikale Scrollleiste. */
+/* Too short: the window content gets a vertical scrollbar. */
 .rmm-window-body { overflow: auto; min-height: 0; }

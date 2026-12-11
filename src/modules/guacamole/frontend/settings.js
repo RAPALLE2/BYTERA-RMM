@@ -1,10 +1,10 @@
-// Einstellungsmenue des Moduls "Guacamole".
+// Settings menu of the module "Guacamole".
 //
-//  1. Docker-Container (guacd): Zustand ueberwachen, starten, stoppen, neu starten.
-//  2. Manuell verbinden: Host/Port eines eigenen guacd eintragen und testen.
+//  1. Docker container (guacd): watch the state, start, stop, restart.
+//  2. Connect manually: enter and test host/port of your own guacd.
 //
-// Die Zugangsdaten stehen weiterhin in den RMM-Einstellungen (guacd_host / guacd_port),
-// damit sich am Verhalten des Backends nichts aendert.
+// The credentials still live in the RMM settings (guacd_host / guacd_port),
+// so nothing changes in the backend's behaviour.
 
 import { api } from "/js/app/api.js";
 import { esc } from "/js/app/utils.js";
@@ -19,7 +19,7 @@ function ago(iso) {
   if (s < 90) return `${s} s`;
   if (s < 5400) return `${Math.round(s / 60)} min`;
   if (s < 172800) return `${Math.round(s / 3600)} h`;
-  return `${Math.round(s / 86400)} Tage`;
+  return `${Math.round(s / 86400)} days`;
 }
 
 export async function renderSettings(root, ctx) {
@@ -28,14 +28,14 @@ export async function renderSettings(root, ctx) {
     <div>
       <h3 style="margin:0 0 6px">🐳 Docker-Container (guacd)</h3>
       <p style="color:var(--subtext);font-size:13px;margin:0 0 8px">
-        Das RMM kann den Guacamole-Daemon (guacd) selbst als Container starten und überwachen.
-        Beim Starten werden Host und Port automatisch unten eingetragen.
+        The RMM can start and watch the Guacamole daemon (guacd) as a container itself.
+        On start, host and port are entered below automatically.
       </p>
       <div id="gs-docker" style="font-size:13px;color:var(--subtext)">${t("loading")}</div>
 
-      <h3 style="margin:24px 0 6px">🔌 Manuell verbinden</h3>
+      <h3 style="margin:24px 0 6px">🔌 Connect manually</h3>
       <p style="color:var(--subtext);font-size:13px;margin:0 0 8px">
-        Du betreibst guacd selbst (anderer Server/Container)? Dann Host und Port hier eintragen.
+        Do you run guacd yourself (other server/container)? Then enter host and port here.
       </p>
       <div style="display:flex;gap:12px">
         <div class="form-row" style="flex:2"><label>${t("guac_host")}</label>
@@ -58,7 +58,7 @@ export async function renderSettings(root, ctx) {
   let timer = null;
   let busy = false;
 
-  // ---------------------------------------------------------------- Erreichbarkeit
+  // ---------------------------------------------------------------- reachability
   async function refreshStatus() {
     statusEl.textContent = t("guac_loading");
     try {
@@ -71,18 +71,18 @@ export async function renderSettings(root, ctx) {
 
   // ---------------------------------------------------------------- Docker
   async function drawDocker() {
-    if (!root.isConnected) { clearInterval(timer); return; }      // Fenster/Tab wurde geschlossen
+    if (!root.isConnected) { clearInterval(timer); return; }      // the window/tab was closed
     let info, d;
     try {
       info = await api.dockerServices();
-      if (!info.is_docker) { box.innerHTML = `<div style="border:1px solid var(--border);border-radius:8px;padding:10px">Das RMM läuft nicht in Docker – hier gibt es nichts zu verwalten. Nutze „Manuell verbinden“.</div>`; clearInterval(timer); return; }
+      if (!info.is_docker) { box.innerHTML = `<div style="border:1px solid var(--border);border-radius:8px;padding:10px">The RMM does not run in Docker – there is nothing to manage here. Use “Connect manually”.</div>`; clearInterval(timer); return; }
       if (!info.socket) { box.innerHTML = `<div style="border:1px solid var(--warn,#f5a524);border-radius:8px;padding:10px">⚠ ${t("set_docker_no_socket")}</div>`; clearInterval(timer); return; }
       d = await ctx.req("/api/admin/docker/services/guacd/details");
     } catch (e) { box.innerHTML = `<span style="color:var(--danger)">${esc(e.message)}</span>`; return; }
     const on = d.running;
     const color = on ? "#3ecf8e" : d.state === "absent" ? "var(--subtext)" : "#ff4d6d";
     const health = d.health ? ` · Gesundheit: <b>${esc(d.health)}</b>` : "";
-    const warn = d.oom_killed ? `<div style="color:#ff4d6d;margin-top:4px">⚠ Container wurde wegen Speichermangel beendet (OOM).</div>` : "";
+    const warn = d.oom_killed ? `<div style="color:#ff4d6d;margin-top:4px">⚠ The container was ended because of lack of memory (OOM).</div>` : "";
     const err = d.error ? `<div style="color:#ff4d6d;margin-top:4px">${esc(d.error)}</div>` : "";
     box.innerHTML = `
       <div style="border:1px solid var(--border);border-radius:10px;padding:12px 14px">
@@ -90,19 +90,19 @@ export async function renderSettings(root, ctx) {
           <span style="font-size:18px;color:${color}">${on ? "🟢" : "⚪"}</span>
           <div style="flex:1;min-width:200px">
             <div style="color:var(--text)"><b>${esc(d.label)}</b> <code style="font-size:11px">${esc(d.container)}</code></div>
-            <div style="font-size:12px">Zustand: <b style="color:${color}">${esc(d.state)}</b>${health}
-              ${on ? ` · läuft seit ${ago(d.started_at)}` : d.exists ? ` · beendet vor ${ago(d.finished_at)} (Exit ${d.exit_code})` : ""}
+            <div style="font-size:12px">State: <b style="color:${color}">${esc(d.state)}</b>${health}
+              ${on ? ` · running for ${ago(d.started_at)}` : d.exists ? ` · ended ${ago(d.finished_at)} ago (exit ${d.exit_code})` : ""}
               · Neustarts: ${d.restart_count ?? 0}</div>
             <div style="font-size:11px;color:var(--subtext)">Image: ${esc(d.image)}</div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
-            ${on ? `<button class="btn" data-dk="restart">↻ Neu starten</button>
-                    <button class="btn btn-warn" data-dk="stop">■ Stoppen</button>`
-                 : `<button class="btn-primary" data-dk="start">▶ Starten</button>`}
-            <button class="btn" data-dk="refresh" title="Jetzt aktualisieren">⟳</button>
+            ${on ? `<button class="btn" data-dk="restart">↻ Restart</button>
+                    <button class="btn btn-warn" data-dk="stop">■ Stop</button>`
+                 : `<button class="btn-primary" data-dk="start">▶ Start</button>`}
+            <button class="btn" data-dk="refresh" title="Refresh now">⟳</button>
           </div>
         </div>${warn}${err}
-        <div style="font-size:11px;color:var(--subtext);margin-top:8px">Live-Überwachung: aktualisiert sich alle ${POLL_MS / 1000} Sekunden, solange dieses Menü offen ist.</div>
+        <div style="font-size:11px;color:var(--subtext);margin-top:8px">Live monitoring: refreshes every ${POLL_MS / 1000} seconds while this menu is open.</div>
       </div>`;
     box.querySelectorAll("[data-dk]").forEach((b) => b.addEventListener("click", () => action(b)));
   }
@@ -116,19 +116,19 @@ export async function renderSettings(root, ctx) {
       if (kind === "start") {
         const r = await api.dockerEnable("guacd");
         if (r?.guacd?.host) { q("#gs-host").value = r.guacd.host; q("#gs-port").value = String(r.guacd.port || 4822); }
-        window.notify?.("guacd gestartet", "success");
+        window.notify?.("guacd started", "success");
       } else if (kind === "stop") {
-        await api.dockerDisable("guacd"); window.notify?.("guacd gestoppt", "info");
+        await api.dockerDisable("guacd"); window.notify?.("guacd stopped", "info");
       } else if (kind === "restart") {
         await ctx.req("/api/admin/docker/services/guacd/restart", { method: "POST" });
-        window.notify?.("guacd neu gestartet", "success");
+        window.notify?.("guacd restarted", "success");
       }
     } catch (e) { window.notify?.(e.message, "error", 9000); btn.textContent = orig; }
     busy = false;
     await drawDocker(); await refreshStatus();
   }
 
-  // ---------------------------------------------------------------- Manuell
+  // ---------------------------------------------------------------- manual
   q("#gs-save").addEventListener("click", async () => {
     msg.style.color = ""; msg.textContent = "";
     try {

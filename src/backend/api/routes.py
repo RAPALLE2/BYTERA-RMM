@@ -1,21 +1,21 @@
-# api/routes.py - REST-API des RMM (/api/v1)
+# api/routes.py - REST API of the RMM (/api/v1)
 # -------------------------------------------
-# Wird NICHT vom Core gestartet, sondern vom Modul "api" (src/modules/backend/api)
-# eingehaengt. Ist das Modul aus, gibt es /api/v1 nicht.
+# NOT started by the core but mounted by the module "api" (src/modules/api/backend).
+# If the module is off, /api/v1 does not exist.
 #
-# Ablauf fuer Aufrufer:
-#   1. GET  /api/v1/status                       Betriebsart + was zu tun ist (ohne Anmeldung)
+# Flow for callers:
+#   1. GET  /api/v1/status                       operating mode + what to do (without login)
 #   2. POST /api/v1/auth/login                   {username, password, realm?, code?, label?}
-#        secure -> {token: "<langer Code>", expires_at}  ... dann bei JEDER Anfrage
-#                   "Authorization: Bearer <Code>" (oder "X-API-Token: <Code>")
-#        user   -> Sitzung (Cookie rmm_api_session bzw. Header "X-API-Session: <session>")
-#        open   -> keine Anmeldung noetig (laeuft als API-Benutzer aus den Einstellungen)
-#   3. eigentliche Aufrufe, z.B.  GET /api/v1/clients,  DELETE /api/v1/clients/<id>
-#      oder jede Dashboard-Funktion ueber die Bruecke:  /api/v1/call/<pfad>  (= /api/<pfad>)
+#        secure -> {token: "<long code>", expires_at}  ... then with EVERY request
+#                   "Authorization: Bearer <code>" (or "X-API-Token: <code>")
+#        user   -> session (cookie rmm_api_session or header "X-API-Session: <session>")
+#        open   -> no login needed (runs as the API user from the settings)
+#   3. actual calls, e.g.  GET /api/v1/clients,  DELETE /api/v1/clients/<id>
+#      or every dashboard function through the bridge:  /api/v1/call/<path>  (= /api/<path>)
 #   4. POST /api/v1/auth/logout
 #
-# Rechte: "use_api" + pro Aufruf dasselbe Recht wie im Dashboard (Admins: alles).
-# Katalog aller Endpunkte: GET /api/v1/routes
+# Permissions: "use_api" + per call the same permission as in the dashboard (admins: everything).
+# Catalog of all endpoints: GET /api/v1/routes
 
 from __future__ import annotations
 
@@ -35,9 +35,9 @@ from . import bridge, keys, security, store
 API_VERSION = "1.0"
 
 
-# ================================================================== Protokoll je Aufruf
+# ================================================================== log per call
 class LoggedRoute(APIRoute):
-    """Protokolliert JEDEN /api/v1-Aufruf (auch abgewiesene) in api_log."""
+    """Logs EVERY /api/v1 call (rejected ones too) in api_log."""
 
     def get_route_handler(self) -> Callable:
         original = super().get_route_handler()
@@ -69,18 +69,18 @@ router = APIRouter(prefix="/api/v1", tags=["REST-API v1"], route_class=LoggedRou
 
 
 def api_user(request: Request) -> dict:
-    """Abhaengigkeit fuer alle geschuetzten Endpunkte."""
+    """Dependency for all protected endpoints."""
     return security.resolve(request)
 
 
-# ================================================================== Status & Anmeldung
+# ================================================================== Status & login
 @router.get("/status")
 def status(request: Request):
     mode = store.setting("mode") or "secure"
     request.state.api_mode = mode
     how = {"open": "No sign-in required - calls run as the configured API user.",
-           "user": "POST /api/v1/auth/login, danach Cookie rmm_api_session oder Header X-API-Session mitschicken.",
-           "secure": "POST /api/v1/auth/login, danach bei jeder Anfrage 'Authorization: Bearer <token>' mitschicken."}
+           "user": "POST /api/v1/auth/login, then send the cookie rmm_api_session or the header X-API-Session.",
+           "secure": "POST /api/v1/auth/login, then send 'Authorization: Bearer <token>' with every request."}
     return {"api": "BYTERA RMM REST-API", "version": API_VERSION, "mode": mode, "how_to": how.get(mode),
             "token_lifetime": store.setting("token_lifetime") if mode == "secure" else None,
             "catalog": "/api/v1/routes"}
@@ -88,30 +88,30 @@ def status(request: Request):
 
 @router.post("/auth/login")
 async def login(request: Request):
-    """Anmelden. Prueft Passwort, Sperren, 2FA und SSO wie die Dashboard-Anmeldung."""
+    """Log in. Checks password, locks, 2FA and SSO like the dashboard login."""
     mode = store.setting("mode") or "secure"
     request.state.api_mode = mode
     ip = security.client_ip(request)
     if not store.ip_allowed(ip):
-        raise HTTPException(403, f"Zugriff von {ip} ist nicht freigegeben")
+        raise HTTPException(403, f"Access from {ip} is not allowed")
     try:
         body = json.loads((await request.body()) or b"{}")
     except ValueError:
-        raise HTTPException(400, "JSON erwartet: {username, password}")
+        raise HTTPException(400, "JSON expected: {username, password}")
     request.state.api_login_name = str(body.get("username") or "")[:80]
     if mode == "open":
         return {"mode": "open", "detail": "In the \"without user\" mode no sign-in is required."}
     candidate = db.get_user_by_username(str(body.get("username") or "").strip())
     key_info: dict = {}
     if keys.is_api_account(candidate) or body.get("api_key"):
-        # API-Konto: Anmeldung mit API-Schluessel (kein Passwort, keine Erstanmeldung)
+        # API account: login with API key (no password, no first login)
         user, krow = keys.verify_with_row(str(body.get("username") or ""),
                                           str(body.get("api_key") or body.get("password") or ""), ip)
         if keys.may_rotate(user) and keys.rotation_due(krow):
             new_key, old_until = keys.rotate_on_login(user)
             key_info = {"api_key_rotated": True, "new_api_key": new_key, "old_api_key_valid_until": old_until,
                         "key_notice": "The API key was rotated. Please save the new key (new_api_key) - "
-                                      "der bisherige gilt nur noch bis old_api_key_valid_until."}
+                                      "the previous one is only valid until old_api_key_valid_until."}
             db.add_audit_entry(user["username"], "api.key_auto_rotated", details=f"old key until {old_until}")
         elif krow.get("valid_until"):
             key_info = {"api_key_replaced": True, "old_api_key_valid_until": krow["valid_until"],
@@ -119,31 +119,31 @@ async def login(request: Request):
     else:
         inner = {k: body.get(k) for k in ("username", "password", "realm", "code") if body.get(k) is not None}
         inner.setdefault("realm", "local")
-        # Die ECHTE Dashboard-Anmeldung aufrufen (Sperren, 2FA, AD/LDAP inklusive) - ohne Benutzer.
+        # Call the REAL dashboard login (locks, 2FA, AD/LDAP included) - without user.
         resp = await bridge.forward(request, None, "POST", "/api/auth/login", body=json.dumps(inner).encode(),
                                     content_type="application/json")
         data = json.loads(resp.body or b"{}")
         if resp.status_code != 200:
-            raise HTTPException(resp.status_code, data.get("detail") or "Anmeldung fehlgeschlagen")
+            raise HTTPException(resp.status_code, data.get("detail") or "Login failed")
         user = db.get_user_by_id((data.get("user") or {}).get("id", ""))
         if not user:
-            raise HTTPException(401, "Anmeldung fehlgeschlagen")
+            raise HTTPException(401, "Login failed")
     request.state.api_user = user
     if not security.may_use_api(user):
-        raise HTTPException(403, "Fehlendes Recht: use_api (REST-API benutzen)")
+        raise HTTPException(403, "Missing right: use_api (use REST API)")
     info = {"mode": mode, "user": {"id": user["id"], "username": user["username"], "role": user.get("role")}}
     if mode == "user":
         s = security.open_session(user, ip)
         request.state.api_token_id = s["token_id"]
         out = JSONResponse({**info, **key_info, "session": s["session"], "idle_minutes": s["idle_minutes"],
-                            "how_to": "Header 'X-API-Session: <session>' oder Cookie rmm_api_session mitschicken."})
+                            "how_to": "Send the header 'X-API-Session: <session>' or the cookie rmm_api_session."})
         out.set_cookie(security.SESSION_COOKIE, s["session"], httponly=True, samesite="strict",
                        secure=request.url.scheme == "https", max_age=s["idle_minutes"] * 60)
         return out
     t = security.issue_secure_token(user, ip, str(body.get("label") or "")[:80])
     request.state.api_token_id = t["token_id"]
     return {**info, **key_info, "token": t["token"], "token_type": "Bearer", "expires_at": t["expires_at"],
-            "lifetime": t["lifetime"], "how_to": "Bei jeder Anfrage 'Authorization: Bearer <token>' mitschicken."}
+            "lifetime": t["lifetime"], "how_to": "Send 'Authorization: Bearer <token>' with every request."}
 
 
 @router.post("/auth/logout")
@@ -166,59 +166,59 @@ async def me(request: Request, user: dict = Depends(api_user)):
             "mode": request.state.api_mode, "token_expires_at": tok.get("expires"), "permissions": perms}
 
 
-# ================================================================== Katalog
+# ================================================================== catalog
 SHORTCUTS: list[tuple[str, tuple[str, ...], str, str]] = [
-    # (v1-Pfad, Methoden, Dashboard-Pfad, Beschreibung)
-    ("/users", ("GET", "POST"), "/api/users", "Benutzer auflisten / anlegen"),
+    # (v1 path, methods, dashboard path, description)
+    ("/users", ("GET", "POST"), "/api/users", "List / create users"),
     ("/users/{user_id}", ("DELETE",), "/api/users/{user_id}", "Delete user"),
-    ("/users/{user_id}/groups", ("GET", "PUT"), "/api/admin/users/{user_id}/groups", "Gruppen eines Benutzers"),
-    ("/groups", ("GET", "POST"), "/api/admin/groups", "Gruppen auflisten / anlegen"),
+    ("/users/{user_id}/groups", ("GET", "PUT"), "/api/admin/users/{user_id}/groups", "Groups of a user"),
+    ("/groups", ("GET", "POST"), "/api/admin/groups", "List / create groups"),
     ("/groups/{group_id}", ("PUT", "DELETE"), "/api/admin/groups/{group_id}", "Change / delete group"),
-    ("/permissions", ("GET",), "/api/admin/permission-catalog", "Rechte-Katalog"),
+    ("/permissions", ("GET",), "/api/admin/permission-catalog", "Permission catalogue"),
     ("/permissions/{subject_type}/{subject_id}", ("GET", "PUT"), "/api/admin/grants/{subject_type}/{subject_id}",
-     "Rechte (Grants) eines Benutzers/einer Gruppe lesen / setzen"),
-    ("/clients", ("GET",), "/api/clients", "Clients (Agenten) auflisten"),
+     "Read / set the permissions (grants) of a user/group"),
+    ("/clients", ("GET",), "/api/clients", "List clients (agents)"),
     ("/clients/{client_id}", ("GET", "PUT", "DELETE"), "/api/clients/{client_id}", "Read / change / delete client"),
     ("/clients/{client_id}/exec", ("POST",), "/api/clients/{client_id}/exec", "Run command on the client"),
-    ("/clients/{client_id}/processes", ("GET",), "/api/clients/{client_id}/processes", "Prozesse"),
-    ("/clients/{client_id}/processes/kill", ("POST",), "/api/clients/{client_id}/processes/kill", "Prozess beenden"),
-    ("/clients/{client_id}/files", ("GET",), "/api/clients/{client_id}/fs", "Dateien auflisten (?path=)"),
-    ("/clients/{client_id}/metrics", ("GET",), "/api/clients/{client_id}/metrics/history", "Messwerte"),
-    ("/clients/{client_id}/notes", ("GET", "POST"), "/api/clients/{client_id}/notes", "Notizen"),
-    ("/clients/bulk-exec", ("POST",), "/api/clients/bulk-exec", "Befehl auf mehreren Clients"),
-    ("/agents/{client_id}/update", ("POST",), "/api/clients/{client_id}/update-agent", "Agent aktualisieren"),
-    ("/agents/{client_id}/uninstall", ("POST",), "/api/clients/{client_id}/uninstall-agent", "Agent deinstallieren"),
-    ("/agents/update-all", ("POST",), "/api/clients/update-all-agents", "Alle Agenten aktualisieren"),
-    ("/hierarchy", ("GET",), "/api/hierarchy", "Mandanten / Standorte / Ordner"),
+    ("/clients/{client_id}/processes", ("GET",), "/api/clients/{client_id}/processes", "Processes"),
+    ("/clients/{client_id}/processes/kill", ("POST",), "/api/clients/{client_id}/processes/kill", "End process"),
+    ("/clients/{client_id}/files", ("GET",), "/api/clients/{client_id}/fs", "List files (?path=)"),
+    ("/clients/{client_id}/metrics", ("GET",), "/api/clients/{client_id}/metrics/history", "Metrics"),
+    ("/clients/{client_id}/notes", ("GET", "POST"), "/api/clients/{client_id}/notes", "Notes"),
+    ("/clients/bulk-exec", ("POST",), "/api/clients/bulk-exec", "Command on several clients"),
+    ("/agents/{client_id}/update", ("POST",), "/api/clients/{client_id}/update-agent", "Update agent"),
+    ("/agents/{client_id}/uninstall", ("POST",), "/api/clients/{client_id}/uninstall-agent", "Uninstall agent"),
+    ("/agents/update-all", ("POST",), "/api/clients/update-all-agents", "Update all agents"),
+    ("/hierarchy", ("GET",), "/api/hierarchy", "Tenants / locations / folders"),
     ("/modules", ("GET",), "/api/modules", "Module"),
-    ("/modules/{module_id}/enable", ("POST",), "/api/modules/{module_id}/enable", "Modul aktivieren"),
-    ("/modules/{module_id}/disable", ("POST",), "/api/modules/{module_id}/disable", "Modul deaktivieren"),
-    ("/modules/{module_id}/settings", ("GET", "PUT"), "/api/modules/{module_id}/settings", "Modul-Einstellungen"),
-    ("/modules/{module_id}/features", ("PUT",), "/api/modules/{module_id}/features", "Teilfunktionen schalten"),
-    ("/apps", ("GET",), "/api/modules/frontend", "Apps der aktiven Module"),
-    ("/settings", ("GET", "PUT"), "/api/admin/settings", "Allgemeine Einstellungen"),
+    ("/modules/{module_id}/enable", ("POST",), "/api/modules/{module_id}/enable", "Enable module"),
+    ("/modules/{module_id}/disable", ("POST",), "/api/modules/{module_id}/disable", "Disable module"),
+    ("/modules/{module_id}/settings", ("GET", "PUT"), "/api/modules/{module_id}/settings", "Module settings"),
+    ("/modules/{module_id}/features", ("PUT",), "/api/modules/{module_id}/features", "Switch sub-features"),
+    ("/apps", ("GET",), "/api/modules/frontend", "Apps of the active modules"),
+    ("/settings", ("GET", "PUT"), "/api/admin/settings", "General settings"),
     ("/nodes", ("GET",), "/api/nodes", "Nodes"),
     ("/nodes/modules", ("GET",), "/api/nodes/modules", "Node-Module"),
-    ("/nodes/{client_id}", ("GET",), "/api/nodes/{client_id}", "Node eines Clients"),
-    ("/nodes/{client_id}/enable", ("POST",), "/api/nodes/{client_id}/enable", "Node installieren"),
-    ("/nodes/{client_id}/disable", ("POST",), "/api/nodes/{client_id}/disable", "Node entfernen"),
-    ("/nodes/{client_id}/update", ("POST",), "/api/nodes/{client_id}/update", "Node aktualisieren"),
+    ("/nodes/{client_id}", ("GET",), "/api/nodes/{client_id}", "Node of a client"),
+    ("/nodes/{client_id}/enable", ("POST",), "/api/nodes/{client_id}/enable", "Install node"),
+    ("/nodes/{client_id}/disable", ("POST",), "/api/nodes/{client_id}/disable", "Remove node"),
+    ("/nodes/{client_id}/update", ("POST",), "/api/nodes/{client_id}/update", "Update node"),
     ("/nodes/{client_id}/modules/{module_id}", ("POST", "DELETE"), "/api/nodes/{client_id}/modules/{module_id}",
-     "Node-Modul bereitstellen / entfernen"),
-    ("/audit", ("GET",), "/api/audit", "Audit-Protokoll"),
+     "Deploy / remove node module"),
+    ("/audit", ("GET",), "/api/audit", "Audit log"),
     ("/system/update", ("GET",), "/api/admin/update/info", "Server-Update: Stand"),
     ("/system/update", ("POST",), "/api/admin/update/run", "Run server update"),
-    ("/system/restart", ("POST",), "/api/admin/restart", "Backend neu starten"),
+    ("/system/restart", ("POST",), "/api/admin/restart", "Restart backend"),
 ]
 
 
 @router.get("/routes")
 def routes(request: Request, user: dict = Depends(api_user)):
-    """Alle Endpunkte: Kurzwege + jede Dashboard-Route ueber /api/v1/call/..."""
+    """All endpoints: shortcuts + every dashboard route through /api/v1/call/..."""
     return {"shortcuts": [{"methods": list(m), "path": "/api/v1" + p, "dashboard": d, "summary": s}
                           for p, m, d, s in SHORTCUTS],
             "bridge": bridge.internal_routes(request.scope.get("app")),
-            "note": "Jede Route unter 'bridge' ist als /api/v1/call/<rest> erreichbar (z.B. /api/clients -> /api/v1/call/clients)."}
+            "note": "Every route under 'bridge' can be reached as /api/v1/call/<rest> (e.g. /api/clients -> /api/v1/call/clients)."}
 
 
 def _make_shortcut(target: str):
@@ -228,7 +228,7 @@ def _make_shortcut(target: str):
     return endpoint
 
 
-# Kurzwege zuerst eintragen (vor der allgemeinen Bruecke), gleiche Pfade zusammenfassen.
+# Register the shortcuts first (before the general bridge), merge identical paths.
 _seen: dict[tuple[str, str], bool] = {}
 for _p, _m, _d, _s in SHORTCUTS:
     for _meth in _m:
@@ -240,12 +240,12 @@ for _p, _m, _d, _s in SHORTCUTS:
 
 @router.api_route("/call/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
 async def call(rest: str, request: Request, user: dict = Depends(api_user)):
-    """Allgemeine Bruecke: /api/v1/call/<rest>  ==  Dashboard-Route /api/<rest>."""
+    """General bridge: /api/v1/call/<rest>  ==  dashboard route /api/<rest>."""
     return await bridge.forward(request, user, request.method, "/api/" + rest.lstrip("/"), request.url.query)
 
 
-# ================================================================== Verwaltung (Modul-Einstellungen)
-admin_router = APIRouter(prefix="/api/apimod", tags=["REST-API Verwaltung"])
+# ================================================================== Administration (module settings)
+admin_router = APIRouter(prefix="/api/apimod", tags=["REST API administration"])
 
 
 def _manage(user: dict) -> None:
@@ -266,13 +266,13 @@ def overview(request: Request, user: dict = Depends(get_current_user)):
 
 @admin_router.get("/settings")
 def settings_view(user: dict = Depends(get_current_user)):
-    """Formular-Schema + aktuelle Werte (gespeichert wird ueber PUT /api/modules/api/settings)."""
+    """Form schema + current values (saved via PUT /api/modules/api/settings)."""
     _manage(user)
     from app import modules
     return {"schema": modules.get("api").settings_schema, "values": modules.get_settings("api")}
 
 
-# --- API-Konten (Vorlage "API-Benutzer"): Schluessel verwalten -------------------
+# --- API accounts (template "API user"): manage keys -------------------
 def _manage_accounts(user: dict) -> None:
     from app.auth import user_has_permission
     if not (user_has_permission(user, "create_users") or user_has_permission(user, "manage_modules")):
@@ -287,8 +287,8 @@ def api_accounts(user: dict = Depends(get_current_user)):
 
 @admin_router.post("/accounts/rotate-all")
 def rotate_all_keys(user: dict = Depends(get_current_user)):
-    """Alle API-Schluessel faellig stellen: jedes Konto bekommt bei der naechsten Anmeldung einen neuen
-    (der alte gilt danach noch die Uebergangszeit)."""
+    """Mark all API keys as due: every account gets a new one at the next login
+    (the old one then stays valid for the grace period)."""
     _manage_accounts(user)
     n = keys.force_rotation_all()
     db.add_audit_entry(user["username"], "api.keys_rotate_all", details=f"{n} keys marked due")
@@ -297,11 +297,11 @@ def rotate_all_keys(user: dict = Depends(get_current_user)):
 
 @admin_router.post("/accounts/{user_id}/rotate")
 def rotate_key(user_id: str, user: dict = Depends(get_current_user)):
-    """Neuen Schluessel erzeugen - der alte und alle Anmeldungen des Kontos werden sofort ungueltig."""
+    """Create a new key - the old one and all logins of the account become invalid at once."""
     _manage_accounts(user)
     target = db.get_user_by_id(user_id)
     if not keys.is_api_account(target):
-        raise HTTPException(404, "Kein API-Konto")
+        raise HTTPException(404, "Not an API account")
     key = keys.generate(target)
     store.revoke_all(user_id)
     db.add_audit_entry(user["username"], "api.key_rotated", target=target["username"])
@@ -313,7 +313,7 @@ def revoke_key(user_id: str, user: dict = Depends(get_current_user)):
     _manage_accounts(user)
     target = db.get_user_by_id(user_id)
     if not keys.is_api_account(target):
-        raise HTTPException(404, "Kein API-Konto")
+        raise HTTPException(404, "Not an API account")
     n = keys.revoke_user(user_id)
     store.revoke_all(user_id)
     db.add_audit_entry(user["username"], "api.key_revoked", target=target["username"])
@@ -338,7 +338,7 @@ def revoke_token(token_id: str, user: dict = Depends(get_current_user)):
 def revoke_all(user: dict = Depends(get_current_user)):
     _manage(user)
     n = store.revoke_all()
-    db.add_audit_entry(user["username"], "api.tokens_revoked_all", details=f"{n} Anmeldungen")
+    db.add_audit_entry(user["username"], "api.tokens_revoked_all", details=f"{n} logins")
     return {"ok": True, "revoked": n}
 
 

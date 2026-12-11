@@ -6,36 +6,36 @@ from app.sockets import sio
 
 
 async def on_startup(ctx):
-    """Schliesst freigegebene Relays automatisch, sobald ihr Zeitpunkt erreicht ist."""
-    ctx.spawn("relay-ablauf", run)
+    """Closes shared relays automatically as soon as their time is reached."""
+    ctx.spawn("relay-expiry", run)
 
 
 async def run():
-    """Schließt freigegebene Explorer-Relays automatisch, sobald ihr
-    eingestellter Zeitpunkt (relay_expires_at) erreicht ist. Prüft jede Minute.
-    Jede automatische Schließung wird – wie bei den Agents – im Audit-Log
-    festgehalten (Aktion 'relay.auto_closed')."""
-    await _asyncio.sleep(15)   # dem Start-Ansturm erst Ruhe gönnen
+    """Closes shared explorer relays automatically as soon as their
+    configured time (relay_expires_at) is reached. Checks every minute.
+    Every automatic closing is recorded in the audit log - as with the agents -
+    (action 'relay.auto_closed')."""
+    await _asyncio.sleep(15)   # let the startup rush calm down first
     while True:
         try:
             import time as _time
             now_ms = int(_time.time() * 1000)
-            # db.call() statt eines direkten Aufrufs: GENAU HIER stand am
-            # 23.08. das Backend. Ein commit() aus einem anderen Thread
-            # wartete wegen eines parallelen Docker-Downloads 91 Sekunden
-            # auf sein fsync und hielt dabei die Datenbanksperre. Diese
-            # Zeile lief im Hauptthread, wartete auf dieselbe Sperre - und
-            # damit stand die gesamte Ereignisschleife, bis der Waechter
-            # den Prozess beendete.
+            # db.call() instead of a direct call: EXACTLY HERE the backend
+            # stood still on 23.08. A commit() from another thread
+            # waited 91 seconds for its fsync because of a parallel Docker download
+            # and held the database lock meanwhile. This
+            # line ran in the main thread, waited for the same lock - and
+            # with that the whole event loop stood until the watchdog
+            # ended the process.
             #
-            # Im Arbeits-Thread darf dieselbe Wartezeit auftreten, ohne dass
-            # irgendjemand sonst davon etwas merkt.
+            # In the worker thread the same wait may happen without
+            # anyone else noticing.
             for c in await db.call(db.list_expired_relay_clients, now_ms):
                 await db.call(db.set_client_relay_enabled, c["id"], False)
                 await db.call(db.add_audit_entry, "system", "relay.auto_closed",
                               target=c["id"], details=c.get("hostname"))
-                # Offene Dashboards informieren, damit die Relay-Ansichten
-                # (Explorer-Relay-App / Relay-Tab) sich aktualisieren.
+                # Inform open dashboards so the relay views
+                # (explorer relay app / relay tab) refresh.
                 try:
                     await sio.emit("relay-changed",
                                    {"client_id": c["id"], "auto": True},

@@ -1,29 +1,29 @@
 """
 sftp_relay.py
 -------------
-SFTP-Zugang zu den Client-Dateien - die Alternative zu FTP, mit denselben
-Inhalten wie das WebDAV-Relay.
+SFTP access to the client files - the alternative to FTP, with the same
+content as the WebDAV relay.
 
-Warum das jetzt doch geht
+Why this works after all
 -------------------------
-Bisher hieß es: SFTP passt nicht auf denselben Port. Das stimmt, solange FTP
-dort ebenfalls läuft. Beide sind "server-first": Nach dem Verbindungsaufbau
-spricht der Server zuerst, der Client wartet still. Zwei solche Protokolle
-lassen sich am Anfang einer Verbindung nicht auseinanderhalten.
+It used to say: SFTP does not fit on the same port. That is true as long as FTP
+runs there too. Both are "server-first": after the connection is established
+the server speaks first, the client waits silently. Two such protocols
+cannot be told apart at the start of a connection.
 
-Mit einem Schalter, der genau EINES von beiden zulässt, verschwindet das
-Problem: Die Weiche (front_door.py) weiß dann, wen sie bei Stille rufen muss.
-Deshalb ist die Einstellung bewusst eine Auswahl (aus / FTP / SFTP) und kein
-Paar von Häkchen - so kann der Fall "beide gleichzeitig" gar nicht entstehen.
+With a switch that allows exactly ONE of the two, the problem
+disappears: the switch (front_door.py) then knows whom to call on silence.
+Therefore the setting is deliberately a choice (off / FTP / SFTP) and not a
+pair of checkboxes - so the case "both at once" cannot arise at all.
 
-Technik
+Technique
 -------
-SFTP ist ein Unterkanal von SSH. Den SSH-Teil übernimmt `paramiko`; darauf
-setzt hier eine kleine Schicht auf, die Dateizugriffe an den Agenten
-weiterreicht - dieselben Aufrufe wie WebDAV und FTP.
+SFTP is a sub channel of SSH. `paramiko` takes care of the SSH part; on top of it
+sits a small layer here that hands file access on to the agent
+- the same calls as WebDAV and FTP.
 
-Fehlt paramiko, lässt sich SFTP nicht einschalten; die Oberfläche sagt dann,
-was zu tun ist. FTP bleibt davon unberührt.
+Without paramiko SFTP cannot be switched on; the UI then says
+what to do. FTP is not affected.
 """
 
 from __future__ import annotations
@@ -42,23 +42,23 @@ HOST_KEY_SETTING = "relay_sftp_host_key"
 
 
 def available() -> tuple[bool, str]:
-    """Ist paramiko da? Sonst Grund zurückgeben."""
+    """Is paramiko there? Otherwise return the reason."""
     try:
         import paramiko  # noqa: F401
         return True, ""
     except ImportError:
-        return False, ("Das Paket 'paramiko' fehlt. Es wird für den SSH-Teil "
-                       "von SFTP gebraucht: pip install paramiko")
+        return False, ("The package 'paramiko' is missing. It is needed for the SSH part "
+                       "of SFTP: pip install paramiko")
 
 
 def _host_key():
     """
-    Der Serverschlüssel, an dem Clients den Server wiedererkennen.
+    The server key by which clients recognize the server.
 
-    Er wird einmal erzeugt und in den Einstellungen abgelegt. Das ist wichtig:
-    Ein bei jedem Start neuer Schlüssel würde bei allen Clients die Warnung
-    "REMOTE HOST IDENTIFICATION HAS CHANGED" auslösen - und genau diese Warnung
-    soll etwas bedeuten.
+    It is created once and stored in the settings. That is important:
+    a new key on every start would trigger the warning
+    "REMOTE HOST IDENTIFICATION HAS CHANGED" on all clients - and exactly this warning
+    should mean something.
     """
     import paramiko
     stored = db.get_setting(HOST_KEY_SETTING)
@@ -66,7 +66,7 @@ def _host_key():
         try:
             return paramiko.RSAKey(file_obj=io.StringIO(stored))
         except Exception:
-            pass          # unbrauchbar -> neu erzeugen
+            pass          # unusable -> create a new one
     key = paramiko.RSAKey.generate(3072)
     buf = io.StringIO()
     key.write_private_key(buf)
@@ -75,16 +75,16 @@ def _host_key():
 
 
 # ==========================================================================
-# Zugriff auf die Client-Dateien (wie bei FTP, nur andere Verpackung)
+# Access to the client files (as with FTP, just different packaging)
 # ==========================================================================
 
 class _Files:
     """
-    Übersetzt SFTP-Pfade in Agenten-Aufrufe.
+    Translates SFTP paths into agent calls.
 
-    Läuft in einem eigenen Thread (paramiko ist synchron), die Agenten-Aufrufe
-    sind aber asynchron. Deshalb werden sie über die Ereignisschleife des
-    Backends eingeplant und das Ergebnis abgewartet.
+    Runs in its own thread (paramiko is synchronous), the agent calls
+    are asynchronous though. Therefore they are scheduled on the backend's event loop
+    and the result is awaited.
     """
 
     def __init__(self, user, loop: asyncio.AbstractEventLoop):
@@ -95,9 +95,9 @@ class _Files:
         fut = asyncio.run_coroutine_threadsafe(coro, self.loop)
         return fut.result(timeout)
 
-    # ---- Server-eigene Ordner (Storage / Deployment) -------------------
+    # ---- server-owned folders (storage / deployment) -------------------
     def _server(self, vpath: str):
-        """(sektion, restpfad) oder (None, None), wenn es ein Client-Pfad ist."""
+        """(section, rest path) or (None, None) if it is a client path."""
         from rmm_mod_relay import relay_storage as _rs
         parts = [p for p in vpath.split("/") if p]
         if not parts:
@@ -108,7 +108,7 @@ class _Files:
     def _need_write(self, section: str) -> None:
         from rmm_mod_relay import relay_storage as _rs
         if not _rs.may_write(self.user, section):
-            raise PermissionError(f"Schreiben in '{section}' nicht erlaubt")
+            raise PermissionError(f"Writing into '{section}' not allowed")
 
     def listdir(self, vpath: str) -> list[dict]:
         from rmm_mod_relay import relay_routes as rr
@@ -126,12 +126,12 @@ class _Files:
         section, sub = self._server(vpath)
         if section:
             if not _rs.may_read(self.user):
-                raise PermissionError("Kein Zugriff auf das Relay")
+                raise PermissionError("No access to the relay")
             return _rs.listdir(section, sub, user=self.user)
 
         client_id, err = rr._resolve_client_segment(parts[0], self.user)
         if not client_id:
-            raise PermissionError(err or "Unbekannter Client")
+            raise PermissionError(err or "Unknown client")
         real, drives = self._run(rr._resolve_real_path(client_id, parts[1:]))
         if real is None:
             return [{"name": d.get("name") or d.get("letter", "C"), "is_dir": True,
@@ -146,13 +146,13 @@ class _Files:
         from rmm_mod_relay import relay_routes as rr
         parts = [p for p in vpath.split("/") if p]
         if not parts:
-            raise PermissionError("Auf dieser Ebene nicht möglich")
+            raise PermissionError("Not possible on this level")
         client_id, err = rr._resolve_client_segment(parts[0], self.user)
         if not client_id:
-            raise PermissionError(err or "Unbekannter Client")
+            raise PermissionError(err or "Unknown client")
         real, _ = self._run(rr._resolve_real_path(client_id, parts[1:]))
         if real is None:
-            raise PermissionError("Bitte zuerst ein Laufwerk wählen")
+            raise PermissionError("Please choose a drive first")
         return client_id, real
 
     def read(self, vpath: str) -> bytes:
@@ -193,7 +193,7 @@ class _Files:
             elif event == "fs_move":
                 dst_section, dst_sub = self._server((extra or {}).get("dst", ""))
                 if dst_section != section:
-                    raise PermissionError("Nur innerhalb desselben Ordners möglich")
+                    raise PermissionError("Only possible within the same folder")
                 _rs.move(section, sub, dst_sub, user=self.user)
             return
         client_id, real = self.real(vpath)
@@ -203,7 +203,7 @@ class _Files:
 
 
 def _attrs(entry: dict):
-    """Einen Verzeichniseintrag in die Form bringen, die SFTP erwartet."""
+    """Bring a directory entry into the form SFTP expects."""
     import paramiko
     a = paramiko.SFTPAttributes()
     a.filename = entry["name"]
@@ -216,8 +216,8 @@ def _attrs(entry: dict):
 
 def _build_classes():
     """
-    Die paramiko-Klassen erst bei Bedarf bauen - so lässt sich dieses Modul
-    auch importieren, wenn paramiko gar nicht installiert ist.
+    Build the paramiko classes only when needed - so this module
+    can be imported even if paramiko is not installed at all.
     """
     import paramiko
 
@@ -247,7 +247,7 @@ def _build_classes():
                     else paramiko.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED)
 
     class Handle(paramiko.SFTPHandle):
-        """Eine geöffnete Datei. Gelesen und geschrieben wird immer ganz."""
+        """An opened file. It is always read and written as a whole."""
 
         def __init__(self, files: _Files, path: str, writing: bool):
             super().__init__()
@@ -278,7 +278,7 @@ def _build_classes():
             super().__init__(server, *args, **kwargs)
             self.files = _Files(server.user, kwargs.get("loop") or _LOOP[0])
 
-        # --- Hilfsfunktion: Fehler in SFTP-Codes uebersetzen ---
+        # --- helper: translate errors into SFTP codes ---
         def _fail(self, e):
             if isinstance(e, PermissionError):
                 return paramiko.SFTP_PERMISSION_DENIED
@@ -331,8 +331,8 @@ def _build_classes():
 
         def rename(self, oldpath, newpath):
             try:
-                # Server-Ordner (Storage/Deployment) gehen über die lokale
-                # Ablage, nicht über den Agenten.
+                # Server folders (storage/deployment) go through the local
+                # storage, not through the agent.
                 section, _ = self.files._server(oldpath)
                 if section:
                     self.files.op("fs_move", oldpath, {"dst": newpath})
@@ -349,7 +349,7 @@ def _build_classes():
     return Server, SFTP
 
 
-# Ereignisschleife des Backends - die Threads brauchen sie für die Agenten-Aufrufe.
+# Event loop of the backend - the threads need it for the agent calls.
 _LOOP: list = [None]
 
 
@@ -358,13 +358,13 @@ def set_loop(loop: asyncio.AbstractEventLoop) -> None:
 
 
 # ==========================================================================
-# Einstieg für die Weiche
+# Entry point for the switch
 # ==========================================================================
 
 def handle_socket(sock) -> None:
     """
-    Bedient eine SFTP-Verbindung auf einem bereits angenommenen Socket.
-    Läuft in einem eigenen Thread, weil paramiko blockierend arbeitet.
+    Serves an SFTP connection on an already accepted socket.
+    Runs in its own thread because paramiko works blocking.
     """
     import paramiko
     Server, SFTP = _build_classes()
@@ -378,11 +378,11 @@ def handle_socket(sock) -> None:
         chan = transport.accept(30)
         if chan is None:
             return
-        # Solange die Verbindung steht, arbeitet paramiko im Hintergrund.
+        # As long as the connection stands, paramiko works in the background.
         while transport.is_active():
             time.sleep(1)
     except Exception as e:
-        print(f"[sftp] Verbindung beendet: {e}")
+        print(f"[sftp] connection ended: {e}")
     finally:
         try:
             transport.close()

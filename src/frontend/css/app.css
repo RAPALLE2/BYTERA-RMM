@@ -83,7 +83,7 @@ body {
     background: #fafafa;
 }
 /* ============================================================
-   Einheitliches Rechtsklick-/Kontextmenü (js/app/contextmenu.js)
+   Uniform right-click/context menu (js/app/contextmenu.js)
    ============================================================ */
 .ctx-menu {
   position: fixed; z-index: 100000; min-width: 210px; max-width: 320px;

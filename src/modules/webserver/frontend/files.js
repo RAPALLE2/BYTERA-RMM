@@ -54,7 +54,7 @@ export function renderFileManager(pane, { api, publicBase }) {
     pane.querySelector("[data-up]")?.addEventListener("click", () => draw(path.split("/").slice(0, -1).join("/")));
     pane.querySelectorAll("[data-dir]").forEach((el) => el.addEventListener("click", () => draw(sub(el.dataset.dir))));
     pane.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () => {
-      navigator.clipboard?.writeText(b.dataset.copy); window.notify?.("Link kopiert", "success");
+      navigator.clipboard?.writeText(b.dataset.copy); window.notify?.("Link copied", "success");
     }));
     pane.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
       if (!(await uiConfirm(`Delete "${b.dataset.del}"?`, { okText: "Delete", danger: true }))) return;

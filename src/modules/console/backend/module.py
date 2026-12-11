@@ -1,4 +1,4 @@
-# module.py (Modul "console") - SSH-Server je nach Einstellung starten/stoppen
+# module.py (module "console") - start/stop the SSH server according to the setting
 from . import sshd
 
 

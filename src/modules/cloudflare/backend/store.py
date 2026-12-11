@@ -77,7 +77,7 @@ def save(data: dict) -> None:
 
 
 def update(fn):
-    """data = fn(data) unter Sperre speichern."""
+    """Store data = fn(data) under a lock."""
     with _lock:
         data = load()
         res = fn(data)

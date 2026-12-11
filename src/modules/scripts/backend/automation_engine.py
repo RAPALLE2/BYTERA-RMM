@@ -35,12 +35,12 @@ async def _run_automation(job, auto: dict) -> dict:
             ok_n += 1
             job.log(f"{hostname or cid}: Exit {res.get('code')}")
         except Exception as e:
-            print(f"[automation] '{auto['name']}' auf {cid} fehlgeschlagen: {e}")
+            print(f"[automation] '{auto['name']}' on {cid} failed: {e}")
             await db.call(db.record_automation_result,
                           run_id, auto["id"], cid, hostname,
                           "", str(e), None, ok=False)
             fail_n += 1
-            job.log(f"{hostname or cid}: FEHLER {e}")
+            job.log(f"{hostname or cid}: ERROR {e}")
         job.update(pct=(i + 1) / max(1, total) * 100,
                    detail=f"{i + 1}/{total} clients · {ok_n} ok · {fail_n} failed", done=i + 1)
     await db.call(db.mark_automation_run, auto["id"])
@@ -58,7 +58,7 @@ async def run():
                     runner=lambda j, auto=auto: _run_automation(j, auto),
                     meta={"automation": auto["id"]})
                 if new:
-                    await job.done.wait()          # nacheinander, wie bisher
+                    await job.done.wait()          # one after another, as before
         except Exception as e:
             print(f"[automation] engine error: {e}")
         await _asyncio.sleep(30)  # check every 30 seconds

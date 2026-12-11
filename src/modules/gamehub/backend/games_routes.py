@@ -1,9 +1,9 @@
 """
 routers/games_routes.py
 -----------------------
-Scoreboard für den Gaming Hub: Pro Spiel wird der BESTE Score jedes Benutzers
-gespeichert (Upsert nur bei Verbesserung). Kein eigenes Recht nötig - wer
-spielen darf (play_games gated die App im Frontend), darf auch Scores melden.
+Scoreboard for the gaming hub: per game the BEST score of every user is
+stored (upsert only on improvement). No right of its own needed - whoever
+may play (play_games gates the app in the frontend) may also report scores.
 """
 
 import time
@@ -16,14 +16,14 @@ from app.auth import get_current_user
 
 router = APIRouter(prefix="/api/games", tags=["games"])
 
-# Nur bekannte Spiele annehmen (verhindert Müll-Einträge).
+# Only accept known games (prevents junk entries).
 KNOWN_GAMES = {
-    "towerdefense": "🛡️ Tower Defense (Wellen)",
-    "snake": "🐍 Snake (Punkte)",
-    "tetris": "🧱 Tetris (Punkte)",
-    "wordle": "🟩 Wordle (Punkte)",
-    "minesweeper": "💣 Minesweeper (Punkte)",
-    "sudoku": "🔢 Sudoku (Punkte)",
+    "towerdefense": "🛡️ Tower Defense (waves)",
+    "snake": "🐍 Snake (points)",
+    "tetris": "🧱 Tetris (points)",
+    "wordle": "🟩 Wordle (points)",
+    "minesweeper": "💣 Minesweeper (points)",
+    "sudoku": "🔢 Sudoku (points)",
 }
 
 
@@ -48,7 +48,7 @@ class ScoreBody(BaseModel):
 
 @router.get("/scores")
 def get_scores(user: dict = Depends(get_current_user)):
-    """Top-10 pro Spiel (bester Score je Benutzer, absteigend)."""
+    """Top 10 per game (best score per user, descending)."""
     _ensure_table()
     out = {}
     for game, label in KNOWN_GAMES.items():
@@ -62,11 +62,11 @@ def get_scores(user: dict = Depends(get_current_user)):
 
 @router.post("/scores")
 def submit_score(body: ScoreBody, user: dict = Depends(get_current_user)):
-    """Score melden - gespeichert wird nur, wenn er den bisherigen Bestwert
-    des Benutzers übertrifft."""
+    """Report a score - it is only stored when it beats the user's previous
+    best value."""
     _ensure_table()
     if body.game not in KNOWN_GAMES:
-        raise HTTPException(400, "Unbekanntes Spiel")
+        raise HTTPException(400, "Unknown game")
     score = max(0, min(int(body.score), 1_000_000_000))
     row = db._conn.execute(
         "SELECT score FROM game_scores WHERE game = ? AND user_id = ?",

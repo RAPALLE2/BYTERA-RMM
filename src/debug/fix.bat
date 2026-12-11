@@ -1,91 +1,91 @@
 @echo off
 REM =============================================================================
-REM  fix.bat - Notfall-Neuinstallation von BYTERA RMM aus GitHub (Windows)
+REM  fix.bat - emergency reinstallation of BYTERA RMM from GitHub (Windows)
 REM -----------------------------------------------------------------------------
-REM  1. Container stoppen (docker compose down).
-REM  2. Wichtige Daten sichern (data, storage, media, logs, frontend\image,
-REM     src\files) nach src\debug\backup\<zeitstempel>\.
-REM  3. Neuesten Commit aus GitHub laden (Standard RAPALLE2/BYTERA-RMM, eigene
-REM     URL moeglich) und entpacken.
-REM  4. Neuen Code einspielen - gesicherte Datenordner bleiben erhalten.
-REM  5. Container wieder starten (docker compose up -d --build).
+REM  1. Stop the containers (docker compose down).
+REM  2. Back up important data (data, storage, media, logs, frontend\image,
+REM     src\files) to src\debug\backup\<timestamp>\.
+REM  3. Download the newest commit from GitHub (default RAPALLE2/BYTERA-RMM, own
+REM     URL possible) and unpack it.
+REM  4. Install the new code - backed-up data folders are kept.
+REM  5. Start the containers again (docker compose up -d --build).
 REM
-REM  Aufruf:  im Projektordner  ->  src\debug\fix.bat   (am besten als Admin)
-REM  Benoetigt: Docker Desktop und PowerShell (ab Windows 10 vorhanden).
+REM  Usage:  in the project folder  ->  src\debug\fix.bat   (preferably as admin)
+REM  Needs: Docker Desktop and PowerShell (available since Windows 10).
 REM =============================================================================
 setlocal EnableDelayedExpansion
 
-REM --- Projektwurzel (dieses Skript liegt in src\debug\) ---
+REM --- project root (this script lives in src\debug\) ---
 set "SCRIPT_DIR=%~dp0"
 pushd "%SCRIPT_DIR%\..\.." >nul
 set "ROOT=%CD%"
 
 echo ==============================================
-echo  BYTERA RMM - Notfall-Neuinstallation (fix.bat)
-echo  Projektordner: %ROOT%
+echo  BYTERA RMM - emergency reinstallation (fix.bat)
+echo  Project folder: %ROOT%
 echo ==============================================
 
-REM Zu erhaltende Datenordner (identisch zum eingebauten Updater).
+REM Data folders to keep (identical to the built-in updater).
 set "PRESERVE=src\backend\data src\backend\media src\backend\storage src\frontend\image src\backend\logs src\files"
 
-REM --- docker compose Befehl ermitteln ---
+REM --- determine the docker compose command ---
 set "DC="
 docker compose version >nul 2>&1 && set "DC=docker compose"
 if not defined DC ( docker-compose version >nul 2>&1 && set "DC=docker-compose" )
 
-REM --- GitHub-URL abfragen ---
+REM --- ask for the GitHub URL ---
 set "DEFAULT_URL=https://github.com/RAPALLE2/BYTERA-RMM"
 set "URL="
-set /p "URL=GitHub-URL eingeben, leer lassen fuer %DEFAULT_URL%: "
+set /p "URL=Enter GitHub URL, leave empty for %DEFAULT_URL%: "
 if "!URL!"=="" set "URL=%DEFAULT_URL%"
 
-REM owner/repo aus der URL loesen (PowerShell, robust)
+REM extract owner/repo from the URL (PowerShell, robust)
 for /f "usebackq delims=" %%A in (`powershell -NoProfile -Command "$u='!URL!' -replace '\.git$','' -replace '^https?://','' -replace '^github.com/',''; $p=$u.Split('/'); if($p.Count -ge 2 -and $p[0] -and $p[1]){ \"$($p[0])/$($p[1])\" } else { '' }"`) do set "SLUG=%%A"
-if "!SLUG!"=="" ( echo FEHLER: Konnte owner/repo aus '!URL!' nicht lesen.& popd & exit /b 1 )
-echo -^> Quelle: !SLUG!
+if "!SLUG!"=="" ( echo ERROR: could not read owner/repo from '!URL!'.& popd & exit /b 1 )
+echo -^> Source: !SLUG!
 
-REM --- 1) Container stoppen ---
+REM --- 1) stop containers ---
 echo.
-echo [1/5] Container stoppen ...
+echo [1/5] Stopping containers ...
 if defined DC if exist "%ROOT%\docker-compose.yml" ( %DC% down )
 for %%C in (bytera-rmm bytera-rmm-guacd bytera-rmm-db bytera-guacd) do docker stop %%C >nul 2>&1
 
-REM --- 2) Daten sichern ---
+REM --- 2) back up data ---
 for /f "usebackq delims=" %%T in (`powershell -NoProfile -Command "Get-Date -Format yyyy-MM-dd_HHmmss"`) do set "STAMP=%%T"
 set "BACKUP=%ROOT%\src\debug\backup\!STAMP!"
 echo.
-echo [2/5] Daten sichern nach !BACKUP! ...
+echo [2/5] Backing up data to !BACKUP! ...
 md "!BACKUP!" >nul 2>&1
 for %%R in (%PRESERVE%) do (
     if exist "%ROOT%\%%R" (
         for %%D in ("!BACKUP!\%%R\..") do md "%%~fD" >nul 2>&1
         xcopy /E /I /H /Y /Q "%ROOT%\%%R" "!BACKUP!\%%R\" >nul
-        echo    gesichert: %%R
+        echo    backed up: %%R
     )
 )
-echo    Sicherung abgeschlossen.
+echo    Backup finished.
 
-REM --- 3) Neuesten Commit laden + entpacken (alles in PowerShell) ---
+REM --- 3) download + unpack newest commit (all in PowerShell) ---
 echo.
-echo [3/5] Neuesten Stand von GitHub laden ...
+echo [3/5] Downloading newest version from GitHub ...
 set "TMP=%TEMP%\bytera-fix-!RANDOM!"
 md "!TMP!" >nul 2>&1
 powershell -NoProfile -Command ^
   "$ErrorActionPreference='Stop';" ^
   "$slug='!SLUG!'; $tmp='!TMP!'; $zip=Join-Path $tmp 'src.zip'; $ok=$false;" ^
   "foreach($ref in @('HEAD','main','master')){ try{ Invoke-WebRequest -UseBasicParsing \"https://codeload.github.com/$slug/zip/$ref\" -OutFile $zip; $ok=$true; break } catch {} }" ^
-  "if(-not $ok){ Write-Error 'Download fehlgeschlagen' };" ^
+  "if(-not $ok){ Write-Error 'Download failed' };" ^
   "Expand-Archive -Path $zip -DestinationPath $tmp -Force;"
-if errorlevel 1 ( echo FEHLER: Download/Entpacken fehlgeschlagen.& rmdir /S /Q "!TMP!" >nul 2>&1 & popd & exit /b 1 )
+if errorlevel 1 ( echo ERROR: download/unpacking failed.& rmdir /S /Q "!TMP!" >nul 2>&1 & popd & exit /b 1 )
 
-REM Entpackten Repo-Ordner finden (<repo>-<ref>) und Code einspielen - PowerShell macht das Kopieren.
+REM Find the unpacked repo folder (<repo>-<ref>) and install the code - PowerShell does the copying.
 echo.
-echo [4/5] Neuen Code einspielen ^(Datenordner bleiben erhalten^) ...
+echo [4/5] Installing new code ^(data folders are kept^) ...
 powershell -NoProfile -Command ^
   "$ErrorActionPreference='Stop';" ^
   "$tmp='!TMP!'; $root='%ROOT%';" ^
   "$srcroot=Get-ChildItem -Directory $tmp | Where-Object { Test-Path (Join-Path $_.FullName 'src') } | Select-Object -First 1;" ^
-  "if(-not $srcroot){ Write-Error 'Entpackter Ordner sieht falsch aus' };" ^
+  "if(-not $srcroot){ Write-Error 'Unpacked folder looks wrong' };" ^
   "$preserve=@('src\backend\data','src\backend\media','src\backend\storage','src\frontend\image','src\backend\logs','src\files');" ^
   "Get-ChildItem -Recurse -File $srcroot.FullName | ForEach-Object {" ^
   "  $rel=$_.FullName.Substring($srcroot.FullName.Length).TrimStart('\');" ^
@@ -94,22 +94,22 @@ powershell -NoProfile -Command ^
   "  $dst=Join-Path $root $rel; $dir=Split-Path $dst -Parent;" ^
   "  if(-not (Test-Path $dir)){ New-Item -ItemType Directory -Force -Path $dir | Out-Null }" ^
   "  Copy-Item -Force $_.FullName $dst }"
-if errorlevel 1 ( echo FEHLER: Einspielen fehlgeschlagen.& rmdir /S /Q "!TMP!" >nul 2>&1 & popd & exit /b 1 )
+if errorlevel 1 ( echo ERROR: installation failed.& rmdir /S /Q "!TMP!" >nul 2>&1 & popd & exit /b 1 )
 rmdir /S /Q "!TMP!" >nul 2>&1
-echo    Code eingespielt.
+echo    Code installed.
 
-REM --- 5) Container starten ---
+REM --- 5) start containers ---
 echo.
-echo [5/5] Container starten ...
+echo [5/5] Starting containers ...
 if defined DC if exist "%ROOT%\docker-compose.yml" (
     %DC% up -d --build
     echo.
-    echo Fertig. Logs ansehen mit:  %DC% logs -f rmm
+    echo Done. Show logs with:  %DC% logs -f rmm
 ) else (
-    echo    ^(kein docker compose gefunden - bitte den Dienst von Hand starten^)
+    echo    ^(no docker compose found - please start the service by hand^)
 )
 echo.
-echo Sicherung liegt unter: !BACKUP!
-echo Falls etwas schiefging, kann von dort zurueckkopiert werden.
+echo Backup is located at: !BACKUP!
+echo If something went wrong, you can copy back from there.
 popd
 endlocal

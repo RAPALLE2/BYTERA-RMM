@@ -19,7 +19,7 @@ def _vdir(name: str) -> dict:
 def _split(user, parts: list[str]) -> tuple[dict, Path, list[str]]:
     clean = [p for p in parts if p not in ("", ".")]
     if not clean:
-        raise IsADirectoryError("Wurzel")
+        raise IsADirectoryError("Root")
     s = sites.get(clean[0])
     if not s or not sites.level(user, s) or s.get("kind") == "proxy":
         raise FileNotFoundError(clean[0])
@@ -67,7 +67,7 @@ def read(user, parts: list[str]) -> bytes:
 def write(user, parts: list[str], data: bytes) -> None:
     s, root, rest = _split(user, parts)
     if not rest:
-        raise PermissionError("Hier kann nichts abgelegt werden")
+        raise PermissionError("Nothing can be stored here")
     webhost.write(root, rest, data)
 
 

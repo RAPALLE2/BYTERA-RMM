@@ -1,28 +1,28 @@
 // help.js
 // -------
-// Ein einziges Fragezeichen-Symbol für die ganze Oberfläche.
+// One single question mark symbol for the whole user interface.
 //
-// Statt lange Erklärtexte unter jede Einstellung zu schreiben (das macht die
-// Seiten unruhig und lang), steht neben dem Feature ein kleines "?". Fährt man
-// mit der Maus darüber - oder tippt es auf dem Handy an -, erscheint die
-// Erklärung als Sprechblase.
+// Instead of writing long explanation texts below every setting (that makes the
+// pages restless and long), a small "?" stands next to the feature. Moving
+// the mouse over it - or tapping it on the phone - shows the
+// explanation as a speech bubble.
 //
-// Benutzung im HTML-Template:
-//     `<label>Backend-Port ${helpDot("Der Port, auf dem …")}</label>`
+// Usage in the HTML template:
+//     `<label>Backend port ${helpDot("The port on which …")}</label>`
 //
-// Der Tooltip selbst wird EINMAL global verkabelt (initHelp() in app.js) und
-// funktioniert danach für jedes "?" - auch für welche, die später dazukommen.
+// The tooltip itself is wired ONCE globally (initHelp() in app.js) and
+// then works for every "?" - also for those added later.
 
 import { esc } from "./utils.js";
 
 /**
- * Liefert das HTML für ein Hilfe-Fragezeichen.
- * @param {string} text  Erklärung, die beim Überfahren erscheint.
+ * Returns the HTML for a help question mark.
+ * @param {string} text  explanation that appears on hover.
  */
 export function helpDot(text) {
   if (!text) return "";
   return `<span class="help-dot" tabindex="0" role="button"
-    aria-label="Hilfe" data-help="${esc(String(text))}">?</span>`;
+    aria-label="Help" data-help="${esc(String(text))}">?</span>`;
 }
 
 let tipEl = null;
@@ -43,13 +43,13 @@ function show(dot) {
   el.textContent = text;
   el.style.display = "block";
 
-  // Erst einblenden, dann messen - vorher wäre die Breite 0.
+  // Show first, then measure - before that the width would be 0.
   const r = dot.getBoundingClientRect();
   const w = el.offsetWidth;
   const h = el.offsetHeight;
   let left = r.left + r.width / 2 - w / 2;
   left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
-  // Bevorzugt darüber; ist oben kein Platz, darunter.
+  // Prefer above; if there is no room on top, below.
   let top = r.top - h - 9;
   if (top < 8) top = r.bottom + 9;
   el.style.left = left + "px";
@@ -60,12 +60,12 @@ function hide() {
   if (tipEl) tipEl.style.display = "none";
 }
 
-/** Einmalig beim Start aufrufen. Verkabelt alle "?" der Oberfläche. */
+/** Call once on start. Wires all "?" of the user interface. */
 export function initHelp() {
   if (document.body.dataset.helpReady === "1") return;
   document.body.dataset.helpReady = "1";
 
-  // Delegiert: gilt auch für Elemente, die erst später erzeugt werden.
+  // Delegated: applies also to elements created later.
   document.addEventListener("mouseover", (e) => {
     const dot = e.target.closest?.(".help-dot");
     if (dot) show(dot);
@@ -73,7 +73,7 @@ export function initHelp() {
   document.addEventListener("mouseout", (e) => {
     if (e.target.closest?.(".help-dot")) hide();
   });
-  // Touch/Tastatur: antippen bzw. fokussieren zeigt den Text ebenfalls.
+  // Touch/keyboard: tapping or focusing shows the text as well.
   document.addEventListener("click", (e) => {
     const dot = e.target.closest?.(".help-dot");
     if (dot) {
@@ -96,23 +96,23 @@ export function initHelp() {
 }
 
 // ------------------------------------------------------------------
-// Erklärtexte einsammeln
+// Collect explanation texts
 // ------------------------------------------------------------------
-// Statt jede einzelne Seite umzubauen, wird hier NACH dem Rendern aufgeräumt:
-// Ein Erklär-Absatz direkt unter einer Überschrift oder einem Eingabefeld
-// wandert in ein "?" neben der Überschrift bzw. der Beschriftung. Die Seite
-// wird dadurch deutlich kürzer, die Erklärung bleibt aber erreichbar.
+// Instead of rebuilding every single page, it is tidied up here AFTER rendering:
+// an explanation paragraph right below a heading or an input field
+// moves into a "?" next to the heading or the label. The page
+// becomes much shorter, but the explanation stays reachable.
 //
-// Angefasst werden nur reine Textabsätze: alles mit Knopf, Link, Eingabefeld
-// oder einer id (auf die JS zugreifen könnte) bleibt unverändert stehen.
+// Only pure text paragraphs are touched: everything with a button, link, input field
+// or an id (that JS could access) stays unchanged.
 
 function isPlainHint(el) {
   if (!el || el.tagName !== "P") return false;
   if (el.id) return false;
-  // Nur ERKLAERTEXTE anfassen, keine Inhalte. Im ganzen Projekt sind Hinweise
-  // an der gedaempften Schriftfarbe erkennbar (color:var(--subtext)) bzw. an
-  // der Klasse "hint" - Fliesstext von Nutzern (Tickets, Chat, Notizen) hat
-  // das nicht und bleibt deshalb unangetastet.
+  // Only touch EXPLANATION TEXTS, no content. In the whole project hints
+  // can be recognized by the muted text colour (color:var(--subtext)) or by
+  // the class "hint" - running text by users (tickets, chat, notes) does not have
+  // that and therefore stays untouched.
   const style = el.getAttribute("style") || "";
   if (!style.includes("--subtext") && !el.classList.contains("hint")) return false;
   if (el.querySelector("button, a, input, select, textarea, [id]")) return false;
@@ -123,7 +123,7 @@ function isPlainHint(el) {
 function attachHelp(target, el) {
   const text = (el.textContent || "").replace(/\s+/g, " ").trim();
   if (!text) return false;
-  // Mehrere Absätze am selben Ziel werden zusammengefasst.
+  // Several paragraphs at the same target are merged.
   const existing = target.querySelector(":scope > .help-dot");
   if (existing) {
     existing.setAttribute("data-help",
@@ -136,13 +136,13 @@ function attachHelp(target, el) {
 }
 
 /**
- * Wandelt Erklär-Absätze in "?"-Symbole um.
- * @param {HTMLElement} root  Bereich, der aufgeräumt werden soll.
+ * Turns explanation paragraphs into "?" symbols.
+ * @param {HTMLElement} root  area to be tidied up.
  */
 export function condenseHints(root) {
   if (!root) return;
 
-  // 1) Absätze direkt nach einer Überschrift -> "?" an der Überschrift.
+  // 1) Paragraphs right after a heading -> "?" at the heading.
   root.querySelectorAll("h3, h4").forEach((h) => {
     let next = h.nextElementSibling;
     while (isPlainHint(next)) {
@@ -152,7 +152,7 @@ export function condenseHints(root) {
     }
   });
 
-  // 2) Absätze direkt nach einer Eingabezeile -> "?" an deren Beschriftung.
+  // 2) Paragraphs right after an input row -> "?" at its label.
   root.querySelectorAll(".form-row").forEach((row) => {
     const label = row.querySelector("label");
     if (!label) return;
@@ -162,7 +162,7 @@ export function condenseHints(root) {
       attachHelp(label, next);
       next = after;
     }
-    // Auch Erklärungen INNERHALB der Zeile einsammeln.
+    // Also collect explanations INSIDE the row.
     row.querySelectorAll(":scope > p").forEach((p) => {
       if (isPlainHint(p)) attachHelp(label, p);
     });

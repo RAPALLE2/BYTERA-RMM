@@ -1,43 +1,43 @@
 // apps/aichat.js
 // --------------
-// AI-Chatbox: Der Benutzer legt API-Verbindungen an (API-URL, API-Key, Modell)
-// und chattet dann über den Backend-Proxy mit dem Modell. Beim Erstellen wählt
-// er die Sichtbarkeit: privat, alle Benutzer, oder Freigabe an bestimmte
-// Benutzer/Gruppen. Der API-Key wird nur beim Anlegen/Ändern gesendet und ist
-// danach nie wieder auslesbar (Backend-Proxy).
+// AI chat box: the user creates API connections (API URL, API key, model)
+// and then chats with the model via the backend proxy. On creation they choose
+// the visibility: private, all users, or shared with certain
+// users/groups. The API key is only sent on creation/change and can
+// never be read again afterwards (backend proxy).
 import { api } from "/js/app/api.js";
 import { state } from "/js/app/state.js";
 import { esc, uiConfirm } from "/js/app/utils.js";
 import { t } from "/js/app/i18n.js";
 import { getModuleApi } from "/js/app/modules.js";
 
-// Modul "spaces" (falls aktiv): Bilder anhaengen wie im Chat - die Datei
-// landet im eigenen Space unter media/image/ und steht als
-// [[space-img:<token>|<name>]] in der Nachricht.
+// Module "spaces" (if active): attach images like in the chat - the file
+// lands in the own space under media/image/ and appears as
+// [[space-img:<token>|<name>]] in the message.
 const spaces = () => getModuleApi("spaces");
 const SPACE_IMG_RE = /\[\[space-img:([A-Za-z0-9_-]+)\|([^\]]*)\]\]/g;
-const _blobCache = new Map();   // token -> Objekt-URL (einmal laden reicht)
+const _blobCache = new Map();   // token -> object URL (loading once is enough)
 
 // =================================================================
-// NACHRICHTEN-DARSTELLUNG mit Bildern und Videos
-// Antworten der KI werden weiterhin VOLLSTÄNDIG escaped (kein HTML aus dem
-// Modell wird ausgeführt). Danach werden nur ERKANNTE Medien-Adressen in
-// echte <img>/<video>-Elemente umgewandelt:
-//   ![alt](url) und [text](url)   - Markdown
-//   nackte URLs auf .png/.jpg/.gif/.webp/.svg/.mp4/.webm/.ogg/.mov
-//   data:image/…;base64,…         - direkt eingebettete Bilder
-// Erlaubt sind ausschließlich http/https/data:image - damit sind
-// javascript:-Adressen und ähnliche Tricks ausgeschlossen.
+// MESSAGE RENDERING with images and videos
+// AI answers are still escaped COMPLETELY (no HTML from the
+// model is executed). After that only RECOGNIZED media addresses are turned into
+// real <img>/<video> elements:
+//   ![alt](url) and [text](url)   - Markdown
+//   bare URLs to .png/.jpg/.gif/.webp/.svg/.mp4/.webm/.ogg/.mov
+//   data:image/…;base64,…         - directly embedded images
+// Only http/https/data:image are allowed - that excludes
+// javascript: addresses and similar tricks.
 // =================================================================
 const IMG_EXT = /\.(png|jpe?g|gif|webp|svg|bmp|avif)(\?[^\s]*)?$/i;
 const VID_EXT = /\.(mp4|webm|ogv|ogg|mov|m4v)(\?[^\s]*)?$/i;
 
-// Aus dem escapten Text zurück in eine echte URL (&amp; -> &) und prüfen.
+// From the escaped text back to a real URL (&amp; -> &) and check it.
 function safeUrl(escaped) {
   const url = String(escaped).replace(/&amp;/g, "&").replace(/&#39;/g, "'").trim();
   if (/^https?:\/\//i.test(url)) return url;
   if (/^data:image\/(png|jpe?g|gif|webp|svg\+xml|avif);base64,[A-Za-z0-9+/=\s]+$/i.test(url)) return url;
-  return null;                       // alles andere (javascript:, file:, …) ablehnen
+  return null;                       // reject everything else (javascript:, file:, …)
 }
 
 function mediaTag(url, alt = "") {
@@ -46,8 +46,8 @@ function mediaTag(url, alt = "") {
     return `<video src="${esc(url)}" controls preload="metadata"
       style="max-width:100%;max-height:320px;border-radius:8px;margin:6px 0;display:block"></video>`;
   }
-  // Bilder: anklickbar, öffnet das Original in neuem Tab
-  return `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${a || "Bild öffnen"}">
+  // Images: clickable, opens the original in a new tab
+  return `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${a || "Open image"}">
     <img src="${esc(url)}" alt="${a}" loading="lazy"
       style="max-width:100%;max-height:320px;border-radius:8px;margin:6px 0;display:block" /></a>`;
 }
@@ -55,19 +55,19 @@ function mediaTag(url, alt = "") {
 export function renderMessageHtml(text) {
   let out = esc(text ?? "");
 
-  // 0) Space-Anhaenge [[space-img:token|name]] -> Platzhalter-<img>, die
-  //    loadSpaceImages() danach mit Anmeldung laedt (Objekt-URL).
+  // 0) Space attachments [[space-img:token|name]] -> placeholder <img> that
+  //    loadSpaceImages() then loads with login (object URL).
   out = out.replace(SPACE_IMG_RE, (m, token, name) =>
     `<img data-sptoken="${esc(token)}" alt="${esc(name)}" title="${esc(name)}"
        style="max-width:100%;max-height:320px;border-radius:8px;margin:6px 0;display:block;background:var(--panel-2);min-height:40px" />`);
 
-  // 1) Markdown-Bilder: ![alt](url)
+  // 1) Markdown images: ![alt](url)
   out = out.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (m, alt, rawUrl) => {
     const url = safeUrl(rawUrl);
     return url ? mediaTag(url, alt) : m;
   });
 
-  // 2) Markdown-Links: [text](url) - Medien werden eingebettet, sonst Link
+  // 2) Markdown links: [text](url) - media are embedded, otherwise a link
   out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label, rawUrl) => {
     const url = safeUrl(rawUrl);
     if (!url) return m;
@@ -76,7 +76,7 @@ export function renderMessageHtml(text) {
       style="color:inherit;text-decoration:underline">${label}</a>`;
   });
 
-  // 3) Nackte URLs (nicht innerhalb bereits erzeugter Tags)
+  // 3) Bare URLs (not inside already generated tags)
   out = out.replace(/(^|[\s(])((?:https?:\/\/|data:image\/)[^\s<>"')]+)/g, (m, pre, rawUrl) => {
     const url = safeUrl(rawUrl);
     if (!url) return m;
@@ -90,19 +90,19 @@ export function renderMessageHtml(text) {
   return out;
 }
 
-// Platzhalter-Bilder ([[space-img:…]]) mit Anmeldung nachladen.
+// Load placeholder images ([[space-img:…]]) with login.
 async function loadSpaceImages(root) {
   const sp = spaces();
   for (const img of root.querySelectorAll("img[data-sptoken]")) {
     const token = img.dataset.sptoken;
     delete img.dataset.sptoken;
-    if (!sp) { img.alt += " (Modul „Spaces“ ist aus)"; continue; }
+    if (!sp) { img.alt += " (module “Spaces” is off)"; continue; }
     try {
       if (!_blobCache.has(token)) {
         _blobCache.set(token, await sp.blobUrl(`/api/spaces/s/${token}/download?inline=1`));
       }
       img.src = _blobCache.get(token);
-    } catch { img.alt += " (nicht ladbar)"; }
+    } catch { img.alt += " (cannot be loaded)"; }
   }
 }
 
@@ -117,8 +117,8 @@ export function renderAiChat(body, win) {
     <div style="display:flex;height:100%;background:var(--panel)">
       <div style="width:230px;min-width:230px;border-right:1px solid var(--border);display:flex;flex-direction:column">
         <div style="padding:10px 12px;font-weight:700;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:6px">
-          🤖 Verbindungen <span style="flex:1"></span>
-          <button class="btn" id="ai-new" title=t("u_neue_verbindung")>＋</button>
+          🤖 Connections <span style="flex:1"></span>
+          <button class="btn" id="ai-new" title="${t("u_neue_verbindung")}">＋</button>
         </div>
         <div id="ai-conns" style="flex:1;overflow:auto"></div>
       </div>
@@ -126,17 +126,17 @@ export function renderAiChat(body, win) {
         <div id="ai-head" style="padding:8px 14px;border-bottom:1px solid var(--border);font-size:13px;color:var(--subtext)">${t("ai_no_conn_selected")}</div>
         <div id="ai-msgs" style="flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:10px"></div>
         <div style="display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--border)">
-          <textarea id="ai-input" rows="2" placeholder="Nachricht eingeben… (Enter = senden, Shift+Enter = Zeilenumbruch)"
+          <textarea id="ai-input" rows="2" placeholder="Type a message… (Enter = send, Shift+Enter = new line)"
             style="flex:1;resize:none"></textarea>
-          ${spaces() ? `<button class="btn btn-icon" id="ai-img" title="Bild anhängen (wird in deinem Space unter media/image gespeichert)" style="flex:none;align-self:stretch;height:auto">🖼️</button>
+          ${spaces() ? `<button class="btn btn-icon" id="ai-img" title="Attach an image (stored in your space under media/image)" style="flex:none;align-self:stretch;height:auto">🖼️</button>
           <input type="file" id="ai-imgfile" accept="image/*" multiple style="display:none">` : ""}
-          <button class="btn-primary" id="ai-send">Senden</button>
+          <button class="btn-primary" id="ai-send">Send</button>
         </div>
       </div>
       <div id="ai-editor" data-ui-dialog style="display:none;position:absolute;inset:0;background:rgba(0,0,0,0.5);align-items:center;justify-content:center;z-index:5"></div>
     </div>
   `;
-  // Editor-Overlay braucht position:relative am Wurzel-Element.
+  // The editor overlay needs position:relative on the root element.
   body.firstElementChild.style.position = "relative";
 
   const connsEl = body.querySelector("#ai-conns");
@@ -146,7 +146,7 @@ export function renderAiChat(body, win) {
   const sendBtn = body.querySelector("#ai-send");
   const editorEl = body.querySelector("#ai-editor");
 
-  // ---------------- Verbindungs-Liste ----------------
+  // ---------------- connection list ----------------
   function drawConns() {
     if (!connections.length) {
       connsEl.innerHTML = `<div style="padding:12px;color:var(--subtext);font-size:12px">
@@ -158,14 +158,14 @@ export function renderAiChat(body, win) {
            background:${c.id === currentId ? "var(--panel-2)" : "transparent"}">
         <div style="font-weight:600;font-size:13px;display:flex;align-items:center;gap:6px">
           ${esc(c.name)}
-          ${c.visibility === "all" ? `<span title="Für alle Benutzer">🌐</span>`
-            : c.visibility === "shared" ? `<span title=t("u_freigegeben_an_benutzer_gruppen")>👥</span>`
-            : `<span title="Privat">🔒</span>`}
+          ${c.visibility === "all" ? `<span title="For all users">🌐</span>`
+            : c.visibility === "shared" ? `<span title="${t("u_freigegeben_an_benutzer_gruppen")}">👥</span>`
+            : `<span title="Private">🔒</span>`}
         </div>
         <div style="color:var(--subtext);font-size:11px">${esc(c.model)}</div>
         ${c.is_owner ? `<div style="margin-top:4px;display:flex;gap:6px">
-          <button class="btn btn-sm" data-edit="${esc(c.id)}">Bearbeiten</button>
-          <button class="btn btn-sm btn-danger" data-del="${esc(c.id)}">Löschen</button>
+          <button class="btn btn-sm" data-edit="${esc(c.id)}">Edit</button>
+          <button class="btn btn-sm btn-danger" data-del="${esc(c.id)}">Delete</button>
         </div>` : ""}
       </div>
     `).join("");
@@ -200,7 +200,7 @@ export function renderAiChat(body, win) {
   function drawChat() {
     const c = connections.find((x) => x.id === currentId);
     headEl.textContent = c
-      ? `${c.name} · Modell: ${c.model}`
+      ? `${c.name} · model: ${c.model}`
       : t("u_keine_verbindung_ausgewahlt");
     if (!c) { msgsEl.innerHTML = ""; return; }
     msgsEl.innerHTML = messages.map((m) => `
@@ -208,12 +208,12 @@ export function renderAiChat(body, win) {
            background:${m.role === "user" ? "var(--accent, #2f6feb)" : "var(--panel-2)"};
            color:${m.role === "user" ? "#fff" : "var(--text)"};
            border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:13px;white-space:pre-wrap;word-break:break-word">${renderMessageHtml(m.content)}</div>
-    `).join("") + (busy ? `<div style="color:var(--subtext);font-size:12px">⏳ ${esc(c.model)} denkt nach…</div>` : "");
+    `).join("") + (busy ? `<div style="color:var(--subtext);font-size:12px">⏳ ${esc(c.model)} is thinking…</div>` : "");
     msgsEl.scrollTop = msgsEl.scrollHeight;
     loadSpaceImages(msgsEl).then(() => { msgsEl.scrollTop = msgsEl.scrollHeight; });
   }
 
-  // --- Bilder anhaengen (Knopf, Strg+V, Drag & Drop) -> eigener Space media/image ---
+  // --- attach images (button, Ctrl+V, drag & drop) -> own space media/image ---
   async function attachImages(files) {
     const sp = spaces();
     const imgs = [...files].filter((f) => f.type.startsWith("image/"));
@@ -221,10 +221,10 @@ export function renderAiChat(body, win) {
     for (const f of imgs) {
       try {
         const a = await sp.uploadAttachment(f, "ai");
-        const name = (a.name || "Bild").replace(/[\]|]/g, "_");
-        // In die Eingabe einfuegen - so kann man noch Text dazu schreiben.
+        const name = (a.name || "image").replace(/[\]|]/g, "_");
+        // Insert into the input - so you can still write text with it.
         inputEl.value = (inputEl.value ? inputEl.value + "\n" : "") + `[[space-img:${a.token}|${name}]]`;
-      } catch (e) { window.notify?.("Bild nicht angehängt: " + e.message, "error"); }
+      } catch (e) { window.notify?.("Image not attached: " + e.message, "error"); }
     }
     inputEl.focus();
   }
@@ -268,7 +268,7 @@ export function renderAiChat(body, win) {
     msgsEl.addEventListener("drop", (e) => { e.preventDefault(); msgsEl.style.outline = ""; attachImages(e.dataTransfer?.files || []); });
   }
 
-  // ---------------- Editor (Anlegen/Bearbeiten) ----------------
+  // ---------------- editor (create/edit) ----------------
   function openEditor(existing) {
     const isEdit = !!existing;
     const sh = (existing?.shares) || [];
@@ -278,13 +278,13 @@ export function renderAiChat(body, win) {
       <div class="ui-modal-box" style="width:440px">
         <h3>${isEdit ? t("u_verbindung_bearbeiten") : t("u_neue_ai_verbindung")}</h3>
         <div class="form-row"><label>Name</label>
-          <input id="aie-name" value="${esc(existing?.name || "")}" placeholder="z.B. GPT-4o Firmenkonto" /></div>
+          <input id="aie-name" value="${esc(existing?.name || "")}" placeholder="e.g. GPT-4o company account" /></div>
         <div class="form-row"><label>API-URL</label>
           <input id="aie-url" value="${esc(existing?.api_url || "")}" placeholder="https://api.openai.com" /></div>
         <p style="color:var(--subtext);font-size:11px;margin:2px 0 8px">
           ${t("ai_api_hint")}</p>
         <div class="form-row"><label>${t("ai_model")}</label>
-          <input id="aie-model" value="${esc(existing?.model || "")}" placeholder="z.B. gpt-4o-mini" /></div>
+          <input id="aie-model" value="${esc(existing?.model || "")}" placeholder="e.g. gpt-4o-mini" /></div>
         <div class="form-row"><label>API-Key</label>
           <input id="aie-key" type="password" placeholder="${isEdit ? t("ai_key_keep") : "sk-…"}" /></div>
         <div class="form-row"><label>${t("ai_visibility")}</label>

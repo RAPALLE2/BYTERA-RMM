@@ -1,18 +1,18 @@
 # devices.py (Modul "client")
 # ---------------------------
-# Geraete, auf denen die Client-App mit einem Benutzerkonto angemeldet ist.
+# Devices on which the client app is signed in with a user account.
 #
-# Ablauf ("Login speichern"):
-#   1. Die App meldet sich EINMAL normal an (/api/auth/login, inkl. 2FA/SSO)
-#      und registriert das Geraet -> bekommt einen GERAETETOKEN "<id>.<geheim>".
-#   2. Den Token legt sie im sicheren Speicher des Systems ab (Windows-
-#      Anmeldeinformationen, Linux-Schluesselbund, Android Keystore).
-#   3. Bei jedem Start tauscht sie ihn gegen eine Sitzung (JWT mit "dev"-Claim).
-#   4. "Entfernen" (Profil -> Meine Geraete) loescht das Geraet: Token und alle
-#      Sitzungen dieses Geraets sind SOFORT ungueltig (app/auth.decode_access_token
-#      fragt bei jedem Token mit "dev" hier nach).
+# Flow ("save login"):
+#   1. The app signs in normally ONCE (/api/auth/login, including 2FA/SSO)
+#      and registers the device -> gets a DEVICE TOKEN "<id>.<secret>".
+#   2. It stores the token in the system's secure storage (Windows
+#      credentials, Linux keyring, Android Keystore).
+#   3. On every start it exchanges it for a session (JWT with a "dev" claim).
+#   4. "Remove" (Profile -> My devices) deletes the device: the token and all
+#      sessions of this device are invalid IMMEDIATELY (app/auth.decode_access_token
+#      asks here for every token with "dev").
 #
-# Gespeichert wird nur ein SHA-256 des Geheimnisses: data/modules/client/devices.json
+# Only a SHA-256 of the secret is stored: data/modules/client/devices.json
 
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ def _load() -> dict:
     except FileNotFoundError:
         return {"devices": {}}
     except Exception as exc:
-        print(f"[client] devices.json unlesbar ({exc}) - starte leer")
+        print(f"[client] devices.json unreadable ({exc}) - starting empty")
         return {"devices": {}}
 
 
@@ -69,8 +69,8 @@ def register(user: dict, info: dict, ip: str = "") -> tuple[dict, str]:
     secret = secrets.token_urlsafe(32)
     dev = {
         "id": dev_id, "user_id": user["id"], "username": user["username"],
-        "name": (info.get("name") or "Gerät")[:80],
-        "platform": (info.get("platform") or "unbekannt")[:20],
+        "name": (info.get("name") or "Device")[:80],
+        "platform": (info.get("platform") or "unknown")[:20],
         "os": (info.get("os") or "")[:120],
         "app_version": (info.get("app_version") or "")[:30],
         "created": _now(), "last_seen": _now(), "last_ip": ip[:64],
@@ -84,7 +84,7 @@ def register(user: dict, info: dict, ip: str = "") -> tuple[dict, str]:
 
 
 def check_token(device_token: str) -> dict | None:
-    """Geraetetoken pruefen -> Geraet oder None."""
+    """Check a device token -> device or None."""
     dev_id, _, secret = (device_token or "").partition(".")
     if not dev_id or not secret:
         return None
@@ -96,14 +96,14 @@ def check_token(device_token: str) -> dict | None:
 
 
 def is_active(dev_id: str, user_id: str) -> bool:
-    """Wird bei JEDEM Token mit "dev"-Claim gefragt - deshalb schlank halten."""
+    """Asked for EVERY token with a "dev" claim - therefore keep it lean."""
     with _lock:
         dev = _load()["devices"].get(dev_id)
     return bool(dev and dev.get("user_id") == user_id)
 
 
 def touch(dev_id: str, ip: str = "", app_version: str | None = None) -> None:
-    """Zuletzt gesehen aktualisieren (hoechstens einmal pro Minute schreiben)."""
+    """Update "last seen" (write at most once per minute)."""
     now = time.time()
     if now - _touch_cache.get(dev_id, 0) < 60 and app_version is None:
         return

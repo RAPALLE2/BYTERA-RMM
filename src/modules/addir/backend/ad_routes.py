@@ -55,7 +55,7 @@ def _audit(user, action, details=""):
         pass
 
 
-# ====================================================== Verbindungen
+# ====================================================== connections
 class ConnBody(BaseModel):
     name: str = ""
     server: str = ""
@@ -99,8 +99,8 @@ def _apply(body: ConnBody, c: dict, keep_pw: bool) -> dict:
 
 @router.post("/connections")
 async def create_connection(body: ConnBody, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     _perm(user)
     async def _work(job):
         job.update(phase='ad.task', detail="Active Directory: create + test connection")
@@ -127,8 +127,8 @@ def _create_connection_impl(body: ConnBody, user: dict = Depends(get_current_use
 
 @router.put("/connections/{cid}")
 async def update_connection(cid: str, body: ConnBody, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     _perm(user)
     async def _work(job):
         job.update(phase='ad.task', detail="Active Directory: save + test connection")
@@ -148,7 +148,7 @@ def _update_connection_impl(cid: str, body: ConnBody, user: dict = Depends(get_c
         return c
     c = store.update(upd)
     if not c:
-        raise HTTPException(404, "Verbindung nicht gefunden")
+        raise HTTPException(404, "Connection not found")
     return {"ok": True, "connection": store.public(c)}
 
 
@@ -162,13 +162,13 @@ def delete_connection(cid: str, user: dict = Depends(get_current_user)):
 
 @router.post("/connections/{cid}/test")
 async def test_connection(cid: str, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     _perm(user)
     async def _work(job):
-        job.update(phase='ad.task', detail="Active Directory: Verbindung testen")
+        job.update(phase='ad.task', detail="Active Directory: test connection")
         return await asyncio.to_thread(_test_connection_impl, cid=cid, user=user)
-    return await bgjobs.run('ad.task', cid, title="Active Directory: Verbindung testen", user=user, work=_work,
+    return await bgjobs.run('ad.task', cid, title="Active Directory: test connection", user=user, work=_work,
                             background=background, perm='manage_ad')
 
 
@@ -176,7 +176,7 @@ def _test_connection_impl(cid: str, user: dict = Depends(get_current_user)):
     _perm(user)
     c = store.get(cid)
     if not c:
-        raise HTTPException(404, "Verbindung nicht gefunden")
+        raise HTTPException(404, "Connection not found")
     return ldap_client.test(c)
 
 
@@ -186,13 +186,13 @@ class TestNewBody(ConnBody):
 
 @router.post("/connections-test")
 async def test_new(body: TestNewBody, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     _perm(user)
     async def _work(job):
-        job.update(phase='ad.task', detail="Active Directory: neue Verbindung testen")
+        job.update(phase='ad.task', detail="Active Directory: test new connection")
         return await asyncio.to_thread(_test_new_impl, body=body, user=user)
-    return await bgjobs.run('ad.task', None, title="Active Directory: neue Verbindung testen", user=user, work=_work,
+    return await bgjobs.run('ad.task', None, title="Active Directory: test new connection", user=user, work=_work,
                             background=background, perm='manage_ad')
 
 
@@ -204,7 +204,7 @@ def _test_new_impl(body: TestNewBody, user: dict = Depends(get_current_user)):
     return ldap_client.test(c)
 
 
-# ====================================================== Lesen
+# ====================================================== reading
 def _ad(cid: str):
     try:
         return ldap_client.open_conn(cid)
@@ -237,7 +237,7 @@ def search(cid: str, kind: str = "user", q: str = "", base: str = "",
            user: dict = Depends(get_current_user)):
     _perm(user)
     if kind not in ("user", "group", "ou", "computer"):
-        raise HTTPException(400, "kind: user, group, ou oder computer")
+        raise HTTPException(400, "kind: user, group, ou or computer")
     try:
         with _ad(cid) as ad:
             return {"results": ad.search(kind, q, base or None)}
@@ -252,7 +252,7 @@ def get_object(cid: str, dn: str, user: dict = Depends(get_current_user)):
         with _ad(cid) as ad:
             o = ad.get_by_dn(dn)
             if not o:
-                raise HTTPException(404, "Objekt nicht gefunden")
+                raise HTTPException(404, "Object not found")
             return {"object": o}
     except AdError as e:
         _err(e)
@@ -279,8 +279,8 @@ class UserBody(BaseModel):
 
 @router.post("/{cid}/users")
 async def create_user(cid: str, body: UserBody, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     _perm(user)
     async def _work(job):
         job.update(phase='ad.task', detail=f"Active Directory: create user \"{body.sam}\"")
@@ -304,19 +304,19 @@ def _create_user_impl(cid: str, body: UserBody, user: dict = Depends(get_current
 
 class BulkBody(BaseModel):
     ou_dn: str
-    csv: str                    # Kopfzeile: sam,displayName,givenName,sn,mail,password[,ou]
+    csv: str                    # header line: sam,displayName,givenName,sn,mail,password[,ou]
     default_enabled: bool = True
 
 
 @router.post("/{cid}/users/bulk")
 async def bulk_users(cid: str, body: BulkBody, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     _perm(user)
     async def _work(job):
-        job.update(phase='ad.task', detail="Active Directory: Benutzer per CSV anlegen")
+        job.update(phase='ad.task', detail="Active Directory: create users via CSV")
         return await asyncio.to_thread(_bulk_users_impl, cid=cid, body=body, user=user)
-    return await bgjobs.run('ad.task', None, title="Active Directory: Benutzer per CSV anlegen", user=user, work=_work,
+    return await bgjobs.run('ad.task', None, title="Active Directory: create users via CSV", user=user, work=_work,
                             background=background, perm='manage_ad')
 
 
@@ -334,7 +334,7 @@ def _bulk_users_impl(cid: str, body: BulkBody, user: dict = Depends(get_current_
                 row = {(k or "").strip(): (v or "").strip() for k, v in row.items()}
                 sam = row.get("sam") or row.get("sAMAccountName") or row.get("username")
                 if not sam:
-                    errors.append(f"Zeile {i}: Spalte 'sam' fehlt")
+                    errors.append(f"Line {i}: column 'sam' missing")
                     continue
                 ou = row.get("ou") or body.ou_dn
                 flds = {k: row[k] for k in ("displayName", "givenName", "sn", "mail", "telephoneNumber",
@@ -345,10 +345,10 @@ def _bulk_users_impl(cid: str, body: BulkBody, user: dict = Depends(get_current_
                     ad.create_user(ou, sam, flds, row.get("password", ""), body.default_enabled)
                     created.append(sam)
                 except AdError as e:
-                    errors.append(f"Zeile {i} ({sam}): {e}")
+                    errors.append(f"Line {i} ({sam}): {e}")
     except AdError as e:
         _err(e)
-    _audit(user, "users_bulk", f"{len(created)} angelegt, {len(errors)} Fehler")
+    _audit(user, "users_bulk", f"{len(created)} created, {len(errors)} errors")
     return {"ok": True, "created": created, "errors": errors}
 
 
@@ -420,7 +420,7 @@ def user_unlock(cid: str, body: DnBody, user: dict = Depends(get_current_user)):
 
 
 class ExpiryBody(DnBody):
-    when: str = "never"       # "never" oder "YYYY-MM-DD"
+    when: str = "never"       # "never" or "YYYY-MM-DD"
 
 
 @router.post("/{cid}/user/expiry")
@@ -444,7 +444,7 @@ class PwBody(DnBody):
 def user_password(cid: str, body: PwBody, user: dict = Depends(get_current_user)):
     _perm(user)
     if len(body.password or "") < 1:
-        raise HTTPException(400, "Passwort fehlt")
+        raise HTTPException(400, "Password missing")
     try:
         with _ad(cid) as ad:
             ad.set_password(body.dn, body.password, body.must_change)
@@ -454,7 +454,7 @@ def user_password(cid: str, body: PwBody, user: dict = Depends(get_current_user)
         _err(e)
 
 
-# ====================================================== Gruppen
+# ====================================================== groups
 class GroupBody(BaseModel):
     ou_dn: str
     name: str

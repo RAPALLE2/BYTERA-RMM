@@ -1,10 +1,10 @@
 """
-pbs.py (Modul "backup") - Proxmox Backup Server: Verbindungstest vom Backend.
+pbs.py (module "backup") - Proxmox Backup Server: connection test from the backend.
 
-Gesichert wird direkt vom Client (proxmox-backup-client, Linux) - das Backend
-prueft hier nur Erreichbarkeit, Anmeldung und Datastore. Das Zertifikat des
-PBS wird gegen den hinterlegten SHA-256-Fingerprint geprueft (PBS nutzt
-meist ein selbstsigniertes Zertifikat).
+Backups run directly from the client (proxmox-backup-client, Linux) - the backend
+only checks reachability, login and datastore here. The certificate of the
+PBS is checked against the stored SHA-256 fingerprint (PBS mostly uses
+a self-signed certificate).
 """
 
 from __future__ import annotations
@@ -33,10 +33,10 @@ def test(st: dict) -> dict:
     fp = _fingerprint(host, port)
     want = (st.get("fingerprint") or "").strip().lower()
     if want and want != fp:
-        raise RuntimeError(f"Zertifikats-Fingerprint stimmt nicht (Server: {fp})")
+        raise RuntimeError(f"Certificate fingerprint does not match (server: {fp})")
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE          # Vertrauen ueber den Fingerprint (oben)
+    ctx.verify_mode = ssl.CERT_NONE          # trust via the fingerprint (above)
     base = f"https://{host}:{port}/api2/json"
     user = st.get("user") or ""
     headers = {}
@@ -52,6 +52,6 @@ def test(st: dict) -> dict:
                                context=ctx, timeout=20)
     stores = [d.get("store") for d in json.loads(r.read()).get("data") or []]
     if st.get("datastore") not in stores:
-        raise RuntimeError(f"Datastore „{st.get('datastore')}“ nicht gefunden (vorhanden: {', '.join(stores) or '-'})")
+        raise RuntimeError(f"Datastore “{st.get('datastore')}” not found (present: {', '.join(stores) or '-'})")
     return {"ok": True, "fingerprint": fp,
-            "hint": "" if want else "Tipp: Fingerprint im Speicherziel eintragen, um das Zertifikat festzunageln."}
+            "hint": "" if want else "Tip: enter the fingerprint in the storage target to pin the certificate."}

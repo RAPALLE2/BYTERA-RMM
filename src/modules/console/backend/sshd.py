@@ -1,12 +1,12 @@
 # sshd.py (Modul "console") - das Backend als SSH-Server
 # ------------------------------------------------------
-#   ssh <benutzer>@<rmm-server> -p <port>      (Standard-Port 2222)
-# Anmeldung = die ECHTE Dashboard-Anmeldung (/api/auth/login intern): Passwort, AD/LDAP,
-# Kontosperren und Zwei-Faktor-Code (SSH fragt dann nach dem Code). Zusaetzlich noetig:
-# Recht "use_console". Optional nur von freigegebenen IPs (Einstellung ssh_allow_ips).
-# Nach der Anmeldung startet die RMM-Konsole (shell.py) - kein Zugriff auf das Server-System.
-# Host-Schluessel: data/modules/console/ssh_host_ed25519 (einmal erzeugt, dann immer gleich).
-# Einstellungen werden alle 5 s geprueft; an/aus und Portwechsel wirken ohne Neustart.
+#   ssh <user>@<rmm-server> -p <port>      (default port 2222)
+# Login = the REAL dashboard login (/api/auth/login internally): password, AD/LDAP,
+# account locks and two-factor code (SSH then asks for the code). Additionally needed:
+# right "use_console". Optionally only from allowed IPs (setting ssh_allow_ips).
+# After login the RMM console starts (shell.py) - no access to the server system.
+# Host key: data/modules/console/ssh_host_ed25519 (created once, then always the same).
+# Settings are checked every 5 s; on/off and port changes take effect without a restart.
 
 from __future__ import annotations
 
@@ -61,7 +61,7 @@ def _ip_allowed(ip: str) -> bool:
 
 
 async def internal_login(username: str, password: str, code: str, ip: str) -> tuple[int, dict | None, str]:
-    """Die echte Dashboard-Anmeldung intern aufrufen (Sperren, AD, 2FA). -> (status, user, detail)"""
+    """Call the real dashboard login internally (locks, AD, 2FA). -> (status, user, detail)"""
     app = modules._api
     body = json.dumps({"username": username, "password": password, "realm": "local", **({"code": code} if code else {})}).encode()
     scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http",
@@ -90,9 +90,9 @@ async def internal_login(username: str, password: str, code: str, ip: str) -> tu
     except ValueError:
         data = {}
     if status != 200:
-        return status, None, str(data.get("detail") or "Anmeldung fehlgeschlagen")
+        return status, None, str(data.get("detail") or "Login failed")
     user = db.get_user_by_id((data.get("user") or {}).get("id", ""))
-    return (200, user, "") if user else (401, None, "Anmeldung fehlgeschlagen")
+    return (200, user, "") if user else (401, None, "Login failed")
 
 
 def may_use(user: dict) -> bool:
@@ -103,12 +103,12 @@ def _make_server_class():
     import asyncssh
 
     class RmmSSH(asyncssh.SSHServer):
-        """Anmeldung:
-        1. normale Passwort-Anmeldung (kann jeder SSH-Client)
-        2. Konten mit Zwei-Faktor: "keyboard-interactive" mit EINER Rueckfrage (Passwort + Einmalcode)
-        Kein Zustand zwischen den Runden - jede Antwort wird vollstaendig neu geprueft."""
+        """Login:
+        1. normal password login (every SSH client can do that)
+        2. accounts with two factors: "keyboard-interactive" with ONE question (password + one-time code)
+        No state between the rounds - every answer is checked completely anew."""
 
-        MAX_FAILS = 3              # danach Verbindung trennen (sonst unbegrenzte Versuche je Verbindung!)
+        MAX_FAILS = 3              # then disconnect (otherwise unlimited attempts per connection!)
 
         def __init__(self):
             self.ip, self.user, self.conn, self.fails = "", None, None, 0
@@ -130,9 +130,9 @@ def _make_server_class():
                     asyncio.get_running_loop().call_soon(self.conn.close)
                 return False
             if not may_use(user):
-                db.add_audit_entry(user["username"], "console.ssh_denied", details=f"ohne Recht use_console von {self.ip}")
+                db.add_audit_entry(user["username"], "console.ssh_denied", details=f"without right use_console from {self.ip}")
                 if self.conn:
-                    asyncio.get_running_loop().call_soon(self.conn.close)   # weitere Versuche zwecklos
+                    asyncio.get_running_loop().call_soon(self.conn.close)   # further attempts are pointless
                 return False
             self.user = user
             db.add_audit_entry(user["username"], "console.ssh_login", details=f"von {self.ip}")
@@ -142,14 +142,14 @@ def _make_server_class():
             return True
 
         async def validate_password(self, username, password):
-            return await self._check(username, password)                                           # Konten mit 2FA scheitern hier -> keyboard-interactive
+            return await self._check(username, password)                                           # accounts with 2FA fail here -> keyboard-interactive
 
         def kbdint_auth_supported(self):
             return True
 
         def get_kbdint_challenge(self, username, lang, submethods):
-            return ("BYTERA RMM", "Anmeldung (Einmalcode nur bei Zwei-Faktor-Anmeldung)", "",
-                    [("Passwort: ", False), ("Einmalcode (sonst leer lassen): ", True)])
+            return ("BYTERA RMM", "Login (one-time code only with two-factor login)", "",
+                    [("Password: ", False), ("One-time code (otherwise leave empty): ", True)])
 
         async def validate_kbdint_response(self, username, responses):
             if len(responses) < 2:
@@ -160,7 +160,7 @@ def _make_server_class():
 
 
 async def _session(process):
-    """Eine SSH-Sitzung -> RMM-Konsole."""
+    """An SSH session -> RMM console."""
     from asyncssh import TerminalSizeChanged
     from .shell import Console
     server = process.get_extra_info("connection").get_owner()
@@ -224,7 +224,7 @@ async def start() -> None:
     try:
         import asyncssh
     except ImportError:
-        _running.update(port=None, error="asyncssh fehlt (wird beim Aktivieren des Moduls installiert)")
+        _running.update(port=None, error="asyncssh missing (installed when the module is enabled)")
         return
     port = int(_setting("ssh_port", 2222) or 2222)
     try:
@@ -232,9 +232,9 @@ async def start() -> None:
                                                process_factory=_session, line_editor=False, encoding="utf-8",
                                                login_timeout=60, keepalive_interval=60)
         _running.update(port=port, error=None)
-        print(f"[console] SSH-Server lauscht auf Port {port}")
+        print(f"[console] SSH server listening on port {port}")
     except OSError as e:
-        _running.update(port=None, error=f"Port {port} nicht verfügbar: {e}")
+        _running.update(port=None, error=f"Port {port} not available: {e}")
         print(f"[console] SSH-Server: {_running['error']}")
 
 

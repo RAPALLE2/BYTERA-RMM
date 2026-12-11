@@ -1,11 +1,11 @@
-# public_routes.py (Modul "canary") - OEFFENTLICHE Endpunkte (ohne Anmeldung!)
+# public_routes.py (module "canary") - PUBLIC endpoints (without login!)
 # ---------------------------------------------------------------------------
-# Diese Routen loesen den Treffer aus. Sie muessen offen erreichbar sein.
-#   GET /t/{slug}            IP-Tracker: Infos sammeln -> sofortige Weiterleitung (302)
-#   GET /c/{slug}            Canary web/qr: 1x1-Pixel (oder Weiterleitung), Treffer
-#   GET /c/{slug}/pixel.png  Canary e-mail: transparentes Pixel (Mail-Oeffnung)
-#   GET /cf/{slug}           Datei-Token: liefert die erzeugte Datei zum Download
-# Die DNS-Canary laeuft ueber einen eigenen Mini-DNS-Server (dns_server.py), nicht hier.
+# These routes trigger the hit. They must be openly reachable.
+#   GET /t/{slug}            IP tracker: collect info -> immediate redirect (302)
+#   GET /c/{slug}            canary web/qr: 1x1 pixel (or redirect), hit
+#   GET /c/{slug}/pixel.png  canary e-mail: transparent pixel (mail opening)
+#   GET /cf/{slug}           file token: delivers the created file for download
+# The DNS canary runs over its own mini DNS server (dns_server.py), not here.
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from . import alert, collect, store
 
 router = APIRouter(tags=["canary-public"])
 
-# 1x1 transparentes PNG
+# 1x1 transparent PNG
 _PIXEL = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
 
@@ -40,7 +40,7 @@ async def tracker(slug: str, request: Request):
     target = (t.get("redirect") or "").strip()
     if target:
         return RedirectResponse(target, status_code=302)
-    # Keine Weiterleitung hinterlegt -> unauffaellige leere Seite
+    # No redirect set -> inconspicuous empty page
     return Response("", media_type="text/html")
 
 
@@ -48,7 +48,7 @@ async def tracker(slug: str, request: Request):
 async def canary_web(slug: str, request: Request):
     t = store.find_token_by_slug(slug)
     if not t or t.get("kind") not in ("web", "qr"):
-        return Response(_PIXEL, media_type="image/png")     # nicht verraten, ob es existiert
+        return Response(_PIXEL, media_type="image/png")     # do not reveal whether it exists
     await _hit("token", t, request)
     target = (t.get("redirect") or "").strip()
     if target:
@@ -67,8 +67,8 @@ async def canary_pixel(slug: str, request: Request):
 
 @router.get("/cf/{slug}")
 async def canary_file(slug: str, request: Request):
-    """Download des Datei-Tokens. Das Oeffnen der Datei selbst meldet spaeter ueber
-    das eingebettete Pixel/den Link; der Download hier wird nicht als Treffer gezaehlt."""
+    """Download of the file token. Opening the file itself reports later via
+    the embedded pixel/link; the download here is not counted as a hit."""
     t = store.find_token_by_slug(slug)
     if not t or t.get("kind") != "file":
         return Response("Not found", status_code=404)

@@ -29,16 +29,16 @@ import { groupApps } from "/js/app/appcategories.js";
 import { esc } from "/js/app/utils.js";
 import { icon } from "./icons.js";
 
-let active = "overview";      // "overview" oder Fenster-Key
-let lastTop = null;           // zuletzt fokussiertes Fenster (Erkennung "neu geoeffnet/fokussiert")
+let active = "overview";      // "overview" or a window key
+let lastTop = null;           // last focused window (detection "newly opened/focused")
 let tabsEl = null, navEl = null, enabled = false;
 const NAV_KEY = () => `rmm_clnav:${state.user?.username || "default"}`;
 
 export const isClassicLayout = () => enabled;
 const isHard = () => document.body.classList.contains("cl-hard");
 
-/** Layout starten (vom Style-Modul nach dem Login, vor dem Wiederherstellen der Fenster).
- *  hard = Proxmox-Aufbau (Kategorien + classicview.js statt Dashboard). */
+/** Start the layout (by the style module after login, before the windows are restored).
+ *  hard = Proxmox structure (categories + classicview.js instead of the dashboard). */
 export async function start({ hard = false } = {}) {
   document.body.classList.toggle("cl-hard", !!hard);
   const hooks = await import("/js/app/styles.js");
@@ -46,22 +46,22 @@ export async function start({ hard = false } = {}) {
   if (hard) {
     const cv = await import("./classicview.js");
     hooks.setMainContentRenderer((el) => {
-      if (!document.body.classList.contains("cl-layout")) return false;   // Handy: normales Dashboard
+      if (!document.body.classList.contains("cl-layout")) return false;   // phone: normal dashboard
       cv.renderClassicView(el);
       return true;
     });
     hooks.onMetrics((id) => cv.updateClassicView(id));
   }
   initClassic();
-  // Uebersicht mit dem neuen Aufbau zeichnen
+  // Draw the overview with the new structure
   try { (await import("/js/app/panel.js")).renderMainContent(); } catch {}
 }
 
-/** Klassische Bedienung aufbauen. */
+/** Build the classic operation. */
 export function initClassic() {
   if (enabled) return;
-  if (new URLSearchParams(location.search).get("solo")) return;   // Einzelfenster-Modus
-  if (window.matchMedia("(max-width: 900px)").matches) return;     // Handy: mobile Ansicht
+  if (new URLSearchParams(location.search).get("solo")) return;   // single window mode
+  if (window.matchMedia("(max-width: 900px)").matches) return;     // phone: mobile view
   const mainArea = document.querySelector(".main-area");
   const main = document.getElementById("main-content");
   const layer = document.getElementById("window-layer");
@@ -70,7 +70,7 @@ export function initClassic() {
   enabled = true;
   document.body.classList.add("cl-layout");
 
-  // ---- Inhaltsbereich: Tab-Leiste + (Uebersicht | Fenster) ----
+  // ---- content area: tab bar + (overview | window) ----
   const stage = document.createElement("div");
   stage.id = "cl-stage";
   tabsEl = document.createElement("div");
@@ -82,11 +82,11 @@ export function initClassic() {
   body.append(main, layer);
   stage.append(tabsEl, body);
 
-  // Classic Hard: Wurzel des Geraete-Baums heisst wie in Proxmox "Rechenzentrum"
+  // Classic Hard: the root of the device tree is called "Data center" like in Proxmox
   const dash = document.getElementById("sidebar-dashboard");
   if (dash && isHard()) dash.innerHTML = `<span class="nav-ico">${icon("datacenter", 15)}</span> Data center`;
 
-  // ---- Navigation (Apps) oben in der Seitenleiste ----
+  // ---- navigation (apps) at the top of the sidebar ----
   navEl = document.createElement("div");
   navEl.id = "cl-nav";
   const header = sidebar.querySelector(".sidebar-header");
@@ -104,8 +104,8 @@ export function initClassic() {
     setInterval(renderStatus, 30000);
   }
 
-  // Klick in Geraete-Baum / Dashboard / Favoriten zeigt die Uebersicht -
-  // ausser der Klick hat ein Fenster geoeffnet (dann gewinnt dessen Tab).
+  // A click in the device tree / dashboard / favorites shows the overview -
+  // unless the click opened a window (then its tab wins).
   sidebar.addEventListener("click", (e) => {
     if (e.target.closest("#cl-nav")) return;
     if (!e.target.closest("#sidebar-tree, #sidebar-dashboard, #sidebar-fav-list")) return;
@@ -117,7 +117,7 @@ export function initClassic() {
     }, 60);
   });
 
-  // Tastatur: Strg+Alt+Pfeil links/rechts wechselt den Tab
+  // Keyboard: Ctrl+Alt+arrow left/right switches the tab
   document.addEventListener("keydown", (e) => {
     if (!(e.ctrlKey && e.altKey) || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
     const keys = ["overview", ...state.windows.map((w) => w.key)];
@@ -128,23 +128,23 @@ export function initClassic() {
   renderClassicTabs();
 }
 
-/** Tab aktivieren: "overview" oder Fenster-Key. */
+/** Activate a tab: "overview" or a window key. */
 export function activate(key) {
   if (!enabled) return;
   if (key !== "overview" && !state.windows.some((w) => w.key === key)) key = "overview";
   active = key;
   if (key !== "overview") {
-    focusWindow(key);                      // ruft renderClassicTabs() ueber die Taskleiste auf
+    focusWindow(key);                      // calls renderClassicTabs() via the taskbar
     lastTop = key;
   }
   apply();
 }
 
-/** Wird bei jeder Aenderung der Fensterliste aufgerufen (taskbar.js). */
+/** Called on every change of the window list (taskbar.js). */
 export function renderClassicTabs() {
   if (!enabled || !tabsEl) return;
   const top = state.focusOrder[state.focusOrder.length - 1] || null;
-  // Neues/fokussiertes Fenster -> dessen Tab wird aktiv
+  // New/focused window -> its tab becomes active
   if (top && top !== lastTop && state.windows.some((w) => w.key === top)) active = top;
   lastTop = top;
   if (active !== "overview" && !state.windows.some((w) => w.key === active)) {
@@ -164,9 +164,9 @@ function apply() {
   document.body.classList.toggle("cl-overview", active === "overview");
   drawTabs();
   markNav();
-  // Apps mit Diagrammen/Terminals passen ihre Groesse beim Sichtbarwerden an.
-  // NUR bei echtem Tab-Wechsel: Die Taskleiste zeichnet sich bei "resize" neu
-  // (-> renderClassicTabs) - ein unbedingtes Ereignis waere eine Endlosschleife.
+  // Apps with charts/terminals adapt their size when they become visible.
+  // ONLY on a real tab change: the taskbar redraws itself on "resize"
+  // (-> renderClassicTabs) - an unconditional event would be an endless loop.
   if (active !== shownActive) {
     shownActive = active;
     requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
@@ -222,7 +222,7 @@ function tabMenu(key, ev) {
     if (!a) return;
     if (a === "link") {
       const w = state.windows.find((x) => x.key === key);
-      try { navigator.clipboard.writeText(windowLink(w)); window.notify?.("Link kopiert", "success", 2000); } catch {}
+      try { navigator.clipboard.writeText(windowLink(w)); window.notify?.("Link copied", "success", 2000); } catch {}
       m.remove();
       return;
     }
@@ -260,7 +260,7 @@ function renderNav() {
     </div>`;
   const body = model.map((it) => {
     if (it.t === "app") return item(it, 0);
-    const open = hard ? st[it.id] === true : st[it.id] !== false;   // Hard: Kategorien zu, Classic: Ordner offen
+    const open = hard ? st[it.id] === true : st[it.id] !== false;   // hard: categories closed, classic: folders open
     return `<div class="cl-nav-folder${open ? " open" : ""}" data-folder="${esc(it.id)}">
         <span class="cl-caret">${open ? "▾" : "▸"}</span><span class="cl-nav-ico">${it.icon || ""}</span><span class="cl-nav-label">${esc(it.name)}</span>
         <span class="cl-nav-count">${it.apps.length}</span>
@@ -271,10 +271,10 @@ function renderNav() {
   navEl.innerHTML = `
     <div class="cl-nav-head">
       <span class="cl-caret">${collapsed ? "▸" : "▾"}</span>
-      <span class="cl-nav-title">Anwendungen</span>
+      <span class="cl-nav-title">Applications</span>
       <button class="cl-nav-btn" data-a="menu" title="Open the start menu (edit arrangement and folders)">⋯</button>
     </div>
-    <div class="cl-nav-list" style="${collapsed ? "display:none" : ""}">${body || `<div class="cl-nav-empty">Keine Anwendungen</div>`}</div>`;
+    <div class="cl-nav-list" style="${collapsed ? "display:none" : ""}">${body || `<div class="cl-nav-empty">No applications</div>`}</div>`;
 
   navEl.querySelector(".cl-nav-head").addEventListener("click", (e) => {
     if (e.target.closest('[data-a="menu"]')) {

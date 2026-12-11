@@ -1,18 +1,18 @@
 // permdenied.js
 // -------------
-// Ein Fenster für den Fall "dafür fehlt dir das Recht".
+// A window for the case "you lack the permission for this".
 //
-// Bisher endete so etwas in einer kurzen Fehlermeldung - der Benutzer wusste
-// dann, dass es nicht geht, aber nicht, wie er weiterkommt. Deshalb bietet
-// dieser Dialog direkt an, ein Ticket an den Support zu schicken.
+// Previously such a thing ended in a short error message - the user then knew
+// that it does not work, but not how to get on. Therefore
+// this dialog directly offers to send a ticket to support.
 //
-// Was am Ticket FESTSTEHT (und deshalb nicht bearbeitbar ist):
-//   Titel      die Sache, für die das Recht fehlt
-//   Betrifft   der Client, an dem es fehlt - oder das Haupt-RMM
-//   Zuweisung  die Support-Gruppe
-// Frei wählbar bleiben nur Beschreibung und Priorität. Das ist Absicht: Die
-// Anfrage soll nachvollziehbar genau das abbilden, was tatsächlich passiert
-// ist, und nicht umgeschrieben werden können.
+// What is FIXED on the ticket (and therefore not editable):
+//   title      the thing for which the permission is missing
+//   concerns   the client on which it is missing - or the main RMM
+//   assignment the support group
+// Only description and priority stay freely selectable. That is intended: the
+// request should reproduce exactly what actually happened in a traceable way
+// and not be rewritable.
 
 import { api } from "./api.js";
 import { esc } from "./utils.js";
@@ -20,8 +20,8 @@ import { state } from "./state.js";
 import { RMM_TARGET, targetLabel } from "./tickettarget.js";
 import { t } from "./i18n.js";
 
-// Nur Schluessel: Die Tabelle wird beim Laden des Moduls ausgewertet, die
-// Sprache steht da noch nicht fest. Uebersetzt wird beim Aufbau des Dialogs.
+// Keys only: the table is evaluated when the module loads, the
+// language is not fixed yet then. It is translated when the dialog is built.
 const PRIO_KEY = {
   low: "tk_p_low",
   normal: "tk_p_normal",
@@ -30,23 +30,23 @@ const PRIO_KEY = {
 };
 
 /**
- * Zeigt das Fenster "Fehlende Berechtigung".
+ * Shows the window "Missing permission".
  *
  * @param {object} opts
- *   action    Klartext dessen, was nicht ging ("Terminal öffnen",
- *             "Einstellungen speichern"). Wird der Ticket-Titel.
- *   perm      optional: der technische Rechte-Schlüssel (nur als Hinweis).
- *   clientId  optional: Client, an dem das Recht fehlt. Ohne Angabe gilt die
- *             Anfrage dem Haupt-RMM.
- *   detail    optional: zusätzliche Erklärung im Fenster.
+ *   action    plain text of what did not work ("Open terminal",
+ *             "Save settings"). Becomes the ticket title.
+ *   perm      optional: the technical permission key (only as a hint).
+ *   clientId  optional: client on which the permission is missing. Without it the
+ *             request concerns the main RMM.
+ *   detail    optional: additional explanation in the window.
  */
 export function showPermissionDenied(opts = {}) {
-  const action = (opts.action || "Diese Aktion").trim();
+  const action = (opts.action || "This action").trim();
   const clientId = opts.clientId || null;
   const target = clientId || RMM_TARGET;
   const title = clientId
-    ? `Fehlende Berechtigung: ${action} (${clientName(clientId)})`
-    : `Fehlende Berechtigung: ${action}`;
+    ? `Missing permission: ${action} (${clientName(clientId)})`
+    : `Missing permission: ${action}`;
 
   const overlay = document.createElement("div");
   overlay.className = "permdenied-overlay";
@@ -66,19 +66,19 @@ export function showPermissionDenied(opts = {}) {
       </div>
 
       <div id="pd-form" style="display:none;margin-top:14px;border-top:1px solid var(--border);padding-top:14px">
-        <div style="font-size:13px;font-weight:600;margin-bottom:8px">Anfrage an den Support</div>
+        <div style="font-size:13px;font-weight:600;margin-bottom:8px">Request to support</div>
 
         <div class="form-row"><label>${t("tk_title_label")}</label>
           <input id="pd-title" value="${esc(title)}" readonly
                  title="${t("pd_title_fixed")}"
                  style="opacity:.7;cursor:not-allowed" /></div>
 
-        <div class="form-row"><label>Betrifft</label>
+        <div class="form-row"><label>Concerns</label>
           <input id="pd-target" value="${esc(targetLabel(target))}" readonly
-                 title="Ergibt sich aus der Stelle, an der das Recht fehlt."
+                 title="Results from the place where the permission is missing."
                  style="opacity:.7;cursor:not-allowed" /></div>
 
-        <div class="form-row"><label>Geht an</label>
+        <div class="form-row"><label>Goes to</label>
           <input id="pd-assign" value="👥 Support" readonly
                  style="opacity:.7;cursor:not-allowed" /></div>
 
@@ -88,8 +88,8 @@ export function showPermissionDenied(opts = {}) {
               `<option value="${k}"${k === "normal" ? " selected" : ""}>${t(PRIO_KEY[k])}</option>`).join("")}
           </select></div>
 
-        <div class="form-row"><label>Beschreibung</label></div>
-        <textarea id="pd-desc" rows="5" placeholder="Wozu brauchst du den Zugriff?"
+        <div class="form-row"><label>Description</label></div>
+        <textarea id="pd-desc" rows="5" placeholder="What do you need the access for?"
           style="width:100%"></textarea>
 
         <div id="pd-error" style="display:none;color:var(--danger,#f66);font-size:12px;margin-top:8px"></div>
@@ -97,8 +97,8 @@ export function showPermissionDenied(opts = {}) {
 
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap">
         <button class="btn" id="pd-close">${t("close")}</button>
-        <button class="btn-primary" id="pd-open">🎫 Ticket erstellen</button>
-        <button class="btn-primary" id="pd-send" style="display:none">Absenden</button>
+        <button class="btn-primary" id="pd-open">🎫 Create ticket</button>
+        <button class="btn-primary" id="pd-send" style="display:none">Send</button>
       </div>
     </div>`;
 
@@ -111,8 +111,8 @@ export function showPermissionDenied(opts = {}) {
   overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
   q("#pd-close").addEventListener("click", close);
 
-  // Erst auf Knopfdruck das Formular zeigen - wer nur die Meldung lesen
-  // wollte, soll nicht gleich ein Ticket vor sich haben.
+  // Only show the form on a button press - whoever only wanted to read the message
+  // should not have a ticket in front of them right away.
   q("#pd-open").addEventListener("click", () => {
     q("#pd-form").style.display = "";
     q("#pd-open").style.display = "none";
@@ -133,13 +133,13 @@ export function showPermissionDenied(opts = {}) {
         description: q("#pd-desc").value,
         priority: q("#pd-prio").value,
         clients: [target],
-        // Die Zuweisung an den Support macht das Backend (perm_request) -
-        // der Benutzer hat hier in der Regel kein 'ticket_assign'.
+        // The assignment to support is done by the backend (perm_request) -
+        // the user usually has no 'ticket_assign' here.
         assignees: [],
         perm_request: true,
       });
       close();
-      window.notify?.(`Ticket #${String(t.id).slice(0, 8)} an den Support gesendet.`,
+      window.notify?.(`Ticket #${String(t.id).slice(0, 8)} sent to support.`,
                       "success", 6000);
     } catch (ex) {
       err.textContent = ex.message;
@@ -155,8 +155,8 @@ function clientName(id) {
   return c ? c.hostname : String(id).slice(0, 8) + "…";
 }
 
-// Bequemer Wrapper: prüft ein Recht und zeigt bei Fehlen den Dialog.
-// Rückgabe: true = erlaubt (Aufrufer macht weiter), false = Dialog gezeigt.
+// Convenient wrapper: checks a permission and shows the dialog if it is missing.
+// Returns: true = allowed (the caller continues), false = dialog shown.
 export function requirePerm(perm, action, clientId = null) {
   const ok = clientId
     ? hasClientPermSafe(clientId, perm)
@@ -175,8 +175,8 @@ function hasClientPermSafe(clientId, perm) {
   return !!state.perms?.clients?.[clientId]?.[perm];
 }
 
-// Global erreichbar machen, damit auch Stellen ohne Import darauf kommen
-// (z.B. Fehlerbehandlung in api.js bei einem 403 vom Server).
+// Make it globally reachable so that places without an import get to it too
+// (e.g. error handling in api.js on a 403 from the server).
 try {
   window.showPermissionDenied = showPermissionDenied;
-} catch { /* ignorieren */ }
+} catch { /* ignore */ }

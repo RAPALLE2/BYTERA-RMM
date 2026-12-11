@@ -3,7 +3,7 @@
   "id": "client",
   "name": "Client-App",
   "version": "1.1.0",
-  "description": "Desktop- und Android-App (Windows 10/11, Linux, Android): das Dashboard als eigene App mit gespeicherter Anmeldung, Relay als Laufwerk im Datei-Explorer, Remote-Shell im eigenen Fenster und Fernbild per RDP-/VNC-App. Unter Profil: Download und „Meine Geräte“ mit Abmelden. Pakete (exe, msi, zip, deb, rpm, pkg, tar, tgz, apk) per Knopfdruck neu bauen – im Docker-Betrieb lädt das Modul dafür beim Aktivieren ein Bau-Image mit allen Werkzeugen.",
+  "description": "Desktop and Android app (Windows 10/11, Linux, Android): the dashboard as an app of its own with saved login, relay as a drive in the file explorer, remote shell in its own window and remote screen via an RDP/VNC app. Under Profile: download and “My devices” with sign-out. Rebuild packages (exe, msi, zip, deb, rpm, pkg, tar, tgz, apk) at the push of a button – in Docker mode the module loads a build image with all tools when it is enabled.",
   "author": "BYTERA",
   "category": "Fernzugriff",
   "icon": "💻",

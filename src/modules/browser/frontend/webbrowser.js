@@ -12,7 +12,7 @@
 // their own start-menu entry.
 import { state } from "/js/app/state.js";
 
-// ---------------- Web-App-Speicher (pro Benutzer) ----------------
+// ---------------- web app storage (per user) ----------------
 const storeKey = () => `rmm_webapps:${state.user?.username || "default"}`;
 
 export function getWebApps() {
@@ -24,7 +24,7 @@ function saveWebApps(list) {
   import("/js/app/persist.js").then((m) => m.syncToServerSoon()).catch(() => {});
 }
 
-// Neue Web-App speichern und sofort im Startmenü registrieren.
+// Save a new web app and register it in the start menu right away.
 export function addWebApp({ name, url, icon }) {
   const list = getWebApps();
   const id = "wa" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);

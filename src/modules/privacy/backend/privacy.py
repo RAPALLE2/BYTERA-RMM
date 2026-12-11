@@ -98,7 +98,7 @@ USERNAME_TABLES = [
      "strategy": "delete"},
 ]
 
-ANON_ID = "geloescht"
+ANON_ID = "geloescht"          # stored marker for anonymized rows (kept for existing data)
 ANON_NAME = "Deleted user"
 
 

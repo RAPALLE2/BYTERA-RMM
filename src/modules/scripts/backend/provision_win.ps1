@@ -36,9 +36,9 @@ function Step([string]$title, [scriptblock]$sb) {
     $script:StepNo++
     Log "=== [$($script:StepNo)/$($script:Total)] $title"
     Status 'running' $title
-    try { & $sb } catch { $script:Errors++; Log "FEHLER: $($_.Exception.Message)" }
+    try { & $sb } catch { $script:Errors++; Log "ERROR: $($_.Exception.Message)" }
 }
-function Warn([string]$m) { $script:Errors++; Log "FEHLER: $m" }
+function Warn([string]$m) { $script:Errors++; Log "ERROR: $m" }
 function Has($list, $item) { return @($list) -contains $item }
 
 # ---------------------------------------------------------------- Registry
@@ -84,7 +84,7 @@ function Expand-Name([string]$n) {
 
 # ======================================================================
 Log "BYTERA provisioning started (generated $($Cfg._generated)) on $env:COMPUTERNAME"
-Status 'running' 'Vorbereitung'
+Status 'running' 'Preparation'
 Step 'Preparation' {
     $os = Get-CimInstance Win32_OperatingSystem
     Log "System: $($os.Caption) $($os.Version) · user: $(whoami)"
@@ -102,7 +102,7 @@ if ($Cfg.general.restore_point) {
 
 if ($Cfg.general.computer_name -or $Cfg.general.timezone) {
     Step 'Name & time zone' {
-        if ($Cfg.general.timezone) { Set-TimeZone -Id $Cfg.general.timezone; Log "Zeitzone: $($Cfg.general.timezone)" }
+        if ($Cfg.general.timezone) { Set-TimeZone -Id $Cfg.general.timezone; Log "Time zone: $($Cfg.general.timezone)" }
         if ($Cfg.general.computer_name) {
             $n = Expand-Name $Cfg.general.computer_name
             if ($n -and $n -ne $env:COMPUTERNAME) {
@@ -163,7 +163,7 @@ if ($tw.Count) {
             Set-UserReg 'Software\Microsoft\Windows\CurrentVersion\Privacy' 'TailoredExperiencesWithDiagnosticDataEnabled' 'DWord' 0
             Stop-Service DiagTrack -Force -ErrorAction SilentlyContinue
             Set-Service DiagTrack -StartupType Disabled -ErrorAction SilentlyContinue
-            Log '  Telemetrie minimiert'
+            Log '  telemetry minimized'
         }
         if (Has $tw 'consumer') {
             Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' 'DisableWindowsConsumerFeatures' 'DWord' 1
@@ -203,9 +203,9 @@ if ($tw.Count) {
             Log '  lock-screen tips off'
         }
         if (Has $tw 'edge_firstrun') { Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'HideFirstRunExperience' 'DWord' 1; Log '  Edge first-run skipped' }
-        if (Has $tw 'file_ext') { Set-UserReg $adv 'HideFileExt' 'DWord' 0; Log '  Dateiendungen sichtbar' }
-        if (Has $tw 'hidden_files') { Set-UserReg $adv 'Hidden' 'DWord' 1; Log '  versteckte Dateien sichtbar' }
-        if (Has $tw 'taskbar_left') { Set-UserReg $adv 'TaskbarAl' 'DWord' 0; Log '  Taskleiste links' }
+        if (Has $tw 'file_ext') { Set-UserReg $adv 'HideFileExt' 'DWord' 0; Log '  file extensions visible' }
+        if (Has $tw 'hidden_files') { Set-UserReg $adv 'Hidden' 'DWord' 1; Log '  hidden files visible' }
+        if (Has $tw 'taskbar_left') { Set-UserReg $adv 'TaskbarAl' 'DWord' 0; Log '  taskbar left' }
         if (Has $tw 'classic_menu') {
             Set-UserReg 'Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32' '(default)' 'String' ''
             Log '  classic context menu'
@@ -218,7 +218,7 @@ if ($tw.Count) {
         if (Has $tw 'darkmode') {
             Set-UserReg 'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'AppsUseLightTheme' 'DWord' 0
             Set-UserReg 'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'SystemUsesLightTheme' 'DWord' 0
-            Log '  dunkles Design'
+            Log '  dark theme'
         }
     }
 }
@@ -251,7 +251,7 @@ if ($Cfg.w11d.enabled) {
     }
 }
 
-# ---------------------------------------------------------------- Effizienz
+# ---------------------------------------------------------------- efficiency
 Step 'Power & efficiency' {
     $e = $Cfg.efficiency
     $o = @($e.options)
@@ -265,10 +265,10 @@ Step 'Power & efficiency' {
         if ($LASTEXITCODE -ne 0 -and $e.power_plan -eq 'high') {
             & powercfg.exe -duplicatescheme $plans.high 2>&1 | Out-Null; & powercfg.exe -setactive $plans.high
         }
-        Log "  Energieplan: $($e.power_plan)"
+        Log "  power plan: $($e.power_plan)"
     }
     if ($null -ne $e.monitor_ac) { & powercfg.exe /change monitor-timeout-ac $e.monitor_ac; Log "  turn off display (AC): $($e.monitor_ac) min" }
-    if ($null -ne $e.standby_ac) { & powercfg.exe /change standby-timeout-ac $e.standby_ac; Log "  Energiesparen (Netz): $(if ($e.standby_ac -eq 0) { 'nie' } else { "$($e.standby_ac) Min." })" }
+    if ($null -ne $e.standby_ac) { & powercfg.exe /change standby-timeout-ac $e.standby_ac; Log "  sleep (AC): $(if ($e.standby_ac -eq 0) { 'never' } else { "$($e.standby_ac) min" })" }
     if (Has $o 'fast_startup_off') { Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' 'HiberbootEnabled' 'DWord' 0; Log '  fast startup off' }
     if (Has $o 'hibernate_off') { & powercfg.exe /hibernate off; Log '  hibernation off' }
     if (Has $o 'visual_perf') { Set-UserReg 'Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects' 'VisualFXSetting' 'DWord' 2; Log '  visual effects: performance' }
@@ -288,19 +288,19 @@ if ($Cfg.optimizer.enabled) {
         [IO.File]::WriteAllText($tpl, [string]$Cfg.optimizer.template, (New-Object Text.UTF8Encoding($false)))
         Log "  $($asset.name) ($($rel.tag_name)) started with template"
         $p = Start-Process -FilePath $exe -ArgumentList "/config=`"$tpl`"" -PassThru
-        if (-not $p.WaitForExit(1200000)) { $p.Kill(); Warn 'Optimizer nach 20 Minuten beendet' } else { Log "  Optimizer beendet (Exit $($p.ExitCode))" }
+        if (-not $p.WaitForExit(1200000)) { $p.Kill(); Warn 'Optimizer stopped after 20 minutes' } else { Log "  Optimizer finished (exit $($p.ExitCode))" }
     }
 }
 
 if (@($Cfg.features.enable).Count -or @($Cfg.features.disable).Count) {
     Step 'Windows features' {
         foreach ($f in @($Cfg.features.enable)) {
-            try { $r = Enable-WindowsOptionalFeature -Online -FeatureName $f -All -NoRestart -ErrorAction Stop; if ($r.RestartNeeded) { $script:NeedReboot = $true }; Log "  aktiviert: $f" }
-            catch { Warn "$f aktivieren: $($_.Exception.Message)" }
+            try { $r = Enable-WindowsOptionalFeature -Online -FeatureName $f -All -NoRestart -ErrorAction Stop; if ($r.RestartNeeded) { $script:NeedReboot = $true }; Log "  enabled: $f" }
+            catch { Warn "enable $f: $($_.Exception.Message)" }
         }
         foreach ($f in @($Cfg.features.disable)) {
-            try { $r = Disable-WindowsOptionalFeature -Online -FeatureName $f -NoRestart -ErrorAction Stop; if ($r.RestartNeeded) { $script:NeedReboot = $true }; Log "  deaktiviert: $f" }
-            catch { Warn "$f deaktivieren: $($_.Exception.Message)" }
+            try { $r = Disable-WindowsOptionalFeature -Online -FeatureName $f -NoRestart -ErrorAction Stop; if ($r.RestartNeeded) { $script:NeedReboot = $true }; Log "  disabled: $f" }
+            catch { Warn "disable $f: $($_.Exception.Message)" }
         }
     }
 }
@@ -317,7 +317,7 @@ function Find-Winget {
 function Ensure-Choco {
     $c = Get-Command choco.exe -ErrorAction SilentlyContinue
     if ($c) { return $c.Source }
-    Log '  installiere Chocolatey …'
+    Log '  installing Chocolatey …'
     Set-ExecutionPolicy Bypass -Scope Process -Force
     Invoke-Expression ((New-Object Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1')) *>&1 | Out-Null
     $p = Join-Path $env:ProgramData 'chocolatey\bin\choco.exe'
@@ -348,9 +348,9 @@ if ($apps.Count -or $custom.Count -or $Cfg.apps.upgrade_all) {
                 if ($rc -eq 0 -or $rc -eq -1978335189 -or $rc -eq -1978335135) { Log "  ok: $id" } else { Warn "$id (winget $rc): $(($out -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 2) -join ' ')" }
             }
             if ($Cfg.apps.upgrade_all) {
-                Log '  aktualisiere alle Programme (winget upgrade --all) …'
+                Log '  updating all programs (winget upgrade --all) …'
                 & $wg upgrade --all --silent --include-unknown --accept-package-agreements --accept-source-agreements --disable-interactivity 2>&1 | Out-Null
-                Log "  winget upgrade beendet ($LASTEXITCODE)"
+                Log "  winget upgrade finished ($LASTEXITCODE)"
             }
         } elseif ($engine -eq 'choco') {
             $choco = Ensure-Choco
@@ -359,7 +359,7 @@ if ($apps.Count -or $custom.Count -or $Cfg.apps.upgrade_all) {
                 & $choco install $id -y --no-progress --limit-output 2>&1 | Out-Null
                 if ($LASTEXITCODE -in 0, 1641, 3010) { Log "  ok: $id"; if ($LASTEXITCODE -ne 0) { $script:NeedReboot = $true } } else { Warn "$id (choco $LASTEXITCODE)" }
             }
-            if ($Cfg.apps.upgrade_all) { & $choco upgrade all -y --no-progress --limit-output 2>&1 | Out-Null; Log "  choco upgrade all beendet ($LASTEXITCODE)" }
+            if ($Cfg.apps.upgrade_all) { & $choco upgrade all -y --no-progress --limit-output 2>&1 | Out-Null; Log "  choco upgrade all finished ($LASTEXITCODE)" }
         } else {
             $slugs = @($apps | Where-Object { $_.ninite } | ForEach-Object { $_.ninite }) + $custom
             $skip = @($apps | Where-Object { -not $_.ninite } | ForEach-Object { $_.label })
@@ -370,7 +370,7 @@ if ($apps.Count -or $custom.Count -or $Cfg.apps.upgrade_all) {
                 Log "  Ninite: $($slugs -join ', ')"
                 $p = Start-Process -FilePath $exe -PassThru
                 # Ninite (free) does not close its window itself: wait until no
-                # Installer-Unterprozesse mehr laufen, dann beenden (max. 60 Min.).
+                # installer subprocesses are running any more, then stop (max. 60 min).
                 $idle = 0; $t0 = Get-Date
                 while (-not $p.HasExited -and ((Get-Date) - $t0).TotalMinutes -lt 60) {
                     Start-Sleep -Seconds 15
@@ -383,7 +383,7 @@ if ($apps.Count -or $custom.Count -or $Cfg.apps.upgrade_all) {
             }
             if ($Cfg.apps.upgrade_all) {
                 $wg = Find-Winget
-                if ($wg) { & $wg upgrade --all --silent --include-unknown --accept-package-agreements --accept-source-agreements --disable-interactivity 2>&1 | Out-Null; Log '  winget upgrade --all beendet' }
+                if ($wg) { & $wg upgrade --all --silent --include-unknown --accept-package-agreements --accept-source-agreements --disable-interactivity 2>&1 | Out-Null; Log '  winget upgrade --all finished' }
             }
         }
     }
@@ -402,9 +402,9 @@ if ($Cfg.updates.install) {
             $coll = New-Object -ComObject Microsoft.Update.UpdateColl
             foreach ($u in $res.Updates) { if (-not $u.EulaAccepted) { $u.AcceptEula() }; [void]$coll.Add($u); Log "    $($u.Title)" }
             $dl = $s.CreateUpdateDownloader(); $dl.Updates = $coll
-            Log '  lade herunter …'; [void]$dl.Download()
+            Log '  downloading …'; [void]$dl.Download()
             $in = $s.CreateUpdateInstaller(); $in.Updates = $coll
-            Log '  installiere …'; $r = $in.Install()
+            Log '  installing …'; $r = $in.Install()
             Log "  result: $(@{2='succeeded';3='partial';4='failed';5='aborted'}[[int]$r.ResultCode]) · reboot needed: $($r.RebootRequired)"
             if ($r.RebootRequired) { $script:NeedReboot = $true }
             if ([int]$r.ResultCode -ge 4) { $script:Errors++ }
@@ -421,7 +421,7 @@ Step 'Clean up' {
         foreach ($d in @("$env:SystemRoot\Temp", "$env:TEMP")) { Get-ChildItem $d -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue }
         Log '  temp files deleted'
         & dism.exe /Online /Cleanup-Image /StartComponentCleanup /Quiet 2>&1 | Out-Null
-        Log "  Komponentenspeicher bereinigt ($LASTEXITCODE)"
+        Log "  component store cleaned ($LASTEXITCODE)"
     }
     Dismount-UserHives
     if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') { $script:NeedReboot = $true }
@@ -433,5 +433,5 @@ Step 'Finalize' {
 }
 $doReboot = ($Cfg.general.reboot -eq 'always') -or ($Cfg.general.reboot -eq 'needed' -and $script:NeedReboot)
 if ($doReboot) { Log 'Rebooting in 60 seconds' }
-Status 'done' 'Fertig'
+Status 'done' 'Done'
 if ($doReboot) { & shutdown.exe /r /t 60 /c 'BYTERA: provisioning finished - rebooting' }

@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "id": "headless-screen",
-  "name": "Headless-Bildschirm",
+  "name": "Headless screen",
   "version": "1.0.0",
-  "description": "Remote-Bildschirm auch ohne Monitor: installiert auf Wunsch einen virtuellen Bildschirmtreiber (nur Windows), damit headless-Server/VMs einen Desktop zum Aufnehmen haben. Außerdem Mehrbenutzer-Auswahl – sind mehrere Benutzer angemeldet, wählt man erst einen aus; dieser bekommt die Freigabe-Abfrage, und sein Bildschirm wird gesehen und gesteuert.",
+  "description": "Remote screen even without a monitor: installs a virtual display driver on request (Windows only), so headless servers/VMs have a desktop to capture. Also a multi-user choice – if several users are signed in, you first choose one; that user gets the permission prompt, and their screen is seen and controlled.",
   "author": "BYTERA",
   "category": "Fernzugriff",
   "icon": "🖥️",
@@ -19,9 +19,9 @@
   "apps": [
     {
       "id": "headless-screen",
-      "label": "Headless-Bildschirm",
+      "label": "Headless screen",
       "icon": "🖥️",
-      "title": "Headless-Bildschirm",
+      "title": "Headless screen",
       "entry": "app.js",
       "export": "renderHeadless",
       "perm": "manage_headless_screen",
@@ -33,21 +33,21 @@
     {
       "key": "driver_url",
       "type": "string",
-      "label": "Treiberpaket-URL (ZIP)",
+      "label": "Driver package URL (ZIP)",
       "default": "",
-      "help": "Leer lassen (empfohlen): das Modul lädt beim Aktivieren automatisch den quelloffenen, signierten „Virtual Display Driver“ herunter – ideal für Einsteiger. Nur für eine eigene Treiberquelle hier eine ZIP-URL eintragen."
+      "help": "Leave empty (recommended): on enabling, the module automatically downloads the open-source, signed “Virtual Display Driver” – ideal for beginners. Only enter a ZIP URL here for a driver source of your own."
     },
     {
       "key": "driver_sha256",
       "type": "string",
-      "label": "SHA256 des Treiberpakets",
+      "label": "SHA256 of the driver package",
       "default": "",
-      "help": "Wird nur zusammen mit einer eigenen URL geprüft."
+      "help": "Only checked together with an own URL."
     },
     {
       "key": "consent_timeout",
       "type": "number",
-      "label": "Wartezeit auf Freigabe (Sekunden)",
+      "label": "Waiting time for permission (seconds)",
       "default": 30
     }
   ]

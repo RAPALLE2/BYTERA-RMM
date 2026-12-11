@@ -1,9 +1,9 @@
-# node_module.py (Node-Teil von Modul "docker")
+# node_module.py (node part of module "docker")
 # ---------------------------------------------
-# Reicht die Docker-Engine-API dieser Node an das RMM durch (Stacks, Container,
-# Logs, Statistik, Images). Befehl: "docker-api" {method, path, body, timeout}
-# -> {status, body(base64)}. Frueher fest in node/main.py eingebaut, seit Node 0.2.0
-# ein nachladbares Node-Modul.
+# Passes the Docker engine API of this node through to the RMM (stacks, containers,
+# logs, statistics, images). Command: "docker-api" {method, path, body, timeout}
+# -> {status, body(base64)}. Previously built into node/main.py, since node 0.2.0
+# a loadable node module.
 import base64
 import json
 import os
@@ -27,7 +27,7 @@ def docker_api(ctx, data: dict) -> dict:
             self.sock = s
 
     if not path.startswith("/") or ".." in path:
-        raise RuntimeError("Ungültiger Docker-Pfad")
+        raise RuntimeError("Invalid Docker path")
     conn = _Conn("localhost", timeout=timeout)
     try:
         payload = json.dumps(body).encode() if body is not None else None
@@ -43,7 +43,7 @@ OPS = {"docker-api": docker_api}
 
 def start(ctx):
     ok = os.path.exists(DOCKER_SOCK)
-    ctx.log("Docker-API bereit" if ok else f"Docker-Socket {DOCKER_SOCK} fehlt - Docker installiert?")
+    ctx.log("Docker API ready" if ok else f"Docker socket {DOCKER_SOCK} missing - Docker installed?")
     return {"socket": ok}
 
 

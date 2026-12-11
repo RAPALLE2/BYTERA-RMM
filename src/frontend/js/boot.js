@@ -1,32 +1,32 @@
 /*
- * boot.js - SICHERER LADER fuer BYTERA RMM
+ * boot.js - SAFE LOADER for BYTERA RMM
  * =========================================
- * Einzige Aufgabe: alles andere laden - und wenn dabei etwas schiefgeht, eine
- * verstaendliche Fehlermeldung zeigen, statt das ganze RMM lahmzulegen.
+ * Only job: load everything else - and if something goes wrong, show an
+ * understandable error message instead of paralysing the whole RMM.
  *
- * Warum ein eigener Lader?
- *   Das Dashboard besteht aus vielen ES-Modulen. Fehlt in EINER Datei ein
- *   Export (z.B. "does not provide an export named clientLinkPath") oder hat
- *   sie einen Syntaxfehler, startet der Browser den GESAMTEN Modulbaum nicht:
- *   leere Seite, keine Anmeldung, kein Update, kein Hotfix.
+ * Why an own loader?
+ *   The dashboard consists of many ES modules. If ONE file lacks an
+ *   export (e.g. "does not provide an export named clientLinkPath") or has
+ *   a syntax error, the browser does not start the WHOLE module tree:
+ *   empty page, no login, no update, no hotfix.
  *
- * Deshalb gilt hier:
- *   * Diese Datei ist ein KLASSISCHES Script (kein Modul, keine Imports). Sie
- *     kann selbst nie an einem kaputten Modul scheitern.
- *   * Die eigentliche Oberflaeche wird per import() geladen - jeder Teil fuer
- *     sich, mit try/catch.
- *   * Scheitert der Hauptteil (app.js), erscheint der NOTFALL-MODUS: Fehler im
- *     Klartext, Hinweise des Servers (GET /api/frontend/health), "Cache leeren
- *     & neu laden", Anmeldung und - fuer Admins - Server-Update sowie
- *     Hotfix-ZIP einspielen und Backend neu starten. Alles ohne die normale
- *     Oberflaeche.
- *   * Der Server ergaenzt fehlende Exporte beim Ausliefern durch Platzhalter
- *     (app/frontend_guard.py). Ruft die Oberflaeche einen solchen Platzhalter
- *     auf, zeigt dieser Lader einen Hinweis-Balken (window.__rmmMissingExport),
- *     statt dass etwas stillschweigend fehlt.
+ * Therefore:
+ *   * This file is a CLASSIC script (no module, no imports). It
+ *     can never fail because of a broken module itself.
+ *   * The actual UI is loaded via import() - each part on its
+ *     own, with try/catch.
+ *   * If the main part (app.js) fails, the EMERGENCY MODE appears: error in
+ *     plain text, hints from the server (GET /api/frontend/health), "Clear cache
+ *     & reload", login and - for admins - server update as well as
+ *     installing a hotfix ZIP and restarting the backend. All without the normal
+ *     UI.
+ *   * The server adds missing exports as placeholders when delivering
+ *     (app/frontend_guard.py). If the UI calls such a placeholder,
+ *     this loader shows a hint bar (window.__rmmMissingExport)
+ *     instead of something silently missing.
  *
- * Bewusst einfaches JavaScript ohne Abhaengigkeiten, damit es auch dann noch
- * laeuft, wenn sonst gar nichts mehr geht.
+ * Deliberately simple JavaScript without dependencies, so that it still
+ * runs when nothing else works.
  */
 (function () {
   "use strict";
@@ -34,15 +34,15 @@
   var BOOT = (window.__rmmBoot = { errors: [], ready: false, started: Date.now() });
   var TOKEN_KEY = "rmm_token";
 
-  // Haupt-Oberflaeche (critical) + Zusatzteile, die einzeln scheitern duerfen
+  // Main UI (critical) + extra parts that may fail one by one
   var PARTS = [
-    { url: "/js/app/icons.js", name: "Symbole", critical: false },
-    { url: "/js/app/mobilefiles.js", name: "Handy-Downloads", critical: false },
-    { url: "/js/app/app.js", name: "Oberfläche", critical: true },
-    { url: "/js/app/mobile.js", name: "Handy-Ansicht", critical: false },
+    { url: "/js/app/icons.js", name: "Symbols", critical: false },
+    { url: "/js/app/mobilefiles.js", name: "Phone downloads", critical: false },
+    { url: "/js/app/app.js", name: "User interface", critical: true },
+    { url: "/js/app/mobile.js", name: "Phone view", critical: false },
   ];
 
-  // ------------------------------------------------------------ Hilfen
+  // ------------------------------------------------------------ helpers
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
@@ -78,28 +78,28 @@
   }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function describe(err) {
-    if (!err) return "Unbekannter Fehler";
+    if (!err) return "Unknown error";
     var m = String(err.message || err);
     var ex = /does not provide an export named ['"]?([\w$]+)['"]?/.exec(m) || /export named ['"]?([\w$]+)/.exec(m);
     var mod = /module ['"]([^'"]+)['"]/.exec(m);
     if (ex) {
-      return "Die Datei " + (mod ? "„" + mod[1] + "“" : "?") + " stellt die Funktion „" + ex[1] +
-        "“ nicht bereit, eine andere Datei braucht sie aber. Meist sind Dateien aus verschiedenen Versionen gemischt " +
-        "(Update/Hotfix nur teilweise eingespielt) oder der Browser/Proxy liefert alte Dateien aus dem Cache.";
+      return "The file " + (mod ? "“" + mod[1] + "”" : "?") + " does not provide the function “" + ex[1] +
+        "”, but another file needs it. Usually files of different versions are mixed " +
+        "(update/hotfix only partly installed) or the browser/proxy delivers old files from the cache.";
     }
-    if (err.name === "SyntaxError") return "Eine Datei enthält einen Syntaxfehler: " + m;
+    if (err.name === "SyntaxError") return "A file contains a syntax error: " + m;
     if (/Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed/i.test(m)) {
-      return "Eine Datei der Oberfläche konnte nicht geladen werden (Netzwerk, Proxy-Drossel oder fehlende Datei): " + m;
+      return "A file of the user interface could not be loaded (network, proxy throttling or missing file): " + m;
     }
     return m;
   }
 
-  // ------------------------------------------------------------ Hinweis-Balken (Oberflaeche laeuft)
+  // ------------------------------------------------------------ hint bar (UI is running)
   var seenMissing = {};
   function banner(html, key) {
     if (key && document.getElementById("rmm-boot-banner-" + key)) return;
     var b = el('<div class="rmm-boot-banner"' + (key ? ' id="rmm-boot-banner-' + esc(key) + '"' : "") + ">" + html +
-      ' <button data-a="reload">Cache leeren &amp; neu laden</button><button data-a="x" title="Ausblenden">×</button></div>');
+      ' <button data-a="reload">Clear cache &amp; reload</button><button data-a="x" title="Hide">×</button></div>');
     b.addEventListener("click", function (e) {
       var a = e.target && e.target.getAttribute && e.target.getAttribute("data-a");
       if (a === "x") b.remove();
@@ -110,22 +110,22 @@
     host.appendChild(b);
   }
 
-  // Wird von den Platzhaltern aufgerufen, die der Server fuer fehlende Exporte einsetzt
+  // Called by the placeholders that the server inserts for missing exports
   window.__rmmMissingExport = function (file, name) {
     var k = file + "#" + name;
     if (seenMissing[k]) return;
     seenMissing[k] = true;
-    try { console.warn("[BYTERA] fehlende Funktion '" + name + "' aus " + file + " aufgerufen (Platzhalter)."); } catch (e) {}
-    banner("⚠ Ein Teil der Oberfläche passt nicht zur Server-Version: Funktion <b>" + esc(name) + "</b> fehlt in <code>" +
-      esc(file) + "</code>. Diese Funktion ist vorübergehend ohne Wirkung.", "m" + Object.keys(seenMissing).length);
+    try { console.warn("[BYTERA] missing function '" + name + "' from " + file + " called (placeholder)."); } catch (e) {}
+    banner("⚠ A part of the user interface does not match the server version: function <b>" + esc(name) + "</b> is missing in <code>" +
+      esc(file) + "</code>. This function has no effect for now.", "m" + Object.keys(seenMissing).length);
   };
 
-  // ------------------------------------------------------------ Cache leeren + neu laden
+  // ------------------------------------------------------------ clear cache + reload
   function hardReload() {
     var p = api("/api/frontend/health").catch(function () { return { files: [] }; }).then(function (h) {
       var files = (h && h.files) || [];
       files = files.concat(["/index.html", "/js/boot.js", "/css/style.css", "/css/ui.css", "/css/mobile.css"]);
-      // Jede Datei einmal frisch vom Server holen -> ersetzt alte Fassungen im Browser-Cache
+      // Fetch every file fresh from the server once -> replaces old versions in the browser cache
       var jobs = files.map(function (u) { return fetch(u, { cache: "reload" }).catch(function () {}); });
       return Promise.all(jobs);
     });
@@ -139,7 +139,7 @@
   }
   window.__rmmHardReload = hardReload;
 
-  // ------------------------------------------------------------ Styles (eigenstaendig)
+  // ------------------------------------------------------------ styles (standalone)
   function injectStyles() {
     if (document.getElementById("rmm-boot-style")) return;
     var css = [
@@ -172,7 +172,7 @@
     document.head.appendChild(s);
   }
 
-  // ------------------------------------------------------------ Notfall-Modus
+  // ------------------------------------------------------------ emergency mode
   function emergency(part, err) {
     injectStyles();
     var old = document.getElementById("rmm-boot-fail");
@@ -180,21 +180,21 @@
     var details = BOOT.errors.map(function (e) { return e.part + ": " + e.message + (e.stack ? "\n" + e.stack : ""); }).join("\n\n");
     var root = el(
       '<div id="rmm-boot-fail"><div class="bx">' +
-      "<h1>⚠ BYTERA RMM konnte die Oberfläche nicht laden</h1>" +
-      '<p class="sub">Die Seite ist absichtlich nicht komplett ausgefallen: Hier kannst du dich trotzdem anmelden, ' +
-      "ein Update oder einen Hotfix einspielen und neu starten.</p>" +
-      '<div class="card err"><b>Was ist passiert?</b><div class="msg">' + esc(describe(err)) + "</div>" +
+      "<h1>⚠ BYTERA RMM could not load the user interface</h1>" +
+      '<p class="sub">The page deliberately did not fail completely: here you can still sign in, ' +
+      "install an update or a hotfix and restart.</p>" +
+      '<div class="card err"><b>What happened?</b><div class="msg">' + esc(describe(err)) + "</div>" +
       "<pre>" + esc(details || String(err && err.stack || err)) + "</pre></div>" +
-      '<div class="card" id="bf-health"><b>Prüfung durch den Server</b><div class="msg">wird geladen …</div></div>' +
-      '<div class="card"><b>Schnelle Hilfe</b><div class="msg">Oft reicht es, alte Dateien aus dem Browser-Cache zu werfen.</div>' +
-      '<button class="p" data-a="hard">Cache leeren &amp; neu laden</button><button data-a="retry">Nur neu laden</button></div>' +
+      '<div class="card" id="bf-health"><b>Check by the server</b><div class="msg">loading …</div></div>' +
+      '<div class="card"><b>Quick help</b><div class="msg">Often it is enough to throw old files out of the browser cache.</div>' +
+      '<button class="p" data-a="hard">Clear cache &amp; reload</button><button data-a="retry">Just reload</button></div>' +
       '<div class="card" id="bf-login"></div>' +
       '<div id="bf-tools"></div>' +
       "</div></div>");
     document.body.appendChild(root);
     root.querySelector('[data-a="hard"]').onclick = hardReload;
     root.querySelector('[data-a="retry"]').onclick = function () { location.reload(); };
-    // Normale Oberflaeche ausblenden (sie ist ohnehin nicht nutzbar)
+    // Hide the normal UI (it is not usable anyway)
     try { ["login-screen", "app", "change-pw-screen"].forEach(function (id) { var x = document.getElementById(id); if (x) x.style.display = "none"; }); } catch (e) {}
     loadHealth();
     showLogin();
@@ -204,23 +204,23 @@
     var box = document.querySelector("#bf-health .msg");
     api("/api/frontend/health").then(function (h) {
       if (!h || !h.missing || !h.missing.length) {
-        box.innerHTML = '<span class="ok">✓</span> Der Server findet keine fehlenden Funktionen zwischen den Dateien. ' +
-          "Wahrscheinlich ist es ein Syntaxfehler, eine fehlende Datei oder der Cache – siehe oben. " +
-          "Ein vollständiges Update bzw. ein Hotfix mit den betroffenen Dateien behebt das.";
+        box.innerHTML = '<span class="ok">✓</span> The server finds no missing functions between the files. ' +
+          "Probably it is a syntax error, a missing file or the cache – see above. " +
+          "A complete update or a hotfix with the affected files fixes it.";
         return;
       }
-      box.innerHTML = "Diese Dateien passen nicht zusammen (der Server ergänzt beim Ausliefern Platzhalter – nach " +
-        "„Cache leeren &amp; neu laden“ startet die Oberfläche meist wieder; dauerhaft hilft ein vollständiges Update):<ul>" +
+      box.innerHTML = "These files do not fit together (the server adds placeholders when delivering – after " +
+        "“Clear cache &amp; reload” the UI usually starts again; a complete update helps for good):<ul>" +
         h.missing.map(function (m) {
-          return "<li><code>" + esc(m.importers.join(", ")) + "</code> braucht <b>" + esc(m.name) + "</b> aus <code>" + esc(m.file) + "</code></li>";
+          return "<li><code>" + esc(m.importers.join(", ")) + "</code> needs <b>" + esc(m.name) + "</b> from <code>" + esc(m.file) + "</code></li>";
         }).join("") + "</ul>";
     }).catch(function (e) {
-      box.innerHTML = '<span class="bad">Server nicht erreichbar:</span> ' + esc(e.message) +
-        " – läuft das Backend? (Bei Neustart/Update kurz warten und neu laden.)";
+      box.innerHTML = '<span class="bad">Server not reachable:</span> ' + esc(e.message) +
+        " – is the backend running? (During restart/update wait briefly and reload.)";
     });
   }
 
-  // ---- Anmeldung (ohne die normale Oberflaeche) ----
+  // ---- login (without the normal UI) ----
   function showLogin() {
     var box = document.getElementById("bf-login");
     if (token()) {
@@ -234,15 +234,15 @@
   }
 
   function drawLoginForm(box) {
-    box.innerHTML = "<b>Notfall-Anmeldung</b>" +
-      '<div class="msg">Für Update, Hotfix und Neustart (Administratoren).</div>' +
+    box.innerHTML = "<b>Emergency login</b>" +
+      '<div class="msg">For update, hotfix and restart (administrators).</div>' +
       '<form id="bf-form" autocomplete="on" style="margin-top:8px">' +
-      '<div id="bf-realm-row" style="display:none"><label>Anmeldung über</label><select id="bf-realm"><option value="local">Lokal</option></select></div>' +
-      '<label>Benutzername</label><input id="bf-user" autocomplete="username" required>' +
-      '<label>Passwort</label><input id="bf-pass" type="password" autocomplete="current-password" required>' +
-      '<div id="bf-code-row" style="display:none"><label>Einmalcode (Authenticator) oder Wiederherstellungscode</label>' +
+      '<div id="bf-realm-row" style="display:none"><label>Sign in via</label><select id="bf-realm"><option value="local">Local</option></select></div>' +
+      '<label>Username</label><input id="bf-user" autocomplete="username" required>' +
+      '<label>Password</label><input id="bf-pass" type="password" autocomplete="current-password" required>' +
+      '<div id="bf-code-row" style="display:none"><label>One-time code (authenticator) or recovery code</label>' +
       '<input id="bf-code" inputmode="numeric" autocomplete="one-time-code"></div>' +
-      '<button class="p" type="submit">Anmelden</button><div class="msg" id="bf-login-msg"></div></form>';
+      '<button class="p" type="submit">Sign in</button><div class="msg" id="bf-login-msg"></div></form>';
     api("/api/auth/realms").then(function (r) {
       var list = (r && (r.realms || r)) || [];
       if (!Array.isArray(list) || !list.length) return;
@@ -256,7 +256,7 @@
     box.querySelector("#bf-form").onsubmit = function (e) {
       e.preventDefault();
       var msg = box.querySelector("#bf-login-msg");
-      msg.textContent = "Anmeldung …";
+      msg.textContent = "Signing in …";
       api("/api/auth/login", { method: "POST", json: {
         username: box.querySelector("#bf-user").value.trim(),
         password: box.querySelector("#bf-pass").value,
@@ -269,7 +269,7 @@
         if (/2fa_required/.test(err.message)) {
           box.querySelector("#bf-code-row").style.display = "";
           box.querySelector("#bf-code").focus();
-          msg.innerHTML = "Bitte den Einmalcode eingeben.";
+          msg.innerHTML = "Please enter the one-time code.";
           return;
         }
         msg.innerHTML = '<span class="bad">' + esc(err.message) + "</span>";
@@ -279,9 +279,9 @@
 
   function loggedIn(u) {
     var box = document.getElementById("bf-login");
-    box.innerHTML = '<b>Angemeldet</b><div class="msg">als <b>' + esc(u.display_name || u.username) + "</b>" +
-      (u.must_change_pw ? " – Passwort muss geändert werden (nach der Reparatur in der normalen Oberfläche)." : "") +
-      '</div><button data-a="logout">Abmelden</button>';
+    box.innerHTML = '<b>Signed in</b><div class="msg">as <b>' + esc(u.display_name || u.username) + "</b>" +
+      (u.must_change_pw ? " – the password must be changed (after the repair in the normal UI)." : "") +
+      '</div><button data-a="logout">Sign out</button>';
     box.querySelector('[data-a="logout"]').onclick = function () {
       try { localStorage.removeItem(TOKEN_KEY); } catch (e) {}
       document.getElementById("bf-tools").innerHTML = "";
@@ -290,38 +290,38 @@
     drawTools();
   }
 
-  // ---- Werkzeuge: Server-Update, Hotfix-ZIP, Neustart ----
+  // ---- tools: server update, hotfix ZIP, restart ----
   function drawTools() {
     var host = document.getElementById("bf-tools");
     host.innerHTML =
-      '<div class="card"><b>Server-Update (aus dem Repository)</b><div class="msg" id="bf-upd-info">Stand wird abgefragt …</div>' +
-      '<label>Was installieren?</label><select id="bf-upd-target">' +
-      '<option value="full">Neueste stabile Version (Release)</option>' +
-      '<option value="commit">Neuester Entwicklungsstand (Commit)</option>' +
-      '<option value="any">Neuestes von beidem</option></select>' +
-      '<button class="p" data-a="update">⬇ Update installieren</button><div class="msg" id="bf-upd-msg"></div></div>' +
-      '<div class="card"><b>Hotfix einspielen (ZIP)</b>' +
-      '<div class="msg">ZIP mit Projektdateien (z. B. <code>BYTERA-RMM-main/src/…</code>). Vorhandene Dateien werden überschrieben.</div>' +
+      '<div class="card"><b>Server update (from the repository)</b><div class="msg" id="bf-upd-info">Checking version …</div>' +
+      '<label>What to install?</label><select id="bf-upd-target">' +
+      '<option value="full">Newest stable version (release)</option>' +
+      '<option value="commit">Newest development state (commit)</option>' +
+      '<option value="any">Newest of both</option></select>' +
+      '<button class="p" data-a="update">⬇ Install update</button><div class="msg" id="bf-upd-msg"></div></div>' +
+      '<div class="card"><b>Install hotfix (ZIP)</b>' +
+      '<div class="msg">ZIP with project files (e.g. <code>BYTERA-RMM-main/src/…</code>). Existing files are overwritten.</div>' +
       '<input type="file" id="bf-zip" accept=".zip,application/zip">' +
-      '<button class="p" data-a="zip">⬆ Hotfix einspielen</button><div class="msg" id="bf-zip-msg"></div></div>' +
-      '<div class="card"><b>Backend neu starten</b><div class="msg">Nötig, wenn ein Hotfix Server-Dateien (Python) geändert hat.</div>' +
-      '<button data-a="restart">⟳ Backend neu starten</button><div class="msg" id="bf-rs-msg"></div></div>';
+      '<button class="p" data-a="zip">⬆ Install hotfix</button><div class="msg" id="bf-zip-msg"></div></div>' +
+      '<div class="card"><b>Restart backend</b><div class="msg">Needed when a hotfix changed server files (Python).</div>' +
+      '<button data-a="restart">⟳ Restart backend</button><div class="msg" id="bf-rs-msg"></div></div>';
 
     api("/api/admin/update/info").then(function (i) {
       var latest = i.latest_release || i.latest_tag || i.latest || "";
-      host.querySelector("#bf-upd-info").innerHTML = "Installiert: <b>" + esc(i.current_version || "?") + "</b>" +
+      host.querySelector("#bf-upd-info").innerHTML = "Installed: <b>" + esc(i.current_version || "?") + "</b>" +
         (i.current_commit ? " (" + esc(String(i.current_commit).slice(0, 8)) + ")" : "") +
-        (latest ? " · Neueste: <b>" + esc(typeof latest === "string" ? latest : (latest.tag || latest.name || JSON.stringify(latest))) + "</b>" : "") +
-        (i.repo_url ? "<br>Quelle: " + esc(i.repo_url) : "");
+        (latest ? " · Newest: <b>" + esc(typeof latest === "string" ? latest : (latest.tag || latest.name || JSON.stringify(latest))) + "</b>" : "") +
+        (i.repo_url ? "<br>Source: " + esc(i.repo_url) : "");
     }).catch(function (e) {
       host.querySelector("#bf-upd-info").innerHTML = '<span class="bad">' + esc(e.message) + "</span>" +
-        (e.status === 403 ? " – dafür sind Administrator-Rechte nötig." : "");
+        (e.status === 403 ? " – administrator rights are needed for this." : "");
     });
 
     host.querySelector('[data-a="update"]').onclick = function () {
       var btn = this, msg = host.querySelector("#bf-upd-msg");
       btn.disabled = true;
-      msg.textContent = "Update wird gestartet …";
+      msg.textContent = "Starting update …";
       api("/api/admin/update/run?background=1", { method: "POST", json: { target: host.querySelector("#bf-upd-target").value } })
         .then(function (job) { return followJob(job, msg); })
         .then(function () { waitForServerAndReload(msg); })
@@ -331,20 +331,20 @@
     host.querySelector('[data-a="zip"]').onclick = function () {
       var btn = this, msg = host.querySelector("#bf-zip-msg");
       var f = host.querySelector("#bf-zip").files[0];
-      if (!f) { msg.innerHTML = '<span class="bad">Bitte zuerst eine ZIP-Datei auswählen.</span>'; return; }
+      if (!f) { msg.innerHTML = '<span class="bad">Please choose a ZIP file first.</span>'; return; }
       var fd = new FormData();
       fd.append("path", "");
       fd.append("file", f);
       btn.disabled = true;
-      msg.textContent = "Wird hochgeladen und entpackt …";
+      msg.textContent = "Uploading and unpacking …";
       fetch("/api/source/upload-zip", { method: "POST", headers: { Authorization: "Bearer " + token() }, body: fd })
         .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d && d.detail || ("HTTP " + r.status)); return d; }); })
         .then(function (d) {
           var py = (d.extracted || []).some(function (x) { return /\.py$/i.test(x); });
-          msg.innerHTML = '<span class="ok">✓</span> ' + esc(d.count) + " Datei(en) eingespielt" +
-            (d.skipped && d.skipped.length ? ", " + d.skipped.length + " übersprungen" : "") + ". " +
-            (py ? "<b>Server-Dateien geändert → bitte Backend neu starten.</b>" : "Nur Oberflächen-Dateien → „Cache leeren &amp; neu laden“ genügt.") +
-            '<br><button class="p" data-a="hard2">Cache leeren &amp; neu laden</button>';
+          msg.innerHTML = '<span class="ok">✓</span> ' + esc(d.count) + " file(s) installed" +
+            (d.skipped && d.skipped.length ? ", " + d.skipped.length + " skipped" : "") + ". " +
+            (py ? "<b>Server files changed → please restart the backend.</b>" : "Only UI files → “Clear cache &amp; reload” is enough.") +
+            '<br><button class="p" data-a="hard2">Clear cache &amp; reload</button>';
           msg.querySelector('[data-a="hard2"]').onclick = hardReload;
           btn.disabled = false;
         })
@@ -354,29 +354,29 @@
     host.querySelector('[data-a="restart"]').onclick = function () {
       var btn = this, msg = host.querySelector("#bf-rs-msg");
       btn.disabled = true;
-      msg.textContent = "Neustart wird angefordert …";
+      msg.textContent = "Requesting restart …";
       api("/api/admin/restart", { method: "POST" })
         .then(function () { waitForServerAndReload(msg); })
         .catch(function (e) { btn.disabled = false; msg.innerHTML = '<span class="bad">' + esc(e.message) + "</span>"; });
     };
   }
 
-  // Backend-Job (Server-Update) verfolgen, bis er fertig ist oder neu startet
+  // Follow the backend job (server update) until it is done or restarts
   function followJob(job, msg) {
     if (!job || !job.id) return Promise.resolve();
     var id = job.id;
     function tick() {
       return api("/api/bgjobs/" + encodeURIComponent(id)).then(function (j) {
-        msg.textContent = (j.detail || j.phase || "läuft") + (j.pct != null ? " (" + Math.round(j.pct) + " %)" : "");
+        msg.textContent = (j.detail || j.phase || "running") + (j.pct != null ? " (" + Math.round(j.pct) + " %)" : "");
         if (j.phase === "restart") return true;
         if (!j.running) {
-          if (j.status === "error") throw new Error(j.error || "Update fehlgeschlagen");
-          if (j.status === "cancelled") throw new Error("Update abgebrochen");
+          if (j.status === "error") throw new Error(j.error || "Update failed");
+          if (j.status === "cancelled") throw new Error("Update cancelled");
           return true;
         }
         return sleep(2000).then(tick);
       }, function (e) {
-        // Server startet gerade neu -> das ist beim Update erwartet
+        // The server is restarting right now -> expected during an update
         if (!e.status || e.status >= 500) return true;
         throw e;
       });
@@ -386,14 +386,14 @@
 
   function waitForServerAndReload(msg) {
     var started = Date.now();
-    msg.textContent = "Backend startet neu – warte, bis es wieder erreichbar ist …";
+    msg.textContent = "Backend is restarting – waiting until it is reachable again …";
     function poll() {
       return sleep(3000).then(function () {
         return fetch("/api/frontend/health", { cache: "no-store" }).then(function (r) {
-          if (r.ok && Date.now() - started > 6000) { msg.textContent = "Wieder erreichbar – lade neu …"; hardReload(); return; }
+          if (r.ok && Date.now() - started > 6000) { msg.textContent = "Reachable again – reloading …"; hardReload(); return; }
           return poll();
         }, function () {
-          if (Date.now() - started > 5 * 60000) { msg.textContent = "Der Server antwortet seit 5 Minuten nicht – bitte Logs prüfen."; return; }
+          if (Date.now() - started > 5 * 60000) { msg.textContent = "The server has not answered for 5 minutes – please check the logs."; return; }
           return poll();
         });
       });
@@ -404,7 +404,7 @@
   // ------------------------------------------------------------ Laden
   function record(part, err) {
     BOOT.errors.push({ part: part.name + " (" + part.url + ")", message: String(err && err.message || err), stack: err && err.stack || "" });
-    try { console.error("[BYTERA boot] " + part.url + " konnte nicht geladen werden:", err); } catch (e) {}
+    try { console.error("[BYTERA boot] " + part.url + " could not be loaded:", err); } catch (e) {}
   }
 
   function boot() {
@@ -413,11 +413,11 @@
     var failedCritical = null;
     PARTS.forEach(function (part) {
       chain = chain.then(function () {
-        if (failedCritical) return;                 // nach einem Totalausfall nichts weiter laden
+        if (failedCritical) return;                 // after a total failure load nothing more
         return import(part.url).catch(function (err) {
           record(part, err);
           if (part.critical) failedCritical = { part: part, err: err };
-          else banner("⚠ Teil „" + esc(part.name) + "“ konnte nicht geladen werden: " + esc(describe(err)), "p" + part.name);
+          else banner("⚠ Part “" + esc(part.name) + "” could not be loaded: " + esc(describe(err)), "p" + part.name);
         });
       });
     });
@@ -427,32 +427,32 @@
     });
   }
 
-  // Falls die Oberflaeche zwar laedt, aber beim Start haengen bleibt (z.B.
-  // unbehandelter Fehler vor dem Anzeigen der Anmeldung): Nach 20 s ohne
-  // sichtbaren Anmelde- oder Hauptbildschirm den Notfall-Zugang anbieten.
+  // If the UI loads but hangs on start (e.g. an
+  // unhandled error before the login is shown): after 20 s without a
+  // visible login or main screen offer the emergency access.
   function watchdog() {
     setTimeout(function () {
       if (document.getElementById("rmm-boot-fail")) return;
       var vis = function (id) { var x = document.getElementById(id); return x && !x.classList.contains("hidden") && x.style.display !== "none"; };
       if (vis("login-screen") || vis("app") || vis("change-pw-screen")) return;
-      banner("⚠ Die Oberfläche startet nicht. <button data-a=\"emerg\" style=\"margin-left:6px\">Notfall-Modus öffnen</button>", "wd");
+      banner("⚠ The user interface does not start. <button data-a=\"emerg\" style=\"margin-left:6px\">Open emergency mode</button>", "wd");
       var b = document.querySelector('#rmm-boot-banner-wd [data-a="emerg"]');
-      if (b) b.onclick = function () { emergency({ name: "Oberfläche", url: "/js/app/app.js" }, new Error("Start hängt (kein Anmeldebildschirm nach 20 s). " + (BOOT.errors[0] ? BOOT.errors[0].message : ""))); };
+      if (b) b.onclick = function () { emergency({ name: "User interface", url: "/js/app/app.js" }, new Error("Start hangs (no login screen after 20 s). " + (BOOT.errors[0] ? BOOT.errors[0].message : ""))); };
     }, 20000);
   }
 
-  // Unbehandelte Fehler sammeln (fuer die Details im Notfall-Modus)
+  // Collect unhandled errors (for the details in emergency mode)
   window.addEventListener("error", function (e) {
-    if (BOOT.errors.length < 30) BOOT.errors.push({ part: "Laufzeit", message: String(e.message || e.error || "Fehler"), stack: e.error && e.error.stack || "" });
+    if (BOOT.errors.length < 30) BOOT.errors.push({ part: "Runtime", message: String(e.message || e.error || "Error"), stack: e.error && e.error.stack || "" });
   });
   window.addEventListener("unhandledrejection", function (e) {
     var r = e.reason;
-    if (BOOT.errors.length < 30) BOOT.errors.push({ part: "Laufzeit (Promise)", message: String(r && r.message || r), stack: r && r.stack || "" });
+    if (BOOT.errors.length < 30) BOOT.errors.push({ part: "Runtime (promise)", message: String(r && r.message || r), stack: r && r.stack || "" });
   });
 
-  // Notfall-Modus jederzeit manuell erreichbar: /?notfall=1
+  // Emergency mode can be opened manually at any time: /?rescue=1 (old: /?notfall=1)
   if (/[?&](notfall|rescue)=1/.test(location.search)) {
-    var start = function () { emergency({ name: "Manuell", url: "-" }, new Error("Notfall-Modus manuell geöffnet (?notfall=1).")); };
+    var start = function () { emergency({ name: "Manual", url: "-" }, new Error("Emergency mode opened manually (?rescue=1).")); };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
     return;
   }

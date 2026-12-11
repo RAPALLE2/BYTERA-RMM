@@ -1,17 +1,17 @@
 # access.py (Modul "spaces")
 # --------------------------
-# Wer darf was?
+# Who may do what?
 #
-# Rechte (global, Rechteverwaltung -> Allgemein):
-#   get_user_space    eigenen persoenlichen Space benutzen (auch Notizheft, Bilder in Chat/Tickets, Musik)
-#   use_public_space  Public Spaces lesen und darin arbeiten
-#   see_all_spaces    alle Spaces sehen (nur lesen)
-#   edit_all_spaces   alle Spaces bearbeiten und verwalten; Public Spaces anlegen
+# Rights (global, permission management -> general):
+#   get_user_space    use your own personal space (also notebook, images in chat/tickets, music)
+#   use_public_space  read public spaces and work in them
+#   see_all_spaces    see all spaces (read only)
+#   edit_all_spaces   edit and manage all spaces; create public spaces
 #
-# Teamspaces brauchen kein eigenes Recht: Mitglieder (Benutzer oder Gruppe)
-# arbeiten darin, Team-Admins verwalten Mitglieder. Anlegen darf jeder mit get_user_space.
+# Team spaces need no right of their own: members (user or group)
+# work in them, team admins manage the members. Everyone with get_user_space may create one.
 #
-# Stufen: NONE < READ < WRITE < ADMIN  (ADMIN = verwalten, freigeben, loeschen)
+# Levels: NONE < READ < WRITE < ADMIN  (ADMIN = manage, share, delete)
 
 from app import db
 from app.auth import is_super_admin, user_has_permission
@@ -33,7 +33,7 @@ def group_ids(user) -> set[str]:
 
 
 def member_role(user, sp: dict, gids: set[str] | None = None) -> str | None:
-    """Rolle im Teamspace ("admin"/"member") oder None. Admin gewinnt."""
+    """Role in the team space ("admin"/"member") or None. Admin wins."""
     gids = group_ids(user) if gids is None else gids
     role = None
     for m in sp.get("members", []):
@@ -80,7 +80,7 @@ def may_create(user, kind: str) -> bool:
 
 
 def share_applies(user, share: dict, gids: set[str] | None = None) -> bool:
-    """Gilt eine Benutzer/Gruppen-Freigabe fuer diesen Benutzer?"""
+    """Does a user/group share apply to this user?"""
     if share.get("kind") != "users":
         return False
     if share.get("expires") and share["expires"] < __import__("time").time() * 1000:

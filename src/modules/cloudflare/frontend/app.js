@@ -171,7 +171,7 @@ function drawConnect(pane, S, redraw) {
         <code>rmm-&lt;protocol&gt;-&lt;agent&gt;.&lt;zone&gt;</code> – protected with its own service token per agent. How long it stays
         (until end of use, minutes, permanent) is chosen when connecting.</p>
       <div style="display:flex;gap:8px;align-items:center"><select data-rzone style="min-width:220px">
-        ${S.zones.map((z) => `<option value="${esc(z.name)}" ${z.name === (S.remote?.zone || S.zones[0]?.name) ? "selected" : ""}>${esc(z.name)}</option>`).join("") || "<option value=''>– keine Zone –</option>"}
+        ${S.zones.map((z) => `<option value="${esc(z.name)}" ${z.name === (S.remote?.zone || S.zones[0]?.name) ? "selected" : ""}>${esc(z.name)}</option>`).join("") || "<option value=''>– no zone –</option>"}
       </select><button class="btn" data-rsave ${S.zones.length ? "" : "disabled"}>Save</button></div>`)}
     ${box(`<b>Remove everything</b>
       <p style="color:var(--subtext);font-size:12px;margin:4px 0 8px">Deletes all routes, DNS records, Access applications, logins, tunnels (also on the nodes) and the stored access.</p>

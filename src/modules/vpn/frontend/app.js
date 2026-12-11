@@ -1,7 +1,7 @@
-// app.js (Modul "vpn") - WireGuard-Tunnel verwalten
+// app.js (module "vpn") - manage WireGuard tunnels
 // --------------------------------------------------
-// Ansichten IM Fenster (keine Popups): Liste -> Neuer Tunnel -> Details.
-// Backend: /api/vpn/* (vpn_routes.py). Host = Backend oder Node mit aktivem Node-Modul "vpn".
+// Views INSIDE the window (no popups): list -> new tunnel -> details.
+// Backend: /api/vpn/* (vpn_routes.py). Host = backend or a node with an active node module "vpn".
 import { getToken } from "/js/app/api.js";
 import { withBackground, resolveJob } from "/js/app/bgjobs.js";
 import { esc, uiConfirm } from "/js/app/utils.js";
@@ -14,21 +14,21 @@ async function vq(path, opts = {}) {
     headers: { "Content-Type": "application/json", Authorization: "Bearer " + (getToken() || "") },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
-  if (opts.raw) { if (!res.ok) throw new Error(`Fehler ${res.status}`); return res; }
+  if (opts.raw) { if (!res.ok) throw new Error(`Error ${res.status}`); return res; }
   const d = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(d.detail || `Fehler ${res.status}`);
+  if (!res.ok) throw new Error(d.detail || `Error ${res.status}`);
   return resolveJob(d);
 }
 
-const DUR = [[1, "1 Stunde"], [4, "4 Stunden"], [8, "8 Stunden"], [24, "1 Tag"], [72, "3 Tage"], [168, "7 Tage"], [720, "30 Tage"]];
-const KIND = { user: "👤 Benutzer", agent: "🖥 Agent", backend: "🗄 Backend" };
+const DUR = [[1, "1 hour"], [4, "4 hours"], [8, "8 hours"], [24, "1 day"], [72, "3 days"], [168, "7 days"], [720, "30 days"]];
+const KIND = { user: "👤 User", agent: "🖥 Agent", backend: "🗄 Backend" };
 const fmtExp = (ts) => {
-  if (!ts) return "unbegrenzt";
+  if (!ts) return "unlimited";
   const s = ts - Date.now() / 1000;
-  if (s <= 0) return "abgelaufen";
-  if (s < 3600) return `noch ${Math.ceil(s / 60)} min`;
-  if (s < 172800) return `noch ${Math.round(s / 3600)} h`;
-  return `noch ${Math.round(s / 86400)} Tage`;
+  if (s <= 0) return "expired";
+  if (s < 3600) return `${Math.ceil(s / 60)} min left`;
+  if (s < 172800) return `${Math.round(s / 3600)} h left`;
+  return `${Math.round(s / 86400)} days left`;
 };
 const bytes = (n) => n > 1e9 ? (n / 1e9).toFixed(1) + " GB" : n > 1e6 ? (n / 1e6).toFixed(1) + " MB" : n > 1e3 ? Math.round(n / 1e3) + " kB" : (n || 0) + " B";
 
@@ -47,7 +47,7 @@ async function downloadScript() {
     const a = Object.assign(document.createElement("a"), { href: url, download: "vpn-host-setup.sh" });
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
-    window.notify?.("Auf dem Host als root: sh vpn-host-setup.sh  ·  Proxmox-Host für einen CT: sh vpn-host-setup.sh --pve-ct <CTID>  ·  Docker-Host: --docker", "info", 15000);
+    window.notify?.("On the host as root: sh vpn-host-setup.sh  ·  Proxmox host for a CT: sh vpn-host-setup.sh --pve-ct <CTID>  ·  Docker host: --docker", "info", 15000);
   } catch (e) { window.notify?.(e.message, "error"); }
 }
 
@@ -58,7 +58,7 @@ export function renderVpn(body, win) {
   const stop = () => { clearInterval(timer); timer = null; };
   if (win?.key) registerCleanup(win.key, stop);
 
-  // ------------------------------------------------------------ Liste
+  // ------------------------------------------------------------ list
   async function list() {
     stop();
     root.innerHTML = "Lade …";
@@ -67,22 +67,22 @@ export function renderVpn(body, win) {
     root.innerHTML = `
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
         <h2 style="margin:0;flex:1;font-size:20px">🛡️ VPN-Tunnel</h2>
-        ${d.can_create ? `<button class="btn" data-script title="Skript für Linux-Host, Proxmox-CT oder Docker-Host">⬇ Host-Einrichtungsskript</button>
-          <button class="btn btn-primary" data-new>＋ Neuer Tunnel</button>` : ""}
+        ${d.can_create ? `<button class="btn" data-script title="Script for a Linux host, Proxmox CT or Docker host">⬇ Host setup script</button>
+          <button class="btn btn-primary" data-new>＋ New tunnel</button>` : ""}
       </div>
-      <p style="color:var(--subtext);margin:0 0 14px">WireGuard-Tunnel mit Benutzern, Agents, Nodes und dem Backend. Host ist das Backend oder eine Node.
-        Eigene Konfiguration hier herunterladen (oder per QR-Code ins Handy) – die Client-App richtet Tunnel automatisch ein und entfernt sie bei Ablauf.</p>
+      <p style="color:var(--subtext);margin:0 0 14px">WireGuard tunnels with users, agents, nodes and the backend. The host is the backend or a node.
+        Download your own configuration here (or to the phone via QR code) – the client app sets tunnels up automatically and removes them when they expire.</p>
       ${d.tunnels.length ? d.tunnels.map((t) => `
         <div data-open="${esc(t.id)}" style="border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:8px;cursor:pointer;background:var(--panel-2);opacity:${t.state === "expired" ? .6 : 1}">
           <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
             <b style="font-size:14px;flex:1">${esc(t.name)}</b>
-            <span style="font-size:12px;color:${t.state === "active" ? "#3ecf8e" : t.state === "error" ? "var(--danger)" : "var(--subtext)"}">${{ active: "aktiv", error: "Fehler", expired: "beendet", pending: "wird eingerichtet" }[t.state] || t.state}</span>
+            <span style="font-size:12px;color:${t.state === "active" ? "#3ecf8e" : t.state === "error" ? "var(--danger)" : "var(--subtext)"}">${{ active: "active", error: "error", expired: "ended", pending: "being set up" }[t.state] || t.state}</span>
             <span style="font-size:12px;color:var(--subtext)">${t.state === "expired" ? "" : fmtExp(t.expires)}</span>
           </div>
-          <div style="font-size:12px;color:var(--subtext);margin-top:3px">Host: ${esc(t.host_name)} · ${t.mode === "real" ? `reelles Netz ${esc(t.lan?.cidr || "")} (${t.ip_mode === "own" ? "eigene IPs" : "IP des Hosts"})` : `virtuelles Netz ${esc(t.subnet)}`}
-            · ${t.peers.length} Teilnehmer${t.can_manage ? "" : " (du bist Teilnehmer)"}${t.error ? ` · <span style="color:var(--danger)">${esc(t.error)}</span>` : ""}
-            ${(t.warnings || []).length && t.state === "active" ? ` · <span style="color:#f5a524">⚠ ${t.warnings.length} Hinweis(e)</span>` : ""}</div>
-        </div>`).join("") : `<div style="color:var(--subtext)">Noch keine Tunnel.</div>`}`;
+          <div style="font-size:12px;color:var(--subtext);margin-top:3px">Host: ${esc(t.host_name)} · ${t.mode === "real" ? `real network ${esc(t.lan?.cidr || "")} (${t.ip_mode === "own" ? "own IPs" : "IP of the host"})` : `virtual network ${esc(t.subnet)}`}
+            · ${t.peers.length} participants${t.can_manage ? "" : " (you are a participant)"}${t.error ? ` · <span style="color:var(--danger)">${esc(t.error)}</span>` : ""}
+            ${(t.warnings || []).length && t.state === "active" ? ` · <span style="color:#f5a524">⚠ ${t.warnings.length} hint(s)</span>` : ""}</div>
+        </div>`).join("") : `<div style="color:var(--subtext)">No tunnels yet.</div>`}`;
     root.querySelector("[data-new]")?.addEventListener("click", () => create(d));
     root.querySelector("[data-script]")?.addEventListener("click", downloadScript);
     root.querySelectorAll("[data-open]").forEach((el) => el.addEventListener("click", () => detail(el.dataset.open)));
@@ -203,7 +203,7 @@ export function renderVpn(body, win) {
     };
   }
 
-  // ------------------------------------------------------------ Neuer Tunnel
+  // ------------------------------------------------------------ new tunnel
   async function create(meta) {
     stop();
     root.innerHTML = "Lade …";
@@ -212,39 +212,39 @@ export function renderVpn(body, win) {
     catch (e) { root.innerHTML = `<span style="color:var(--danger)">${esc(e.message)}</span>`; return; }
     const durs = DUR.filter(([h]) => meta.unlimited || h <= meta.max_hours);
     root.innerHTML = `
-      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px"><button class="btn btn-sm" data-back>← Zurück</button><h2 style="margin:0;font-size:18px">Neuer Tunnel</h2></div>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px"><button class="btn btn-sm" data-back>← Back</button><h2 style="margin:0;font-size:18px">New tunnel</h2></div>
       <div style="display:grid;grid-template-columns:170px 1fr;gap:9px 12px;align-items:center;max-width:820px">
-        <label>Name</label><input data-f="name" placeholder="z. B. Wartung Kunde Nord">
+        <label>Name</label><input data-f="name" placeholder="e.g. maintenance customer north">
         <label>Host</label><select data-f="host">${hosts.hosts.map((h) => `<option value="${esc(h.id)}" ${h.available ? "" : "disabled"} data-ip="${esc(h.ip || "")}">${h.id === "backend" ? "🗄" : "🖧"} ${esc(h.name)}${h.available ? "" : ` (${esc(h.hint)})`}</option>`).join("")}</select>
-        <label>Endpunkt (öffentlich)</label><input data-f="endpoint" placeholder="leer = automatisch (Adresse des Hosts:Port)">
-        <label>Netz</label><div style="display:flex;gap:14px;flex-wrap:wrap">
-          <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="vm" value="virtual" checked> Virtuelles Netz</label>
-          <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="vm" value="real"> Reelles Netz des Hosts</label></div>
-        <label data-virt>Virtuelles Netz</label><input data-virt data-f="subnet" placeholder="leer = automatisch (z. B. 10.77.3.0/24)">
-        <label data-real>Schnittstelle / Netz</label><div data-real style="display:flex;gap:8px"><input data-f="iface" placeholder="eth0" style="width:110px"><input data-f="cidr" placeholder="192.168.1.0/24" style="flex:1"></div>
-        <label data-real>Adressen</label><div data-real style="display:flex;gap:14px;flex-wrap:wrap">
-          <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="im" value="nat" checked> Alle mit der IP des Hosts (NAT)</label>
-          <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="im" value="own"> Jeder eine eigene IP im Netz</label></div>
-        <label data-own>IP-Bereich</label><div data-own style="display:flex;gap:8px;align-items:center"><input data-f="pool_start" placeholder="192.168.1.200" style="flex:1"> bis <input data-f="pool_end" placeholder="192.168.1.220" style="flex:1"></div>
-        <label>DNS (optional)</label><input data-f="dns" placeholder="z. B. 192.168.1.1">
-        <label>Laufzeit</label><select data-f="hours">${durs.map(([h, l]) => `<option value="${h}" ${h === 8 ? "selected" : ""}>${l}</option>`).join("")}${meta.unlimited ? `<option value="0">unbegrenzt</option>` : ""}</select>
-        <label>Client-App</label><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-f="auto" checked> Benutzer-Tunnel automatisch einrichten, verbinden und bei Ablauf löschen</label>
+        <label>Endpoint (public)</label><input data-f="endpoint" placeholder="empty = automatic (address of the host:port)">
+        <label>Network</label><div style="display:flex;gap:14px;flex-wrap:wrap">
+          <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="vm" value="virtual" checked> Virtual network</label>
+          <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="vm" value="real"> Real network of the host</label></div>
+        <label data-virt>Virtual network</label><input data-virt data-f="subnet" placeholder="empty = automatic (e.g. 10.77.3.0/24)">
+        <label data-real>Interface / network</label><div data-real style="display:flex;gap:8px"><input data-f="iface" placeholder="eth0" style="width:110px"><input data-f="cidr" placeholder="192.168.1.0/24" style="flex:1"></div>
+        <label data-real>Addresses</label><div data-real style="display:flex;gap:14px;flex-wrap:wrap">
+          <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="im" value="nat" checked> All with the IP of the host (NAT)</label>
+          <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="im" value="own"> Each its own IP in the network</label></div>
+        <label data-own>IP range</label><div data-own style="display:flex;gap:8px;align-items:center"><input data-f="pool_start" placeholder="192.168.1.200" style="flex:1"> to <input data-f="pool_end" placeholder="192.168.1.220" style="flex:1"></div>
+        <label>DNS (optional)</label><input data-f="dns" placeholder="e.g. 192.168.1.1">
+        <label>Run time</label><select data-f="hours">${durs.map(([h, l]) => `<option value="${h}" ${h === 8 ? "selected" : ""}>${l}</option>`).join("")}${meta.unlimited ? `<option value="0">unlimited</option>` : ""}</select>
+        <label>Client-App</label><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-f="auto" checked> Set up user tunnels automatically, connect them and delete them on expiry</label>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px;max-width:820px">
-        <div><b>Benutzer</b><input data-filter-u placeholder="filtern" style="width:100%;margin:6px 0;box-sizing:border-box">
+        <div><b>Users</b><input data-filter-u placeholder="filter" style="width:100%;margin:6px 0;box-sizing:border-box">
           <div data-users style="max-height:220px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:6px 8px"></div></div>
-        <div><b>Agents &amp; Nodes</b><input data-filter-a placeholder="filtern" style="width:100%;margin:6px 0;box-sizing:border-box">
+        <div><b>Agents &amp; Nodes</b><input data-filter-a placeholder="filter" style="width:100%;margin:6px 0;box-sizing:border-box">
           <div data-agents style="max-height:220px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:6px 8px"></div>
-          ${cand.backend ? `<label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" data-f="backend"> 🗄 Backend als Teilnehmer (wenn eine Node Host ist)</label>` : ""}</div>
+          ${cand.backend ? `<label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" data-f="backend"> 🗄 Backend as participant (if a node is the host)</label>` : ""}</div>
       </div>
-      <div style="display:flex;gap:8px;justify-content:flex-end;max-width:820px;margin-top:16px"><button class="btn" data-back2>Abbrechen</button><button class="btn btn-primary" data-ok>Tunnel anlegen</button></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;max-width:820px;margin-top:16px"><button class="btn" data-back2>Cancel</button><button class="btn btn-primary" data-ok>Create tunnel</button></div>
       <div data-msg style="margin-top:8px;max-width:820px"></div>`;
     const $ = (s) => root.querySelector(s);
     const sel = { u: new Set(), a: new Set() };
     const drawList = (box, items, set, f, icon) => {
       box.innerHTML = items.filter((x) => set.has(x.id) || !f || x.name.toLowerCase().includes(f)).map((x) =>
         `<label style="display:flex;gap:6px;align-items:center;padding:2px 0"><input type="checkbox" value="${esc(x.id)}" ${set.has(x.id) ? "checked" : ""}> ${icon(x)} ${esc(x.name)}</label>`).join("")
-        || `<span style="color:var(--subtext)">keine</span>`;
+        || `<span style="color:var(--subtext)">none</span>`;
       box.querySelectorAll("input").forEach((c) => c.addEventListener("change", () => c.checked ? set.add(c.value) : set.delete(c.value)));
     };
     const du = () => drawList($("[data-users]"), cand.users, sel.u, $("[data-filter-u]").value.toLowerCase(), () => "👤");
@@ -268,12 +268,12 @@ export function renderVpn(body, win) {
         dns: v("dns"), hours: Number(v("hours")), auto: $('[data-f="auto"]').checked,
         members: { users: [...sel.u], agents: [...sel.a], backend: !!$('[data-f="backend"]')?.checked },
       };
-      $("[data-ok]").disabled = true; $("[data-msg]").textContent = "⏳ Tunnel wird eingerichtet …";
+      $("[data-ok]").disabled = true; $("[data-msg]").textContent = "⏳ Setting up the tunnel …";
       try {
         const r = await vq("/tunnels", { method: "POST", body: payload });
-        if (!r.ok) window.notify?.(`Tunnel angelegt, Host meldet: ${r.error}`, "warn", 12000);
-        else if ((r.tunnel.warnings || []).length) window.notify?.("Tunnel aktiv – mit Hinweisen (siehe Details)", "warn", 8000);
-        else window.notify?.("Tunnel aktiv", "success", 3000);
+        if (!r.ok) window.notify?.(`Tunnel created, the host reports: ${r.error}`, "warn", 12000);
+        else if ((r.tunnel.warnings || []).length) window.notify?.("Tunnel active – with hints (see details)", "warn", 8000);
+        else window.notify?.("Tunnel active", "success", 3000);
         detail(r.tunnel.id);
       } catch (e) { $("[data-msg]").innerHTML = `<span style="color:var(--danger)">${esc(e.message)}</span>`; $("[data-ok]").disabled = false; }
     };
@@ -288,71 +288,71 @@ export function renderVpn(body, win) {
     const m = t.can_manage, ended = t.state === "expired";
     root.innerHTML = `
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap">
-        <button class="btn btn-sm" data-back>← Alle Tunnel</button><h2 style="margin:0;font-size:18px;flex:1">${esc(t.name)}</h2>
-        ${m && !ended ? `<select data-ext>${DUR.map(([h, l]) => `<option value="${h}">${l}</option>`).join("")}<option value="0">unbegrenzt</option></select>
-          <button class="btn btn-sm" data-extend>Laufzeit ab jetzt setzen</button>
-          ${t.state === "error" || (t.warnings || []).length ? `<button class="btn btn-sm" data-retry>↻ Erneut anwenden</button>` : ""}
-          <button class="btn btn-sm btn-danger" data-expire>Verfallen lassen</button>` : ""}
-        ${m ? `<button class="btn btn-sm btn-danger" data-del>Löschen</button>` : ""}
+        <button class="btn btn-sm" data-back>← All tunnels</button><h2 style="margin:0;font-size:18px;flex:1">${esc(t.name)}</h2>
+        ${m && !ended ? `<select data-ext>${DUR.map(([h, l]) => `<option value="${h}">${l}</option>`).join("")}<option value="0">unlimited</option></select>
+          <button class="btn btn-sm" data-extend>Set run time from now</button>
+          ${t.state === "error" || (t.warnings || []).length ? `<button class="btn btn-sm" data-retry>↻ Apply again</button>` : ""}
+          <button class="btn btn-sm btn-danger" data-expire>Let expire</button>` : ""}
+        ${m ? `<button class="btn btn-sm btn-danger" data-del>Delete</button>` : ""}
       </div>
       <div style="display:grid;grid-template-columns:150px 1fr;gap:4px 12px;margin-bottom:14px;font-size:12.5px">
-        <span style="color:var(--subtext)">Zustand</span><span data-state>${esc(t.state)}${t.error ? ` – <span style="color:var(--danger)">${esc(t.error)}</span>` : ""}</span>
-        <span style="color:var(--subtext)">Host</span><span>${esc(t.host_name)} · Schnittstelle <code>${esc(t.iface)}</code> · UDP-Port <code>${t.port}</code></span>
-        <span style="color:var(--subtext)">Endpunkt</span><span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-          ${m && !ended ? `<input data-ep value="${esc(t.endpoint)}" style="min-width:240px"><button class="btn btn-sm" data-ep-save>Speichern</button>`
+        <span style="color:var(--subtext)">State</span><span data-state>${esc(t.state)}${t.error ? ` – <span style="color:var(--danger)">${esc(t.error)}</span>` : ""}</span>
+        <span style="color:var(--subtext)">Host</span><span>${esc(t.host_name)} · interface <code>${esc(t.iface)}</code> · UDP port <code>${t.port}</code></span>
+        <span style="color:var(--subtext)">Endpoint</span><span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+          ${m && !ended ? `<input data-ep value="${esc(t.endpoint)}" style="min-width:240px"><button class="btn btn-sm" data-ep-save>Save</button>`
                         : `<code>${esc(t.endpoint)}</code>`}
-          <span style="font-size:11.5px;color:var(--subtext)">Öffentliche Adresse:Port, unter der Teilnehmer den Host erreichen</span></span>
-        <span style="color:var(--subtext)">Netz</span><span>${t.mode === "real" ? `reelles Netz ${esc(t.lan?.cidr || "")} über ${esc(t.lan?.iface || "")} – ${t.ip_mode === "own" ? `eigene IPs ${esc(t.lan?.pool_start)}–${esc(t.lan?.pool_end)}` : `NAT (IP des Hosts), intern ${esc(t.subnet)}`}` : `virtuell ${esc(t.subnet)} (Host ${esc(t.host_ip)})`}</span>
-        <span style="color:var(--subtext)">Laufzeit</span><span>${ended ? "beendet" : fmtExp(t.expires)}</span>
+          <span style="font-size:11.5px;color:var(--subtext)">Public address:port under which participants reach the host</span></span>
+        <span style="color:var(--subtext)">Network</span><span>${t.mode === "real" ? `real network ${esc(t.lan?.cidr || "")} via ${esc(t.lan?.iface || "")} – ${t.ip_mode === "own" ? `own IPs ${esc(t.lan?.pool_start)}–${esc(t.lan?.pool_end)}` : `NAT (IP of the host), internal ${esc(t.subnet)}`}` : `virtual ${esc(t.subnet)} (Host ${esc(t.host_ip)})`}</span>
+        <span style="color:var(--subtext)">Run time</span><span>${ended ? "ended" : fmtExp(t.expires)}</span>
       </div>
       ${(t.endpoint_warnings || []).length && !ended ? `<div style="border:1px solid var(--danger);border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12.5px">
-        <b style="color:var(--danger)">Teilnehmer werden den Host so wahrscheinlich nicht erreichen:</b><ul style="margin:4px 0 0 18px;padding:0">${t.endpoint_warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}
+        <b style="color:var(--danger)">Participants will probably not reach the host like this:</b><ul style="margin:4px 0 0 18px;padding:0">${t.endpoint_warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}
       ${(t.warnings || []).length && !ended ? `<div style="border:1px solid #f5a524;border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12.5px">
-        <b style="color:#f5a524">Tunnel läuft, aber:</b><ul style="margin:4px 0 0 18px;padding:0">${t.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}
+        <b style="color:#f5a524">The tunnel runs, but:</b><ul style="margin:4px 0 0 18px;padding:0">${t.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}
       ${m && !ended ? `<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:14px">
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <b style="margin-right:4px">Endpunkt testen</b>
-          <select data-tester style="min-width:220px"><option value="">Tester wird geladen …</option></select>
-          <button class="btn btn-sm btn-primary" data-test>▶ Testen</button>
+          <b style="margin-right:4px">Test endpoint</b>
+          <select data-tester style="min-width:220px"><option value="">Loading testers …</option></select>
+          <button class="btn btn-sm btn-primary" data-test>▶ Test</button>
           <span style="flex:1"></span>
-          <button class="btn btn-sm" data-tools title="wireguard-tools, iptables, iproute2 (ggf. wireguard-go) auf dem Host nachinstallieren">🔧 Werkzeuge auf dem Host installieren</button>
+          <button class="btn btn-sm" data-tools title="install wireguard-tools, iptables, iproute2 (possibly wireguard-go) on the host">🔧 Install tools on the host</button>
           <button class="btn btn-sm" data-script2>⬇ Einrichtungsskript</button>
         </div>
-        <div style="font-size:11.5px;color:var(--subtext);margin-top:4px">Ein Tester (Agent/Node oder das Backend) baut einen echten WireGuard-Handshake zu <code>${esc(t.endpoint)}</code> auf –
-          so wird geprüft, ob IP <b>und</b> UDP-Port erreichbar sind. Aussagekräftig nur von <b>außerhalb</b> des Host-Netzes.</div>
+        <div style="font-size:11.5px;color:var(--subtext);margin-top:4px">A tester (agent/node or the backend) performs a real WireGuard handshake with <code>${esc(t.endpoint)}</code> –
+          this checks whether IP <b>and</b> UDP port are reachable. Only meaningful from <b>outside</b> the host network.</div>
         <div data-testres style="margin-top:8px"></div></div>` : ""}
-      <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px"><b style="flex:1">Teilnehmer (${t.peers.length})</b>
-        ${m && !ended ? `<button class="btn btn-sm btn-primary" data-add>＋ Hinzufügen</button>` : ""}</div>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px"><b style="flex:1">Participants (${t.peers.length})</b>
+        ${m && !ended ? `<button class="btn btn-sm btn-primary" data-add>＋ Add</button>` : ""}</div>
       <div data-addbox></div>
-      <table class="data-table" style="width:100%;font-size:12.5px"><thead><tr><th style="text-align:left">Name</th><th style="text-align:left">Art</th><th style="text-align:left">IP</th><th style="text-align:left">Verbindung</th><th style="text-align:left">Ablauf</th><th></th></tr></thead>
+      <table class="data-table" style="width:100%;font-size:12.5px"><thead><tr><th style="text-align:left">Name</th><th style="text-align:left">Kind</th><th style="text-align:left">IP</th><th style="text-align:left">Connection</th><th style="text-align:left">Expires</th><th></th></tr></thead>
         <tbody>${t.peers.map((p) => `<tr data-p="${esc(p.id)}">
           <td><b>${esc(p.name)}</b>${p.mine ? " (du)" : ""}</td><td>${KIND[p.kind] || p.kind}</td><td><code>${esc(p.ip)}</code></td>
           <td data-conn>${p.join_ok === false ? `<span style="color:var(--danger)" title="${esc(p.join_error)}">⚠ ${esc(p.join_error.slice(0, 60))}</span>` : "…"}</td>
-          <td>${p.expires ? fmtExp(p.expires) : "wie Tunnel"}</td>
+          <td>${p.expires ? fmtExp(p.expires) : "like the tunnel"}</td>
           <td style="text-align:right;white-space:nowrap">${(() => {
                 const cl = getModuleApi("client");
                 const kind = cl?.clientAppKind ? cl.clientAppKind() : (window.RMM?.wgImport ? "android" : null);
                 const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
                 let out = "";
-                // Android-Client: Datei direkt an die WireGuard-App geben (wenn die Bruecke da ist).
+                // Android client: hand the file directly to the WireGuard app (if the bridge is there).
                 if (!ended && p.mine && window.RMM?.wgImport) {
-                  out += `<button class="btn btn-sm btn-primary" data-wgimp title="Datei an die WireGuard-App übergeben">📲 In WireGuard übernehmen</button>
-                    <button class="btn btn-sm" data-wgup="${esc(p.iface)}" title="WireGuard: Tunnel verbinden">▶</button><button class="btn btn-sm" data-wgdown="${esc(p.iface)}" title="WireGuard: Tunnel trennen">■</button> `;
+                  out += `<button class="btn btn-sm btn-primary" data-wgimp title="Hand the file to the WireGuard app">📲 Import into WireGuard</button>
+                    <button class="btn btn-sm" data-wgup="${esc(p.iface)}" title="WireGuard: connect tunnel">▶</button><button class="btn btn-sm" data-wgdown="${esc(p.iface)}" title="WireGuard: disconnect tunnel">■</button> `;
                 }
-                // "In PC-App aktivieren" NUR, wenn das Dashboard WIRKLICH in der Desktop-Client-App laeuft.
+                // "Activate in PC app" ONLY if the dashboard REALLY runs in the desktop client app.
                 else if (!ended && p.mine && kind === "desktop") {
-                  out += `<button class="btn btn-sm btn-primary" data-pcapp title="Die PC-App holt die Datei und aktiviert den Tunnel in WireGuard">🖥 In PC-App aktivieren</button> `;
+                  out += `<button class="btn btn-sm btn-primary" data-pcapp title="The PC app fetches the file and activates the tunnel in WireGuard">🖥 Activate in PC app</button> `;
                 }
-                // Download + QR fuer Benutzer-Peers. Auf dem Handy ist der Download der
-                // einfachste Weg: die Datei einfach mit der WireGuard-App oeffnen.
+                // Download + QR for user peers. On the phone, the download is the
+                // easiest way: just open the file with the WireGuard app.
                 if (!ended && (p.mine || m) && p.kind === "user") {
-                  out += `<button class="btn-tool" data-dl="${esc(p.id)}" title="${mobile ? "WireGuard-Datei herunterladen und in der WireGuard-App öffnen" : "WireGuard-Datei herunterladen"}">⬇</button><button class="btn-tool" data-qr="${esc(p.id)}" title="QR-Code für die WireGuard-App">▦</button>`;
+                  out += `<button class="btn-tool" data-dl="${esc(p.id)}" title="${mobile ? "Download the WireGuard file and open it in the WireGuard app" : "Download the WireGuard file"}">⬇</button><button class="btn-tool" data-qr="${esc(p.id)}" title="QR code for the WireGuard app">▦</button>`;
                 }
                 return out;
               })()}
-            ${!ended && !p.mine ? `<button class="btn-tool" data-ping="${esc(p.id)}" title="Vom Host aus anpingen (Diagnose)">📶</button>` : ""}
-            ${m || p.mine ? `<button class="btn-tool" data-rm="${esc(p.id)}" title="Aus dem Tunnel entfernen">✕</button>` : ""}</td></tr>`).join("")
-          || `<tr><td colspan="6" style="color:var(--subtext)">Noch keine Teilnehmer.</td></tr>`}</tbody></table>
+            ${!ended && !p.mine ? `<button class="btn-tool" data-ping="${esc(p.id)}" title="Ping from the host (diagnosis)">📶</button>` : ""}
+            ${m || p.mine ? `<button class="btn-tool" data-rm="${esc(p.id)}" title="Remove from the tunnel">✕</button>` : ""}</td></tr>`).join("")
+          || `<tr><td colspan="6" style="color:var(--subtext)">No participants yet.</td></tr>`}</tbody></table>
       <div data-qrbox style="margin-top:12px"></div>`;
     const $ = (s) => root.querySelector(s);
     $("[data-back]").onclick = list;
@@ -364,52 +364,52 @@ export function renderVpn(body, win) {
     if ($("[data-tester]")) {
       vq(`/tunnels/${tid}/testers`).then((r) => {
         const sel = $("[data-tester]");
-        sel.innerHTML = r.testers.length ? r.testers.map((x) => `<option value="${esc(x.id)}">${x.id === "backend" ? "🗄" : "🖥"} ${esc(x.name)}${x.same_net ? " (gleiches Netz wie der Host – wenig aussagekräftig)" : ""}</option>`).join("")
-          : `<option value="">kein Tester online</option>`;
+        sel.innerHTML = r.testers.length ? r.testers.map((x) => `<option value="${esc(x.id)}">${x.id === "backend" ? "🗄" : "🖥"} ${esc(x.name)}${x.same_net ? " (same network as the host – not very meaningful)" : ""}</option>`).join("")
+          : `<option value="">no tester online</option>`;
       }).catch((e) => { $("[data-tester]").innerHTML = `<option value="">${esc(e.message)}</option>`; });
     }
     $("[data-test]")?.addEventListener("click", async () => {
       const via = $("[data-tester]").value, box = $("[data-testres]");
       if (!via) return;
       $("[data-test]").disabled = true;
-      box.innerHTML = `<span style="color:var(--subtext)">⏳ Test läuft (bis 30 s) …</span>`;
+      box.innerHTML = `<span style="color:var(--subtext)">⏳ Test running (up to 30 s) …</span>`;
       try {
         const r = await vq(`/tunnels/${tid}/test`, { method: "POST", body: { via } });
         box.innerHTML = `<div style="border:1px solid ${r.ok ? "#3ecf8e" : "var(--danger)"};border-radius:8px;padding:8px 12px">
-          <b style="color:${r.ok ? "#3ecf8e" : "var(--danger)"}">${r.ok ? "✔ Erreichbar" : "✘ Nicht erreichbar"}</b> – ${esc(r.detail || "")}
+          <b style="color:${r.ok ? "#3ecf8e" : "var(--danger)"}">${r.ok ? "✔ Reachable" : "✘ Not reachable"}</b> – ${esc(r.detail || "")}
           ${(r.steps || []).length ? `<div style="font-size:11.5px;color:var(--subtext);margin-top:4px">${r.steps.map(esc).join(" → ")}</div>` : ""}
           ${(r.endpoint_warnings || []).map((w) => `<div style="font-size:12px;color:#f5a524;margin-top:4px">⚠ ${esc(w)}</div>`).join("")}</div>`;
       } catch (e) { box.innerHTML = `<span style="color:var(--danger)">${esc(e.message)}</span>`; }
       $("[data-test]").disabled = false;
     });
     $("[data-tools]")?.addEventListener("click", async () => {
-      const b = $("[data-tools]"); b.disabled = true; b.textContent = "⏳ installiere …";
+      const b = $("[data-tools]"); b.disabled = true; b.textContent = "⏳ installing …";
       try {
         const r = await vq(`/hosts/${encodeURIComponent(t.host)}/tools`, { method: "POST" });
         const miss = Object.entries(r.tools || {}).filter(([, v]) => !v).map(([k]) => k);
-        window.notify?.(r.ok !== false && !miss.length ? "Werkzeuge vorhanden – Tunnel wird neu angewendet"
-          : `Werkzeuge: ${miss.join(", ") || r.error || r.hint || "teilweise"} fehlen noch – ggf. Einrichtungsskript benutzen`, miss.length ? "warn" : "success", 10000);
+        window.notify?.(r.ok !== false && !miss.length ? "Tools present – the tunnel is applied again"
+          : `Tools: ${miss.join(", ") || r.error || r.hint || "partly"} still missing – use the setup script if needed`, miss.length ? "warn" : "success", 10000);
         await vq(`/tunnels/${tid}/retry`, { method: "POST" }).catch(() => {});
         detail(tid);
-      } catch (e) { window.notify?.(e.message, "error", 8000); b.disabled = false; b.textContent = "🔧 Werkzeuge auf dem Host installieren"; }
+      } catch (e) { window.notify?.(e.message, "error", 8000); b.disabled = false; b.textContent = "🔧 Install tools on the host"; }
     });
     $("[data-ep-save]")?.addEventListener("click", async () => {
       try {
         const r = await vq(`/tunnels/${tid}`, { method: "PUT", body: { endpoint: $("[data-ep]").value.trim() } });
-        window.notify?.("Endpunkt gespeichert – Agents werden neu verbunden. Benutzer: Datei neu laden (die Client-App macht das selbst).", "success", 9000);
+        window.notify?.("Endpoint saved – agents are reconnected. Users: download the file again (the client app does that itself).", "success", 9000);
         detail(tid);
       } catch (e) { window.notify?.(e.message, "error", 6000); }
     });
     $("[data-retry]")?.addEventListener("click", async () => {
-      try { const r = await vq(`/tunnels/${tid}/retry`, { method: "POST" }); window.notify?.(r.ok ? "Angewendet" : r.error, r.ok ? "success" : "error", 8000); detail(tid); }
+      try { const r = await vq(`/tunnels/${tid}/retry`, { method: "POST" }); window.notify?.(r.ok ? "Applied" : r.error, r.ok ? "success" : "error", 8000); detail(tid); }
       catch (e) { window.notify?.(e.message, "error", 6000); }
     });
     $("[data-expire]")?.addEventListener("click", async () => {
-      if (!(await uiConfirm("Tunnel jetzt beenden? Alle Teilnehmer werden getrennt.", { okText: "Beenden", danger: true }))) return;
+      if (!(await uiConfirm("End the tunnel now? All participants are disconnected.", { okText: "End", danger: true }))) return;
       await vq(`/tunnels/${tid}/expire`, { method: "POST" }).catch((e) => window.notify?.(e.message, "error")); detail(tid);
     });
     $("[data-del]")?.addEventListener("click", async () => {
-      if (!(await uiConfirm("Tunnel löschen?", { okText: "Löschen", danger: true }))) return;
+      if (!(await uiConfirm("Delete the tunnel?", { okText: "Delete", danger: true }))) return;
       await vq(`/tunnels/${tid}`, { method: "DELETE" }).catch((e) => window.notify?.(e.message, "error")); list();
     });
     root.querySelectorAll("[data-dl]").forEach((b) => b.onclick = () => download(tid, b.dataset.dl, (t.peers.find((x) => x.id === b.dataset.dl) || {}).iface || t.peer_iface).catch((e) => window.notify?.(e.message, "error")));
@@ -418,10 +418,10 @@ export function renderVpn(body, win) {
         const res = await vq(`/tunnels/${tid}/peers/${b.dataset.qr}/config?qr=1`, { raw: true });
         const url = URL.createObjectURL(await res.blob());
         $("[data-qrbox]").innerHTML = `<div style="display:inline-block;background:#fff;padding:10px;border-radius:8px"><img src="${url}" style="width:240px;height:240px;display:block"></div>
-          <div style="font-size:12px;color:var(--subtext);margin-top:4px">In der WireGuard-App: „+“ → „QR-Code scannen“.</div>`;
+          <div style="font-size:12px;color:var(--subtext);margin-top:4px">In the WireGuard app: “+” → “Scan from QR code”.</div>`;
       } catch (e) { window.notify?.(e.message, "error"); }
     });
-    // Android-App: Datei an WireGuard geben bzw. Tunnel dort schalten
+    // Android app: hand the file to WireGuard or switch the tunnel there
     root.querySelectorAll("[data-wgimp]").forEach((b) => b.onclick = () => window.RMM.wgImport(tid));
     root.querySelectorAll("[data-wgup]").forEach((b) => b.onclick = () => window.RMM.wgSet(b.dataset.wgup, true));
     root.querySelectorAll("[data-wgdown]").forEach((b) => b.onclick = () => window.RMM.wgSet(b.dataset.wgdown, false));
@@ -431,9 +431,9 @@ export function renderVpn(body, win) {
           headers: { "Content-Type": "application/json", Authorization: "Bearer " + (getToken() || "") },
           body: JSON.stringify({ tunnel: tid }) });
         const d = await res.json();
-        if (!res.ok) throw new Error(d.detail || `Fehler ${res.status}`);
+        if (!res.ok) throw new Error(d.detail || `Error ${res.status}`);
         getModuleApi("client").openAppLink(d.url, d.ticket);
-        window.notify?.("PC-App richtet den Tunnel ein (Windows fragt nach Administratorrechten) …", "info", 6000);
+        window.notify?.("The PC app sets up the tunnel (Windows asks for administrator rights) …", "info", 6000);
       } catch (e) { window.notify?.(e.message, "error", 8000); }
     });
     root.querySelectorAll("[data-ping]").forEach((b) => b.onclick = async () => {
@@ -442,12 +442,12 @@ export function renderVpn(body, win) {
       try {
         const r = await vq(`/tunnels/${tid}/peers/${b.dataset.ping}/ping`, { method: "POST" });
         box.innerHTML = `<div style="border:1px solid ${r.ok ? "#3ecf8e" : "var(--danger)"};border-radius:8px;padding:8px 12px;font-size:12.5px">
-          <b style="color:${r.ok ? "#3ecf8e" : "var(--danger)"}">${r.ok ? `✔ Host erreicht ${esc(r.ip)}` : `✘ Host erreicht ${esc(r.ip)} nicht`}</b>
-          ${r.ok ? ` – ${r.loss}% Verlust${r.avg_ms != null ? `, Ø ${r.avg_ms} ms` : ""}` : ""}<div style="margin-top:4px">${esc(r.hint)}</div></div>`;
+          <b style="color:${r.ok ? "#3ecf8e" : "var(--danger)"}">${r.ok ? `✔ Host reaches ${esc(r.ip)}` : `✘ Host does not reach ${esc(r.ip)}`}</b>
+          ${r.ok ? ` – ${r.loss}% loss${r.avg_ms != null ? `, Ø ${r.avg_ms} ms` : ""}` : ""}<div style="margin-top:4px">${esc(r.hint)}</div></div>`;
       } catch (e) { box.innerHTML = `<span style="color:var(--danger)">${esc(e.message)}</span>`; }
     });
     root.querySelectorAll("[data-rm]").forEach((b) => b.onclick = async () => {
-      if (!(await uiConfirm("Teilnehmer aus dem Tunnel entfernen?", { okText: "Entfernen", danger: true }))) return;
+      if (!(await uiConfirm("Remove the participant from the tunnel?", { okText: "Remove", danger: true }))) return;
       await vq(`/tunnels/${tid}/peers/${b.dataset.rm}`, { method: "DELETE" }).catch((e) => window.notify?.(e.message, "error")); detail(tid);
     });
     $("[data-add]")?.addEventListener("click", () => addBox(t));
@@ -458,12 +458,12 @@ export function renderVpn(body, win) {
           root.querySelectorAll("[data-p]").forEach((tr) => {
             const s = st.peers[tr.dataset.p]; const td = tr.querySelector("[data-conn]");
             if (!s || td.textContent.startsWith("⚠")) return;
-            td.innerHTML = s.connected ? `<span style="color:#3ecf8e">● verbunden</span> <span style="color:var(--subtext)">↓${bytes(s.rx)} ↑${bytes(s.tx)}</span>`
-              : (s.handshake ? `<span style="color:var(--subtext)">zuletzt ${new Date(s.handshake * 1000).toLocaleTimeString()}</span>` : `<span style="color:var(--subtext)">nicht verbunden</span>`)
+            td.innerHTML = s.connected ? `<span style="color:#3ecf8e">● connected</span> <span style="color:var(--subtext)">↓${bytes(s.rx)} ↑${bytes(s.tx)}</span>`
+              : (s.handshake ? `<span style="color:var(--subtext)">last ${new Date(s.handshake * 1000).toLocaleTimeString()}</span>` : `<span style="color:var(--subtext)">not connected</span>`)
                 + (s.hint ? `<div style="font-size:11px;color:#f5a524;max-width:340px;white-space:normal">${esc(s.hint)}</div>` : "");
           });
           if (st.error && m) $("[data-state]").innerHTML = `${esc(t.state)} – <span style="color:var(--danger)">Host: ${esc(st.error)}</span>`;
-        } catch { /* weiter versuchen */ }
+        } catch { /* keep trying */ }
       };
       poll(); timer = setInterval(poll, 5000);
     }
@@ -475,19 +475,19 @@ export function renderVpn(body, win) {
     const have = new Set(t.peers.map((p) => p.kind + ":" + p.ref));
     box.innerHTML = `<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:10px">
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-        <div><b>Benutzer</b><div style="max-height:160px;overflow:auto;margin-top:4px">${cand.users.filter((u) => !have.has("user:" + u.id)).map((u) => `<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-u="${esc(u.id)}"> 👤 ${esc(u.name)}</label>`).join("") || "–"}</div></div>
+        <div><b>Users</b><div style="max-height:160px;overflow:auto;margin-top:4px">${cand.users.filter((u) => !have.has("user:" + u.id)).map((u) => `<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-u="${esc(u.id)}"> 👤 ${esc(u.name)}</label>`).join("") || "–"}</div></div>
         <div><b>Agents &amp; Nodes</b><div style="max-height:160px;overflow:auto;margin-top:4px">${cand.agents.filter((a) => !have.has("agent:" + a.id) && a.id !== t.host).map((a) => `<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-a="${esc(a.id)}"> ${a.node ? "🖧" : "🖥"} ${esc(a.name)}</label>`).join("") || "–"}</div>
           ${cand.backend && t.host !== "backend" && !have.has("backend:backend") ? `<label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" data-b> 🗄 Backend</label>` : ""}</div></div>
-      <div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap">Laufzeit der Neuen:
-        <select data-h><option value="">wie der Tunnel</option>${DUR.map(([h, l]) => `<option value="${h}">${l}</option>`).join("")}</select>
-        <span style="flex:1"></span><button class="btn btn-sm" data-x>Abbrechen</button><button class="btn btn-sm btn-primary" data-go>Hinzufügen</button></div></div>`;
+      <div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap">Run time of the new ones:
+        <select data-h><option value="">like the tunnel</option>${DUR.map(([h, l]) => `<option value="${h}">${l}</option>`).join("")}</select>
+        <span style="flex:1"></span><button class="btn btn-sm" data-x>Cancel</button><button class="btn btn-sm btn-primary" data-go>Add</button></div></div>`;
     box.querySelector("[data-x]").onclick = () => { box.innerHTML = ""; };
     box.querySelector("[data-go]").onclick = async () => {
       const h = box.querySelector("[data-h]").value;
       const payload = { users: [...box.querySelectorAll("[data-u]:checked")].map((c) => c.dataset.u),
         agents: [...box.querySelectorAll("[data-a]:checked")].map((c) => c.dataset.a),
         backend: !!box.querySelector("[data-b]")?.checked, hours: h === "" ? null : Number(h) };
-      try { const r = await vq(`/tunnels/${t.id}/peers`, { method: "POST", body: payload }); window.notify?.(`${r.added} hinzugefügt`, "success", 3000); detail(t.id); }
+      try { const r = await vq(`/tunnels/${t.id}/peers`, { method: "POST", body: payload }); window.notify?.(`${r.added} added`, "success", 3000); detail(t.id); }
       catch (e) { window.notify?.(e.message, "error", 6000); }
     };
   }

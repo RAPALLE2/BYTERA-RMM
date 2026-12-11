@@ -1,14 +1,14 @@
 """
 routers/storage_routes.py
 -------------------------
-Zwei Dinge:
+Two things:
 
-1. Eine schlanke REST-API fuer die server-eigenen Relay-Ordner
-   (Storage / Deployment) - damit der Explorer im Dashboard sie anzeigen,
-   hoch- und herunterladen kann, ohne den Umweg ueber WebDAV.
+1. A lean REST API for the server-owned relay folders
+   (storage / deployment) - so the explorer in the dashboard can show them,
+   upload and download without the detour via WebDAV.
 
-2. (Die oeffentliche Deployment-Seite /deployment und ihre Einstellungen
-   gehoeren jetzt zum Modul "deployment" - src/modules/backend/deployment.)
+2. (The public deployment page /deployment and its settings
+   now belong to the module "deployment" - src/modules/deployment/backend.)
 """
 
 import mimetypes
@@ -25,7 +25,7 @@ from app.auth import get_current_user, require_perm
 router = APIRouter(tags=["storage"])
 
 def deployment_public() -> bool:
-    """Ist die oeffentliche Deployment-Seite freigeschaltet? (Modul "deployment")"""
+    """Is the public deployment page enabled? (module "deployment")"""
     try:
         from app import modules
         dep = modules.use("deployment", "deploy_store") if modules.is_enabled("deployment") else None
@@ -41,18 +41,18 @@ def deployment_public() -> bool:
 def _section(name: str) -> str:
     sec = rs.section_of(name)
     if not sec:
-        raise HTTPException(404, "Unbekannter Ordner")
+        raise HTTPException(404, "Unknown folder")
     return sec
 
 
 @router.get("/api/storage/sections")
 def storage_sections(user: dict = Depends(get_current_user)):
-    """Welche Ordner gibt es und darf ich darin schreiben?"""
+    """Which folders exist and may I write in them?"""
     if not rs.may_read(user):
-        raise HTTPException(403, "Fehlendes Recht: use_relay")
+        raise HTTPException(403, "Missing right: use_relay")
     return {
-        # Nur Ordner auflisten, die dieser Benutzer auch lesen darf -
-        # "Source" braucht 'see_source'.
+        # Only list folders this user may read too -
+        # "Source" needs 'see_source'.
         "sections": [
             {"name": name, "writable": rs.may_write(user, name),
              "public": name == "Deployment" and deployment_public()}
@@ -67,12 +67,12 @@ def storage_list(section: str, path: str = "",
                        user: dict = Depends(get_current_user)):
     sec = _section(section)
     if not rs.may_read(user, sec):
-        raise HTTPException(403, "Fehlendes Recht: use_relay")
+        raise HTTPException(403, "Missing right: use_relay")
     try:
         return {"section": sec, "path": path, "entries": rs.listdir(sec, path, user=user),
                 "writable": rs.may_write(user, sec)}
     except FileNotFoundError:
-        raise HTTPException(404, "Ordner nicht gefunden")
+        raise HTTPException(404, "Folder not found")
     except PermissionError as e:
         raise HTTPException(403, str(e))
 
@@ -82,11 +82,11 @@ def storage_download(section: str, path: str,
                            user: dict = Depends(get_current_user)):
     sec = _section(section)
     if not rs.may_read(user, sec):
-        raise HTTPException(403, "Fehlendes Recht: use_relay")
+        raise HTTPException(403, "Missing right: use_relay")
     try:
         data = rs.read(sec, path, user=user)
     except FileNotFoundError:
-        raise HTTPException(404, "Datei nicht gefunden")
+        raise HTTPException(404, "File not found")
     except PermissionError as e:
         raise HTTPException(403, str(e))
     name = path.replace("\\", "/").rsplit("/", 1)[-1] or "download"
@@ -101,8 +101,8 @@ async def storage_upload(section: str, path: str = "",
                          user: dict = Depends(get_current_user)):
     sec = _section(section)
     if not rs.may_write(user, sec):
-        raise HTTPException(403, f"Schreiben in '{sec}' nicht erlaubt")
-    target = (path.rstrip("/") + "/" + (file.filename or "datei")).lstrip("/")
+        raise HTTPException(403, f"Writing into '{sec}' not allowed")
+    target = (path.rstrip("/") + "/" + (file.filename or "file")).lstrip("/")
     try:
         rs.write(sec, target, await file.read(), user=user)
     except PermissionError as e:
@@ -122,7 +122,7 @@ class PathBody(BaseModel):
 def storage_mkdir(body: PathBody, user: dict = Depends(get_current_user)):
     sec = _section(body.section)
     if not rs.may_write(user, sec):
-        raise HTTPException(403, f"Schreiben in '{sec}' nicht erlaubt")
+        raise HTTPException(403, f"Writing into '{sec}' not allowed")
     try:
         rs.mkdir(sec, body.path, user=user)
     except PermissionError as e:
@@ -134,11 +134,11 @@ def storage_mkdir(body: PathBody, user: dict = Depends(get_current_user)):
 def storage_delete(body: PathBody, user: dict = Depends(get_current_user)):
     sec = _section(body.section)
     if not rs.may_write(user, sec):
-        raise HTTPException(403, f"Schreiben in '{sec}' nicht erlaubt")
+        raise HTTPException(403, f"Writing into '{sec}' not allowed")
     try:
         rs.delete(sec, body.path, user=user)
     except FileNotFoundError:
-        raise HTTPException(404, "Nicht gefunden")
+        raise HTTPException(404, "Not found")
     except PermissionError as e:
         raise HTTPException(403, str(e))
     db.add_audit_entry(user["username"], "relay.storage.delete",
@@ -150,13 +150,13 @@ def storage_delete(body: PathBody, user: dict = Depends(get_current_user)):
 def storage_move(body: PathBody, user: dict = Depends(get_current_user)):
     sec = _section(body.section)
     if not rs.may_write(user, sec):
-        raise HTTPException(403, f"Schreiben in '{sec}' nicht erlaubt")
+        raise HTTPException(403, f"Writing into '{sec}' not allowed")
     if not body.dst:
-        raise HTTPException(400, "Ziel fehlt")
+        raise HTTPException(400, "Target missing")
     try:
         rs.move(sec, body.path, body.dst, user=user)
     except FileNotFoundError:
-        raise HTTPException(404, "Nicht gefunden")
+        raise HTTPException(404, "Not found")
     except PermissionError as e:
         raise HTTPException(403, str(e))
     return {"ok": True}

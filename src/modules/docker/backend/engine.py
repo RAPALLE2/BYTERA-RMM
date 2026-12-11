@@ -1,11 +1,11 @@
-# engine.py (Modul "docker") - EINE Docker-Schnittstelle fuer Server und Nodes
+# engine.py (module "docker") - ONE Docker interface for server and nodes
 # ---------------------------------------------------------------------------
-# Ziel (target):
-#   "local"           Docker des RMM-Servers (Socket /var/run/docker.sock, wie guacd/SQL-Dienste)
-#   "node:<client>"   Docker auf einem Agenten mit Node-Modul (Node-Befehl "docker-api",
-#                     Nodes einmal ueber "Node aktualisieren" auf den aktuellen Stand bringen)
-# Aufruf immer asynchron:   data = await call(target, "GET", "/containers/json?all=1")
-#   raw=True -> Rohdaten (bytes), z.B. fuer Logs; sonst JSON (oder Text)
+# Target:
+#   "local"           Docker of the RMM server (socket /var/run/docker.sock, like guacd/SQL services)
+#   "node:<client>"   Docker on an agent with the node module (node command "docker-api";
+#                     bring nodes up to date once with "Update node")
+# Always called asynchronously:   data = await call(target, "GET", "/containers/json?all=1")
+#   raw=True -> raw data (bytes), e.g. for logs; otherwise JSON (or text)
 
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ import socket
 from urllib.parse import quote
 
 DOCKER_SOCKET = "/var/run/docker.sock"
-# Ohne Versionsangabe im Pfad nimmt Docker seine EIGENE (neueste) API-Version. Eine feste
-# Version waere riskant: Docker 29 lehnt z.B. alles unter 1.44 ab, alte Engines kennen neue nicht.
+# Without a version in the path Docker takes its OWN (newest) API version. A fixed
+# version would be risky: Docker 29 e.g. rejects everything below 1.44, old engines do not know new ones.
 API = ""
 
 
@@ -47,12 +47,12 @@ def _local(method: str, path: str, body, timeout: float) -> tuple[int, bytes]:
         r = conn.getresponse()
         return r.status, r.read()
     except FileNotFoundError:
-        raise DockerError("Docker-Socket nicht vorhanden – in docker-compose.yml '/var/run/docker.sock' einhängen "
-                          "bzw. Docker auf dem Server installieren", 503)
+        raise DockerError("Docker socket not present – mount '/var/run/docker.sock' in docker-compose.yml "
+                          "or install Docker on the server", 503)
     except PermissionError:
-        raise DockerError("Kein Zugriff auf den Docker-Socket (Rechte)", 503)
+        raise DockerError("No access to the Docker socket (permissions)", 503)
     except (ConnectionRefusedError, socket.timeout, OSError) as e:
-        raise DockerError(f"Docker nicht erreichbar: {e}", 503)
+        raise DockerError(f"Docker not reachable: {e}", 503)
     finally:
         conn.close()
 
@@ -62,7 +62,7 @@ def parse_target(target: str) -> tuple[str, str | None]:
         return "local", None
     if target.startswith("node:") and len(target) > 5:
         return "node", target[5:]
-    raise DockerError("Unbekanntes Ziel (local oder node:<client>)", 400)
+    raise DockerError("Unknown target (local or node:<client>)", 400)
 
 
 async def call(target: str, method: str, path: str, body=None, raw: bool = False, timeout: float = 60):
@@ -92,7 +92,7 @@ async def call(target: str, method: str, path: str, body=None, raw: bool = False
     try:
         return json.loads(data)
     except Exception:
-        # z.B. Image-Pull liefert mehrere JSON-Zeilen
+        # e.g. an image pull returns several JSON lines
         out = []
         for line in data.decode(errors="replace").splitlines():
             try:
@@ -111,7 +111,7 @@ async def available(target: str) -> dict:
 
 
 def demux(raw: bytes) -> str:
-    """Docker-Log-Strom (8-Byte-Rahmen je Zeile, ohne TTY) in Text umwandeln."""
+    """Convert the Docker log stream (8-byte frame per line, without TTY) into text."""
     out, i = [], 0
     if raw[:1] in (b"\x00", b"\x01", b"\x02") and len(raw) >= 8:
         while i + 8 <= len(raw):

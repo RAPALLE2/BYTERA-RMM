@@ -13,7 +13,7 @@ import { icon } from "./icons.js";
 
 export function renderBulk(body, win) {
   async function draw() {
-    // Nur online-Clients kann man ansprechen
+    // Only online clients can be addressed
     const clients = state.clients.filter((c) => c.online);
 
     let scripts = [];
@@ -73,7 +73,7 @@ export function renderBulk(body, win) {
     });
     registerCleanup(win.key, () => detachPicker());
 
-    // Laufender/letzter Bulk-Job (auch von anderen) beim Oeffnen wieder anzeigen
+    // Show the running/last bulk job (also from others) again on opening
     const resultsElInit = body.querySelector("#bulk-results");
     import("/js/app/bgjobs.js").then(({ watchJobs }) => {
       let ownStart = false;
@@ -101,7 +101,7 @@ export function renderBulk(body, win) {
 
       resultsEl.innerHTML = `<span style="color:var(--subtext)">${t("bk_running", { n: selected.length })}</span>`;
       try {
-        // Laeuft als BACKEND-JOB: Fortschritt live, Ergebnis bleibt nach Neuladen sichtbar
+        // Runs as a BACKEND JOB: progress live, the result stays visible after reloading
         const results = await api.bulkExec(selected, command, (job) => showProgress(job, resultsEl));
         renderResults(results, resultsEl);
       } catch (e) {

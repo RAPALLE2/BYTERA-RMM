@@ -1,8 +1,8 @@
 # webhooks.py (Modul "notify")
 # ----------------------------
-# Versand an Webhooks (frueher router/admin_routes.py).
-#   Discord -> fertiges Embed (head=Titel, body=Beschreibung, Kontextfelder, Farbe je Level)
-#   Custom  -> JSON mit head/body/Kontext ODER eigenes Body-Template mit Platzhaltern
+# Delivery to webhooks (formerly router/admin_routes.py).
+#   Discord -> ready embed (head=title, body=description, context fields, color per level)
+#   Custom  -> JSON with head/body/context OR an own body template with placeholders
 
 import json
 import urllib.request
@@ -13,9 +13,9 @@ from router.admin_routes import LEVEL_COLORS, build_notification
 
 def _discord_payload(n: dict) -> dict:
     """
-    Fertiges Discord-Template: ein Embed mit head als Titel, body als
-    Beschreibung, den Kontextfeldern (Tenant / Location / Client / Service),
-    einem ISO-Timestamp und der Farbe passend zum Level.
+    Ready Discord template: an embed with head as title, body as
+    description, the context fields (tenant / location / client / service),
+    an ISO timestamp and the color matching the level.
     """
     ts_iso = datetime.fromtimestamp(
         n["timestamp"] / 1000, tz=timezone.utc
@@ -55,7 +55,7 @@ def send_webhook(webhook: dict, notification: dict | str) -> None:
     if isinstance(notification, str):
         notification = build_notification(notification)
 
-    # Eigene HTTP-Header des Webhooks (JSON-Objekt als Text in der DB).
+    # Own HTTP headers of the webhook (JSON object as text in the DB).
     extra_headers = {}
     try:
         parsed = json.loads(webhook.get("headers") or "{}")
@@ -64,8 +64,8 @@ def send_webhook(webhook: dict, notification: dict | str) -> None:
     except Exception:
         pass
 
-    # Eigenes Body-Template: Platzhalter {head} {body} {message} {client}
-    # {tenant} {location} {service} {level} {timestamp} werden ersetzt.
+    # Own body template: placeholders {head} {body} {message} {client}
+    # {tenant} {location} {service} {level} {timestamp} are replaced.
     template = (webhook.get("body_template") or "").strip()
     if webhook["type"] != "discord" and template:
         out = template
@@ -90,7 +90,7 @@ def send_webhook(webhook: dict, notification: dict | str) -> None:
     if webhook["type"] == "discord":
         payload = _discord_payload(notification)
     else:
-        # Custom-Ziel: head + body sind garantiert vorhanden, dazu der Kontext.
+        # Custom target: head + body are guaranteed to exist, plus the context.
         payload = {
             "head": notification["head"],
             "body": notification["body"],

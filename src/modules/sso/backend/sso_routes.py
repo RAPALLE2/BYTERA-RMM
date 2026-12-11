@@ -12,7 +12,7 @@
 #   POST   /api/admin/realms/{id}/ad-groups/import   import AD groups as RMM groups
 #   GET    /api/admin/sso/local-admins               local admin accounts (condition for disabling)
 #   GET    /api/admin/sso/ad-connections             ADs connected in the "Active Directory" module (for selection)
-#   POST   /api/admin/sso/ad-connections/{cid}/import   eine davon als Realm uebernehmen
+#   POST   /api/admin/sso/ad-connections/{cid}/import   take one of them over as a realm
 
 import asyncio
 from fastapi import APIRouter, Depends, HTTPException
@@ -65,7 +65,7 @@ def create_realm(body: RealmBody, user: dict = Depends(get_current_user)):
 def update_realm(realm_id: str, body: RealmBody, user: dict = Depends(get_current_user)):
     require_perm(user, "manage_sso")
     if not db.get_realm(realm_id):
-        raise HTTPException(404, "Realm nicht gefunden")
+        raise HTTPException(404, "Realm not found")
     # exclude_unset: only change the fields actually sent, so a simple
     # active/inactive toggle does not accidentally overwrite SSL/port/DN.
     r = db.update_realm(realm_id, body.model_dump(exclude_unset=True))
@@ -77,13 +77,13 @@ def update_realm(realm_id: str, body: RealmBody, user: dict = Depends(get_curren
 
 @router.post("/realms/{realm_id}/test")
 async def test_realm(realm_id: str, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     require_perm(user, "manage_sso")
     async def _work(job):
-        job.update(phase='sso.task', detail="SSO: Realm testen")
+        job.update(phase='sso.task', detail="SSO: test realm")
         return await asyncio.to_thread(_test_realm_impl, realm_id=realm_id, user=user)
-    return await bgjobs.run('sso.task', realm_id, title="SSO: Realm testen", user=user, work=_work,
+    return await bgjobs.run('sso.task', realm_id, title="SSO: test realm", user=user, work=_work,
                             background=background, perm='manage_sso')
 
 
@@ -95,7 +95,7 @@ def _test_realm_impl(realm_id: str, user: dict = Depends(get_current_user)):
     require_perm(user, "manage_sso")
     realm = db.get_realm(realm_id)
     if not realm:
-        raise HTTPException(404, "Realm nicht gefunden")
+        raise HTTPException(404, "Realm not found")
     result = ldap_auth.test_realm_connection(realm)
     db.add_audit_entry(user["username"], "realm.tested", target=realm_id)
     return result
@@ -112,13 +112,13 @@ def delete_realm(realm_id: str, user: dict = Depends(get_current_user)):
 @router.get("/realms/{realm_id}/ad-groups")
 def get_realm_ad_groups(realm_id: str, user: dict = Depends(get_current_user)):
     """
-    Listet die Gruppen des AD/LDAP-Verzeichnisses auf und markiert, welche davon
-    bereits als RMM-Gruppe importiert sind (damit man ihnen Rechte geben kann).
+    Lists the groups of the AD/LDAP directory and marks which of them
+    are already imported as RMM groups (so you can give them rights).
     """
     require_perm(user, "manage_sso")
     realm = db.get_realm(realm_id)
     if not realm:
-        raise HTTPException(404, "Realm nicht gefunden")
+        raise HTTPException(404, "Realm not found")
     names = ldap_auth.list_realm_groups(realm)
     existing = {g["name"] for g in db.list_groups()}
     return {
@@ -128,19 +128,19 @@ def get_realm_ad_groups(realm_id: str, user: dict = Depends(get_current_user)):
 
 
 class ImportAdGroupsBody(BaseModel):
-    names: list[str] = []          # leer = alle gefundenen importieren
+    names: list[str] = []          # empty = import all found ones
 
 
 @router.post("/realms/{realm_id}/ad-groups/import")
 async def import_realm_ad_groups(realm_id: str, body: ImportAdGroupsBody,
                                  background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     require_perm(user, "manage_sso")
     async def _work(job):
-        job.update(phase='sso.task', detail="SSO: AD-Gruppen importieren")
+        job.update(phase='sso.task', detail="SSO: import AD groups")
         return await asyncio.to_thread(_import_realm_ad_groups_impl, realm_id=realm_id, body=body, user=user)
-    return await bgjobs.run('sso.task', realm_id, title="SSO: AD-Gruppen importieren", user=user, work=_work,
+    return await bgjobs.run('sso.task', realm_id, title="SSO: import AD groups", user=user, work=_work,
                             background=background, perm='manage_sso')
 
 
@@ -154,24 +154,24 @@ def _import_realm_ad_groups_impl(realm_id: str, body: ImportAdGroupsBody,
     require_perm(user, "manage_sso")
     realm = db.get_realm(realm_id)
     if not realm:
-        raise HTTPException(404, "Realm nicht gefunden")
+        raise HTTPException(404, "Realm not found")
 
     names = body.names
     if not names:
-        names = ldap_auth.list_realm_groups(realm)   # nichts angegeben -> alle importieren
+        names = ldap_auth.list_realm_groups(realm)   # nothing given -> import all
 
     imported = []
     for name in names:
         g = db.upsert_ad_group(name)
         imported.append(g["name"])
     db.add_audit_entry(user["username"], "ad_groups.imported", target=realm_id,
-                       details=f"{len(imported)} Gruppen")
+                       details=f"{len(imported)} groups")
     return {"ok": True, "imported": imported, "count": len(imported)}
 
 
 @router.get("/sso/ad-connections")
 def ad_connections(user: dict = Depends(get_current_user)):
-    """Im Modul "Active Directory" verbundene ADs - direkt als Anmeldequelle waehlbar."""
+    """ADs connected in the module "Active Directory" - selectable directly as a sign-in source."""
     require_perm(user, "manage_sso")
     try:
         from app import modules
@@ -190,8 +190,8 @@ def ad_connections(user: dict = Depends(get_current_user)):
 
 @router.post("/sso/ad-connections/{cid}/import")
 async def import_ad_connection(cid: str, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     require_perm(user, "manage_sso")
     async def _work(job):
         job.update(phase='sso.task', detail="SSO: adopt AD connection as a realm")
@@ -201,8 +201,8 @@ async def import_ad_connection(cid: str, background: bool = False, user: dict = 
 
 
 def _import_ad_connection_impl(cid: str, user: dict = Depends(get_current_user)):
-    """Eine AD-Verbindung des Moduls "Active Directory" als SSO-Realm anlegen
-    (Bind-Benutzer/Passwort werden uebernommen)."""
+    """Create an AD connection of the module "Active Directory" as an SSO realm
+    (bind user/password are taken over)."""
     require_perm(user, "manage_sso")
     from app import modules
     if not modules.is_enabled("addir"):
@@ -210,7 +210,7 @@ def _import_ad_connection_impl(cid: str, user: dict = Depends(get_current_user))
     adstore = modules.use("addir", "store")
     c = adstore.get(cid)
     if not c:
-        raise HTTPException(404, "AD-Verbindung nicht gefunden")
+        raise HTTPException(404, "AD connection not found")
     r = db.create_realm(c["name"], c.get("server") or "", c.get("base_dn") or "",
                         c.get("bind_user") or "", adstore.dec(c.get("bind_pw_enc", "")),
                         port=c.get("port"), use_ssl=bool(c.get("use_ssl")))
@@ -221,7 +221,7 @@ def _import_ad_connection_impl(cid: str, user: dict = Depends(get_current_user))
 
 @router.get("/sso/local-admins")
 def local_admins(user: dict = Depends(get_current_user)):
-    """Lokale, aktive Admin-Konten. Mindestens eins ist Pflicht, um SSO abzuschalten."""
+    """Local, active admin accounts. At least one is required to switch SSO off."""
     require_perm(user, "manage_sso")
     admins = guard.local_admins()
     return {"count": len(admins),

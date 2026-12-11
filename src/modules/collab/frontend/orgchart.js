@@ -1,10 +1,10 @@
 // apps/orgchart.js
 // ----------------
-// Organigramm: alle Benutzer und Gruppen als Baum "wer ist wem unterstellt".
-//   - Per Ziehen (Drag & Drop) jemanden einem anderen unterstellen
-//   - Arbeitsbereich (Abteilung) je Benutzer setzen
-//   - Suche, Aufklappen/Zuklappen, Gruppierung nach Arbeitsbereich
-// Rechte: 'see_org' zum Ansehen, 'manage_org' zum Ändern.
+// Org chart: all users and groups as a tree "who reports to whom".
+//   - drag & drop someone onto another person to make them report to them
+//   - set the work area (department) per user
+//   - search, expand/collapse, grouping by work area
+// Rights: 'see_org' to view, 'manage_org' to change.
 
 import { api } from "/js/app/api.js";
 import { state, isAdmin, hasGlobalPerm } from "/js/app/state.js";
@@ -19,8 +19,8 @@ export function renderOrgChart(body, win) {
   let workspaces = [];
   let search = "";
   let groupByWorkspace = false;
-  let viewMode = "list";           // "list" = Einrückungs-Baum, "chart" = Baumdiagramm
-  let adFolderOpen = false;        // Ordner "Unverwaltete AD-Gruppen"
+  let viewMode = "list";           // "list" = indented tree, "chart" = tree diagram
+  let adFolderOpen = false;        // folder "Unmanaged AD groups"
   const collapsed = new Set();
 
   body.innerHTML = `
@@ -28,11 +28,11 @@ export function renderOrgChart(body, win) {
       <div class="explorer-toolbar" style="gap:8px;flex-wrap:wrap">
         <input type="text" id="og-search" placeholder="${t("u_person_oder_gruppe_suchen")}" style="flex:1;min-width:160px" />
         <label style="display:flex;gap:5px;align-items:center;font-size:12px;color:var(--subtext)">
-          <input type="checkbox" id="og-byws" /> nach Arbeitsbereich
+          <input type="checkbox" id="og-byws" /> by work area
         </label>
         <button class="btn" id="og-view" title="${t("u_zwischen_liste_und_baumdiagramm_we")}">🌳 Baumdiagramm</button>
-        <button class="btn" id="og-expand">Alle aufklappen</button>
-        <button class="btn" id="og-collapse">Alle zuklappen</button>
+        <button class="btn" id="og-expand">Expand all</button>
+        <button class="btn" id="og-collapse">Collapse all</button>
       </div>
       <div id="og-hint" style="padding:5px 12px;font-size:11.5px;color:var(--subtext)"></div>
       <div id="og-tree" style="flex:1;overflow:auto;padding:6px 10px 14px"></div>
@@ -49,7 +49,7 @@ export function renderOrgChart(body, win) {
   });
   body.querySelector("#og-view").addEventListener("click", (e) => {
     viewMode = viewMode === "list" ? "chart" : "list";
-    e.target.textContent = viewMode === "list" ? "🌳 Baumdiagramm" : "☰ Liste";
+    e.target.textContent = viewMode === "list" ? "🌳 Tree diagram" : "☰ List";
     draw();
   });
   body.querySelector("#og-expand").addEventListener("click", () => { collapsed.clear(); draw(); });
@@ -68,26 +68,26 @@ export function renderOrgChart(body, win) {
   function childrenOf(parentKey) {
     return tree.nodes.filter((n) => (tree.links[K(n)] || null) === parentKey);
   }
-  // Unverwaltete AD-Gruppen: nur solche, die NICHT eingeordnet sind und selbst
-  // niemanden unter sich haben - sonst würde man Teile des Baums verstecken.
+  // Unmanaged AD groups: only those that are NOT placed and have
+  // nobody below them - otherwise parts of the tree would be hidden.
   function isLooseAdGroup(n) {
     if (n.type !== "group" || !isUnmanagedGroup(n)) return false;
     const p = tree.links[K(n)];
-    if (p && byKey.has(p)) return false;        // ist eingeordnet
-    return childrenOf(K(n)).length === 0;       // hat keine Untergebenen
+    if (p && byKey.has(p)) return false;        // is placed
+    return childrenOf(K(n)).length === 0;       // has no reports
   }
 
   function allRoots() {
     return tree.nodes.filter((n) => {
       const p = tree.links[K(n)];
-      return !p || !byKey.has(p);      // ohne Vorgesetzten oder verwaister Verweis
+      return !p || !byKey.has(p);      // without a manager or an orphaned reference
     });
   }
   function roots() { return allRoots().filter((n) => !isLooseAdGroup(n)); }
   function looseAdGroups() { return allRoots().filter(isLooseAdGroup); }
 
-  // Ordner für die unverwalteten AD-Gruppen (standardmäßig zu, damit hunderte
-  // importierte Verzeichnis-Gruppen das Organigramm nicht überladen).
+  // Folder for the unmanaged AD groups (closed by default, so hundreds
+  // of imported directory groups do not overload the org chart).
   function adFolderEl() {
     const groups = looseAdGroups();
     if (!groups.length) return null;
@@ -95,7 +95,7 @@ export function renderOrgChart(body, win) {
     wrap.style.cssText = "margin-top:10px;border:1px dashed var(--border);border-radius:8px;padding:5px 9px";
     const head = document.createElement("div");
     head.style.cssText = "cursor:pointer;font-size:12px;color:var(--subtext);user-select:none";
-    head.textContent = `${adFolderOpen ? "▾" : "▸"} 📂 Unverwaltete AD-Gruppen (${groups.length})`;
+    head.textContent = `${adFolderOpen ? "▾" : "▸"} 📂 Unmanaged AD groups (${groups.length})`;
     head.title = t("u_aus_dem_verzeichnis_importiert_im_");
     head.addEventListener("click", () => { adFolderOpen = !adFolderOpen; draw(); });
     wrap.appendChild(head);
@@ -149,9 +149,9 @@ export function renderOrgChart(body, win) {
   }
 
   // ---------------------------------------------------------------
-  // BAUMDIAGRAMM: klassische Organigramm-Darstellung mit Kästchen und
-  // Verbindungslinien (rein mit CSS gezeichnet, kein SVG nötig).
-  // Waagerecht scrollbar, damit auch breite Ebenen lesbar bleiben.
+  // TREE DIAGRAM: classic org chart view with boxes and
+  // connecting lines (drawn with CSS only, no SVG needed).
+  // Scrollable horizontally, so wide levels stay readable too.
   // ---------------------------------------------------------------
   function chartNode(n) {
     const kids = childrenOf(K(n)).filter((c) => !isLooseAdGroup(c));
@@ -168,15 +168,15 @@ export function renderOrgChart(body, win) {
       <div class="oc-title">${icon} ${esc(n.name)}</div>
       ${isUser && n.workspace ? `<div class="oc-sub">🏷️ ${esc(n.workspace)}</div>` : ""}
       ${!isUser && isUnmanagedGroup(n) ? `<div class="oc-sub">AD, unverwaltet</div>` : ""}
-      ${kids.length ? `<div class="oc-count">${kids.length} direkt unterstellt</div>` : ""}`;
+      ${kids.length ? `<div class="oc-count">${kids.length} direct reports</div>` : ""}`;
     box.title = isUser ? `${n.name} (${n.username || ""})` : n.name;
 
-    // Auf-/Zuklappen direkt am Kästchen
+    // Expand/collapse directly on the box
     if (kids.length) {
       const tgl = document.createElement("button");
       tgl.className = "oc-toggle";
       tgl.textContent = collapsed.has(K(n)) ? "+" : "−";
-      tgl.title = collapsed.has(K(n)) ? "Untergebene einblenden" : "Untergebene ausblenden";
+      tgl.title = collapsed.has(K(n)) ? "Show reports" : "Hide reports";
       tgl.addEventListener("click", (e) => {
         e.stopPropagation();
         if (collapsed.has(K(n))) collapsed.delete(K(n)); else collapsed.add(K(n));
@@ -184,7 +184,7 @@ export function renderOrgChart(body, win) {
       });
       box.appendChild(tgl);
     }
-    // Umhängen per Ziehen - wie in der Listenansicht
+    // Re-assign by dragging - as in the list view
     if (mayManage()) {
       box.draggable = true;
       box.addEventListener("dragstart", (e) => e.dataTransfer.setData("text/plain", K(n)));
@@ -228,10 +228,10 @@ export function renderOrgChart(body, win) {
     if (folder) treeEl.appendChild(folder);
   }
 
-  // Ablagefläche "Oberste Ebene"
+  // Drop area "top level"
   function rootDropZone() {
     const el = document.createElement("div");
-    el.textContent = "⌂ Oberste Ebene (hierher ziehen = Zuordnung aufheben)";
+    el.textContent = "⌂ Top level (drop here = remove the assignment)";
     el.style.cssText = `font-size:11.5px;color:var(--subtext);border:1px dashed var(--border);
       border-radius:8px;padding:5px 9px;margin-bottom:8px`;
     if (!mayManage()) return el;
@@ -270,9 +270,9 @@ export function renderOrgChart(body, win) {
         ${n.unmanaged ? badge("AD unverwaltet", "#64748b") : ""}
         ${isUser && n.workspace ? badge(n.workspace, "var(--accent)") : ""}
       </span>
-      ${kids.length ? `<span style="font-size:11px;color:var(--subtext);flex:none">${kids.length} unterstellt</span>` : ""}
+      ${kids.length ? `<span style="font-size:11px;color:var(--subtext);flex:none">${kids.length} reports</span>` : ""}
       ${isUser && mayManage() ? `<button class="btn og-ws btn-sm" style="flex:none"
-          title="Arbeitsbereich zuweisen">🏷️</button>` : ""}`;
+          title="Assign work area">🏷️</button>` : ""}`;
 
     row.querySelector(".og-toggle")?.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -320,12 +320,12 @@ export function renderOrgChart(body, win) {
     return wrap;
   }
 
-  // Flache Trefferliste bei aktiver Suche (mit Pfad zum Vorgesetzten)
+  // Flat hit list during an active search (with the path to the manager)
   function drawSearch() {
     const hits = tree.nodes.filter((n) =>
       `${n.name} ${n.username || ""} ${n.workspace || ""}`.toLowerCase().includes(search));
     treeEl.innerHTML = hits.length ? "" :
-      `<div style="color:var(--subtext);font-size:13px;padding:10px">Keine Treffer.</div>`;
+      `<div style="color:var(--subtext);font-size:13px;padding:10px">No matches.</div>`;
     for (const n of hits) {
       const box = document.createElement("div");
       box.appendChild(nodeRow(n));
@@ -335,19 +335,19 @@ export function renderOrgChart(body, win) {
       if (path.length) {
         const el = document.createElement("div");
         el.style.cssText = "font-size:11px;color:var(--subtext);margin:0 0 4px 34px";
-        el.textContent = "↳ unterstellt: " + path.join(" ← ");
+        el.textContent = "↳ reports to: " + path.join(" ← ");
         box.appendChild(el);
       }
       treeEl.appendChild(box);
     }
   }
 
-  // Nach Arbeitsbereich gruppiert (nur Benutzer)
+  // Grouped by work area (users only)
   function drawByWorkspace() {
     const groups = new Map();
     for (const n of tree.nodes) {
       if (n.type !== "user") continue;
-      const ws = n.workspace || "(ohne Arbeitsbereich)";
+      const ws = n.workspace || "(no work area)";
       if (!groups.has(ws)) groups.set(ws, []);
       groups.get(ws).push(n);
     }
@@ -377,20 +377,20 @@ export function renderOrgChart(body, win) {
     } catch (e) { window.notify?.(e.message, "error", 6000); }
   }
 
-  // Arbeitsbereich zuweisen (mit Vorschlägen aus bereits vergebenen)
+  // Assign a work area (with suggestions from already assigned ones)
   function openWorkspaceDialog(n) {
     const back = document.createElement("div");
     back.className = "widget-picker-back";
     back.innerHTML = `
       <div class="widget-picker" style="max-width:340px">
-        <div class="wp-head"><strong>Arbeitsbereich – ${esc(n.name)}</strong>
+        <div class="wp-head"><strong>Work area – ${esc(n.name)}</strong>
           <button class="dash-w-btn" data-close>✕</button></div>
         <div class="wp-body" style="padding:10px">
           <input id="ws-input" list="ws-list" value="${esc(n.workspace || "")}"
-                 placeholder="z.B. Technik, Vertrieb, Buchhaltung" style="width:100%" />
+                 placeholder="e.g. engineering, sales, accounting" style="width:100%" />
           <datalist id="ws-list">${workspaces.map((w) => `<option value="${esc(w)}"></option>`).join("")}</datalist>
           <div style="font-size:11.5px;color:var(--subtext);margin-top:6px">
-            Leer lassen entfernt die Zuordnung.</div>
+            Leaving it empty removes the assignment.</div>
         </div>
         <div style="padding:10px;display:flex;justify-content:flex-end;gap:6px">
           <button class="btn" data-close>${t("cancel")}</button>

@@ -104,7 +104,7 @@ export function renderWebserver(body) {
       <div data-mem></div>
       <div style="display:flex;gap:6px;margin:6px 0 14px"><button class="btn btn-sm" data-add>+ Add members</button></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn-primary" data-save>Speichern</button>
+        <button class="btn-primary" data-save>Save</button>
         ${data.manage ? `<button class="btn" data-rename>Change address …</button><button class="btn btn-danger" data-del>Delete website</button>` : ""}
       </div>`;
     const memBox = pane.querySelector("[data-mem]");

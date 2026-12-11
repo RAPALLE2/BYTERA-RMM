@@ -1,11 +1,11 @@
 // taskbar.js
 // ----------
-// Rendert die untere Taskleiste: für jedes offene Fenster einen Button.
-// - Farbpunkt = Client-Identität (jedes Gerät hat seine eigene Farbe)
-// - Klick auf einen Button: Fenster nach vorne holen bzw. wiederherstellen,
-//   ist es schon aktiv -> minimieren (ein Klick genügt, kein Hover-Menü).
-// - Bei VIELEN offenen Fenstern schaltet die Leiste automatisch in den
-//   Icon-Modus: nur noch das Symbol, der Titel erscheint beim Überfahren.
+// Renders the bottom taskbar: one button for every open window.
+// - colour dot = client identity (every device has its own colour)
+// - click on a button: bring the window to the front or restore it,
+//   if it is already active -> minimize (one click is enough, no hover menu).
+// - With MANY open windows the bar switches to icon mode automatically:
+//   only the symbol, the title appears on hover.
 
 import { runWindowsHooks } from "./styles.js";
 import { state } from "./state.js";
@@ -13,11 +13,11 @@ import { focusWindow, toggleMinimize, toggleMaximize, togglePin, closeWindow, mi
 import { bindContextMenu } from "./contextmenu.js";
 import { esc } from "./utils.js";
 
-// Symbol je App. Die Schlüssel entsprechen den appId-Werten aus openWindow()
-// und decken den kompletten Startmenü-Katalog ab, damit in der Leiste nie
-// das Ersatzzeichen "◻" auftaucht.
+// Symbol per app. The keys match the appId values from openWindow()
+// and cover the complete start menu catalogue so that the replacement
+// character "◻" never shows up in the bar.
 export const APP_ICON = {
-  // Client-Werkzeuge
+  // client tools
   terminal: "⌨️",
   explorer: "📁",
   vnc: "🖥️",
@@ -25,7 +25,7 @@ export const APP_ICON = {
   taskmanager: "📋",
   panelpart: "🧩",
   fleetwidget: "📈",
-  // Verwaltung
+  // administration
   clients: "📊",
   manage: "🏢",
   "edit-client": "✏️",
@@ -36,11 +36,11 @@ export const APP_ICON = {
   settings: "⚙️",
   profile: "👤",
   audit: "📝",
-  // Automatisierung & Skripte
+  // automation & scripts
   scripts: "📜",
   bulk: "⚡",
   automation: "🔁",
-  // Netzwerk
+  // network
   network: "📡",
   speedtest: "🚀",
   portscan: "🎯",
@@ -48,37 +48,37 @@ export const APP_ICON = {
   vpn: "🔐",
   webbrowser: "🌐",
   webapp: "🌐",
-  // Kommunikation & Medien
+  // communication & media
   chat: "💬",
   tickets: "🎫",
   aichat: "🤖",
   audioplayer: "🎵",
   recordings: "🎥",
   notifycenter: "🔔",
-  // Spiele
+  // games
   gaminghub: "🎮",
   towerdefense: "🏰",
 };
 
 export const appIcon = (appId) => APP_ICON[appId] || "◻";
 
-// Ab so vielen Fenstern werden nur noch Symbole gezeigt. Zusätzlich wird
-// umgeschaltet, wenn die Buttons rechnerisch breiter wären als die Leiste -
-// so bleibt die Leiste auch auf schmalen Bildschirmen bedienbar.
+// From this many windows on only symbols are shown. Additionally it
+// switches when the buttons would mathematically be wider than the bar -
+// so the bar stays usable on narrow screens too.
 const ICON_ONLY_FROM = 7;
-const MIN_LABEL_WIDTH = 108;   // px, die ein Button mit Text mindestens braucht
+const MIN_LABEL_WIDTH = 108;   // px a button with text needs at least
 
-// Bereits gebaute Knöpfe: Fenster-Key -> Button-Element.
-// Damit wird die Leiste NICHT bei jedem Klick komplett neu aufgebaut. Früher
-// wurde container.innerHTML geleert und alles neu erzeugt - dadurch flackerte
-// die Leiste bei jedem Klick (Hereingleit-Animation lief erneut, der Tooltip
-// verschwand und der Knopf unter der Maus war für einen Moment ein anderes
-// Element). Jetzt werden vorhandene Knöpfe wiederverwendet und nur die Dinge
-// angefasst, die sich wirklich geändert haben.
+// Buttons already built: window key -> button element.
+// So the bar is NOT rebuilt completely on every click. Previously
+// container.innerHTML was emptied and everything was created anew - so
+// the bar flickered on every click (the slide-in animation ran again, the tooltip
+// vanished and the button under the mouse was a different element for a moment).
+// Now existing buttons are reused and only the things
+// that really changed are touched.
 const _btnCache = new Map();
 
 export function renderTaskbar() {
-  // Styles (z.B. Classic: Tab-Leiste) ueber die geaenderte Fensterliste informieren
+  // Inform styles (e.g. Classic: tab bar) about the changed window list
   runWindowsHooks();
   const container = document.getElementById("taskbar-windows");
   if (!container) return;
@@ -93,7 +93,7 @@ export function renderTaskbar() {
   const modeChanged = container.classList.contains("icons-only") !== iconOnly;
   container.classList.toggle("icons-only", iconOnly);
 
-  // Knöpfe von Fenstern entfernen, die es nicht mehr gibt.
+  // Remove buttons of windows that no longer exist.
   const alive = new Set(visible.map((w) => w.key));
   for (const [key, btn] of [..._btnCache]) {
     if (!alive.has(key)) {
@@ -110,14 +110,14 @@ export function renderTaskbar() {
       btn = document.createElement("button");
       btn.className = "taskbar-window-btn";
       btn.dataset.winKey = win.key;
-      // Klick-Logik EINMAL binden. Der aktuelle Zustand wird im Handler frisch
-      // aus state gelesen - so bleibt der Handler auch nach Änderungen gültig.
+      // Bind the click logic ONCE. The current state is read fresh from state
+      // in the handler - so the handler stays valid after changes too.
       btn.addEventListener("click", () => {
         const cur = state.windows.find((w) => w.key === win.key);
         if (!cur) return;
         const topKey = state.focusOrder[state.focusOrder.length - 1];
         if (cur.key === topKey && !cur.minimized) {
-          toggleMinimize(cur.key);   // schon vorne -> wegklappen
+          toggleMinimize(cur.key);   // already in front -> fold away
         } else {
           if (cur.minimized) toggleMinimize(cur.key);
           focusWindow(cur.key);
@@ -127,12 +127,12 @@ export function renderTaskbar() {
       bindTaskbarTip(btn, win.title);
       bindContextMenu(btn, () => taskbarMenu(win.key));
       _btnCache.set(win.key, btn);
-      // Neue Knöpfe dürfen einmalig hereingleiten.
+      // New buttons may slide in once.
       btn.classList.add("is-new");
       setTimeout(() => btn.classList.remove("is-new"), 250);
     }
 
-    // --- Inhalt nur schreiben, wenn er sich geändert hat ---
+    // --- only write content if it changed ---
     const dot = win.clientColor
       ? `<span class="client-dot" style="background:${esc(win.clientColor)}"></span>`
       : "";
@@ -150,26 +150,26 @@ export function renderTaskbar() {
       btn._tipText = win.title;
     }
 
-    // --- Zustandsklassen (billig, ändern nur Farben) ---
+    // --- state classes (cheap, only change colours) ---
     btn.classList.toggle("active", isActive);
     btn.classList.toggle("minimized", !!win.minimized);
 
-    // --- Reihenfolge sicherstellen, ohne alles neu einzuhängen ---
+    // --- make sure of the order without re-attaching everything ---
     const at = container.children[index];
     if (at !== btn) container.insertBefore(btn, at || null);
   });
 }
 
 // ------------------------------------------------------------------
-// Rechtsklick-Menü eines Taskleisten-Knopfs: schließen, kleine Vorschau,
-// in neuem Fenster öffnen, min/max, anheften, andocken.
+// Right-click menu of a taskbar button: close, small preview,
+// open in a new window, min/max, pin, dock.
 // ------------------------------------------------------------------
 function windowPreview(win) {
   const wrap = document.createElement("div");
   wrap.className = "ctx-win-preview";
   const src = win._el;
-  if (!src) { wrap.textContent = "Keine Vorschau"; return wrap; }
-  // Maßstab so, dass die Vorschau ~240px breit ist.
+  if (!src) { wrap.textContent = "No preview"; return wrap; }
+  // Scale so that the preview is ~240px wide.
   const rect = src.getBoundingClientRect();
   const w = rect.width || win.w || 640, h = rect.height || win.h || 460;
   const scale = Math.min(240 / w, 150 / h, 1);
@@ -178,7 +178,7 @@ function windowPreview(win) {
   const clone = src.cloneNode(true);
   clone.style.cssText = `position:absolute;left:0;top:0;width:${w}px;height:${h}px;transform:scale(${scale});transform-origin:top left;pointer-events:none;margin:0;display:flex`;
   clone.classList.add("is-preview-clone");
-  // Interaktive/teure Inhalte in der Vorschau neutralisieren
+  // Neutralize interactive/expensive content in the preview
   clone.querySelectorAll("canvas, video, iframe").forEach((el) => { el.style.visibility = "hidden"; });
   wrap.appendChild(clone);
   wrap.addEventListener("click", () => { focusWindow(win.key); });
@@ -191,22 +191,22 @@ function taskbarMenu(key) {
   const items = [{ header: win.title }];
   if (!win.minimized) items.push({ preview: windowPreview(win) });
   items.push({ separator: true });
-  if (win.minimized) items.push({ label: "Anzeigen", icon: "🔼", onClick: () => { toggleMinimize(key); focusWindow(key); renderTaskbar(); } });
-  else items.push({ label: "In den Vordergrund", icon: "⬆️", onClick: () => { focusWindow(key); renderTaskbar(); } });
-  items.push({ label: win.minimized ? "Bleibt minimiert" : "Minimieren", icon: "🔽", disabled: win.minimized, onClick: () => { toggleMinimize(key); renderTaskbar(); } });
-  items.push({ label: win.maximized ? "Wiederherstellen" : "Maximieren", icon: win.maximized ? "🗗" : "🗖", onClick: () => { if (win.minimized) toggleMinimize(key); toggleMaximize(key); renderTaskbar(); } });
+  if (win.minimized) items.push({ label: "Show", icon: "🔼", onClick: () => { toggleMinimize(key); focusWindow(key); renderTaskbar(); } });
+  else items.push({ label: "Bring to front", icon: "⬆️", onClick: () => { focusWindow(key); renderTaskbar(); } });
+  items.push({ label: win.minimized ? "Stays minimized" : "Minimize", icon: "🔽", disabled: win.minimized, onClick: () => { toggleMinimize(key); renderTaskbar(); } });
+  items.push({ label: win.maximized ? "Restore" : "Maximize", icon: win.maximized ? "🗗" : "🗖", onClick: () => { if (win.minimized) toggleMinimize(key); toggleMaximize(key); renderTaskbar(); } });
   items.push({
-    label: "Andocken", icon: "▦", submenu: [
-      { label: "Linke Hälfte", icon: "◧", onClick: () => { if (win.minimized) toggleMinimize(key); snapWindowTo(key, "left"); } },
-      { label: "Rechte Hälfte", icon: "◨", onClick: () => { if (win.minimized) toggleMinimize(key); snapWindowTo(key, "right"); } },
-      { label: "Obere Hälfte", icon: "▀", onClick: () => { if (win.minimized) toggleMinimize(key); snapWindowTo(key, "top"); } },
-      { label: "Untere Hälfte", icon: "▄", onClick: () => { if (win.minimized) toggleMinimize(key); snapWindowTo(key, "bottom"); } },
+    label: "Dock", icon: "▦", submenu: [
+      { label: "Left half", icon: "◧", onClick: () => { if (win.minimized) toggleMinimize(key); snapWindowTo(key, "left"); } },
+      { label: "Right half", icon: "◨", onClick: () => { if (win.minimized) toggleMinimize(key); snapWindowTo(key, "right"); } },
+      { label: "Top half", icon: "▀", onClick: () => { if (win.minimized) toggleMinimize(key); snapWindowTo(key, "top"); } },
+      { label: "Bottom half", icon: "▄", onClick: () => { if (win.minimized) toggleMinimize(key); snapWindowTo(key, "bottom"); } },
     ],
   });
-  items.push({ label: win.pinned ? "Lösen (nicht mehr anheften)" : "Immer im Vordergrund", icon: "📌", onClick: () => { togglePin(key); renderTaskbar(); } });
+  items.push({ label: win.pinned ? "Unpin (no longer on top)" : "Always on top", icon: "📌", onClick: () => { togglePin(key); renderTaskbar(); } });
   items.push({ separator: true });
   items.push({
-    label: "In neuem Fenster öffnen", icon: "🗔", onClick: () => {
+    label: "Open in new window", icon: "🗔", onClick: () => {
       openWindow({ key: win.appId + "-" + Math.random().toString(36).slice(2, 7), appId: win.appId,
                    title: win.title, props: { ...(win.props || {}) }, clientColor: win.clientColor,
                    w: win.w, h: win.h });
@@ -214,14 +214,14 @@ function taskbarMenu(key) {
     },
   });
   items.push({ separator: true });
-  items.push({ label: "Schließen", icon: "✖️", danger: true, onClick: () => { closeWindow(key); renderTaskbar(); } });
+  items.push({ label: "Close", icon: "✖️", danger: true, onClick: () => { closeWindow(key); renderTaskbar(); } });
   return items;
 }
 
 
 // ------------------------------------------------------------------
-// Eigener Hover-Tooltip: erscheint sofort und wird ÜBER der Leiste
-// angezeigt (der native title-Tooltip käme verzögert und teils außerhalb).
+// Own hover tooltip: appears at once and is shown ABOVE the bar
+// (the native title tooltip would come late and partly outside).
 // ------------------------------------------------------------------
 let tipEl = null;
 function taskbarTip() {
@@ -240,14 +240,14 @@ function taskbarTip() {
 function bindTaskbarTip(btn, text) {
   btn._tipText = text;
   btn.addEventListener("mouseenter", () => {
-    // Nur im Icon-Modus nötig - mit Beschriftung steht der Titel ja schon da.
+    // Only needed in icon mode - with a label the title is already there.
     if (!btn.closest(".taskbar-windows")?.classList.contains("icons-only")) return;
     const tip = taskbarTip();
     tip.textContent = btn._tipText || text;
     tip.style.display = "block";
     const r = btn.getBoundingClientRect();
-    // Erst einblenden, dann messen (sonst ist die Breite 0) und mittig
-    // über dem Button platzieren, ohne den Bildschirmrand zu verlassen.
+    // Show first, then measure (otherwise the width is 0) and place it centred
+    // above the button without leaving the screen edge.
     const w = tip.offsetWidth;
     let left = r.left + r.width / 2 - w / 2;
     left = Math.max(6, Math.min(left, window.innerWidth - w - 6));
@@ -261,9 +261,9 @@ function hideTaskbarTip() {
   if (tipEl) tipEl.style.display = "none";
 }
 
-// Merker für den "sauberen Neustart": wird vom Reload-Knopf gesetzt und beim
-// nächsten Start in app.js EINMAL ausgewertet (und sofort gelöscht). Steht er,
-// werden offene Fenster/Apps und die Client-Auswahl NICHT wiederhergestellt.
+// Marker for the "clean restart": set by the reload button and evaluated
+// ONCE on the next start in app.js (and deleted at once). If it is set,
+// open windows/apps and the client selection are NOT restored.
 export const FRESH_START_KEY = "bytera-ui:fresh-start";
 
 export function requestFreshReload() {
@@ -271,7 +271,7 @@ export function requestFreshReload() {
   window.location.reload();
 }
 
-/** True, wenn dieser Start ein "sauberer Neustart" ist. Verbraucht den Merker. */
+/** True if this start is a "clean restart". Consumes the marker. */
 export function consumeFreshStart() {
   try {
     const on = sessionStorage.getItem(FRESH_START_KEY) === "1";
@@ -288,22 +288,22 @@ export function initTaskbar() {
     renderTaskbar();
   });
 
-  // Neu laden, ohne offene Fenster/Apps wiederherzustellen.
+  // Reload without restoring open windows/apps.
   document.getElementById("taskbar-reload-btn")?.addEventListener("click", () => {
     requestFreshReload();
   });
 
-  // Fensterbreite ändert sich -> ggf. zwischen Text- und Icon-Modus wechseln.
+  // The window width changes -> switch between text and icon mode if needed.
   let resizeTimer = null;
   window.addEventListener("resize", () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(renderTaskbar, 120);
   });
 
-  // Aufgaben (Hintergrund-Jobs des Backends) - live, fuer alle gleich
+  // Tasks (background jobs of the backend) - live, the same for everybody
   import("./jobtray.js").then((m) => m.initJobTray()).catch((e) => console.error("[jobtray]", e));
 
-  // Uhr aktualisieren
+  // update the clock
   const clock = document.getElementById("taskbar-clock");
   function tick() {
     const now = new Date();

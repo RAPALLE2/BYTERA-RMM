@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "id": "collab",
-  "name": "Zusammenarbeit & Werkzeuge",
+  "name": "Collaboration & Tools",
   "version": "1.2.0",
-  "description": "Chat, Kalender mit Organigramm, persönliche Todo-Liste sowie die Werkzeuge Notizheft (Notizen als Dateien im eigenen Space - daher benötigt dieses Modul „Spaces“), Rechner und Uhr (Stoppuhr, Timer, Wecker) - jeweils einzeln schaltbar. Tickets sind ein eigenes Modul.",
+  "description": "Chat, calendar with org chart, personal to-do list and the tools notebook (notes as files in your own space - therefore this module needs “Spaces”), calculator and clock (stopwatch, timer, alarm) - each switchable on its own. Tickets are a separate module.",
   "author": "BYTERA",
   "category": "Kollaboration",
   "icon": "🤝",
@@ -41,27 +41,27 @@
     },
     {
       "id": "calendar",
-      "label": "Kalender & Organigramm",
+      "label": "Calendar & org chart",
       "default": true
     },
     {
       "id": "todos",
-      "label": "Todo-Liste",
+      "label": "To-do list",
       "default": true
     },
     {
       "id": "notepad",
-      "label": "Notizheft",
+      "label": "Notebook",
       "default": true
     },
     {
       "id": "calc",
-      "label": "Rechner",
+      "label": "Calculator",
       "default": true
     },
     {
       "id": "clock",
-      "label": "Uhr (Stoppuhr, Timer, Wecker)",
+      "label": "Clock (stopwatch, timer, alarm)",
       "default": true
     }
   ],
@@ -80,9 +80,9 @@
     },
     {
       "id": "calendar",
-      "label": "Kalender",
+      "label": "Calendar",
       "icon": "🗓️",
-      "title": "Kalender",
+      "title": "Calendar",
       "entry": "calendar.js",
       "export": "renderCalendar",
       "w": 900,
@@ -104,9 +104,9 @@
     },
     {
       "id": "orgchart",
-      "label": "Organigramm",
+      "label": "Org chart",
       "icon": "🏛️",
-      "title": "Organigramm",
+      "title": "Org chart",
       "entry": "orgchart.js",
       "export": "renderOrgChart",
       "w": 780,
@@ -116,9 +116,9 @@
     },
     {
       "id": "notepad",
-      "label": "Notizheft",
+      "label": "Notebook",
       "icon": "🗒️",
-      "title": "Notizheft",
+      "title": "Notebook",
       "entry": "notepad.js",
       "export": "renderNotepad",
       "w": 860,
@@ -127,9 +127,9 @@
     },
     {
       "id": "calculator",
-      "label": "Rechner",
+      "label": "Calculator",
       "icon": "🧮",
-      "title": "Rechner",
+      "title": "Calculator",
       "entry": "calculator.js",
       "export": "renderCalculator",
       "w": 420,
@@ -138,9 +138,9 @@
     },
     {
       "id": "clock",
-      "label": "Uhr",
+      "label": "Clock",
       "icon": "⏰",
-      "title": "Uhr",
+      "title": "Clock",
       "entry": "clock.js",
       "export": "renderClock",
       "w": 520,

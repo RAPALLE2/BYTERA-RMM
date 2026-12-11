@@ -402,7 +402,7 @@ export const api = {
     request("/api/auth/change-password", { method: "POST", body: JSON.stringify({ current_password, new_password }) }),
   updateProfile: (data) => request("/api/auth/profile", { method: "PUT", body: JSON.stringify(data) }),
 
-  // --- Hierarchie ---
+  // --- hierarchy ---
   getHierarchy: () => request("/api/hierarchy"),
   createTenant: (name, color) => request("/api/tenants", { method: "POST", body: JSON.stringify({ name, color }) }),
   createLocation: (tenant_id, name) => request("/api/locations", { method: "POST", body: JSON.stringify({ tenant_id, name }) }),

@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "id": "example",
-  "name": "Beispiel-Modul",
+  "name": "Example module",
   "version": "1.0.0",
-  "description": "Lehrbeispiel fuer eigene Module: Router, Hooks, Hintergrundaufgabe, Einstellungen, Teilfunktionen und ein absichtlicher Absturz zum Testen des Crashschutzes. Anleitung: GUIDE.md",
+  "description": "Teaching example for your own modules: router, hooks, background task, settings, sub-features and an intentional crash to test the crash protection. Guide: GUIDE.md",
   "author": "BYTERA",
   "category": "Entwicklung",
   "icon": "🧪",
@@ -30,27 +30,27 @@
   "features": [
     {
       "id": "ticker",
-      "label": "Hintergrund-Ticker",
-      "description": "Eine Dauerschleife, die jede Minute eine Zeile ins Log schreibt.",
+      "label": "Background ticker",
+      "description": "An endless loop that writes one line to the log every minute.",
       "default": true
     },
     {
       "id": "crash_demo",
-      "label": "Absturz-Demo",
-      "description": "Stellt einen Endpunkt bereit, der absichtlich abstuerzt - zum Testen des Crashschutzes.",
+      "label": "Crash demo",
+      "description": "Provides an endpoint that crashes on purpose - to test the crash protection.",
       "default": false
     }
   ],
   "settings": [
     {
       "key": "greeting",
-      "label": "Begruessung",
+      "label": "Greeting",
       "type": "string",
-      "default": "Hallo aus dem Beispiel-Modul"
+      "default": "Hello from the example module"
     },
     {
       "key": "interval",
-      "label": "Ticker-Intervall (Sekunden)",
+      "label": "Ticker interval (seconds)",
       "type": "number",
       "default": 60,
       "min": 5,
@@ -58,13 +58,13 @@
     },
     {
       "key": "shout",
-      "label": "Begruessung in Grossbuchstaben",
+      "label": "Greeting in capital letters",
       "type": "bool",
       "default": false
     },
     {
       "key": "mode",
-      "label": "Modus",
+      "label": "Mode",
       "type": "select",
       "default": "normal",
       "options": [
@@ -74,26 +74,26 @@
         },
         {
           "value": "verbose",
-          "label": "Ausfuehrlich"
+          "label": "Verbose"
         }
       ]
     },
     {
       "key": "secret",
-      "label": "Geheimer Schluessel (Beispiel)",
+      "label": "Secret key (example)",
       "type": "password",
       "default": ""
     },
     {
       "key": "auto_deploy",
-      "label": "Auf jeder Node automatisch bereitstellen",
+      "label": "Deploy automatically on every node",
       "type": "bool",
       "default": false,
-      "description": "Sobald eine Node online geht, wird der Node-Teil dieses Moduls (docker-compose) dort installiert."
+      "description": "As soon as a node comes online, the node part of this module (docker-compose) is installed there."
     },
     {
       "key": "node_port",
-      "label": "Port des Node-Beispiels",
+      "label": "Port of the node example",
       "type": "number",
       "default": 18080,
       "min": 1,
@@ -103,9 +103,9 @@
   "apps": [
     {
       "id": "example",
-      "label": "Beispiel",
+      "label": "Example",
       "icon": "🧪",
-      "title": "Beispiel-Modul",
+      "title": "Example module",
       "entry": "example.js",
       "export": "renderExample",
       "w": 560,
@@ -127,7 +127,7 @@
     "params": [
       {
         "key": "port",
-        "label": "Port auf der Node",
+        "label": "Port on the node",
         "type": "number",
         "default": 18080
       }

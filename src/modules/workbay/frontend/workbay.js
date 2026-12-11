@@ -6,7 +6,7 @@
 //                  i.e. in the user's personal Space).
 //   📋 Clipboard - a simple scratch clipboard, same storage; copy/paste to the
 //                  system clipboard.
-//   📎 Files     - a file shelf in the user's personal Space ("Mein Space/Work
+//   📎 Files     - a file shelf in the user's personal Space ("My space/Work
 //                  Bay"): drag files in to stash them, download them back out,
 //                  or delete them.
 //   ⭐ Favorites  - quick-launch tiles for the apps you use most.
@@ -41,7 +41,7 @@ const encId = (id) => id.split("/").map(encodeURIComponent).join("/");
 const saveNote = (id, text) => moduleRequest(NP + "/notes/" + encId(id), { method: "PATCH", body: JSON.stringify({ text }) });
 
 // ---- File shelf, in the user's personal Space via the "spaces" module ----
-const SHELF = "Mein Space/Work Bay";
+const SHELF = "My space/Work Bay";   // the old path "Mein Space/…" is resolved by the spaces legacy alias
 const fmtSize = (b) => b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : b > 1024 ? (b / 1024).toFixed(0) + " KB" : b + " B";
 async function ensureShelf() {
   try { await moduleRequest("/api/spaces/fs/mkdir", { method: "POST", body: JSON.stringify({ path: SHELF }) }); } catch { /* exists */ }

@@ -1,17 +1,17 @@
-# api/store.py - Datenbank-Teil der REST-API
+# api/store.py - database part of the REST API
 # -------------------------------------------
-# Tabellen (in der normalen RMM-Datenbank, werden beim Modulstart angelegt):
-#   api_tokens  Anmeldungen an der API: "secure"-Tokens und "session"-Sitzungen
-#               (gespeichert wird NUR ein SHA-256 des Codes, nie der Code selbst)
-#   api_log     Protokoll aller API-Aufrufe (Wer, Was, Ergebnis, Dauer, IP)
+# Tables (in the normal RMM database, created when the module starts):
+#   api_tokens  logins to the API: "secure" tokens and "session" sessions
+#               (only a SHA-256 of the code is stored, never the code itself)
+#   api_log     log of all API calls (who, what, result, duration, IP)
 #
-# Einstellungen kommen aus dem Modul "api" (Modul-App -> Einstellungen):
+# Settings come from the module "api" (module app -> settings):
 #   mode            open | user | secure
-#   token_lifetime  1h | 8h | 24h | 7d | 35d | 1y | never     (nur secure)
-#   session_minutes Leerlauf-Zeit einer Sitzung im Modus "user"
-#   service_user    Benutzer fuer den Modus "open" (ohne Anmeldung)
-#   allow_ips       erlaubte Adressen/Netze (leer = alle), z.B. "10.0.0.0/8, 192.168.1.5"
-#   log_days        Aufbewahrung des Protokolls in Tagen
+#   token_lifetime  1h | 8h | 24h | 7d | 35d | 1y | never     (secure only)
+#   session_minutes idle time of a session in mode "user"
+#   service_user    user for mode "open" (without login)
+#   allow_ips       allowed addresses/networks (empty = all), e.g. "10.0.0.0/8, 192.168.1.5"
+#   log_days        retention of the log in days
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def sha(s: str) -> str:
     return hashlib.sha256(s.encode()).hexdigest()
 
 
-# ------------------------------------------------------------------ Tabellen
+# ------------------------------------------------------------------ tables
 def ensure_tables() -> None:
     db._conn.execute("""CREATE TABLE IF NOT EXISTS api_tokens (
         id TEXT PRIMARY KEY, user_id TEXT NOT NULL, username TEXT, kind TEXT NOT NULL,
@@ -59,7 +59,7 @@ def ensure_tables() -> None:
     db._conn.commit()
 
 
-# ------------------------------------------------------------------ Tokens / Sitzungen
+# ------------------------------------------------------------------ tokens / sessions
 def add_token(tid: str, user: dict, kind: str, token_hash: str, expires: int | None,
               ip: str, label: str = "", idle: int | None = None) -> None:
     db._conn.execute(
@@ -114,14 +114,14 @@ def list_tokens(include_old: bool = False) -> list[dict]:
 
 
 def purge_tokens() -> None:
-    """Abgelaufene/widerrufene Eintraege nach 30 Tagen endgueltig entfernen."""
+    """Remove expired/revoked entries for good after 30 days."""
     old = now() - 30 * 86400
     db._conn.execute("DELETE FROM api_tokens WHERE (revoked = 1 AND last_used < ?) OR (expires IS NOT NULL AND expires < ?)",
                      (old, old))
     db._conn.commit()
 
 
-# ------------------------------------------------------------------ Protokoll
+# ------------------------------------------------------------------ log
 def log_call(*, mode: str, username: str, method: str, path: str, status: int, ms: int, ip: str,
              token_id: str = "", detail: str = "") -> None:
     try:
@@ -129,8 +129,8 @@ def log_call(*, mode: str, username: str, method: str, path: str, status: int, m
             "INSERT INTO api_log (ts,mode,username,method,path,status,ms,ip,token_id,detail) VALUES (?,?,?,?,?,?,?,?,?,?)",
             (now(), mode, username or "", method, path[:500], status, ms, ip, token_id or "", (detail or "")[:300]))
         db._conn.commit()
-    except Exception as exc:          # Protokoll darf die API nie stoeren
-        print(f"[api] Protokoll fehlgeschlagen: {exc}")
+    except Exception as exc:          # logging must never disturb the API
+        print(f"[api] logging failed: {exc}")
 
 
 def query_log(*, limit: int = 200, before: int | None = None, username: str = "", status: str = "",
@@ -162,7 +162,7 @@ def prune_log() -> int:
     return n
 
 
-# ------------------------------------------------------------------ IP-Freigabe
+# ------------------------------------------------------------------ IP allow list
 def ip_allowed(ip: str) -> bool:
     raw = (setting("allow_ips") or "").strip()
     if not raw:

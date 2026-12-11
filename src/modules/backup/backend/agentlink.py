@@ -1,5 +1,5 @@
 """
-agentlink.py (Modul "backup") - Auftraege an Agenten + restic-Bereitstellung.
+agentlink.py (module "backup") - orders to agents + restic provisioning.
 
 Backend -> Agent:  "backup-cmd"      {requestId, op, spec, args}
 Agent -> Backend:  "backup-progress" {requestId, line}
@@ -52,7 +52,7 @@ def register(ctx) -> None:
 
 async def call(client_id: str, op: str, spec: dict | None = None, args: dict | None = None,
                timeout: float = 600.0, progress=None) -> dict:
-    """Auftrag an EINEN Agenten schicken und auf das Ergebnis warten."""
+    """Send an order to ONE agent and wait for the result."""
     from app.sockets import send_to_agent
     rid = uuid.uuid4().hex
     fut = asyncio.get_running_loop().create_future()
@@ -61,23 +61,23 @@ async def call(client_id: str, op: str, spec: dict | None = None, args: dict | N
                              {"requestId": rid, "op": op, "spec": spec or {}, "args": args or {}})
     if not ok:
         _pending.pop(rid, None)
-        return {"ok": False, "error": "Client ist offline"}
+        return {"ok": False, "error": "The client is offline"}
     try:
         return await asyncio.wait_for(fut, timeout=timeout)
     except asyncio.TimeoutError:
         _pending.pop(rid, None)
-        return {"ok": False, "error": f"Zeitüberschreitung nach {int(timeout)} s"}
+        return {"ok": False, "error": f"Timeout after {int(timeout)} s"}
 
 
 # ------------------------------------------------------------------ restic-Binary
 
 def restic_binary(os_name: str, arch: str) -> bytes:
-    """Offizielles restic-Release fuer os/arch (vom Backend einmal geladen und gecacht)."""
+    """Official restic release for os/arch (loaded once by the backend and cached)."""
     os_name = {"windows": "windows", "linux": "linux", "darwin": "darwin"}.get(os_name.lower())
     arch = {"amd64": "amd64", "x86_64": "amd64", "arm64": "arm64", "aarch64": "arm64",
             "386": "386", "i686": "386", "armv7l": "arm", "arm": "arm"}.get(arch.lower())
     if not os_name or not arch:
-        raise ValueError("Nicht unterstützte Plattform")
+        raise ValueError("Unsupported platform")
     name = f"restic_{RESTIC_VERSION}_{os_name}_{arch}" + (".exe" if os_name == "windows" else "")
     target = TOOLS_DIR / name
     with _tool_lock:

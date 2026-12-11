@@ -3,7 +3,7 @@
   "id": "vpn",
   "name": "VPN (WireGuard)",
   "version": "1.0.0",
-  "description": "WireGuard-Tunnel für Benutzer, Agents, Nodes und das Backend. Host ist das Backend oder eine beliebige Node (Node-Modul „vpn“ einzeln aktivieren). Virtuelles Netz oder Zugang ins reelle Netz des Hosts – jeder Teilnehmer mit eigener IP (Proxy-ARP) oder alle hinter der IP des Hosts (NAT). Laufzeit wie beim Relay, Tunnel und Teilnehmer jederzeit verlängern, hinzufügen oder verfallen lassen. Konfigurationsdateien zum Herunterladen (auch als QR-Code); die Client-App richtet Tunnel vollautomatisch ein und entfernt sie bei Ablauf. Rechte: „VPN benutzen“, „VPN unbegrenzt“ (Benutzer) sowie „VPN-Tunnel ausstellen“ / „ohne Ablaufzeit“ je Client oder im Standard-Client.",
+  "description": "WireGuard tunnels for users, agents, nodes and the backend. The host is the backend or any node (enable the node module “vpn” per node). Virtual network or access into the host's real network – each participant with its own IP (proxy ARP) or all behind the host's IP (NAT). Run time as with the relay; extend tunnels and participants, add them or let them expire at any time. Configuration files to download (also as a QR code); the client app sets tunnels up fully automatically and removes them when they expire. Rights: “Use VPN”, “VPN unlimited” (user) and “Issue VPN tunnels” / “without expiry” per client or in the default client.",
   "author": "BYTERA",
   "category": "Netzwerk",
   "icon": "🛡️",
@@ -24,7 +24,7 @@
     {
       "key": "max_hours",
       "type": "number",
-      "label": "Höchstlaufzeit ohne „VPN unbegrenzt“ (Stunden)",
+      "label": "Maximum run time without “VPN unlimited” (hours)",
       "default": 168,
       "min": 1,
       "max": 8760
@@ -32,14 +32,14 @@
     {
       "key": "pool",
       "type": "string",
-      "label": "Adressbereich für virtuelle Netze",
+      "label": "Address range for virtual networks",
       "default": "10.77.0.0/16",
-      "help": "Jeder Tunnel bekommt daraus ein eigenes /24."
+      "help": "Every tunnel gets its own /24 from it."
     },
     {
       "key": "base_port",
       "type": "number",
-      "label": "Erster UDP-Port je Host",
+      "label": "First UDP port per host",
       "default": 51820,
       "min": 1024,
       "max": 65000
@@ -47,16 +47,16 @@
     {
       "key": "public_host",
       "type": "string",
-      "label": "Öffentliche Adresse des Backends",
+      "label": "Public address of the backend",
       "default": "",
-      "help": "Hostname/IP, unter der Teilnehmer das Backend als VPN-Host erreichen (leer = Adresse des Dashboards)."
+      "help": "Host name/IP under which participants reach the backend as VPN host (empty = address of the dashboard)."
     },
     {
       "key": "quick_host",
       "type": "string",
-      "label": "Host für Schnellzugriff (Client-App)",
+      "label": "Host for quick access (client app)",
       "default": "",
-      "help": "„backend“ oder Node-ID. Leer = Backend, sonst erste Node mit aktivem VPN-Modul. Wird benutzt, wenn RDP/SSH/VNC aus dem Dashboard „über VPN“ geöffnet wird."
+      "help": "“backend” or a node ID. Empty = backend, otherwise the first node with an active VPN module. Used when RDP/SSH/VNC is opened “via VPN” from the dashboard."
     }
   ],
   "apps": [

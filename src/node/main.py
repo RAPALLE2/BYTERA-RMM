@@ -3,40 +3,40 @@
 BYTERA RMM - NODE
 ======================
 
-Eine Node ist ein kleiner, EIGENSTAENDIGER Prozess auf einem Client. Sie laeuft
-unabhaengig vom Agenten (eigener Dienst/Prozess, eigene Verbindung, eigenes Token).
-Der Agent installiert, startet und ueberwacht sie nur.
+A node is a small, STANDALONE process on a client. It runs
+independently of the agent (own service/process, own connection, own token).
+The agent only installs, starts and monitors it.
 
-Was die Node tut
+What the node does
 ----------------
-1. Verbindet sich mit dem Backend (Socket.IO, Namespace /node) und meldet sich an.
-2. Prueft DOCKER und meldet den Zustand (oder dass Docker installiert werden muss).
-3. Nimmt NODE-MODULE entgegen (Dateien aus src/modules/node/<name>/ des Backends,
-   z.B. eine docker-compose.yml) und fuehrt sie aus.
-4. Meldet regelmaessig Zustand und Logs.
+1. Connects to the backend (Socket.IO, namespace /node) and registers.
+2. Checks DOCKER and reports the state (or that Docker has to be installed).
+3. Receives NODE MODULES (files from src/modules/node/<name>/ of the backend,
+   e.g. a docker-compose.yml) and runs them.
+4. Reports state and logs regularly.
 
-Sicherheit: Die Node fuehrt NUR die unten definierten Befehle aus (keine freie Shell).
-Compose-Dateien und Module kommen ausschliesslich vom Backend.
+Security: the node ONLY runs the commands defined below (no free shell).
+Compose files and modules come exclusively from the backend.
 
-Konfiguration: node.json neben dieser Datei (schreibt der Agent bei der Installation):
+Configuration: node.json next to this file (written by the agent during installation):
     {"backend_url": "https://rmm.example.com", "client_id": "...", "token": "..."}
-Optional per Umgebung: NODE_BACKEND_URL, NODE_CLIENT_ID, NODE_TOKEN.
+Optional via environment: NODE_BACKEND_URL, NODE_CLIENT_ID, NODE_TOKEN.
 
-Node-Module (siehe src/modules/backend/example/GUIDE.md, Abschnitt "Node-Teil")
+Node modules (see src/modules/example/backend/GUIDE.md, section "Node part")
 -----------------------------------------------------------------------------
-  kind "compose": docker-compose.yml wird mit `docker compose` verwaltet.
-  kind "python":  node_module.py mit start(ctx) / stop(ctx) / action(ctx, name, data)
-                  und optional OPS = {"befehl": fn(ctx, data)} - eigene Befehle, die das
-                  Backend wie eingebaute aufrufen kann (z.B. "docker-api", "wol").
+  kind "compose": docker-compose.yml is managed with `docker compose`.
+  kind "python":  node_module.py with start(ctx) / stop(ctx) / action(ctx, name, data)
+                  and optionally OPS = {"command": fn(ctx, data)} - own commands that the
+                  backend can call like built-in ones (e.g. "docker-api", "wol").
 
-Seit 0.3.0 startet KEIN Modul von selbst: nach dem Installieren ist es AUS und muss
-je Node einzeln aktiviert werden (Aktion "up" -> meta.activated). Module ohne diese
-ausdrueckliche Aktivierung (auch alle aus aelteren Versionen) bleiben beim Start aus.
+Since 0.3.0 NO module starts on its own: after installation it is OFF and has to
+be enabled per node (action "up" -> meta.activated). Modules without this
+explicit activation (including all from older versions) stay off on start.
 
-Seit 0.2.0 sind Docker-API, Wake-on-LAN, Seitenabruf (Browser) und Mandanten-Abruf
-NICHT mehr fest eingebaut, sondern Node-Module der jeweiligen RMM-Module (docker, wol,
-browser, tenants). Sie werden je Node einzeln (Node-App) oder gesammelt (Modul-App ->
-Register "Nodes") nachgeladen - so liegen auf einer Node nur die Dateien, die sie braucht.
+Since 0.2.0 Docker API, Wake-on-LAN, page fetching (browser) and tenant fetching are
+NO longer built in but node modules of the respective RMM modules (docker, wol,
+browser, tenants). They are loaded per node (node app) or collectively (module app ->
+tab "Nodes") - so a node only holds the files it needs.
 """
 
 __version__ = "0.3.0"
@@ -69,7 +69,7 @@ MAX_LOG_BYTES = 1_000_000
 
 sio = socketio.AsyncClient(reconnection=False)
 _log_buffer: list[str] = []
-_python_modules: dict[str, object] = {}      # id -> geladenes node_module.py
+_python_modules: dict[str, object] = {}      # id -> loaded node_module.py
 
 
 # =========================================================================
@@ -238,7 +238,7 @@ async def _connect_secure(cfg: dict) -> None:
         if kind == "tls":
             eio.http = aiohttp.ClientSession(connector=aiohttp.TCPConnector(
                 ssl=aiohttp.Fingerprint(bytes.fromhex(cfg["tls_pin"]))))
-        log(f"Verbinde zu {url} (Namespace /node, {'end-to-end encrypted' if ch else 'NOT encrypted'}"
+        log(f"Connecting to {url} (namespace /node, {'end-to-end encrypted' if ch else 'NOT encrypted'}"
             f"{', pinned TLS' if kind == 'tls' else ''}) ...")
         try:
             await sio.connect(url, namespaces=["/node"], wait_timeout=30, auth=auth,
@@ -258,7 +258,7 @@ async def _connect_secure(cfg: dict) -> None:
 
 
 # =========================================================================
-# Hilfen
+# Helpers
 # =========================================================================
 
 def log(msg: str) -> None:
@@ -289,13 +289,13 @@ def load_config() -> dict:
 
 
 async def run(cmd: list[str], timeout: float = 120, cwd: Path | None = None, env: dict | None = None) -> tuple[int, str]:
-    """Fuehrt einen Befehl aus (ohne Shell). Gibt (Exitcode, Ausgabe) zurueck."""
+    """Runs a command (without shell). Returns (exit code, output)."""
     try:
         proc = await asyncio.create_subprocess_exec(
             *cmd, cwd=str(cwd) if cwd else None, env={**os.environ, **(env or {})},
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
     except FileNotFoundError:
-        return 127, f"Programm nicht gefunden: {cmd[0]}"
+        return 127, f"Program not found: {cmd[0]}"
     except OSError as exc:
         return 126, str(exc)
     try:
@@ -305,12 +305,12 @@ async def run(cmd: list[str], timeout: float = 120, cwd: Path | None = None, env
             proc.kill()
         except ProcessLookupError:
             pass
-        return 124, f"Zeitueberschreitung nach {timeout:.0f}s"
+        return 124, f"Timeout after {timeout:.0f}s"
     return proc.returncode or 0, (out or b"").decode(errors="replace")
 
 
 def safe_join(base: Path, rel: str) -> Path:
-    """Verhindert Pfad-Tricks (../) in mitgeschickten Dateinamen."""
+    """Prevents path tricks (../) in submitted file names."""
     target = (base / rel).resolve()
     target.relative_to(base.resolve())
     return target
@@ -337,41 +337,41 @@ async def docker_status() -> dict:
         if code == 0 and out.strip():
             st["compose"], st["compose_version"] = True, out.strip().splitlines()[0]
         if not st["daemon"]:
-            st["hint"] = "Docker ist installiert, aber der Dienst laeuft nicht (z.B. 'systemctl start docker' bzw. Docker Desktop starten)."
+            st["hint"] = "Docker is installed, but the service is not running (e.g. 'systemctl start docker' or start Docker Desktop)."
         elif not st["compose"]:
-            st["hint"] = "Das Docker-Compose-Plugin fehlt (Paket 'docker-compose-plugin')."
+            st["hint"] = "The Docker Compose plugin is missing (package 'docker-compose-plugin')."
     else:
         if system == "Linux":
             st["can_install"] = _is_root() and bool(shutil.which("curl") or shutil.which("wget"))
-            st["hint"] = ("Docker ist nicht installiert. Es kann automatisch installiert werden."
+            st["hint"] = ("Docker is not installed. It can be installed automatically."
                           if st["can_install"] else
-                          "Docker ist nicht installiert. Die Node laeuft ohne Root-Rechte bzw. ohne curl/wget - bitte Docker manuell installieren (https://docs.docker.com/engine/install/).")
+                          "Docker is not installed. The node runs without root rights or without curl/wget - please install Docker manually (https://docs.docker.com/engine/install/).")
         elif system == "Windows":
-            st["hint"] = "Docker ist nicht installiert. Bitte Docker Desktop installieren: https://docs.docker.com/desktop/setup/install/windows-install/"
+            st["hint"] = "Docker is not installed. Please install Docker Desktop: https://docs.docker.com/desktop/setup/install/windows-install/"
         elif system == "Darwin":
-            st["hint"] = "Docker ist nicht installiert. Bitte Docker Desktop installieren: https://docs.docker.com/desktop/setup/install/mac-install/"
+            st["hint"] = "Docker is not installed. Please install Docker Desktop: https://docs.docker.com/desktop/setup/install/mac-install/"
         else:
-            st["hint"] = "Docker ist nicht installiert."
+            st["hint"] = "Docker is not installed."
     return st
 
 
 async def docker_install() -> dict:
-    """Installiert Docker (nur Linux, nur als Root). Windows/macOS: Hinweis."""
+    """Installs Docker (Linux only, root only). Windows/macOS: hint."""
     if platform.system() != "Linux":
-        raise RuntimeError("Automatische Installation gibt es nur unter Linux. Bitte Docker Desktop manuell installieren.")
+        raise RuntimeError("Automatic installation is only available on Linux. Please install Docker Desktop manually.")
     if not _is_root():
-        raise RuntimeError("Die Node laeuft nicht als Root - Docker bitte manuell installieren.")
+        raise RuntimeError("The node does not run as root - please install Docker manually.")
     if shutil.which("docker"):
         return {"already": True, "docker": await docker_status()}
     fetch = ("curl -fsSL https://get.docker.com -o /tmp/rmm-get-docker.sh" if shutil.which("curl")
              else "wget -qO /tmp/rmm-get-docker.sh https://get.docker.com")
     code, out = await run(["sh", "-c", fetch], timeout=120)
     if code != 0:
-        raise RuntimeError("Installationsskript konnte nicht geladen werden: " + out[-300:])
-    log("Docker wird installiert (get.docker.com) ...")
+        raise RuntimeError("Installation script could not be loaded: " + out[-300:])
+    log("Installing Docker (get.docker.com) ...")
     code, out = await run(["sh", "/tmp/rmm-get-docker.sh"], timeout=900)
     if code != 0:
-        raise RuntimeError("Docker-Installation fehlgeschlagen: " + out[-500:])
+        raise RuntimeError("Docker installation failed: " + out[-500:])
     if shutil.which("systemctl"):
         await run(["systemctl", "enable", "--now", "docker"], timeout=60)
     return {"installed": True, "docker": await docker_status()}
@@ -399,7 +399,7 @@ def _write_meta(mid: str, meta: dict) -> None:
 def _valid_id(mid: str) -> str:
     mid = str(mid or "")
     if not mid or not all(c.isalnum() or c in "-_" for c in mid) or len(mid) > 32:
-        raise ValueError("ungueltige Modul-ID")
+        raise ValueError("invalid module ID")
     return mid
 
 
@@ -413,12 +413,12 @@ async def _compose(mid: str, *args: str, timeout: float = 300) -> tuple[int, str
     cfile = sec.get("compose") or "docker-compose.yml"
     st = await docker_status()
     if not st["installed"] or not st["daemon"] or not st["compose"]:
-        raise RuntimeError("Docker ist nicht einsatzbereit: " + (st["hint"] or "unbekannter Grund"))
+        raise RuntimeError("Docker is not ready: " + (st["hint"] or "unknown reason"))
     return await run(["docker", "compose", "-p", f"rmm-{mid}", "-f", cfile, *args], cwd=d, timeout=timeout)
 
 
 class ModuleContext:
-    """Wird python-Node-Modulen uebergeben."""
+    """Passed to Python node modules."""
 
     def __init__(self, mid: str):
         self.id = mid
@@ -426,7 +426,7 @@ class ModuleContext:
         self.data_dir = MODS / mid / "data"
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.params = _read_meta(mid).get("params", {})
-        # Adresse des RMM-Backends (z.B. fuer Weiterleitungen wie das Agent-Gateway)
+        # Address of the RMM backend (e.g. for forwards like the agent gateway)
         self.backend_url = load_config().get("backend_url", "")
 
     def log(self, msg: str) -> None:
@@ -450,7 +450,7 @@ async def _py_call(mid: str, fn: str, *args):
 def _py_load(mid: str) -> None:
     path = MODS / mid / "node_module.py"
     if not path.is_file():
-        raise RuntimeError("node_module.py fehlt")
+        raise RuntimeError("node_module.py is missing")
     spec = importlib.util.spec_from_file_location(f"rmm_node_{mid}", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -463,7 +463,7 @@ async def module_install(data: dict) -> dict:
     params = data.get("params") or {}
     d = MODS / mid
     was_active = bool(_read_meta(mid).get("activated")) if d.exists() else False
-    if d.exists():                                   # Neu einspielen: alten Stand sauber stoppen
+    if d.exists():                                   # reinstall: stop the old version cleanly
         try:
             await module_action({"id": mid, "action": "down"})
         except Exception:
@@ -477,7 +477,7 @@ async def module_install(data: dict) -> dict:
         target = safe_join(d, rel)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(base64.b64decode(b64))
-    # Parameter als .env fuer docker compose (${NAME} in der compose-Datei)
+    # Parameters as .env for docker compose (${NAME} in the compose file)
     env_lines = [f"{str(k).upper()}={str(v).replace(chr(10), ' ')}" for k, v in params.items()
                  if str(k).replace("_", "").isalnum()]
     (d / ".env").write_text("\n".join(env_lines) + ("\n" if env_lines else ""), encoding="utf-8")
@@ -485,9 +485,9 @@ async def module_install(data: dict) -> dict:
                       "manifest": bundle.get("manifest") or {}, "params": params,
                       "desired": "up" if was_active else "down", "activated": was_active,
                       "installed_at": int(time.time())})
-    log(f"Modul '{mid}' v{bundle.get('version')} installiert" + ("" if was_active else " (aus - bitte aktivieren)"))
-    # Kein Autostart mehr: jedes Modul wird je Node einzeln aktiviert. Nur ein beim
-    # Neu-Einspielen bereits aktiviertes Modul laeuft gleich wieder.
+    log(f"Module '{mid}' v{bundle.get('version')} installed" + ("" if was_active else " (off - please enable)"))
+    # No autostart any more: every module is enabled per node. Only a module that
+    # was already enabled when it is reinstalled runs again right away.
     if was_active:
         try:
             return {"installed": True, "start": await module_action({"id": mid, "action": "up"})}
@@ -501,12 +501,12 @@ async def module_action(data: dict) -> dict:
     mid = _valid_id(data.get("id"))
     action = str(data.get("action") or "")
     if not (MODS / mid).is_dir():
-        raise RuntimeError(f"Modul '{mid}' ist nicht installiert")
+        raise RuntimeError(f"Module '{mid}' is not installed")
     sec = _node_section(mid)
     kind = sec.get("kind", "compose")
     allowed = sec.get("actions") or ["up", "down", "restart", "status", "logs"]
     if action not in allowed:
-        raise RuntimeError(f"Aktion '{action}' ist fuer dieses Modul nicht erlaubt")
+        raise RuntimeError(f"Action '{action}' is not allowed for this module")
     meta = _read_meta(mid)
     if kind == "compose":
         if action == "up":
@@ -524,14 +524,14 @@ async def module_action(data: dict) -> dict:
             code, out = await _compose(mid, "logs", "--tail", str(int(data.get("data", {}).get("lines", 100))), "--no-color", timeout=60)
             return {"exit": code, "log": out[-20000:]}
         else:
-            raise RuntimeError(f"Unbekannte Aktion '{action}'")
+            raise RuntimeError(f"Unknown action '{action}'")
         _write_meta(mid, meta)
         if code != 0:
-            raise RuntimeError(out[-600:] or f"docker compose endete mit {code}")
+            raise RuntimeError(out[-600:] or f"docker compose ended with {code}")
         return {"exit": code, "output": out[-600:]}
     if kind == "python":
-        # Geladen == aktiv: nur "up"/"restart" laden das Modul (sonst waeren seine
-        # Befehle/OPS verfuegbar, obwohl es nicht aktiviert ist).
+        # Loaded == active: only "up"/"restart" load the module (otherwise its
+        # commands/OPS would be available although it is not enabled).
         if action == "up":
             if mid not in _python_modules:
                 _py_load(mid)
@@ -540,11 +540,11 @@ async def module_action(data: dict) -> dict:
         if action == "down":
             meta["desired"] = "down"; meta["activated"] = False; _write_meta(mid, meta)
             res = await _py_call(mid, "stop") if mid in _python_modules else {"stopped": True}
-            _python_modules.pop(mid, None)           # gestoppt -> seine Befehle (OPS) sind weg
+            _python_modules.pop(mid, None)           # stopped -> its commands (OPS) are gone
             return {"result": res}
         if action == "restart":
             if mid not in _python_modules:
-                raise RuntimeError(f"Modul '{mid}' ist nicht aktiviert")
+                raise RuntimeError(f"Module '{mid}' is not enabled")
             await _py_call(mid, "stop")
             _py_load(mid)
             return {"result": await _py_call(mid, "start")}
@@ -552,7 +552,7 @@ async def module_action(data: dict) -> dict:
             return {"result": {"running": mid in _python_modules,
                                "ops": sorted(getattr(_python_modules.get(mid), "OPS", {}) or {})}}
         return {"result": await _py_call(mid, "action", action, data.get("data") or {})}
-    raise RuntimeError(f"Unbekannte Modulart '{kind}'")
+    raise RuntimeError(f"Unknown module kind '{kind}'")
 
 
 def _parse_ps(out: str) -> list[dict]:
@@ -584,16 +584,16 @@ async def module_remove(data: dict) -> dict:
     try:
         await module_action({"id": mid, "action": "down"})
     except Exception as exc:
-        log(f"Modul '{mid}': Stoppen beim Entfernen: {exc}")
+        log(f"Module '{mid}': stopping on removal: {exc}")
     if mid in _python_modules:
         _python_modules.pop(mid, None)
     shutil.rmtree(d, ignore_errors=True)
-    log(f"Modul '{mid}' entfernt")
+    log(f"module '{mid}' removed")
     return {"removed": True}
 
 
 async def module_list() -> dict:
-    """Installierte Node-Module mit Zustand - Teil jedes Statusberichts."""
+    """Installed node modules with state - part of every status report."""
     out: dict[str, dict] = {}
     if not MODS.is_dir():
         return out
@@ -624,30 +624,30 @@ async def module_list() -> dict:
 
 
 async def reconcile() -> None:
-    """Beim Start: Module, die laufen sollen, wieder hochfahren (idempotent)."""
+    """On start: bring modules that should run back up (idempotent)."""
     if not MODS.is_dir():
         return
     for d in sorted(MODS.iterdir()):
         meta = _read_meta(d.name)
         if meta.get("desired") == "up" and not meta.get("activated"):
-            # aus aelterer Node-Version (Autostart) -> jetzt AUS, muss einzeln aktiviert werden
+            # from an older node version (autostart) -> now OFF, has to be enabled per node
             try:
-                await module_action({"id": d.name, "action": "down"})   # z.B. Compose-Container wirklich stoppen
+                await module_action({"id": d.name, "action": "down"})   # e.g. really stop compose containers
             except Exception:
                 meta["desired"] = "down"; meta["activated"] = False
                 _write_meta(d.name, meta)
-            log(f"Modul '{d.name}' ist aus - bitte in der Node-App/Modul-App aktivieren")
+            log(f"Module '{d.name}' is off - please enable it in the node app/module app")
             continue
         if meta.get("desired") == "up":
             try:
                 await module_action({"id": d.name, "action": "up"})
-                log(f"Modul '{d.name}' gestartet")
+                log(f"Module '{d.name}' started")
             except Exception as exc:
-                log(f"Modul '{d.name}' konnte nicht gestartet werden: {exc}")
+                log(f"Module '{d.name}' could not be started: {exc}")
 
 
 # =========================================================================
-# Befehle vom Backend
+# Commands from the backend
 # =========================================================================
 
 async def _full_report() -> dict:
@@ -655,12 +655,12 @@ async def _full_report() -> dict:
         "version": __version__, "os": f"{platform.system()} {platform.release()}",
         "hostname": socket.gethostname(), "python": sys.version.split()[0],
         "docker": await docker_status(), "modules": await module_list(),
-        "ops": sorted(_module_ops()),            # Befehle aus Node-Modulen (seit 0.2.0)
+        "ops": sorted(_module_ops()),            # commands from node modules (since 0.2.0)
     }
 
 
 def _module_ops() -> dict:
-    """Befehle, die laufende python-Node-Module ueber OPS bereitstellen -> {op: (modul, fn)}"""
+    """Commands that running python node modules provide via OPS -> {op: (module, fn)}"""
     out = {}
     for mid, mod in _python_modules.items():
         for op, fn in (getattr(mod, "OPS", None) or {}).items():
@@ -672,8 +672,8 @@ def _module_ops() -> dict:
 async def _run_module_op(op: str, data: dict):
     entry = _module_ops().get(op)
     if not entry:
-        raise RuntimeError(f"Befehl '{op}' ist auf dieser Node nicht verfuegbar - das zugehoerige "
-                           f"Node-Modul ist nicht installiert oder gestoppt (Node-App bzw. Modul-App -> Nodes).")
+        raise RuntimeError(f"Command '{op}' is not available on this node - the matching "
+                           f"node module is not installed or stopped (node app or module app -> Nodes).")
     mid, fn = entry
     if asyncio.iscoroutinefunction(fn):
         return await fn(ModuleContext(mid), data)
@@ -713,7 +713,7 @@ async def on_cmd(payload):
         result = await handle(op, (payload or {}).get("data") or {})
         await sio.emit("node-result", {"requestId": rid, "ok": True, "data": result}, namespace="/node")
     except Exception as exc:
-        log(f"Befehl '{op}' fehlgeschlagen: {exc}")
+        log(f"Command '{op}' failed: {exc}")
         await sio.emit("node-result", {"requestId": rid, "ok": False, "error": str(exc)[:800]}, namespace="/node")
     await _flush_logs()
 
@@ -739,7 +739,7 @@ async def status_loop() -> None:
                 await sio.emit("node-status", await _full_report(), namespace="/node")
                 await _flush_logs()
             except Exception as exc:
-                log(f"Status senden: {exc}")
+                log(f"sending status: {exc}")
 
 
 async def connection_loop(cfg: dict) -> None:
@@ -749,13 +749,13 @@ async def connection_loop(cfg: dict) -> None:
             await _connect_secure(cfg)
             backoff = 3.0
             await sio.emit("node-hello", await _full_report(), namespace="/node")
-            log("verbunden")
+            log("connected")
             await sio.wait()
-            log("Verbindung getrennt")
+            log("Connection lost")
         except Exception as exc:
-            log(f"Verbindung fehlgeschlagen: {exc}")
+            log(f"Connection failed: {exc}")
             if "unauthorized" in str(exc).lower():
-                log("Das Backend lehnt dieses Node-Token ab (Node wurde entfernt?). Neuer Versuch in 60 s.")
+                log("The backend rejects this node token (node was removed?). New attempt in 60 s.")
                 backoff = 60.0
         _E2E["ch"] = None
         try:
@@ -771,10 +771,10 @@ async def main() -> None:
     MODS.mkdir(parents=True, exist_ok=True)
     cfg = load_config()
     if not (cfg["backend_url"] and cfg["client_id"] and cfg["token"]):
-        print("node.json unvollstaendig (backend_url, client_id, token)", file=sys.stderr)
+        print("node.json incomplete (backend_url, client_id, token)", file=sys.stderr)
         sys.exit(2)
     PID_FILE.write_text(str(os.getpid()), encoding="utf-8")
-    log(f"Node {__version__} startet (Client {cfg['client_id']})")
+    log(f"Node {__version__} starting (client {cfg['client_id']})")
     asyncio.create_task(status_loop())
     asyncio.create_task(reconcile())
     await connection_loop(cfg)

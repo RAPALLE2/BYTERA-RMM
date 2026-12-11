@@ -1,10 +1,10 @@
-# Baut ALLE Pakete der Client-App neu (src/client/build_installers.py):
-#   Windows .exe/.msi/.zip (PyInstaller unter Wine), Linux .deb/.rpm/.pkg.tar.xz/.tar/.tar.gz/.tgz, Android .apk
-#   (dieselben Werkzeuge wie im Bau-Image des Moduls, siehe src/modules/backend/client/buildenv.py)
-# Ausloeser: manuell (Actions -> "Client-App bauen" -> "Run workflow") oder Tag "client-v*".
-# Die fertigen Pakete stehen danach als Artefakt bereit; ins Repository
-# (src/client/release) uebernimmt man sie per Commit - von dort bietet das RMM sie an.
-name: Client-App bauen
+# Rebuilds ALL packages of the client app (src/client/build_installers.py):
+#   Windows .exe/.msi/.zip (PyInstaller under Wine), Linux .deb/.rpm/.pkg.tar.xz/.tar/.tar.gz/.tgz, Android .apk
+#   (the same tools as in the build image of the module, see src/modules/client/backend/buildenv.py)
+# Trigger: manually (Actions -> "Build client app" -> "Run workflow") or tag "client-v*".
+# The finished packages are then available as an artifact; they are taken over into the repository
+# (src/client/release) by a commit - from there the RMM offers them.
+name: Build client app
 
 on:
   workflow_dispatch:

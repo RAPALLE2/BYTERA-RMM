@@ -1,9 +1,9 @@
 // apps/recordings.js
 // ------------------
-// Zeigt aufgezeichnete Remote-Screen-Sessions an und spielt sie ab.
-// Die Aufnahme besteht aus einzelnen JPEG-Frames mit Zeitstempeln (siehe
-// backend/app/recording.py). Der Player zeigt sie wie ein Daumenkino mit den
-// echten Zeitabständen ab und bietet Play/Pause + eine Zeitleiste zum Spulen.
+// Shows recorded remote screen sessions and plays them.
+// A recording consists of single JPEG frames with timestamps (see
+// modules/recordings/backend/recording.py). The player shows them like a flip book with the
+// real time gaps and offers play/pause + a timeline for seeking.
 
 import { api } from "/js/app/api.js";
 import { registerCleanup } from "/js/app/windowmanager.js";
@@ -19,8 +19,8 @@ function formatDuration(ms) {
 }
 
 export function renderRecordings(body, win) {
-  // Optional: eine bestimmte Aufzeichnung, die beim Öffnen direkt gezeigt wird
-  // (z.B. wenn aus dem Audit-Log auf „Aufzeichnung ansehen" geklickt wurde).
+  // Optional: a specific recording shown directly on opening
+  // (e.g. when "View recording" was clicked in the audit log).
   let preselectRecId = win.props?.recId || null;
 
   body.innerHTML = `
@@ -30,13 +30,13 @@ export function renderRecordings(body, win) {
         <button class="btn" id="rec-refresh-${win.key}">🔄</button>
       </div>
       <div style="flex:1;display:flex;min-height:0">
-        <!-- Linke Spalte: Liste -->
+        <!-- left column: list -->
         <div style="width:280px;border-right:1px solid var(--border);overflow:auto">
           <table class="data-table">
             <tbody id="rec-list-${win.key}"><tr><td style="color:var(--subtext)">${t("loading")}</td></tr></tbody>
           </table>
         </div>
-        <!-- Rechte Spalte: Player -->
+        <!-- right column: player -->
         <div style="flex:1;display:flex;flex-direction:column;background:#000;min-width:0">
           <div id="rec-player-${win.key}" style="flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden">
             <span style="color:var(--subtext)">${t("rc_pick")}</span>
@@ -58,16 +58,16 @@ export function renderRecordings(body, win) {
   const seekBar = body.querySelector(`#rec-seek-${win.key}`);
   const timeLabel = body.querySelector(`#rec-time-${win.key}`);
 
-  // Player-Zustand
+  // player state
   let frames = [];
   let playing = false;
   let playTimer = null;
   let currentIdx = 0;
   let imgEl = null;
   let allRecordings = [];
-  let videoUrl = null;   // Object-URL des aktuell geladenen Videos
-  let termMode = false;  // aktuell ein Terminal-Replay (format 'term')?
-  let replayTerm = null; // MiniTerm-Instanz für Terminal-Replays
+  let videoUrl = null;   // object URL of the currently loaded video
+  let termMode = false;  // currently a terminal replay (format 'term')?
+  let replayTerm = null; // MiniTerm instance for terminal replays
 
   function stopPlayback() {
     playing = false;
@@ -81,15 +81,15 @@ export function renderRecordings(body, win) {
     termMode = false;
   }
 
-  // --- Terminal-Replay: Frames sind {t: ms, d: rohe Shell-Ausgabe}. Zum
-  // Anzeigen bis Index N wird die Ausgabe 0..N durch den Terminal-Emulator
-  // geschickt (Neuaufbau bei Rücksprung, sonst inkrementell). ---
+  // --- Terminal replay: frames are {t: ms, d: raw shell output}. To
+  // show up to index N the output 0..N is sent through the terminal emulator
+  // (rebuilt on seeking back, otherwise incrementally). ---
   let termWrittenUpTo = -1;
   function showTermFrame(idx) {
     if (!frames.length || !replayTerm) return;
     currentIdx = Math.max(0, Math.min(frames.length - 1, idx));
     if (currentIdx < termWrittenUpTo) {
-      // Rückwärts gespult -> Terminal neu aufbauen und bis idx erneut schreiben.
+      // Seeked backwards -> rebuild the terminal and write again up to idx.
       const host = replayTerm.host;
       try { replayTerm.dispose(); } catch {}
       replayTerm = new MiniTerm(host, {});
@@ -121,7 +121,7 @@ export function renderRecordings(body, win) {
     if (!playing || currentIdx >= frames.length - 1) { stopPlayback(); return; }
     const cur = frames[currentIdx];
     const next = frames[currentIdx + 1];
-    const delay = Math.max(30, Math.min(2000, next.t - cur.t)); // echte Zeitabstände
+    const delay = Math.max(30, Math.min(2000, next.t - cur.t)); // real time gaps
     playTimer = setTimeout(() => {
       showFrame(currentIdx + 1);
       scheduleNext();
@@ -130,7 +130,7 @@ export function renderRecordings(body, win) {
 
   playBtn.addEventListener("click", () => {
     if (playing) { stopPlayback(); return; }
-    if (currentIdx >= frames.length - 1) currentIdx = 0; // von vorne
+    if (currentIdx >= frames.length - 1) currentIdx = 0; // from the start
     playing = true;
     playBtn.textContent = "⏸";
     showFrame(currentIdx);
@@ -150,14 +150,14 @@ export function renderRecordings(body, win) {
     const rec = allRecordings.find((r) => r.id === recId);
     playerEl.innerHTML = `<span style="color:var(--subtext)">${t("rc_loading_one")}</span>`;
 
-    // Terminal-Replays (format 'term'): rohe Shell-Ausgabe mit Zeitstempeln,
-    // Wiedergabe über den eingebauten Terminal-Emulator (MiniTerm).
+    // Terminal replays (format 'term'): raw shell output with timestamps,
+    // played through the built-in terminal emulator (MiniTerm).
     if (rec && rec.format === "term") {
       try {
         const res = await api.getRecordingFrames(recId);
         frames = res.frames || [];
         if (!frames.length) {
-          playerEl.innerHTML = `<span style="color:var(--subtext)">Keine Daten in dieser Aufzeichnung.</span>`;
+          playerEl.innerHTML = `<span style="color:var(--subtext)">No data in this recording.</span>`;
           controlsEl.style.display = "none";
           return;
         }
@@ -172,35 +172,35 @@ export function renderRecordings(body, win) {
         currentIdx = 0;
         showFrame(0);
       } catch (e) {
-        const gone = /nicht gefunden|fehlt|404/i.test(e.message || "");
+        const gone = /not found|missing|nicht gefunden|fehlt|404/i.test(e.message || "");
         playerEl.innerHTML = `<div style="color:${gone ? "var(--danger)" : "var(--subtext)"};padding:20px;text-align:center">
           ${gone ? t("u_replay_gibt_s_nicht_mehr_die_datei") : esc(e.message)}</div>`;
-        if (gone) loadList();   // Liste auffrischen (Eintrag wird serverseitig entfernt)
+        if (gone) loadList();   // refresh the list (the entry is removed server-side)
       }
       return;
     }
 
-    // Neue 1:1-Aufzeichnungen sind Videos (WebM) und werden direkt abgespielt.
+    // New 1:1 recordings are videos (WebM) and are played directly.
     if (rec && rec.format === "video") {
-      controlsEl.style.display = "none";   // <video> bringt eigene Steuerung mit
+      controlsEl.style.display = "none";   // <video> brings its own controls
       try {
         const blob = await api.getRecordingVideoBlob(recId);
         videoUrl = URL.createObjectURL(blob);
         playerEl.innerHTML = `<video controls autoplay style="max-width:100%;max-height:100%;background:#000" src="${videoUrl}"></video>`;
       } catch (e) {
-        const gone = /nicht gefunden|fehlt|404/i.test(e.message || "");
+        const gone = /not found|missing|nicht gefunden|fehlt|404/i.test(e.message || "");
         playerEl.innerHTML = `<div style="color:var(--danger);padding:20px;text-align:center">${gone ? t("u_replay_gibt_s_nicht_mehr_die_datei") : esc(e.message)}</div>`;
         if (gone) loadList();
       }
       return;
     }
 
-    // Alte Frame-basierte Aufzeichnungen (Rückwärtskompatibilität).
+    // Old frame-based recordings (backwards compatibility).
     try {
       const res = await api.getRecordingFrames(recId);
       frames = res.frames || [];
       if (!frames.length) {
-        playerEl.innerHTML = `<span style="color:var(--subtext)">Keine Frames in dieser Aufzeichnung.</span>`;
+        playerEl.innerHTML = `<span style="color:var(--subtext)">No frames in this recording.</span>`;
         controlsEl.style.display = "none";
         return;
       }
@@ -210,7 +210,7 @@ export function renderRecordings(body, win) {
       currentIdx = 0;
       showFrame(0);
     } catch (e) {
-      const gone = /nicht gefunden|fehlt|404/i.test(e.message || "");
+      const gone = /not found|missing|nicht gefunden|fehlt|404/i.test(e.message || "");
       playerEl.innerHTML = `<div style="color:var(--danger);padding:20px;text-align:center">${gone ? t("u_replay_gibt_s_nicht_mehr_die_datei") : esc(e.message)}</div>`;
       if (gone) loadList();
     }
@@ -233,7 +233,7 @@ export function renderRecordings(body, win) {
             <div style="font-size:11px;color:var(--subtext)">
               ${new Date(r.started_at).toLocaleString("de-DE")}<br>
               ${missing
-                ? `<span style="color:var(--danger)">Replay gibt's nicht mehr (Datei wurde gelöscht)</span>`
+                ? `<span style="color:var(--danger)">Replay no longer exists (file was deleted)</span>`
                 : `${formatDuration(r.duration_ms)} · ${r.format === "video" ? "🎬 Video" : r.format === "term" ? "⌨️ Terminal" : `${r.frame_count} Frames`} · ${esc(r.username || "")}`}
             </div>
           </td>
@@ -258,8 +258,8 @@ export function renderRecordings(body, win) {
         })
       );
 
-      // Wurde die App mit einer bestimmten Aufzeichnung geöffnet (z.B. aus dem
-      // Audit-Log), diese direkt auswählen und laden.
+      // If the app was opened with a specific recording (e.g. from the
+      // audit log), select and load it directly.
       if (preselectRecId) {
         const row = listEl.querySelector(`[data-rec="${preselectRecId}"]`);
         if (row) {
@@ -268,7 +268,7 @@ export function renderRecordings(body, win) {
           row.scrollIntoView({ block: "nearest" });
         }
         loadRecording(preselectRecId);
-        preselectRecId = null; // nur beim ersten Laden automatisch öffnen
+        preselectRecId = null; // only open automatically on the first load
       }
     } catch (e) {
       listEl.innerHTML = `<tr><td style="color:var(--danger)">${esc(e.message)}</td></tr>`;

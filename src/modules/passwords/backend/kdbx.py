@@ -24,7 +24,7 @@ def _load(data: bytes, password: str):
     try:
         from pykeepass import PyKeePass
     except ImportError:
-        raise KdbxError("Python-Paket 'pykeepass' fehlt (Modul neu aktivieren installiert es)")
+        raise KdbxError("Python package 'pykeepass' missing (enabling the module again installs it)")
     try:
         return PyKeePass(io.BytesIO(data), password=password or None)
     except Exception as exc:
@@ -43,7 +43,7 @@ def _group_path(group) -> list[str]:
 
 
 def parse(data: bytes, password: str) -> dict:
-    """.kdbx -> {groups:[[pfad...]], entries:[{path, uuid, title, username, password, url, notes, fields, otp}]}"""
+    """.kdbx -> {groups:[[path...]], entries:[{path, uuid, title, username, password, url, notes, fields, otp}]}"""
     kp = _load(data, password)
     groups = []
     for g in kp.groups:
@@ -77,7 +77,7 @@ def build(password: str, tree: dict) -> bytes:
     try:
         from pykeepass import create_database
     except ImportError:
-        raise KdbxError("Python-Paket 'pykeepass' fehlt (Modul neu aktivieren installiert es)")
+        raise KdbxError("Python package 'pykeepass' missing (enabling the module again installs it)")
     if not password:
         raise KdbxError("A password must be set for the KeePass file")
     import tempfile
@@ -99,7 +99,7 @@ def build(password: str, tree: dict) -> bytes:
 
         for e in tree.get("entries", []):
             grp = ensure_group(tuple(e.get("path") or []))
-            entry = kp.add_entry(grp, e.get("title") or "(ohne Titel)", e.get("username") or "",
+            entry = kp.add_entry(grp, e.get("title") or "(untitled)", e.get("username") or "",
                                  e.get("password") or "", url=e.get("url") or "", notes=e.get("notes") or "")
             for k, v in (e.get("fields") or {}).items():
                 if k and k not in ("Title", "UserName", "Password", "URL", "Notes"):

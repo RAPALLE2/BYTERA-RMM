@@ -8,7 +8,7 @@
 #   Files (member "editor" or more) - same form as /api/deployment/...:
 #   GET    /api/webserver/sites/{name}/files?path=      POST .../upload (multipart path, files[])
 #   POST   .../mkdir {path}   POST .../delete {path}   POST .../move {src, dst}   GET .../download?path=
-# Die oeffentlichen Seiten (rmm.url.de/<name>) haengt sites.sync_routes() ein.
+# The public pages (rmm.url.com/<name>) are mounted by sites.sync_routes().
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ def _err(e: Exception):
     if isinstance(e, (FileNotFoundError, KeyError)):
         raise HTTPException(404, "Not found")
     if isinstance(e, FileExistsError):
-        raise HTTPException(409, f"Existiert bereits: {e}")
+        raise HTTPException(409, f"Already exists: {e}")
     if isinstance(e, ValueError):
         raise HTTPException(400, str(e))
     raise HTTPException(500, str(e))
@@ -124,7 +124,7 @@ def delete_site(name: str, user: dict = Depends(get_current_user)):
     return {"ok": True}
 
 
-# ------------------------------------------------------------------ Dateien
+# ------------------------------------------------------------------ files
 class PathBody(BaseModel):
     path: str
 

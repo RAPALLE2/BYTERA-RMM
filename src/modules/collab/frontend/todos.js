@@ -1,14 +1,14 @@
 // apps/todos.js
 // -------------
-// Persönliche Todo-Liste im Stil eines kleinen Notion-Boards.
-//   - Todos anlegen, abhaken, bearbeiten, löschen
-//   - Kategorien = Wichtigkeits-Spalten (vier feste + eigene, frei sortierbar)
-//   - Abgehaktes bleibt in seiner Kategorie und rutscht dort ans Ende
-//   - Wiederkehrende Todos (🔁) sind am neuen Tag automatisch wieder offen,
-//     inklusive Streak-Zähler
-//   - Archiv als eigene Spalte, aus der man Einträge zurückholen kann
-// Alles ist privat - der Server filtert strikt auf den eingeloggten Benutzer,
-// es gibt bewusst keine Freigaben (Recht: 'use_todos').
+// Personal to-do list in the style of a small Notion board.
+//   - create, check off, edit, delete to-dos
+//   - categories = importance columns (four fixed + own ones, freely sortable)
+//   - checked items stay in their category and move to its end
+//   - recurring to-dos (🔁) are open again automatically on the new day,
+//     including a streak counter
+//   - archive as its own column, from which entries can be brought back
+// Everything is private - the server filters strictly on the signed-in user,
+// there are deliberately no shares (right: 'use_todos').
 
 import { api } from "/js/app/api.js";
 import { esc, uiConfirm, uiPrompt } from "/js/app/utils.js";
@@ -16,12 +16,12 @@ import { t } from "/js/app/i18n.js";
 import { registerCleanup } from "/js/app/windowmanager.js";
 
 
-// Einheitliche Meldung statt des nativen Browser-Dialogs alert().
+// Uniform message instead of the browser's native alert() dialog.
 const uiAlert = (m) => { window.notify?.(String(m ?? ""), "error", 9000); };
 
 const pad = (n) => String(n).padStart(2, "0");
-// Lokales Datum des BROWSERS - niemals toISOString() nehmen, das ist UTC und
-// würde den Tages-Reset je nach Zeitzone um Stunden verschieben.
+// Local date of the BROWSER - never use toISOString(), that is UTC and
+// would shift the daily reset by hours depending on the time zone.
 const todayStr = () => {
   const d = new Date();
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -37,8 +37,8 @@ export function renderTodos(body, win) {
   let day = todayStr();
   let showArchive = false;
   let dragId = null;
-  // Merker, damit der Tages-Reset auch bei einem Fenster greift, das über
-  // Mitternacht offen bleibt.
+  // Marker so the daily reset also applies to a window that stays open
+  // past midnight.
   let dayTimer = null;
 
   body.innerHTML = `
@@ -96,8 +96,8 @@ export function renderTodos(body, win) {
     }
   }
 
-  // Fenster über Mitternacht offen? Dann einmal am Tageswechsel neu laden,
-  // damit die wiederkehrenden Todos wieder offen dastehen.
+  // Window open past midnight? Then reload once at the day change,
+  // so the recurring to-dos are open again.
   function armDayWatch() {
     clearTimeout(dayTimer);
     const now = new Date();
@@ -106,7 +106,7 @@ export function renderTodos(body, win) {
   }
 
   // ---------------------------------------------------------------
-  // Zeichnen
+  // Drawing
   // ---------------------------------------------------------------
 
   function draw() {
@@ -178,7 +178,7 @@ export function renderTodos(body, win) {
   }
 
   // ---------------------------------------------------------------
-  // Interaktion
+  // Interaction
   // ---------------------------------------------------------------
 
   function wireCard(el) {
@@ -187,7 +187,7 @@ export function renderTodos(body, win) {
       dragId = id;
       el.style.opacity = "0.4";
       e.dataTransfer.effectAllowed = "move";
-      // Firefox startet ohne gesetzte Daten kein Drag.
+      // Firefox starts no drag without data set.
       try { e.dataTransfer.setData("text/plain", id); } catch {}
     });
     el.addEventListener("dragend", () => { dragId = null; el.style.opacity = ""; });
@@ -222,7 +222,7 @@ export function renderTodos(body, win) {
       if (!id) return;
       const td = todos.find((x) => x.id === id);
       if (!td || td.category_id === catId) return;
-      // Neue Reihenfolge der Zielspalte: offene zuerst, Karte ans Ende der offenen.
+      // New order of the target column: open ones first, card at the end of the open ones.
       const rest = todos.filter((x) => x.category_id === catId && x.id !== id);
       const order = [...rest.filter((x) => !x.done).map((x) => x.id), id,
                      ...rest.filter((x) => x.done).map((x) => x.id)];
@@ -235,7 +235,7 @@ export function renderTodos(body, win) {
 
   async function toggle(id, done) {
     const td = todos.find((x) => x.id === id);
-    if (td) { td.done = done ? 1 : 0; draw(); }     // sofortiges Feedback
+    if (td) { td.done = done ? 1 : 0; draw(); }     // immediate feedback
     try {
       await api.toggleTodo(id, done, todayStr());
     } catch (e) {
@@ -250,7 +250,7 @@ export function renderTodos(body, win) {
   }
 
   // ---------------------------------------------------------------
-  // Anlegen / Bearbeiten
+  // Create / edit
   // ---------------------------------------------------------------
 
   async function addTodo() {
@@ -338,7 +338,7 @@ export function renderTodos(body, win) {
         notes: overlay.querySelector("#ed-notes").value,
         category_id: overlay.querySelector("#ed-cat").value,
         recurring: overlay.querySelector("#ed-rec").checked,
-        // Mittag als Uhrzeit, damit Zeitzonen-Verschiebungen den Tag nicht kippen.
+        // Noon as the time, so time zone shifts do not tip the day.
         due_at: dueRaw ? new Date(`${dueRaw}T12:00:00`).getTime() : null,
       }));
     });
@@ -350,7 +350,7 @@ export function renderTodos(body, win) {
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   };
 
-  // Tageswechsel-Timer aufräumen, wenn das Fenster geschlossen wird.
+  // Clean up the day-change timer when the window is closed.
   if (win?.key) registerCleanup(win.key, () => clearTimeout(dayTimer));
 
   armDayWatch();

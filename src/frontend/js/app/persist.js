@@ -1,42 +1,42 @@
 // persist.js
 // ----------
-// Speichert den sichtbaren UI-Zustand im Browser (localStorage), damit nach
-// einem Reload / Strg+F5 alles genauso aussieht wie vorher:
-//   - welche Tenants/Locations/Ordner/Clients in der Sidebar aufgeklappt sind
-//   - welcher Eintrag in der Sidebar ausgewählt ist
-//   - welche Fenster offen sind (inkl. Position, Größe, min/max) und ihre
-//     Reihenfolge (welches liegt oben)
+// Stores the visible UI state in the browser (localStorage), so that after
+// a reload / Ctrl+F5 everything looks exactly as before:
+//   - which tenants/locations/folders/clients are expanded in the sidebar
+//   - which entry is selected in the sidebar
+//   - which windows are open (incl. position, size, min/max) and their
+//     order (which one is on top)
 //
-// Der Zustand ist PRO BENUTZER getrennt (Key enthält den Usernamen), damit sich
-// verschiedene Anmeldungen am selben Browser nicht überschreiben.
+// The state is separated PER USER (the key contains the user name), so that
+// different logins in the same browser do not overwrite each other.
 //
-// Hinweis: Das ist die echte RMM-Web-App (auf eurem Server) - localStorage ist
-// hier völlig in Ordnung und der Standardweg für solche UI-Persistenz.
+// Note: this is the real RMM web app (on your server) - localStorage is
+// perfectly fine here and the standard way for such UI persistence.
 
 const KEY_PREFIX = "bytera-ui:";
-// Rechte-Helfer fürs harte Gating des Bearbeiten-Modus (kein Import-Zyklus:
-// state.js importiert selbst nichts).
+// Permission helper for the hard gating of the edit mode (no import cycle:
+// state.js imports nothing itself).
 import { hasGlobalPerm } from "./state.js";
 let _key = KEY_PREFIX + "anon";
 let _enabled = false;
 let _saveTimer = null;
 
-// Diese Callbacks liefern/übernehmen den jeweiligen Teilzustand. Sie werden
-// von app.js/sidebar.js gesetzt, damit persist.js die Module nicht kennen muss.
+// These callbacks deliver/take over the respective partial state. They are
+// set by app.js/sidebar.js so that persist.js does not have to know the modules.
 let _getExpanded = () => [];
 let _setExpanded = () => {};
 
-// Dashboard-Layout (anpassbare Client-Ansicht) + Edit-Modus pro Benutzer.
-// Wird komplett clientseitig gehalten (wie der übrige UI-Zustand).
+// Dashboard layout (customizable client view) + edit mode per user.
+// Kept completely on the client side (like the rest of the UI state).
 let _dashLayout = null;
 let _dashEdit = false;
-let _fleetWidgets = null;      // benutzerdefinierte Widgets im Flotten-Dashboard
+let _fleetWidgets = null;      // user-defined widgets in the fleet dashboard
 export function getDashLayout() { return _dashLayout; }
 export function setDashLayout(layout) { _dashLayout = layout; }
 
-// --- Layout-PROFILE (pro Benutzer): benannte Client-Panel-Layouts, z.B.
-// "Physisch", "VMs", "LXCs". Zusätzlich merkt sich _clientDashProfiles pro
-// Client, WELCHES Profil dort genutzt wird ('' / fehlend = Standard-Layout).
+// --- Layout PROFILES (per user): named client panel layouts, e.g.
+// "Physisch" (physical), "VMs", "LXCs". Additionally _clientDashProfiles remembers per
+// client WHICH profile is used there ('' / missing = default layout).
 let _dashProfiles = {};         // name -> layout
 let _clientDashProfiles = {};   // clientId -> profilname
 export function getDashProfiles() { return _dashProfiles; }
@@ -47,11 +47,11 @@ export function setClientDashProfile(clientId, name) {
   else delete _clientDashProfiles[clientId];
 }
 export function getClientDashProfileMap() { return _clientDashProfiles; }
-// Der Layout-Bearbeiten-Modus (Dashboard + Client-Panel + Startmenü) ist hart
-// an das Recht 'customize_dashboard' gekoppelt: Ohne das Recht liefert
-// getDashEdit() immer false und setDashEdit(true) wird ignoriert - egal, über
-// welchen Weg (Profil-Checkbox, gespeicherter Zustand, Konsole) der Modus
-// aktiviert werden soll. Harte Grenze bleibt trotzdem das Backend.
+// The layout edit mode (dashboard + client panel + start menu) is hard
+// coupled to the permission 'customize_dashboard': without the permission
+// getDashEdit() always returns false and setDashEdit(true) is ignored - no matter
+// which way (profile checkbox, stored state, console) the mode is
+// to be enabled. The hard limit is still the backend.
 export function getDashEdit() { return _dashEdit && hasGlobalPerm("customize_dashboard"); }
 export function setDashEdit(on) {
   if (on && !hasGlobalPerm("customize_dashboard")) return;
@@ -59,17 +59,17 @@ export function setDashEdit(on) {
 }
 export function getFleetWidgets() { return _fleetWidgets; }
 export function setFleetWidgets(w) { _fleetWidgets = w; }
-// Persönliche Einstellung: VMs/LXCs vollwertig in Flotten-Diagrammen mitzählen?
+// Personal setting: count VMs/LXCs fully in fleet charts?
 let _fleetIncludeVirtual = true;
 export function getFleetIncludeVirtual() { return _fleetIncludeVirtual; }
 export function setFleetIncludeVirtual(on) { _fleetIncludeVirtual = !!on; }
 
-// Organisationsweite Standard-Layouts (vom Admin gesetzt). Werden beim Start
-// vom Backend geladen; genutzt als Basis für neue Nutzer und beim "Auf
-// Standard zurücksetzen". null = kein org-Standard gesetzt.
+// Organisation-wide default layouts (set by the admin). Loaded from the backend
+// on start; used as the base for new users and for "Reset to
+// default". null = no org default set.
 let _orgDefaultDash = null;
 let _orgDefaultFleet = null;
-// Org-weite Layout-Profil-Presets ("Physisch"/"VMs"/"LXCs"), vom Admin gesetzt.
+// Org-wide layout profile presets ("Physisch"/"VMs"/"LXCs"), set by the admin.
 let _orgProfilePresets = {};
 export function getOrgDefaultDash() { return _orgDefaultDash; }
 export function getOrgDefaultFleet() { return _orgDefaultFleet; }
@@ -80,11 +80,11 @@ export function setOrgDefaults({ dash, fleet }) {
   if (fleet !== undefined) _orgDefaultFleet = fleet;
 }
 
-// Persönliche Wiederherstellungs-Einstellungen: Was soll beim erneuten Anmelden
-// wiederhergestellt werden? (Sonst: sauberer Start vom Dashboard.)
-//   client -> zuletzt ausgewählter Client
-//   folder -> aufgeklappte/ausgewählte Ordner-Struktur (Sidebar)
-//   apps   -> zuletzt offene Fenster/Apps (inkl. offener Ordner im Explorer)
+// Personal restore settings: what should be restored when signing in
+// again? (Otherwise: clean start from the dashboard.)
+//   client -> last selected client
+//   folder -> expanded/selected folder structure (sidebar)
+//   apps   -> last open windows/apps (incl. open folders in the explorer)
 let _restorePrefs = { client: true, folder: true, apps: true };
 export function getRestorePrefs() { return { ..._restorePrefs }; }
 export function setRestorePrefs(p) {
@@ -104,49 +104,49 @@ export function configurePersistence({ username, getExpanded, setExpanded }) {
 }
 
 // ------------------------------------------------------------------
-// Server-Sync: Die UI-Einstellungen (Layouts, Favoriten, Startmenü, Sprache,
-// Icon-Modus) werden zusätzlich PRO BENUTZER auf dem Server gespeichert.
-// Dadurch sieht die Oberfläche in JEDEM Browser gleich aus - localStorage
-// bleibt nur der schnelle lokale Cache. Beim Login gewinnt der Server-Stand.
+// Server sync: the UI settings (layouts, favourites, start menu, language,
+// icon mode) are additionally stored PER USER on the server.
+// So the UI looks the same in EVERY browser - localStorage
+// only stays the fast local cache. On login the server state wins.
 // ------------------------------------------------------------------
 let _user = "anon";
 let _serverTimer = null;
 let _hydrated = false;
 
-// Welche Schlüssel gehören zum server-gespeicherten UI-Zustand?
+// Which keys belong to the server-stored UI state?
 //
-// Früher war das eine feste Liste - jeder neue Schlüssel, den irgendein Modul
-// einführte, wurde schlicht vergessen und lebte nur im Browser. Deshalb jetzt
-// PRÄFIX-BASIERT: alles, was zu diesen Präfixen passt, landet automatisch in
-// der Datenbank. Nur echt gerätegebundene Dinge (Login-Token, Spotify-OAuth)
-// bleiben ausdrücklich lokal.
+// This used to be a fixed list - every new key that any module
+// introduced was simply forgotten and only lived in the browser. Therefore now
+// PREFIX-BASED: everything matching these prefixes automatically ends up in
+// the database. Only truly device-bound things (login token, Spotify OAuth)
+// explicitly stay local.
 const SYNC_PREFIXES = [
-  KEY_PREFIX,          // "bytera-ui:<user>"  Fenster/Sidebar/Layouts/Profile
-  "bytera-favs:",     // Favoriten (Sidebar + Dashboard + angeheftete Einträge)
-  "rmm_appmenu:",      // Startmenü-Layout inkl. ORDNER
-  "rmm_webapps:",      // interner Browser: gespeicherte Web-Apps
-  "rmm_dash",          // Dashboard-Zusatzzustände
-  "rmm_fleet",         // Flotten-Dashboard (Raster, Verlauf, Migrationen)
-  "rmm_icon_mode",     // Icon-Darstellung (SVG/Emoji)
-  "rmm_lang",          // Sprache
-  "rmm_term_",         // Terminal-Einstellungen
+  KEY_PREFIX,          // "bytera-ui:<user>"  windows/sidebar/layouts/profiles
+  "bytera-favs:",     // favourites (sidebar + dashboard + pinned entries)
+  "rmm_appmenu:",      // start menu layout incl. FOLDERS
+  "rmm_webapps:",      // internal browser: saved web apps
+  "rmm_dash",          // extra dashboard states
+  "rmm_fleet",         // fleet dashboard (grid, history, migrations)
+  "rmm_icon_mode",     // icon display (SVG/emoji)
+  "rmm_lang",          // language
+  "rmm_term_",         // terminal settings
   "rmm_notifications", // Benachrichtigungs-Center
-  "rmm_bars:",         // Kopf-/Taskleiste automatisch ausblenden (bars.js)
-  "rmm_pve_never:",    // Proxmox-Einsortieren: "Nicht erneut fragen" (Modul proxmox)
+  "rmm_bars:",         // auto-hide header bar/taskbar (bars.js)
+  "rmm_pve_never:",    // Proxmox sorting: "Do not ask again" (module proxmox)
 ];
-// Diese bleiben bewusst NUR im Browser (Sicherheit / gerätegebunden).
+// These deliberately stay ONLY in the browser (security / device-bound).
 const NEVER_SYNC = new Set([
   "rmm_token", "rmm_login_hint", "rmm_spotify_tokens", "rmm_spotify_pkce",
-  // Reiner Messwert-Zwischenspeicher: kann sehr gross werden und wuerde das
-  // Server-Limit (512 KB fuer ALLE Einstellungen zusammen) sprengen. Dann
-  // schlaegt der komplette Sync fehl - und genau daran haengen Startmenue,
-  // Favoriten und Layouts. Der Verlauf baut sich lokal ohnehin neu auf.
+  // Pure measurement cache: can get very big and would blow the
+  // server limit (512 KB for ALL settings together). Then
+  // the complete sync fails - and the start menu,
+  // favourites and layouts depend on exactly that. The history rebuilds locally anyway.
   "rmm_fleet_history",
 ]);
 
 function _isSyncable(k) {
   if (!k || NEVER_SYNC.has(k)) return false;
-  // Benutzergebundene Schlüssel nur für DIESEN Benutzer synchronisieren.
+  // Sync user-bound keys only for THIS user.
   if (k.includes(":")) {
     const [pfx, rest] = [k.slice(0, k.indexOf(":") + 1), k.slice(k.indexOf(":") + 1)];
     if (SYNC_PREFIXES.includes(pfx) && rest !== _user) return false;
@@ -154,7 +154,7 @@ function _isSyncable(k) {
   return SYNC_PREFIXES.some((p) => k === p || k.startsWith(p));
 }
 
-// Alle aktuell im Browser liegenden, synchronisierbaren Schlüssel.
+// All synchronizable keys currently in the browser.
 function _syncedKeys() {
   const out = new Set([_key, `rmm_appmenu:${_user}`, `bytera-favs:${_user}`, `rmm_webapps:${_user}`]);
   try {
@@ -166,14 +166,14 @@ function _syncedKeys() {
   return [...out].filter((k) => !NEVER_SYNC.has(k));
 }
 
-// Beim Login: Server-Stand holen und in localStorage übernehmen (Server
-// gewinnt IMMER). MUSS vor loadState()/initFavorites()/initStartMenu() laufen.
+// On login: fetch the server state and take it over into localStorage (the server
+// ALWAYS wins). MUST run before loadState()/initFavorites()/initStartMenu().
 //
-// Wichtig: Es werden ALLE vom Server gelieferten Schlüssel übernommen, nicht
-// nur die aus einer festen Liste. Dadurch ist der Browser-Cache nur noch ein
-// Spiegel der Datenbank - egal über welche URL man das RMM öffnet.
-// Umbenennung RAPALLE.net -> BYTERA: alte Schlüssel ("rapalle-ui:", "rapalle-favs:")
-// auf die neuen Namen übertragen - im Server-Stand und im Browser.
+// Important: ALL keys delivered by the server are taken over, not
+// only the ones from a fixed list. So the browser cache is only a
+// mirror of the database - no matter via which URL the RMM is opened.
+// Rename RAPALLE.net -> BYTERA: transfer old keys ("rapalle-ui:", "rapalle-favs:")
+// to the new names - in the server state and in the browser.
 const LEGACY_PREFIXES = [["rapalle-ui:", "bytera-ui:"], ["rapalle-favs:", "bytera-favs:"]];
 function _renameLegacy(k) {
   for (const [o, n] of LEGACY_PREFIXES) if (k && k.startsWith(o)) return n + k.slice(o.length);
@@ -211,17 +211,17 @@ export async function hydrateFromServer() {
     const res = await api.getUiPrefs();
     const keys = (res && res.keys) || {};
     const migrated = _migrateLegacyKeys(keys);
-    // Sonderfall "Erstmigration": Der Server kennt noch gar nichts (z.B. weil
-    // dieser Benutzer bisher nur lokal gearbeitet hat). Dann NICHT aufräumen,
-    // sondern den vorhandenen lokalen Stand einmalig in die Datenbank heben.
+    // Special case "first migration": the server knows nothing yet (e.g. because
+    // this user has only worked locally so far). Then do NOT clean up,
+    // but lift the existing local state into the database once.
     if (!Object.keys(keys).length) {
       _hydrated = true;
       const local = _syncedKeys().some((k) => localStorage.getItem(k) !== null);
       if (local) { try { await flushToServer(); } catch {} }
       return;
     }
-    // 1) Lokale Reste eines fremden/alten Stands entfernen, damit nichts
-    //    "durchblutet", was der Server nicht (mehr) kennt.
+    // 1) Remove local leftovers of a foreign/old state so that nothing
+    //    "bleeds through" that the server does not know (any more).
     const stale = [];
     try {
       for (let i = 0; i < localStorage.length; i++) {
@@ -230,35 +230,35 @@ export async function hydrateFromServer() {
       }
     } catch {}
     for (const k of stale) { try { localStorage.removeItem(k); } catch {} }
-    // 2) Server-Stand einspielen.
+    // 2) Install the server state.
     for (const [k, v] of Object.entries(keys)) {
       if (NEVER_SYNC.has(k)) continue;
       try { localStorage.setItem(k, v); } catch {}
     }
     _hydrated = true;
-    if (migrated) { try { await flushToServer(); } catch {} }   // neue Schlüssel gleich speichern
+    if (migrated) { try { await flushToServer(); } catch {} }   // save new keys right away
   } catch (e) {
-    // Server nicht erreichbar o.ä. -> lokaler Stand bleibt bestehen, ABER es
-    // wird nichts hochgeladen (siehe _hydrated-Sperre in syncToServerSoon).
+    // Server not reachable or similar -> the local state stays, BUT
+    // nothing is uploaded (see the _hydrated lock in syncToServerSoon).
     console.warn("[persist] could not load server UI prefs:", e);
   }
 }
 
 export function isHydrated() { return _hydrated; }
 
-// Gedrosseltes Hochladen (fire-and-forget) - immer als MERGE (PATCH).
+// Throttled upload (fire-and-forget) - always as MERGE (PATCH).
 //
-// Sperre: Solange der Server-Stand nicht erfolgreich geladen wurde, wird NICHTS
-// hochgeladen. Sonst konnte ein frisch geöffneter Browser (leerer Cache) den in
-// der Datenbank gespeicherten Zustand überschreiben - genau der Grund, warum
-// Startmenü-Ordner & Co. beim Öffnen über eine andere URL "weg" waren.
+// Lock: as long as the server state was not loaded successfully, NOTHING
+// is uploaded. Otherwise a freshly opened browser (empty cache) could overwrite the
+// state stored in the database - exactly the reason why
+// start menu folders & co. were "gone" when opening via another URL.
 export function syncToServerSoon() {
   if (!_enabled || !_hydrated) return;
   clearTimeout(_serverTimer);
   _serverTimer = setTimeout(() => { flushToServer(); }, 1200);
 }
 
-// Sofort schreiben (z.B. beim Schließen des Tabs).
+// Write at once (e.g. when the tab is closed).
 export async function flushToServer() {
   if (!_enabled || !_hydrated) return;
   clearTimeout(_serverTimer);
@@ -267,16 +267,16 @@ export async function flushToServer() {
     const keys = {};
     for (const k of _syncedKeys()) {
       const v = localStorage.getItem(k);
-      keys[k] = v === null ? null : v;   // null = Schlüssel serverseitig löschen
+      keys[k] = v === null ? null : v;   // null = delete the key on the server
     }
     try {
       await api.mergeUiPrefs(keys);
     } catch (e) {
-      // Haeufigster Fall: Das Gesamtpaket ist zu gross (413). Dann NICHT
-      // alles verwerfen, sondern die Schluessel einzeln schicken - so landen
-      // die kleinen, wichtigen (Startmenue, Favoriten, Sprache) trotzdem in
-      // der Datenbank und nur der eine dicke Brocken faellt hinten runter.
-      console.warn("[persist] Sammel-Sync fehlgeschlagen, versuche einzeln:", e);
+      // Most common case: the whole package is too big (413). Then do NOT
+      // discard everything but send the keys one by one - so
+      // the small, important ones (start menu, favourites, language) still end up in
+      // the database and only the one fat chunk falls off.
+      console.warn("[persist] bulk sync failed, trying one by one:", e);
       const entries = Object.entries(keys)
         .sort((a, b) => String(a[1] || "").length - String(b[1] || "").length);
       for (const [k, v] of entries) {
@@ -285,11 +285,11 @@ export async function flushToServer() {
       }
     }
   } catch (e) {
-    console.warn("[persist] Server-Sync fehlgeschlagen:", e);
+    console.warn("[persist] server sync failed:", e);
   }
 }
 
-// Beim Verlassen der Seite den letzten Stand noch mitnehmen (best effort).
+// Take the last state along when leaving the page (best effort).
 try {
   window.addEventListener("pagehide", () => { if (_serverTimer) flushToServer(); });
   document.addEventListener("visibilitychange", () => {
@@ -297,7 +297,7 @@ try {
   });
 } catch {}
 
-// --- Speichern (gedrosselt, damit häufige Änderungen nicht spammen) ---
+// --- save (throttled so that frequent changes do not spam) ---
 export function scheduleSave(state) {
   if (!_enabled) return;
   clearTimeout(_saveTimer);
@@ -334,11 +334,11 @@ export function saveNow(state) {
       })),
     };
     localStorage.setItem(_key, JSON.stringify(data));
-    // Zusätzlich (gedrosselt) auf den Server spiegeln, damit andere Browser
-    // desselben Benutzers den gleichen Stand sehen.
+    // Additionally (throttled) mirror to the server so that other browsers
+    // of the same user see the same state.
     syncToServerSoon();
   } catch (e) {
-    // localStorage kann voll/deaktiviert sein - dann eben keine Persistenz.
+    // localStorage may be full/disabled - then simply no persistence.
     console.warn("[persist] save failed:", e);
   }
 }
@@ -353,12 +353,12 @@ export function loadState() {
     if (!data || data.v !== 1) return null;
     return data;
   } catch (e) {
-    console.warn("[persist] Laden fehlgeschlagen:", e);
+    console.warn("[persist] loading failed:", e);
     return null;
   }
 }
 
-// Aufgeklappte Knoten in die Sidebar zurückspielen (vor dem ersten Render).
+// Play the expanded nodes back into the sidebar (before the first render).
 export function applyExpanded(data) {
   if (data && Array.isArray(data.expanded)) _setExpanded(data.expanded);
   if (data && data.dashLayout) _dashLayout = data.dashLayout;

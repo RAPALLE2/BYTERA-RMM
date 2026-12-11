@@ -1,12 +1,12 @@
-# node_module.py (Node-Teil von Modul "browser")
+# node_module.py (node part of the module "browser")
 # ---------------------------------------------
-# Der interne Browser kann Seiten statt vom RMM-Server UEBER DIESE NODE abrufen -
-# z.B. die Weboberflaeche eines Switches im Kunden-LAN. Das Umschreiben der Seite
-# macht weiterhin das Backend; die Node holt nur die Bytes.
+# The internal browser can fetch pages VIA THIS NODE instead of from the RMM server -
+# e.g. the web UI of a switch in the customer LAN. Rewriting the page
+# is still done by the backend; the node only fetches the bytes.
 #   "browser-http" {session, method, url, headers:{}, body(b64), insecure, timeout, max_bytes}
 #        -> {status, headers:[[k, v], ...], body(b64), final}
-#   "browser-drop" {session}   Cookie-Behaelter einer Proxy-Sitzung verwerfen
-# Cookies der Zielseite bleiben HIER (Behaelter je Proxy-Sitzung, 12 h ohne Nutzung -> weg).
+#   "browser-drop" {session}   discard the cookie jar of a proxy session
+# Cookies of the target site stay HERE (jar per proxy session, 12 h without use -> gone).
 import base64
 import http.cookiejar
 import ssl
@@ -31,7 +31,7 @@ def _jar(session: str) -> http.cookiejar.CookieJar:
 def fetch(ctx, data: dict) -> dict:
     url = str(data.get("url") or "")
     if urlparse(url).scheme not in ("http", "https"):
-        raise RuntimeError("Nur http und https")
+        raise RuntimeError("Only http and https")
     method = str(data.get("method") or "GET").upper()
     body = base64.b64decode(data["body"]) if data.get("body") else None
     max_bytes = int(data.get("max_bytes") or 25 * 1024 * 1024)
@@ -58,7 +58,7 @@ def fetch(ctx, data: dict) -> dict:
         raw = resp.read(max_bytes + 1)
         final = resp.geturl()
     if len(raw) > max_bytes:
-        raise RuntimeError("Antwort zu gross für den internen Browser")
+        raise RuntimeError("Answer too big for the internal browser")
     return {"status": status, "headers": headers, "body": base64.b64encode(raw).decode(), "final": final}
 
 

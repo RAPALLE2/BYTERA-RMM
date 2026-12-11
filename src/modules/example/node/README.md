@@ -6,4 +6,4 @@ called in the backend part (or via the API `POST /api/nodes/<client>/modules/exa
 * `module.json` → the `node` section describes **how** the node runs the module (`kind: compose` or `python`).
 * `docker-compose.yml` → started with `docker compose -p rmm-example up -d`.
 
-More on this: `src/modules/backend/example/GUIDE.md`, section "Node part".
+More on this: `src/modules/example/backend/GUIDE.md`, section "Node part".

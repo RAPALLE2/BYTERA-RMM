@@ -1,29 +1,29 @@
 # browser_routes.py (Modul "browser") - REST + Wisp
 # ------------------------------------------------
-# Der Browser laeuft komplett im Dashboard (Scramjet: Service Worker + iframe,
-# siehe frontend/browserhost/). Das Backend macht nur noch zwei Dinge:
-#   1. Daten verwalten (Lesezeichen, Verlauf, Einstellungen, offene Tabs)
-#   2. TCP weiterreichen (Wisp, wisp.py) - direkt oder ueber einen Agenten (VPN-Modul).
-# Kein Chromium, kein Bild-Stream, keine Tastendruecke mehr ueber das Backend.
+# The browser runs completely in the dashboard (Scramjet: service worker + iframe,
+# see frontend/browserhost/). The backend only does two things:
+#   1. manage data (bookmarks, history, settings, open tabs)
+#   2. pass TCP on (Wisp, wisp.py) - directly or via an agent (VPN module).
+# No Chromium, no image stream, no key presses via the backend any more.
 #
-#   GET    /api/browser/status                  Rechte, Modus (isoliert / gleicher Ursprung), Statistik
-#   GET    /api/browser/frame?network=&parent=  Adresse der Host-Seite fuer einen Tab (+ Ticket)
-#   GET    /api/browser/networks                Netzwerke (direkt + Agent-Zugaenge aus dem VPN-Modul)
-#   GET    /api/browser/bookmarks               Lesezeichen {items, folders}
+#   GET    /api/browser/status                  rights, mode (isolated / same origin), statistics
+#   GET    /api/browser/frame?network=&parent=  address of the host page for a tab (+ ticket)
+#   GET    /api/browser/networks                networks (direct + agent accesses from the VPN module)
+#   GET    /api/browser/bookmarks               bookmarks {items, folders}
 #   POST   /api/browser/bookmarks               {title, url, folder}
 #   PUT    /api/browser/bookmarks/{bid}         {title, url, folder, index}
 #   DELETE /api/browser/bookmarks/{bid}
 #   POST   /api/browser/folders                 {name}
 #   DELETE /api/browser/folders/{name}
-#   GET    /api/browser/history?q=              Verlauf
-#   POST   /api/browser/history                 {url, title}  Eintrag (vom Dashboard gemeldet)
-#   DELETE /api/browser/history                 Verlauf loeschen
-#   GET    /api/browser/settings                Startseite, Suchmaschine, Wiederherstellen, Standard-Netzwerk
+#   GET    /api/browser/history?q=              history
+#   POST   /api/browser/history                 {url, title}  entry (reported by the dashboard)
+#   DELETE /api/browser/history                 delete the history
+#   GET    /api/browser/settings                home page, search engine, restore, default network
 #   PUT    /api/browser/settings
-#   GET    /api/browser/session                 offene Tabs (Wiederherstellen)
+#   GET    /api/browser/session                 open tabs (restore)
 #   PUT    /api/browser/session                 {tabs:[{url,title,network}], active}
-#   DELETE /api/browser/cookies                 alte Server-Cookies loeschen (die neuen liegen im Browser)
-#   WS     /api/browser/wisp/?t=<ticket>        Wisp (gleicher Ursprung; isoliert: wss://bx-sj…/wisp/)
+#   DELETE /api/browser/cookies                 delete old server cookies (the new ones live in the browser)
+#   WS     /api/browser/wisp/?t=<ticket>        Wisp (same origin; isolated: wss://bx-sj…/wisp/)
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket
@@ -45,7 +45,7 @@ def _need(user):
         raise HTTPException(403, "Missing permission: use the web browser")
 
 
-# ------------------------------------------------------------------ Status / Host-Seite
+# ------------------------------------------------------------------ status / host page
 @router.get("/status")
 async def status(user: dict = Depends(get_current_user)):
     return {"ready": True, "may_use": _perm(user), "engine": "scramjet",
@@ -89,7 +89,7 @@ def networks(user: dict = Depends(get_current_user)):
     return {"networks": netsel.list_for(user), "isolated": sandbox.isolated()}
 
 
-# ------------------------------------------------------------------ Lesezeichen
+# ------------------------------------------------------------------ bookmarks
 class BmBody(BaseModel):
     title: str = ""
     url: str = ""
@@ -144,7 +144,7 @@ def del_folder(name: str, user: dict = Depends(get_current_user)):
     return store.delete_folder(user["id"], name)
 
 
-# ------------------------------------------------------------------ Verlauf / Einstellungen / Cookies
+# ------------------------------------------------------------------ history / settings / cookies
 @router.get("/history")
 def history(q: str = "", limit: int = 200, user: dict = Depends(get_current_user)):
     _need(user)

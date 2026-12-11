@@ -1,14 +1,14 @@
-# ldap_client.py (Modul "addir") - alle AD-Operationen ueber ldap3
+# ldap_client.py (module "addir") - all AD operations via ldap3
 # ----------------------------------------------------------------
-# Eine Verbindung (conn-Dict aus store) wird zu einem gebundenen ldap3-Client.
-# Bietet: suchen (User/Gruppen/OUs/Computer), User anlegen/bearbeiten/verschieben/
-# loeschen, aktivieren/sperren/entsperren, Ablaufdatum, Passwort setzen/zuruecksetzen,
-# Gruppen anlegen/verschieben/loeschen, Mitglieder hinzufuegen/entfernen, OUs
-# anlegen/verschieben/loeschen. Passwort-Schreibvorgaenge verlangen - je Verbindung
-# einstellbar (pw_requires_tls) - eine verschluesselte Verbindung (LDAPS/StartTLS),
-# weil AD unicodePwd nur verschluesselt annimmt.
+# A connection (conn dict from store) becomes a bound ldap3 client.
+# Offers: search (users/groups/OUs/computers), create/edit/move/
+# delete users, enable/lock/unlock, expiry date, set/reset password,
+# create/move/delete groups, add/remove members, create/move/delete
+# OUs. Password writes require - configurable per connection
+# (pw_requires_tls) - an encrypted connection (LDAPS/StartTLS),
+# because AD only accepts unicodePwd encrypted.
 #
-# RMM_LDAP_MOCK (nur Tests): Pfad -> ldap3-MOCK-Server statt echtem AD.
+# RMM_LDAP_MOCK (tests only): path -> ldap3 MOCK server instead of a real AD.
 from __future__ import annotations
 
 import os
@@ -38,7 +38,7 @@ UAC_DONT_EXPIRE_PASSWD = 0x10000
 UAC_PASSWORD_EXPIRED = 0x800000
 
 
-# --------------------------------------------------------- Verbindung
+# --------------------------------------------------------- connection
 class Ad:
     def __init__(self, conn: dict):
         self.c = conn
@@ -102,7 +102,7 @@ class Ad:
                 raise AdError("AD login failed (check the bind user/password).")
             self.encrypted = bool(use_ssl or self.c.get("start_tls"))
         except LDAPException as e:
-            raise AdError(f"Verbindung zum AD fehlgeschlagen: {e}") from None
+            raise AdError(f"Connection to the AD failed: {e}") from None
         return self
 
     def close(self):
@@ -112,11 +112,11 @@ class Ad:
         except Exception:
             pass
 
-    # --------------------------------------------------------- Helfer
+    # --------------------------------------------------------- helpers
     def _require_pw_channel(self):
         if self.c.get("pw_requires_tls", True) and not self.encrypted:
             raise AdError("Password changes require an encrypted connection (LDAPS/StartTLS). "
-                          "In den Verbindungs-Einstellungen aktivieren oder (nur Test) die Pflicht abschalten.")
+                          "Enable it in the connection settings or (testing only) switch the requirement off.")
 
     def _search(self, base, flt, attrs=("*",), scope=None):
         ldap3, LDAPException, *_ = _ldap()
@@ -124,7 +124,7 @@ class Ad:
         try:
             self._conn.search(base or self.base_dn, flt, search_scope=scope, attributes=list(attrs))
         except LDAPException as e:
-            raise AdError(f"Suche fehlgeschlagen: {e}") from None
+            raise AdError(f"Search failed: {e}") from None
         return list(self._conn.entries)
 
     def _do(self, what, fn):
@@ -132,9 +132,9 @@ class Ad:
         try:
             ok = fn()
         except LDAPException as e:
-            raise AdError(f"{what} fehlgeschlagen: {e}") from None
+            raise AdError(f"{what} failed: {e}") from None
         if not ok:
-            raise AdError(f"{what} fehlgeschlagen: {self._conn.result.get('description')} "
+            raise AdError(f"{what} failed:{self._conn.result.get('description')} "
                           f"- {self._conn.result.get('message') or ''}".strip(" -"))
         return True
 
@@ -149,9 +149,9 @@ class Ad:
     def _parent_ou(self, dn: str) -> str:
         return dn.split(",", 1)[1] if "," in dn else self.base_dn
 
-    # --------------------------------------------------------- Lesen
+    # --------------------------------------------------------- reading
     def tree(self) -> list[dict]:
-        """Alle OUs + Container als flache Liste (fuer den Baum/Verschieben)."""
+        """All OUs + containers as a flat list (for the tree/moving)."""
         _, _, esc, *_ = _ldap()
         ous = self._search(self.base_dn, "(|(objectClass=organizationalUnit)(objectClass=container))",
                            ("distinguishedName", "name", "ou"))
@@ -167,8 +167,8 @@ class Ad:
         q = esc(query.strip()) if query else ""
         cls = {"user": "user", "group": "group", "ou": "organizationalUnit", "computer": "computer"}.get(kind, "user")
         if kind == "user":
-            # objectClass=user trifft auch Computer -> Computer ausschliessen.
-            # (objectCategory=person braeuchte je AD die kanonische Form, daher so robuster.)
+            # objectClass=user also matches computers -> exclude computers.
+            # (objectCategory=person would need the canonical form per AD, so this is more robust.)
             base_flt = "(&(objectClass=user)(!(objectClass=computer)))"
         else:
             base_flt = f"(objectClass={cls})"
@@ -198,7 +198,7 @@ class Ad:
         return out
 
     def _ou_of(self, dn: str) -> str:
-        """Erste OU/Container oberhalb eines Objekts als Kurzname (fuer "je OU")."""
+        """First OU/container above an object as a short name (for "per OU")."""
         import re as _re
         parts = (dn or "").split(",")
         for p in parts[1:]:
@@ -209,12 +209,12 @@ class Ad:
 
     @staticmethod
     def _filetime_days_ago(val) -> float | None:
-        """AD-FILETIME (lastLogonTimestamp/whenCreated) -> Tage her (oder None)."""
+        """AD FILETIME (lastLogonTimestamp/whenCreated) -> days ago (or None)."""
         import datetime
         if val in (None, "", 0, "0"):
             return None
         try:
-            if hasattr(val, "timestamp"):           # ldap3 liefert oft datetime
+            if hasattr(val, "timestamp"):           # ldap3 often returns datetime
                 dt = val
             else:
                 ft = int(val)
@@ -229,7 +229,7 @@ class Ad:
             return None
 
     def dashboard(self, inactive_days: int = 90) -> dict:
-        """Kennzahlen fuer die Uebersicht (eine Sammelabfrage je Objektart)."""
+        """Key figures for the overview (one collective query per object kind)."""
         import datetime
         # --- Computer ---
         comps = [self._entry(e) for e in self._search(
@@ -243,7 +243,7 @@ class Ad:
         for c in comps:
             uac = int(c.get("userAccountControl") or 0)
             is_dis = bool(uac & UAC_DISABLED)
-            os_name = (c.get("operatingSystem") or "Unbekannt").strip() or "Unbekannt"
+            os_name = (c.get("operatingSystem") or "Unknown").strip() or "Unknown"
             if is_dis:
                 disabled += 1
             osl = os_name.lower()
@@ -265,7 +265,7 @@ class Ad:
             else:
                 active += 1
         inactive_list.sort(key=lambda x: (x["days"] is not None, x["days"] or 0), reverse=False)
-        # --- zuletzt angelegt (Computer + Server) ---
+        # --- recently created (computers + servers) ---
         def created(c):
             v = c.get("whenCreated")
             try:
@@ -274,15 +274,15 @@ class Ad:
                 return None
         recent = sorted([c for c in comps if created(c)], key=lambda c: c["whenCreated"], reverse=True)[:6]
         recent_list = [{"name": c.get("cn") or c.get("sAMAccountName"),
-                        "os": (c.get("operatingSystem") or "Betriebssystem unbekannt"),
+                        "os": (c.get("operatingSystem") or "Operating system unknown"),
                         "when": c["whenCreated"].strftime("%d.%m.%Y")} for c in recent]
-        # --- Benutzer ---
+        # --- users ---
         users = [self._entry(e) for e in self._search(
             self.base_dn, "(&(objectClass=user)(!(objectClass=computer)))",
             ("userAccountControl", "sAMAccountName"))]
         u_active = sum(1 for u in users if not (int(u.get("userAccountControl") or 0) & UAC_DISABLED))
         u_disabled = len(users) - u_active
-        # --- Gruppen / OUs ---
+        # --- groups / OUs ---
         groups = self._search(self.base_dn, "(objectClass=group)", ("sAMAccountName",))
         ous = self._search(self.base_dn, "(|(objectClass=organizationalUnit)(objectClass=container))", ("name",))
         top_os = sorted(os_count.items(), key=lambda x: -x[1])
@@ -305,7 +305,7 @@ class Ad:
         res = self._search(dn, "(objectClass=*)", attrs, scope=_ldap()[0].BASE)
         return self._entry(res[0]) if res else None
 
-    # --------------------------------------------------------- Benutzer
+    # --------------------------------------------------------- users
     def create_user(self, ou_dn: str, sam: str, fields: dict, password: str = "",
                      enabled: bool = True) -> str:
         ldap3, _, esc, erdn, safe_dn = _ldap()
@@ -317,7 +317,7 @@ class Ad:
         for k in ("displayName", "givenName", "sn", "mail", "telephoneNumber", "department", "title", "description"):
             if fields.get(k):
                 attrs[k] = fields[k]
-        self._do("Benutzer anlegen", lambda: self._conn.add(dn, ["top", "person", "organizationalPerson", "user"], attrs))
+        self._do("Create user", lambda: self._conn.add(dn, ["top", "person", "organizationalPerson", "user"], attrs))
         if password:
             self.set_password(dn, password, must_change=fields.get("must_change", False))
         if enabled and password:
@@ -325,7 +325,7 @@ class Ad:
         return dn
 
     def _default_upn(self, sam: str) -> str:
-        # aus base_dn eine Domain bauen: DC=firma,DC=de -> firma.de
+        # build a domain from base_dn: DC=company,DC=com -> company.com
         parts = [p.split("=", 1)[1] for p in self.base_dn.split(",") if p.strip().upper().startswith("DC=")]
         dom = ".".join(parts) if parts else "local"
         return f"{sam}@{dom}"
@@ -345,7 +345,7 @@ class Ad:
         ldap3, _, esc, erdn, _ = _ldap()
         cur_rdn = dn.split(",", 1)[0]
         rdn = f"CN={erdn(new_cn)}" if new_cn else cur_rdn
-        self._do("Verschieben/Umbenennen", lambda: self._conn.modify_dn(dn, rdn, new_superior=new_parent or None))
+        self._do("Move/rename", lambda: self._conn.modify_dn(dn, rdn, new_superior=new_parent or None))
         parent = new_parent or self._parent_ou(dn)
         return f"{rdn},{parent}"
 
@@ -362,9 +362,9 @@ class Ad:
         self.modify_attrs(dn, {"lockoutTime": 0})
 
     def set_expiry(self, dn: str, when: str | None) -> None:
-        # when = "never" / "" -> nie; sonst "YYYY-MM-DD"
+        # when = "never" / "" -> never; otherwise "YYYY-MM-DD"
         if not when or when == "never":
-            val = 0            # 0 bzw. 9223372036854775807 = nie; 0 ist bei AD "nie"
+            val = 0            # 0 or 9223372036854775807 = never; 0 means "never" in AD
         else:
             import datetime
             dt = datetime.datetime.strptime(when, "%Y-%m-%d").replace(tzinfo=datetime.timezone.utc)
@@ -372,7 +372,7 @@ class Ad:
             val = int((dt - epoch).total_seconds() * 10_000_000)
         self.modify_attrs(dn, {"accountExpires": val})
 
-    # --------------------------------------------------------- Passwort
+    # --------------------------------------------------------- password
     @staticmethod
     def _pw_value(password: str) -> bytes:
         return ('"%s"' % password).encode("utf-16-le")
@@ -380,14 +380,14 @@ class Ad:
     def set_password(self, dn: str, password: str, must_change: bool = False) -> None:
         ldap3, *_ = _ldap()
         self._require_pw_channel()
-        self._do("Passwort setzen",
+        self._do("Set password",
                  lambda: self._conn.modify(dn, {"unicodePwd": [(ldap3.MODIFY_REPLACE, [self._pw_value(password)])]}))
         if must_change:
             self.modify_attrs(dn, {"pwdLastSet": 0})
         else:
             self.modify_attrs(dn, {"pwdLastSet": -1})
 
-    # --------------------------------------------------------- Gruppen
+    # --------------------------------------------------------- groups
     def create_group(self, ou_dn: str, name: str, scope: str = "global", security: bool = True,
                      description: str = "") -> str:
         ldap3, _, esc, erdn, _ = _ldap()
@@ -395,12 +395,12 @@ class Ad:
         gt = GROUP_TYPE.get(scope, 0x00000002)
         if security:
             gt |= 0x80000000
-        gt = gt - 0x100000000 if gt > 0x7FFFFFFF else gt      # signed 32-bit fuer AD
+        gt = gt - 0x100000000 if gt > 0x7FFFFFFF else gt      # signed 32-bit for AD
         dn = f"CN={erdn(name)},{ou_dn}"
         attrs = {"sAMAccountName": name, "groupType": gt}
         if description:
             attrs["description"] = description
-        self._do("Gruppe anlegen", lambda: self._conn.add(dn, ["top", "group"], attrs))
+        self._do("Create group", lambda: self._conn.add(dn, ["top", "group"], attrs))
         return dn
 
     def add_member(self, group_dn: str, member_dn: str) -> None:
@@ -410,7 +410,7 @@ class Ad:
 
     def remove_member(self, group_dn: str, member_dn: str) -> None:
         ldap3, *_ = _ldap()
-        self._do("Mitglied entfernen",
+        self._do("Remove member",
                  lambda: self._conn.modify(group_dn, {"member": [(ldap3.MODIFY_DELETE, [member_dn])]}))
 
     def members(self, group_dn: str) -> list[dict]:
@@ -433,19 +433,19 @@ class Ad:
         attrs = {}
         if description:
             attrs["description"] = description
-        self._do("OU anlegen", lambda: self._conn.add(dn, ["top", "organizationalUnit"], attrs or None))
+        self._do("Create OU", lambda: self._conn.add(dn, ["top", "organizationalUnit"], attrs or None))
         return dn
 
 
 def open_conn(cid: str) -> Ad:
     c = store.get(cid)
     if not c:
-        raise AdError("AD-Verbindung nicht gefunden")
+        raise AdError("AD connection not found")
     return Ad(c)
 
 
 def test(conn: dict) -> dict:
-    """Verbindung pruefen -> {ok, encrypted, base_dn, info}."""
+    """Check the connection -> {ok, encrypted, base_dn, info}."""
     try:
         with Ad(conn) as ad:
             whoami = ""

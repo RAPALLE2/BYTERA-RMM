@@ -1,324 +1,326 @@
-# Eigene Module für das RMM programmieren
+# Writing your own modules for the RMM
 
-Diese Anleitung gehört zum **Beispiel-Modul** (`example`). Es ist absichtlich klein, aber es benutzt
-*jede* Möglichkeit des Modulsystems. Kopiere es als Vorlage und ändere es ab.
+This guide belongs to the **example module** (`example`). It is small on purpose, but it uses
+*every* possibility of the module system. Copy it as a template and change it.
 
-> **Kurzfassung:** Ein Modul ist ein Ordner mit einer `module.json`. Du legst ihn unter
-> `src/modules/<bereich>/<name>/` ab, schaltest ihn in der **Modul-App** ein – fertig.
-> Ein Fehler in deinem Modul legt nie das RMM lahm: Es wird automatisch deaktiviert und ein
-> Crashbericht gespeichert.
+> **In short:** A module is a folder with a `module.json`. You put it under
+> `src/modules/<name>/`, switch it on in the **modules app** – done.
+> An error in your module never brings the RMM down: it is disabled automatically and a
+> crash report is stored.
 
 ---
 
-## 1. Grundidee
+## 1. Basic idea
 
-| Regel | Bedeutung |
+| Rule | Meaning |
 |---|---|
-| **Core läuft ohne Module** | Dashboard, Clients, Updates, Settings, Berechtigungen, Terminal, VNC, Explorer … sind Core. Alles andere ist ein Modul. |
-| **Standard: aus** | Neue Module sind deaktiviert, bis ein Administrator sie in der Modul-App einschaltet. |
-| **Absturzschutz** | Jeder Aufruf in deinen Code ist abgesichert (Start, Stop, Routen, Socket-Events, Hintergrundaufgaben, Hooks). |
-| **Pakete erst beim Aktivieren** | Python-Pakete stehen in der `module.json`, nicht in der `requirements.txt` des Core. |
+| **Core runs without modules** | Dashboard, clients, updates, settings, permissions, terminal, VNC, explorer … are core. Everything else is a module. |
+| **Default: off** | New modules are disabled until an administrator switches them on in the modules app. |
+| **Crash protection** | Every call into your code is protected (start, stop, routes, socket events, background tasks, hooks). |
+| **Packages only on enabling** | Python packages are listed in `module.json`, not in the core's `requirements.txt`. |
 
-## 2. Ordnerstruktur
-
-```
-src/modules/
-  backend/<name>/     Python-Teil   (Routen, Logik, Hintergrundaufgaben)
-  frontend/<name>/    JavaScript-Teil (Apps/Fenster, Einstellungsmenü)
-  agent/<name>/       (reserviert) Teile, die auf dem Client laufen
-  client/<name>/      (reserviert)
-  node/<name>/        (reserviert)
-```
-
-Ein Modul kann aus **mehreren Teilen** bestehen. Die Teile gehören zusammen, wenn in ihrer
-`module.json` dieselbe **`id`** steht. Die Modul-App zeigt nur **ein** Modul (z. B. `sso` mit den
-Teilen *Backend* und *Frontend*).
+## 2. Folder structure
 
 ```
-src/modules/backend/example/
-  module.json              <- Beschreibung (Pflicht)
-  module.py                <- Einstiegspunkt mit Hooks (optional)
-  example_routes.py        <- ein Router (optional, beliebig viele)
-  example_crash_routes.py
-  GUIDE.md                 <- diese Anleitung
-src/modules/frontend/example/
-  module.json
-  example.js               <- eine App
+src/modules/<name>/
+  module.json            <- description of all parts (mandatory)
+  backend/               Python part   (routes, logic, background tasks)
+  frontend/              JavaScript part (apps/windows, settings menu)
+  node/                  optional: part that runs on a node (Docker services)
 ```
 
-## 3. Mein erstes Modul in 5 Minuten
+A module can consist of **several parts**; all of them live in the same folder and share one
+`module.json`. The modules app shows it as **one** module (e.g. `sso` with the parts
+*backend* and *frontend*).
 
-1. `src/modules/backend/hallo/` anlegen.
-2. `module.json`:
+```
+src/modules/example/
+  module.json              <- description (mandatory)
+  backend/
+    module.py              <- entry point with hooks (optional)
+    example_routes.py      <- a router (optional, as many as you like)
+    example_crash_routes.py
+    GUIDE.md               <- this guide
+  frontend/
+    example.js             <- an app
+    GUIDE.md
+  node/
+    docker-compose.yml
+```
+
+## 3. My first module in 5 minutes
+
+1. Create `src/modules/hello/backend/`.
+2. `src/modules/hello/module.json`:
    ```json
-   { "schema": 1, "id": "hallo", "name": "Hallo", "version": "1.0.0",
-     "description": "Mein erstes Modul", "category": "Entwicklung", "icon": "👋",
-     "routers": ["hallo_routes"] }
+   { "schema": 1, "id": "hello", "name": "Hello", "version": "1.0.0",
+     "description": "My first module", "category": "Entwicklung", "icon": "👋",
+     "routers": ["hello_routes"] }
    ```
-3. `hallo_routes.py`:
+3. `backend/hello_routes.py`:
    ```python
    from fastapi import APIRouter, Depends
    from app.auth import get_current_user
 
    router = APIRouter()
 
-   @router.get("/api/hallo")
-   def hallo(user: dict = Depends(get_current_user)):
-       return {"text": f"Hallo {user['username']}!"}
+   @router.get("/api/hello")
+   def hello(user: dict = Depends(get_current_user)):
+       return {"text": f"Hello {user['username']}!"}
    ```
-4. In der **Modul-App** auf **↻ Neu einlesen** klicken, das Modul **aktivieren** – `GET /api/hallo` antwortet.
-5. Absturz-Test: `raise RuntimeError("test")` einbauen → Modul wird abgeschaltet, Bericht erscheint.
+4. In the **modules app** click **↻ Rescan**, **enable** the module – `GET /api/hello` answers.
+5. Crash test: add `raise RuntimeError("test")` → the module is switched off, a report appears.
 
-## 4. `module.json` – alle Felder
+## 4. `module.json` – all fields
 
 ```json
 {
   "schema": 1,
-  "id": "example",                  // Pflicht. a-z, 0-9, _ und -, 2-32 Zeichen, mit Buchstabe beginnend
-  "name": "Beispiel-Modul",         // Anzeigename
-  "version": "1.0.0",               // Anzeige in der Modul-App
+  "id": "example",                  // mandatory. a-z, 0-9, _ and -, 2-32 characters, starting with a letter
+  "name": "Example module",         // display name
+  "version": "1.0.0",               // shown in the modules app
   "description": "…",
   "author": "BYTERA",
-  "category": "Entwicklung",        // Gruppe in der Modul-App
+  "category": "Entwicklung",        // group key in the modules app (internal key, shown translated)
   "icon": "🧪",
-  "available": true,                // false = in der Modul-App nicht aktivierbar
-  "unavailable_reason": "…",        // Text dazu
+  "available": true,                // false = cannot be enabled in the modules app
+  "unavailable_reason": "…",        // text for it
 
-  "requires": ["anderes-modul"],    // andere Module, die vorher aktiv sein müssen
-  "pip": ["paramiko>=3.4"],         // Python-Pakete; werden beim Aktivieren installiert
+  "requires": ["other-module"],     // other modules that must be active first
+  "pip": ["paramiko>=3.4"],         // Python packages; installed on enabling
 
-  "entry": "module",                // Datei (ohne .py) mit den Hook-Funktionen. Standard: module.py, falls vorhanden
-  "routers": [                      // Dateien mit einer Variable `router` (FastAPI APIRouter)
+  "entry": "module",                // file (without .py) with the hook functions. Default: module.py, if present
+  "routers": [                      // files with a variable `router` (FastAPI APIRouter)
     "example_routes",
-    { "module": "example_crash_routes", "feature": "crash_demo" }   // nur wenn Teilfunktion an
+    { "module": "example_crash_routes", "feature": "crash_demo" }   // only when the sub-feature is on
   ],
-  "websockets": [                   // WebSocket-Endpunkte
-    { "module": "meine_ws", "path": "/mein/ws", "endpoint": "ws_endpoint" }
+  "websockets": [                   // WebSocket endpoints
+    { "module": "my_ws", "path": "/my/ws", "endpoint": "ws_endpoint" }
   ],
-  "hooks": {                        // Ereignis -> Funktionsname in der Entry-Datei
+  "hooks": {                        // event -> function name in the entry file
     "startup": "on_startup",
     "client_online": "on_client_online"
   },
-  "features": [                     // einzeln schaltbare Teilfunktionen
-    { "id": "ticker", "label": "Hintergrund-Ticker", "description": "…", "default": true }
+  "features": [                     // sub-features that can be switched individually
+    { "id": "ticker", "label": "Background ticker", "description": "…", "default": true }
   ],
-  "settings": [                     // einfache Einstellungen -> Formular wird automatisch erzeugt
-    { "key": "greeting", "label": "Begrüßung", "type": "string", "default": "Hallo" }
+  "settings": [                     // simple settings -> the form is generated automatically
+    { "key": "greeting", "label": "Greeting", "type": "string", "default": "Hello" }
   ]
 }
 ```
 
-**Einstellungs-Typen:** `string`, `text`, `number` (`min`/`max`), `bool`, `select` (`options`), `password`
-(wird in der Oberfläche maskiert). Gespeichert wird in `data/modules.json`.
+**Setting types:** `string`, `text`, `number` (`min`/`max`), `bool`, `select` (`options`), `password`
+(masked in the UI). Stored in `data/modules.json`.
 
-> Die module.json aller Teile eines Moduls werden zusammengeführt. Wenn nichts anderes gesagt ist,
-> gewinnt der **Backend-Teil**. Dateien/Routen/Hooks stehen im Backend-Teil, Apps im Frontend-Teil.
+> Files/routes/hooks refer to `backend/`, apps refer to `frontend/` (see the frontend guide).
 
-## 5. Der Einstiegspunkt `module.py`
+## 5. The entry point `module.py`
 
-Alle Funktionen sind optional. Sie dürfen normal oder `async` sein.
+All functions are optional. They may be normal or `async`.
 
 ```python
-async def on_startup(ctx):            # bei jedem Laden (Backend-Start UND Aktivieren)
+async def on_startup(ctx):            # on every load (backend start AND enabling)
     ctx.spawn("ticker", lambda: _loop(ctx))
 
-async def on_shutdown(ctx): ...       # beim Deaktivieren und beim Beenden
-def on_enable(ctx): ...               # NUR wenn der Benutzer das Modul einschaltet
-def on_disable(ctx): ...              # NUR wenn der Benutzer es ausschaltet
-def can_disable(ctx):                 # Hook "before_disable": VOR dem Abschalten gefragt
-    return "Grund"                    #   Text = Abschalten verweigern (auch nach einem Absturz),
-                                      #   None = erlaubt. Beispiel: Modul "sso" verlangt einen
-                                      #   lokalen Admin, damit sich danach noch jemand anmelden kann.
-async def on_client_online(ctx, data): ...   # Ereignis-Hooks: ctx + Daten
+async def on_shutdown(ctx): ...       # on disabling and on shutdown
+def on_enable(ctx): ...               # ONLY when the user switches the module on
+def on_disable(ctx): ...              # ONLY when the user switches it off
+def can_disable(ctx):                 # hook "before_disable": asked BEFORE switching off
+    return "reason"                   #   text = refuse switching off (also after a crash),
+                                      #   None = allowed. Example: the module "sso" requires a
+                                      #   local admin, so somebody can still sign in afterwards.
+async def on_client_online(ctx, data): ...   # event hooks: ctx + data
 ```
 
-### Ereignisse (Trigger)
+### Events (triggers)
 
-Die Ereignis-Hooks nutzen **dieselben Trigger wie die Webhook-/Mail-Benachrichtigungen**.
+The event hooks use **the same triggers as the webhook/mail notifications**.
 `data = {"event": …, "client_id": …, "notification": …}`
 
 `client_online`, `client_offline`, `client_new`, `agent_update`, `cpu_high`, `ram_high`, `disk_high`,
 `temp_high`, `warranty_expiring`, `warranty_expired`, `website_up`, `website_down`, `user_login`,
 `login_failed`
 
-Außerdem: `module.enabled` / `module.disabled` – ein *anderes* Modul wurde geschaltet
+Also: `module.enabled` / `module.disabled` – *another* module was switched
 (`data = {"module": "<id>"}`).
 
-## 6. Der Kontext `ctx`
+## 6. The context `ctx`
 
-| Name | Zweck |
+| Name | Purpose |
 |---|---|
-| `ctx.id`, `ctx.name`, `ctx.version` | Infos zum Modul |
-| `ctx.dir` | Ordner des Backend-Teils |
-| `ctx.data_dir` | **Eigener** Datenordner (`data/modules/<id>/`) – hier eigene Dateien ablegen |
-| `ctx.log("…")` | Zeile mit Modulname ins Log |
-| `ctx.setting("key", default)` | Einstellung lesen |
-| `ctx.feature("id")` | Ist die Teilfunktion eingeschaltet? |
-| `ctx.spawn("name", fn)` | Dauerschleife starten (`fn` ist eine `async def` ohne Argumente). Wird beim Deaktivieren automatisch beendet. |
-| `ctx.sio_on("event", handler)` | Socket.IO-Event registrieren (wird beim Deaktivieren entfernt) |
-| `ctx.sio` / `ctx.api` | Socket.IO-Server / FastAPI-App (selten nötig) |
-| `ctx.is_enabled("id")`, `ctx.use("id", "datei")` | Andere Module ansprechen |
-| `await ctx.emit("event", **daten)` | Ereignis an andere Module senden |
+| `ctx.id`, `ctx.name`, `ctx.version` | Info about the module |
+| `ctx.dir` | Folder of the backend part |
+| `ctx.data_dir` | **Own** data folder (`data/modules/<id>/`) – store your own files here |
+| `ctx.log("…")` | Line with the module name in the log |
+| `ctx.setting("key", default)` | Read a setting |
+| `ctx.feature("id")` | Is the sub-feature switched on? |
+| `ctx.spawn("name", fn)` | Start an endless loop (`fn` is an `async def` without arguments). Stopped automatically on disabling. |
+| `ctx.sio_on("event", handler)` | Register a Socket.IO event (removed on disabling) |
+| `ctx.sio` / `ctx.api` | Socket.IO server / FastAPI app (rarely needed) |
+| `ctx.is_enabled("id")`, `ctx.use("id", "file")` | Talk to other modules |
+| `await ctx.emit("event", **data)` | Send an event to other modules |
 
-### Außerhalb der Hooks (z. B. in Routen)
+### Outside the hooks (e.g. in routes)
 
 ```python
 from app import modules
-modules.setting("example", "greeting")      # Einstellung
-modules.feature("example", "ticker")        # Teilfunktion
+modules.setting("example", "greeting")      # setting
+modules.feature("example", "ticker")        # sub-feature
 ```
 
-## 7. Eigene Dateien im Modul
+## 7. Your own files in the module
 
-Alle `.py`-Dateien im Backend-Ordner sind Teil eines Pakets namens `rmm_mod_<id>`. Untereinander importierst du so:
+All `.py` files in the backend folder are part of a package named `rmm_mod_<id>`. Import between them like this:
 
 ```python
-from . import meine_logik                    # relativ (empfohlen)
-from rmm_mod_example import meine_logik      # absolut
+from . import my_logic                       # relative (recommended)
+from rmm_mod_example import my_logic         # absolute
 ```
 
-Den **Core** importierst du normal: `from app import db`, `from app.auth import get_current_user`,
+Import the **core** normally: `from app import db`, `from app.auth import get_current_user`,
 `from app.sockets import sio`, `from app.paths import DATA_DIR` …
 
-## 8. Core greift optional auf ein Modul zu
+## 8. The core uses a module optionally
 
-Der Core darf **nie** hart von einem Modul abhängen. Er benutzt `modules.optional()`: Ist das Modul aus,
-ist jeder Aufruf ein stilles No-Op.
+The core must **never** depend hard on a module. It uses `modules.optional()`: if the module is off,
+every call is a silent no-op.
 
 ```python
 from app import modules
 recording = modules.optional("recordings", "recording")
-recording.record_frame(...)      # tut nichts, wenn 'recordings' aus ist
-if recording: ...                # True, wenn das Modul aktiv ist
+recording.record_frame(...)      # does nothing when 'recordings' is off
+if recording: ...                # True when the module is active
 ```
 
-## 9. Abhängigkeiten zwischen Modulen
+## 9. Dependencies between modules
 
-`"requires": ["recordings"]` → Das Modul lässt sich nur aktivieren, wenn `recordings` aktiv ist
-(die Modul-App bietet an, es mitzuaktivieren). Wird ein benötigtes Modul abgeschaltet, fragt die App,
-ob die abhängigen Module mit abgeschaltet werden sollen.
+`"requires": ["recordings"]` → the module can only be enabled when `recordings` is active
+(the modules app offers to enable it as well). If a required module is switched off, the app asks
+whether the dependent modules should be switched off too.
 
-## 10. Was bei einem Absturz passiert
+## 10. What happens on a crash
 
-Unbehandelte Ausnahme in …
+Unhandled exception in …
 
-* einer **Route** → Antwort `500` mit Hinweistext, das Modul wird deaktiviert.
-* einem **Hook / `startup`** → Aktivierung wird abgebrochen bzw. das Modul abgeschaltet.
-* einer **Hintergrundaufgabe** (`ctx.spawn`) oder einem **Socket-Event** → Modul wird deaktiviert.
-* einer **Frontend-App** (Import/Zeichnen) → nur dieses Fenster zeigt den Fehler, das Modul wird deaktiviert.
+* a **route** → answer `500` with a hint text, the module is disabled.
+* a **hook / `startup`** → enabling is aborted or the module is switched off.
+* a **background task** (`ctx.spawn`) or a **socket event** → the module is disabled.
+* a **frontend app** (import/drawing) → only this window shows the error, the module is disabled.
 
-Jedes Mal wird ein **Crashbericht** (mit Traceback) unter `logs/modules/<id>/` gespeichert und in der
-Modul-App im Reiter *Abstürze* angezeigt. `HTTPException` zählt **nicht** als Absturz – damit gibst du
-normale Fehlermeldungen zurück (`raise HTTPException(400, "…")`).
+Each time a **crash report** (with traceback) is stored under `logs/modules/<id>/` and shown in the
+modules app in the tab *Crashes*. `HTTPException` does **not** count as a crash – use it to return
+normal error messages (`raise HTTPException(400, "…")`).
 
-In der Modul-App lässt sich einstellen, nach wie vielen Abstürzen (innerhalb von 10 Minuten) abgeschaltet wird (Standard: 1).
+The modules app lets you set after how many crashes (within 10 minutes) a module is switched off (default: 1).
 
-## 11. Regeln & Tipps
+## 11. Rules & tips
 
-* **Kein Eingriff in den Core.** Ein Modul fügt nur hinzu. Brauchst du etwas vom Core, das fehlt, erweitere den Core
-  (und lass Module weiterhin optional).
-* **Datenbank:** Eigene Tabellen am besten in `on_startup` mit `CREATE TABLE IF NOT EXISTS` anlegen. Daten bleiben beim
-  Deaktivieren erhalten.
-* **Nicht blockieren:** In `async`-Code keine langen synchronen Aufrufe (`time.sleep`, große Dateien). Nutze
-  `await asyncio.sleep()` oder `await db.call(funktion, …)`.
-* **Aufräumen:** Alles, was du über `ctx.spawn` / `ctx.sio_on` registrierst, räumt das System selbst weg. Eigene
-  Ressourcen (Sockets, Dateien) schließt du in `on_shutdown`.
-* **Rechte:** Endpunkte schützt du wie im Core: `Depends(get_current_user)`, `require_admin(user)`, `require_perm(user, "…")`.
-* **Neu laden:** Nach Code-Änderungen das Modul in der Modul-App aus- und wieder einschalten.
-* **Aufgaben sind IMMER Backend-Jobs (Pflicht).** Alles, was länger als einen Augenblick dauert
-  oder etwas „tut" (Scan, Update, Installation, Skript, Build, Import, Abgleich …), läuft nie in der
-  Browser-Sitzung, sondern über `app/bgjobs.py`. Neuladen, Fenster schließen oder ein anderer
-  Benutzer ändern nichts am Job; jeder Berechtigte sieht ihn live in der Aufgaben-Anzeige
-  (Taskleiste), Ergebnis und Fehler stehen im Verlauf – auch nach einem Neustart.
+* **No changes to the core.** A module only adds. If you need something from the core that is missing, extend the core
+  (and keep modules optional).
+* **Database:** Best create your own tables in `on_startup` with `CREATE TABLE IF NOT EXISTS`. Data is kept when the module
+  is disabled.
+* **Do not block:** No long synchronous calls in `async` code (`time.sleep`, big files). Use
+  `await asyncio.sleep()` or `await db.call(function, …)`.
+* **Cleanup:** Everything you register via `ctx.spawn` / `ctx.sio_on` is cleaned up by the system. Close your own
+  resources (sockets, files) in `on_shutdown`.
+* **Rights:** Protect endpoints like in the core: `Depends(get_current_user)`, `require_admin(user)`, `require_perm(user, "…")`.
+* **Reload:** After code changes, switch the module off and on again in the modules app.
+* **Tasks are ALWAYS backend jobs (mandatory).** Everything that takes longer than a moment
+  or "does" something (scan, update, installation, script, build, import, sync …) never runs in the
+  browser session but via `app/bgjobs.py`. Reloading, closing the window or another
+  user changes nothing about the job; everyone allowed sees it live in the task view
+  (taskbar), result and errors are kept in the history – even after a restart.
 
   ```python
   from app import bgjobs
 
   @router.post("/{cid}/scan")
   async def scan(cid: str, background: bool = False, user: dict = Depends(get_current_user)):
-      require_perm(user, "mein_recht")                    # Rechte VOR dem Job pruefen
+      require_perm(user, "my_right")                     # check rights BEFORE the job
       async def work(job):
-          job.update(phase="scan", pct=10, detail="läuft …")   # Fortschritt (live)
-          job.log("eine Zeile")                                  # Log (Aufgaben-Anzeige)
-          job.check_cancel()                                     # Abbruch respektieren
-          return {"ergebnis": 42}                                # -> Ergebnis
-      return await bgjobs.run("meinmodul.scan", cid, title="Scan …", user=user, work=work,
-                              background=background, perm="mein_recht", client_id=cid)
+          job.update(phase="scan", pct=10, detail="running …")  # progress (live)
+          job.log("a line")                                      # log (task view)
+          job.check_cancel()                                     # respect cancelling
+          return {"result": 42}                                  # -> result
+      return await bgjobs.run("mymodule.scan", cid, title="Scan …", user=user, work=work,
+                              background=background, perm="my_right", client_id=cid)
   ```
 
-  * `?background=1` (macht das Dashboard automatisch): Job sofort zurück. Ohne (Skripte,
-    REST-API): wartet wie gewohnt auf das Ergebnis – die Arbeit läuft trotzdem im Job weiter.
-  * Sichtbarkeit: `perm`, `client_id`/`client_perm`, `may_see` oder `private=True`. Ein Job ohne
-    diese Angaben sehen nur Starter und Admins.
-  * Gleicher `key` + gleicher Titel → zweiter Start hängt sich an; anderer Vorgang → 409.
-  * Frontend: `api.js`/`moduleRequest` warten bei ändernden Aufrufen automatisch auf den Job.
-    Eigene fetch-Helfer: `withBackground()` + `resolveJob()` aus `/js/app/bgjobs.js`.
-    Beim Öffnen einer App laufende Jobs wieder anzeigen: `watchJobs({kind, key}, cb)`.
+  * `?background=1` (the dashboard does this automatically): the job returns immediately. Without it (scripts,
+    REST API): waits for the result as usual – the work still runs on in the job.
+  * Visibility: `perm`, `client_id`/`client_perm`, `may_see` or `private=True`. A job without
+    these is only visible to the starter and admins.
+  * Same `key` + same title → a second start attaches; another operation → 409.
+  * Frontend: `api.js`/`moduleRequest` wait for the job automatically on changing calls.
+    Own fetch helpers: `withBackground()` + `resolveJob()` from `/js/app/bgjobs.js`.
+    Show running jobs again when an app opens: `watchJobs({kind, key}, cb)`.
 
-## 12. Node-Teil (Docker-Dienste auf einem Client)
+## 12. Node part (Docker services on a client)
 
-Eine **Node** ist ein eigener Prozess auf einem Client (`src/node/main.py`), der **unabhängig vom Agenten** läuft.
-Sie prüft Docker (oder meldet, dass es installiert werden muss) und führt **Node-Module** aus. Der Node-Teil eines Moduls liegt in
-`src/modules/node/<name>/` (gleiche `id` wie Backend-/Frontend-Teil) und wird vom Backend **an die Node geschickt**.
+A **node** is a separate process on a client (`src/node/main.py`) that runs **independently of the agent**.
+It checks Docker (or reports that it has to be installed) and runs **node modules**. The node part of a module lives in
+`src/modules/<name>/node/` and is **sent to the node** by the backend.
 
 ```
-src/modules/node/example/
-  module.json          <- Abschnitt "node" beschreibt, WIE die Node es ausführt
-  docker-compose.yml   <- wird mit `docker compose -p rmm-<id> up -d` gestartet
+src/modules/example/
+  module.json          <- section "node" describes HOW the node runs it
+  node/
+    docker-compose.yml <- started with `docker compose -p rmm-<id> up -d`
 ```
 
-### module.json (Node-Teil)
+### module.json (section "node")
 
 ```json
 {
   "schema": 1, "id": "example", "version": "1.0.0",
   "node": {
-    "kind": "compose",                 // "compose" (docker-compose.yml) oder "python" (node_module.py)
+    "kind": "compose",                 // "compose" (docker-compose.yml) or "python" (node_module.py)
     "compose": "docker-compose.yml",
     "requires_docker": true,
-    "autostart": true,                 // nach der Bereitstellung gleich starten
-    "actions": ["up", "down", "restart", "status", "logs"],   // erlaubte Aktionen
-    "params": [ { "key": "port", "label": "Port auf der Node", "type": "number", "default": 18080 } ]
+    "autostart": true,                 // start right after deployment
+    "actions": ["up", "down", "restart", "status", "logs"],   // allowed actions
+    "params": [ { "key": "port", "label": "Port on the node", "type": "number", "default": 18080 } ]
   }
 }
 ```
 
-* **Parameter** (`params`) landen als `KEY=wert` in einer `.env` neben der compose-Datei → in der compose-Datei als `${PORT:-18080}`.
-* **kind `python`:** Die Node lädt `node_module.py` und ruft `start(ctx)`, `stop(ctx)` und `action(ctx, name, data)` auf
-  (`ctx.run([...])`, `ctx.log()`, `ctx.params`, `ctx.data_dir`) – z. B. für Dinge, die kein Container sind.
-* Es werden **nur** die in `actions` erlaubten Aktionen ausgeführt. Die Node hat keine freie Shell.
+* **Parameters** (`params`) end up as `KEY=value` in a `.env` next to the compose file → in the compose file as `${PORT:-18080}`.
+* **kind `python`:** the node loads `node_module.py` and calls `start(ctx)`, `stop(ctx)` and `action(ctx, name, data)`
+  (`ctx.run([...])`, `ctx.log()`, `ctx.params`, `ctx.data_dir`) – e.g. for things that are not a container.
+* **Only** the actions allowed in `actions` are run. The node has no free shell.
 
-### Vom Backend aus steuern (`ctx.nodes`)
+### Controlling it from the backend (`ctx.nodes`)
 
 ```python
-await ctx.nodes.deploy(client_id, {"port": 18080})   # Node-Teil dieses Moduls installieren (+ starten)
+await ctx.nodes.deploy(client_id, {"port": 18080})   # install the node part of this module (+ start)
 await ctx.nodes.action(client_id, "restart")          # up | down | restart | status | logs
 await ctx.nodes.remove(client_id)
-await ctx.nodes.list()                                # alle Nodes mit Zustand (online, docker, modules)
+await ctx.nodes.list()                                # all nodes with state (online, docker, modules)
 ```
 
-Der Node-Teil wird nur verschickt, wenn das Modul **aktiv** ist. Wird das Modul ausgeschaltet, entfernt das Backend seinen
-Node-Teil automatisch von allen Nodes. Zusätzlich gibt es die Hooks `node_online`, `node_offline`, `node_removed`
-(`data = {"client_id"}`). Auch ohne Code kann ein Administrator Node-Module in der **Node-Oberfläche**
-(Client-Panel → Update-Knopf → „Node verwalten“) bereitstellen.
+The node part is only sent when the module is **active**. If the module is switched off, the backend removes its
+node part from all nodes automatically. There are also the hooks `node_online`, `node_offline`, `node_removed`
+(`data = {"client_id"}`). Even without code an administrator can deploy node modules in the **node UI**
+(client panel → update button → "Manage node").
 
-### So läuft es
+### How it works
 
 ```
-Backend ──node-install──> Agent ──lädt src/node/ als ZIP, richtet Dienst ein──> Node-Prozess (eigener Dienst)
-Backend <──eigene Verbindung /node (eigenes Token)────────────────────────────  Node-Prozess
-Backend ──module-install (Dateien aus src/modules/node/<id>/)──> Node ──docker compose up -d──> Container
+Backend ──node-install──> Agent ──loads src/node/ as ZIP, sets up a service──> node process (own service)
+Backend <──own connection /node (own token)────────────────────────────────  node process
+Backend ──module-install (files from src/modules/<id>/node/)──> node ──docker compose up -d──> container
 ```
 
 ## 13. Frontend
 
-Siehe `src/modules/frontend/example/GUIDE.md`.
+See `src/modules/example/frontend/GUIDE.md`.
 
-## 14. Checkliste vor dem Teilen
+## 14. Checklist before sharing
 
-- [ ] `module.json` ist gültiges JSON, `id` stimmt in allen Teilen überein
-- [ ] Modul lässt sich ein- und ausschalten, ohne dass Fehler im Log stehen
-- [ ] Nach dem Ausschalten sind die Routen weg (404)
-- [ ] Absichtlicher Fehler → Modul wird abgeschaltet, Bericht erscheint, RMM läuft weiter
-- [ ] Python-Pakete stehen in `pip`, nicht im Core
-- [ ] Node-Teil: nur erlaubte `actions`, Parameter statt fest verdrahteter Werte, `docker compose config` ist gültig
+- [ ] `module.json` is valid JSON, the `id` matches the folder name
+- [ ] The module can be switched on and off without errors in the log
+- [ ] After switching off, the routes are gone (404)
+- [ ] Intentional error → the module is switched off, a report appears, the RMM keeps running
+- [ ] Python packages are listed in `pip`, not in the core
+- [ ] Node part: only allowed `actions`, parameters instead of hard-wired values, `docker compose config` is valid

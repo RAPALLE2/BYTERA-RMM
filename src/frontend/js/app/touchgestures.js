@@ -1,26 +1,26 @@
 // touchgestures.js
 // ----------------
-// Gesten für Fernzugriff und Terminal - an einer Stelle, weil sie überall
-// gleich funktionieren sollen: Remote-Screen, VNC, RDP, SSH, Telnet und das
-// eingebaute Terminal.
+// Gestures for remote access and terminal - in one place, because they should
+// work the same everywhere: remote screen, VNC, RDP, SSH, Telnet and the
+// built-in terminal.
 //
-//   attachLongPress(el, cb)   Finger halten  -> Rechtsklick
-//   attachPinchZoom(box, el)  Zwei Finger    -> zoomen, ein Finger -> schieben
+//   attachLongPress(el, cb)   hold a finger  -> right-click
+//   attachPinchZoom(box, el)  two fingers    -> zoom, one finger -> pan
 //
-// Warum eigene Gesten statt der Browser-Voreinstellungen?
-// Auf dem Handy löst ein langer Druck normalerweise das Auswahl-/Teilen-Menü
-// des Browsers aus, und Zoomen wirkt auf die ganze Seite statt auf das Bild
-// der Gegenstelle. Beides ist beim Fernzugriff im Weg.
+// Why own gestures instead of the browser defaults?
+// On the phone a long press normally triggers the selection/share menu
+// of the browser, and zooming affects the whole page instead of the picture
+// of the remote side. Both get in the way of remote access.
 
 /**
- * Langes Drücken als Rechtsklick.
+ * Long press as right-click.
  *
  * @param {HTMLElement} el
  * @param {(x:number, y:number, ev:PointerEvent) => void} onLongPress
- *        Bekommt die Position - so kann der Aufrufer an genau dieser Stelle
- *        ein Kontextmenü öffnen oder einen Rechtsklick an die Gegenstelle
- *        schicken.
- * @param {object} opts  delay (ms, Standard 500), moveTolerance (px)
+ *        Gets the position - so the caller can open a context menu at exactly this spot
+ *        or send a right-click to the remote side.
+ *
+ * @param {object} opts  delay (ms, default 500), moveTolerance (px)
  */
 export function attachLongPress(el, onLongPress, opts = {}) {
   if (!el) return () => {};
@@ -36,15 +36,15 @@ export function attachLongPress(el, onLongPress, opts = {}) {
   };
 
   const onDown = (e) => {
-    // Nur Finger und Stift - mit der Maus gibt es ja eine echte rechte Taste.
+    // Only finger and pen - the mouse has a real right button.
     if (e.pointerType === "mouse") return;
-    if (e.isPrimary === false) { clear(); return; }   // zweiter Finger -> Zoom
+    if (e.isPrimary === false) { clear(); return; }   // second finger -> zoom
     fired = false;
     startX = e.clientX; startY = e.clientY;
     clear();
     timer = setTimeout(() => {
       fired = true;
-      // Kurzes Rütteln als Rückmeldung, dass der Rechtsklick ausgelöst hat.
+      // Short vibration as feedback that the right-click fired.
       try { navigator.vibrate?.(18); } catch {}
       onLongPress(e.clientX, e.clientY, e);
     }, delay);
@@ -57,8 +57,8 @@ export function attachLongPress(el, onLongPress, opts = {}) {
 
   const onUp = (e) => {
     clear();
-    // Hat der lange Druck ausgelöst, darf daraus KEIN normaler Klick werden -
-    // sonst käme auf der Gegenstelle zusätzlich ein Linksklick an.
+    // If the long press fired, it must NOT become a normal click -
+    // otherwise a left click would also arrive on the remote side.
     if (fired) {
       e.preventDefault();
       e.stopPropagation();
@@ -71,7 +71,7 @@ export function attachLongPress(el, onLongPress, opts = {}) {
   el.addEventListener("pointerup", onUp);
   el.addEventListener("pointercancel", clear, { passive: true });
   el.addEventListener("pointerleave", clear, { passive: true });
-  // Das Auswahl-/Lupenmenü des Browsers unterdrücken.
+  // Suppress the selection/magnifier menu of the browser.
   el.addEventListener("contextmenu", (e) => {
     if (e.pointerType !== "mouse") e.preventDefault();
   });
@@ -87,15 +87,15 @@ export function attachLongPress(el, onLongPress, opts = {}) {
 }
 
 /**
- * Zwei Finger zum Zoomen, ein Finger zum Verschieben.
+ * Two fingers to zoom, one finger to pan.
  *
- * Wichtig: Es wird nur die DARSTELLUNG verändert (CSS-transform). Die
- * Gegenstelle bemerkt davon nichts - die Auflösung bleibt gleich. Deshalb
- * muss der Aufrufer beim Umrechnen von Klickpositionen den Faktor
- * berücksichtigen; dafür gibt es `state()`.
+ * Important: only the DISPLAY is changed (CSS transform). The
+ * remote side notices nothing - the resolution stays the same. Therefore
+ * the caller has to account for the factor when converting click positions;
+ * `state()` exists for that.
  *
- * @param {HTMLElement} box  äußerer Bereich (bekommt overflow:hidden)
- * @param {HTMLElement} el   Bild/Canvas der Gegenstelle
+ * @param {HTMLElement} box  outer area (gets overflow:hidden)
+ * @param {HTMLElement} el   picture/canvas of the remote side
  */
 export function attachPinchZoom(box, el, opts = {}) {
   if (!box || !el) return { destroy() {}, state: () => ({ scale: 1, x: 0, y: 0 }) };
@@ -103,26 +103,26 @@ export function attachPinchZoom(box, el, opts = {}) {
   const max = opts.max ?? 6;
 
   let scale = 1, tx = 0, ty = 0;
-  const points = new Map();          // aktive Finger
+  const points = new Map();          // active fingers
   let startDist = 0, startScale = 1;
   let startMid = { x: 0, y: 0 };
-  let lastMid = null;      // letzter Fingermittelpunkt (zum Mitschieben)
+  let lastMid = null;      // last finger midpoint (to pan along)
 
   box.style.overflow = "hidden";
-  box.style.touchAction = "none";    // eigene Gesten statt Browser-Scrollen
+  box.style.touchAction = "none";    // own gestures instead of browser scrolling
   el.style.transformOrigin = "0 0";
 
   const apply = () => {
-    // Nicht über den Rand hinausziehen: Ist das Bild kleiner als der Bereich,
-    // bleibt es mittig; sonst wird der Rand begrenzt.
+    // Do not drag beyond the edge: if the picture is smaller than the area,
+    // it stays centred; otherwise the edge is limited.
     const bw = box.clientWidth, bh = box.clientHeight;
     const w = el.offsetWidth * scale, h = el.offsetHeight * scale;
-    // WICHTIG: Solange das Element noch keine Größe hat (ein <img> ohne Bild
-    // ist 0x0), darf hier NICHT gerechnet werden. Sonst ergibt die Zentrierung
-    // (bw - 0) / 2 = halbe Bereichsbreite - das Bild wurde dann um eine halbe
-    // Fensterbreite nach rechts und eine halbe Fensterhöhe nach unten
-    // geschoben und blieb dort, weil apply() danach nie wieder lief. Genau so
-    // sah der "off-center" Remote-Bildschirm aus.
+    // IMPORTANT: as long as the element has no size yet (an <img> without a picture
+    // is 0x0), NOTHING may be computed here. Otherwise the centring yields
+    // (bw - 0) / 2 = half the area width - the picture was then shifted by half a
+    // window width to the right and half a window height down
+    // and stayed there because apply() never ran again afterwards. That is exactly
+    // how the "off-center" remote screen looked.
     if (!w || !h) return;
     tx = w <= bw ? (bw - w) / 2 : Math.min(0, Math.max(bw - w, tx));
     ty = h <= bh ? (bh - h) / 2 : Math.min(0, Math.max(bh - h, ty));
@@ -142,11 +142,11 @@ export function attachPinchZoom(box, el, opts = {}) {
       startMid = mid(a, b);
       lastMid = startMid;
     }
-    // Bewusst NICHT mit einem Finger schieben: Der eine Finger gehört der
-    // Gegenstelle, damit sich dort Fenster ziehen und Symbole verschieben
-    // lassen. Verschoben wird die Ansicht mit ZWEI Fingern - wie in
-    // Kartenanwendungen. Sonst müsste man sich zwischen "Ansicht bewegen" und
-    // "auf dem entfernten Rechner ziehen" entscheiden.
+    // Deliberately NO panning with one finger: the one finger belongs to the
+    // remote side so that windows can be dragged and icons moved there.
+    // The view is moved with TWO fingers - like in
+    // map applications. Otherwise you would have to choose between "move the view" and
+    // "drag on the remote computer".
   };
 
   const onMove = (e) => {
@@ -156,14 +156,14 @@ export function attachPinchZoom(box, el, opts = {}) {
     if (points.size >= 2) {
       const [a, b] = [...points.values()];
       const next = Math.min(max, Math.max(min, startScale * (dist(a, b) / startDist)));
-      // Um den Mittelpunkt zwischen den Fingern zoomen, nicht um die Ecke.
+      // Zoom around the midpoint between the fingers, not around the corner.
       const r = box.getBoundingClientRect();
       const cx = startMid.x - r.left, cy = startMid.y - r.top;
       const nowMid = mid(a, b);
       tx = cx - ((cx - tx) / scale) * next;
       ty = cy - ((cy - ty) / scale) * next;
-      // Wandern beide Finger gemeinsam, verschiebt sich die Ansicht mit -
-      // Zoomen und Schieben in einer Bewegung, ohne abzusetzen.
+      // If both fingers move together, the view moves along -
+      // zooming and panning in one movement without lifting.
       if (lastMid) {
         tx += nowMid.x - lastMid.x;
         ty += nowMid.y - lastMid.y;
@@ -180,7 +180,7 @@ export function attachPinchZoom(box, el, opts = {}) {
     if (points.size < 2) { startDist = 0; lastMid = null; }
   };
 
-  // Doppeltippen: zwischen Originalgröße und zweifacher Vergrößerung wechseln.
+  // Double tap: switch between original size and double magnification.
   let lastTap = 0;
   const onTap = (e) => {
     if (e.pointerType === "mouse") return;
@@ -204,11 +204,11 @@ export function attachPinchZoom(box, el, opts = {}) {
   box.addEventListener("pointerup", onTap, { passive: true });
   window.addEventListener("resize", apply);
 
-  // Neu ausrichten, sobald das Element tatsächlich eine Größe bekommt.
-  // Bei einem <img> ist das erst nach dem ersten geladenen Bild der Fall -
-  // und beim Remote-Bildschirm wechselt die Größe später erneut (anderer
-  // Monitor, andere Auflösung). Ohne das blieb die einmal berechnete
-  // Verschiebung für immer stehen.
+  // Re-align as soon as the element actually gets a size.
+  // For an <img> that is only the case after the first loaded picture -
+  // and with the remote screen the size changes again later (other
+  // monitor, other resolution). Without that the shift computed once
+  // stayed forever.
   let ro = null;
   if (typeof ResizeObserver !== "undefined") {
     ro = new ResizeObserver(() => apply());
@@ -221,12 +221,12 @@ export function attachPinchZoom(box, el, opts = {}) {
   apply();
 
   return {
-    /** Aktueller Zoom - zum Umrechnen von Bildschirmpunkten. */
+    /** Current zoom - for converting screen points. */
     state: () => ({ scale, x: tx, y: ty }),
     /**
-     * Punkt auf dem Schirm -> Punkt im ungezoomten Bild.
-     * Genau das braucht der Aufrufer, um einen Klick an die Gegenstelle
-     * weiterzugeben.
+     * Point on the screen -> point in the unzoomed picture.
+     * Exactly what the caller needs to pass a click on to the remote side.
+     *
      */
     toContent(clientX, clientY) {
       const r = box.getBoundingClientRect();

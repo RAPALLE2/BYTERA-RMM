@@ -3,7 +3,7 @@
   "id": "patching",
   "name": "Patching",
   "version": "1.0.0",
-  "description": "Software-Patching: Scans und Installationen von Updates auf den Clients, Verlauf und Planung.",
+  "description": "Software patching: scans and installations of updates on the clients, history and scheduling.",
   "author": "BYTERA",
   "category": "Betrieb",
   "icon": "🩹",

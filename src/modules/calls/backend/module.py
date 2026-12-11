@@ -1,3 +1,3 @@
-# module.py (Modul "calls") - Audio-/Video-Anrufe
+# module.py (module "calls") - audio/video calls
 def on_startup(ctx):
-    ctx.log("Anrufe bereit (WebRTC-Signalisierung mit Absender-Signatur)")
+    ctx.log("calls ready (WebRTC signaling with sender signature)")

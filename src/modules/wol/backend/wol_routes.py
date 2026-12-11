@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api/wol", tags=["wol"])
 def _client(user, cid):
     c = db.get_client(cid)
     if not c or not can_access_client(user, cid):
-        raise HTTPException(404, "Client nicht gefunden")
+        raise HTTPException(404, "Client not found")
     require_perm(user, "c_power", cid)
     return c
 
@@ -45,7 +45,7 @@ def status(cid: str, user: dict = Depends(get_current_user)):
     # available senders: backend + online nodes
     try:
         from app.node_manager import node_choices
-        nodes = node_choices("wol", user)        # installed=False -> Modul erst nachladen
+        nodes = node_choices("wol", user)        # installed=False -> load the module first
     except Exception:
         nodes = []
     return {"enabled": cfg["enabled"], "config": cfg, "macs": auto, "manual_macs": manual,
@@ -78,13 +78,13 @@ class WakeBody(BaseModel):
 
 @router.post("/{cid}/wake")
 async def do_wake(cid: str, body: WakeBody, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     _client(user, cid)
     async def _work(job):
-        job.update(phase='wol.wake', detail=f"Einschalten (WOL): {(db.get_client(cid) or {}).get('hostname') or cid}")
+        job.update(phase='wol.wake', detail=f"Power on (WOL):{(db.get_client(cid) or {}).get('hostname') or cid}")
         return await _do_wake_impl(cid=cid, body=body, user=user)
-    return await bgjobs.run('wol.wake', cid, title=f"Einschalten (WOL): {(db.get_client(cid) or {}).get('hostname') or cid}", user=user, work=_work,
+    return await bgjobs.run('wol.wake', cid, title=f"Power on (WOL):{(db.get_client(cid) or {}).get('hostname') or cid}", user=user, work=_work,
                             background=background, client_id=cid)
 
 
@@ -100,5 +100,5 @@ async def _do_wake_impl(cid: str, body: WakeBody, user: dict = Depends(get_curre
         raise HTTPException(502, str(e))
     db.add_audit_entry(user["username"], "wol.wake", target=cid,
                        details=(res.get("detail") if res.get("via") == "proxmox"
-                                else f"via {res.get('via')}, {res.get('ok_count', 0)} Pakete"))
+                                else f"via {res.get('via')}, {res.get('ok_count', 0)} packets"))
     return res

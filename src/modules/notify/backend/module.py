@@ -11,7 +11,7 @@ from . import engine
 
 
 def on_startup(ctx):
-    ctx.spawn("garantie", engine.warranty_loop)
+    ctx.spawn("warranty", engine.warranty_loop)
 
 
 async def on_event(ctx, data: dict):

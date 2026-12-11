@@ -106,8 +106,8 @@ def download(pid: str, user: dict = Depends(get_current_user)):
 
 class RunBody(BaseModel):
     client_ids: list[str]
-    preset_windows: str | None = None      # Preset fuer Windows-Clients
-    preset_linux: str | None = None        # Preset fuer Linux-Clients
+    preset_windows: str | None = None      # preset for Windows clients
+    preset_linux: str | None = None        # preset for Linux clients
     queue_offline: bool = True             # queue offline clients
 
 
@@ -137,7 +137,7 @@ async def run(body: RunBody, background: bool = False, user: dict = Depends(get_
             continue
         if not state.is_online(cid):
             if body.queue_offline:
-                db.queue_add(cid, "mod:scripts:provision", f"Einrichtung: {p['name']}",
+                db.queue_add(cid, "mod:scripts:provision", f"Provisioning: {p['name']}",
                              {"os": os_, "config": p["config"], "preset": p["id"]}, created_by=user["username"])
                 queued.append(c.get("hostname") or cid)
             else:
@@ -152,7 +152,7 @@ async def run(body: RunBody, background: bool = False, user: dict = Depends(get_
             msg.append("Skipped: " + "; ".join(skipped))
         if queued:
             return {"result": {"queued": queued, "skipped": skipped, "results": {}}, "message": " · ".join(msg)}
-        raise HTTPException(400, " · ".join(msg) or "Keine passenden Clients")
+        raise HTTPException(400, " · ".join(msg) or "No matching clients")
     names = ", ".join(sorted({p["name"] for _, _, p in targets}))
     db.add_audit_entry(user["username"], "provision.run", target=",".join(t[0] for t in targets), details=names)
 
@@ -175,7 +175,7 @@ async def run(body: RunBody, background: bool = False, user: dict = Depends(get_
             host = _host(cid)
             async with sem:
                 script = pv.render(os_, p["config"])
-                job.log(f"{host}: starte „{p['name']}“")
+                job.log(f"{host}: starting “{p['name']}”")
 
                 def prog(st):
                     steps[cid] = min(0.99, (st.get("n") or 0) / max(1, st.get("total") or 1))
@@ -197,6 +197,6 @@ async def run(body: RunBody, background: bool = False, user: dict = Depends(get_
         results = dict(await asyncio.gather(*(one(*t) for t in targets)))
         return {"results": results, "queued": queued, "skipped": skipped}
 
-    return await bgjobs.run("scripts.provision", None, title=f"Einrichtung ({names}) auf {len(targets)} Client(s)",
+    return await bgjobs.run("scripts.provision", None, title=f"Provisioning ({names}) on {len(targets)} client(s)",
                             user=user, perm="use_scripts", work=work, background=background,
                             meta={"clients": [t[0] for t in targets]})

@@ -1,6 +1,6 @@
-// Browser-Modul: init-Skript. Wird einmal nach dem Laden des Moduls ausgefuehrt.
-// Stellt dem Core die Funktionen bereit, die er braucht (Seitenleiste, Dashboard,
-// Startmenue), und traegt gespeicherte Web-Apps ins Startmenue ein.
+// Browser module: init script. Runs once after the module has been loaded.
+// Provides the functions the core needs (sidebar, dashboard,
+// start menu), and adds stored web apps to the start menu.
 
 import { registerModuleApi } from "/js/app/modules.js";
 import { addCatalogEntry } from "/js/app/startmenu.js";
@@ -11,7 +11,7 @@ export function init() {
   registerModuleApi("browser", {
     openWebsiteEntry,
     getWebApps,
-    // Gespeicherte Web-App ("webapp:<id>") aus dem Startmenue oeffnen.
+    // Open a stored web app ("webapp:<id>") from the start menu.
     openWebApp(appKey) {
       const wa = getWebApps().find((a) => `webapp:${a.id}` === appKey);
       if (wa) openWindow({ key: appKey, appId: "webapp", title: `${wa.icon} ${wa.name}`,

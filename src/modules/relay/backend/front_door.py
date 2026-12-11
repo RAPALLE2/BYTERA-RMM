@@ -1,56 +1,56 @@
 """
 front_door.py
 -------------
-Eine kleine Weiche vor dem Dashboard, damit HTTP und FTP sich Port 4000 teilen.
+A small switch in front of the dashboard, so HTTP and FTP share port 4000.
 
-Wie unterscheidet man die beiden?
+How do you tell the two apart?
 ---------------------------------
-Am Sprechverhalten direkt nach dem Verbindungsaufbau:
+By how they talk right after the connection is established:
 
-  * HTTP: Der CLIENT spricht zuerst ("GET / HTTP/1.1 …").
-  * FTP:  Der SERVER spricht zuerst ("220 …") - der Client wartet still.
+  * HTTP: the CLIENT speaks first ("GET / HTTP/1.1 …").
+  * FTP:  the SERVER speaks first ("220 …") - the client waits silently.
 
-Die Weiche nimmt die Verbindung an und horcht kurz (Standard: 400 ms).
-Kommen Daten, ist es HTTP und die Verbindung wird unverändert an das Dashboard
-weitergereicht, das intern auf einem eigenen Port lauscht. Kommt nichts,
-übernimmt der FTP-Server.
+The switch accepts the connection and listens briefly (default: 400 ms).
+If data arrives it is HTTP and the connection is passed on unchanged to the dashboard,
+which listens internally on its own port. If nothing arrives,
+the FTP server takes over.
 
-Dritter Fall: FTP-DATENverbindungen
+Third case: FTP DATA connections
 -----------------------------------
-FTP überträgt Dateien über eine zweite Verbindung. Früher öffnete der Server
-dafür Ports aus einem festen Bereich, der in der Firewall freigegeben sein
-musste. Das entfällt: Die FTP-Sitzung meldet vor jeder Übertragung an, dass
-gleich eine Verbindung von einer bestimmten IP kommt (ftp_relay.arm_data).
-Die Weiche erkennt sie daran und reicht sie als Datenverbindung durch.
-Sicherung gegen Verwechslung: Sehen die ersten Bytes wie eine HTTP-Anfrage
-aus, gewinnt immer HTTP. Damit läuft alles - Dashboard, FTP-Steuerung und
-FTP-Daten - über einen einzigen Port.
+FTP transfers files over a second connection. Previously the server opened
+ports from a fixed range for that, which had to be opened in the firewall.
+That is gone: before every transfer the FTP session announces that
+a connection from a certain IP is about to come (ftp_relay.arm_data).
+The switch recognizes it by that and hands it through as a data connection.
+Safeguard against mix-ups: if the first bytes look like an HTTP request,
+HTTP always wins. So everything - dashboard, FTP control and
+FTP data - runs over a single port.
 
-Genau deshalb geht SFTP hier NICHT zusätzlich: Auch SSH ist server-first,
-und zwei server-first-Protokolle sind am Anfang einer Verbindung nicht
-unterscheidbar.
+Exactly therefore SFTP does NOT work here in addition: SSH is server-first too,
+and two server-first protocols cannot be told apart at the start of a
+connection.
 
-Wenn der FTP-Zugang ausgeschaltet ist, wird diese Weiche gar nicht erst
-gestartet - das Dashboard lauscht dann wie gewohnt direkt auf Port 4000.
-Das ist Absicht: Was nicht läuft, kann auch nichts kaputtmachen.
+If FTP access is switched off, this switch is not started at all
+- the dashboard then listens directly on port 4000 as usual.
+That is intended: what does not run cannot break anything.
 """
 
 from __future__ import annotations
 
 import asyncio
 
-PEEK_TIMEOUT = 0.4          # Sekunden, die wir auf den Client warten
+PEEK_TIMEOUT = 0.4          # seconds we wait for the client
 CHUNK = 65536
 
-# Erkennung einer HTTP-Anfrage: Methode, Pfad, Protokollversion, Zeilenumbruch.
-# Wird gebraucht, um eine FTP-DATENverbindung (die von derselben IP kommt und
-# bei Uploads sofort losschickt) von einer echten HTTP-Anfrage zu trennen.
+# Detection of an HTTP request: method, path, protocol version, line break.
+# Needed to separate an FTP DATA connection (which comes from the same IP and
+# starts sending right away on uploads) from a real HTTP request.
 import re as _re
 _HTTP_RE = _re.compile(rb"^[A-Z]{3,10} \S+ HTTP/1\.[01]\r\n")
 
-# Diagnose fuer die Oberflaeche: Laeuft die Weiche in DIESEM Prozess? Ohne sie
-# nimmt niemand FTP-/SFTP-Verbindungen entgegen - dann hilft nur ein Neustart
-# des Backends (die Weiche wird nur beim Start auf- bzw. abgebaut).
+# Diagnosis for the UI: is the switch running in THIS process? Without it
+# nobody accepts FTP/SFTP connections - then only a restart
+# of the backend helps (the switch is only built up/torn down at start).
 STATUS = {"active": False, "port": None, "error": ""}
 
 
@@ -59,7 +59,7 @@ def _looks_like_http(first: bytes) -> bool:
 
 
 async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-    """Daten in eine Richtung durchreichen, bis Schluss ist."""
+    """Pass data through in one direction until the end."""
     try:
         while True:
             data = await reader.read(CHUNK)
@@ -80,12 +80,12 @@ async def _proxy_http(reader: asyncio.StreamReader, writer: asyncio.StreamWriter
                       first: bytes, upstream_host: str, upstream_port: int,
                       peer_ip: str = "") -> None:
     """
-    HTTP-Verbindung an das Dashboard weiterreichen.
+    Hand an HTTP connection on to the dashboard.
 
-    Die echte Client-Adresse geht dabei verloren (aus Sicht des Dashboards
-    kommt alles von 127.0.0.1). Damit Anmeldeprotokoll und Sperrlisten weiter
-    stimmen, wird beim ersten Aufruf ein X-Forwarded-For-Kopf eingefügt -
-    uvicorn wertet ihn mit --proxy-headers aus.
+    The real client address is lost in the process (from the dashboard's view
+    everything comes from 127.0.0.1). So that login log and block lists stay
+    right, an X-Forwarded-For header is inserted on the first request -
+    uvicorn evaluates it with --proxy-headers.
     """
     try:
         up_r, up_w = await asyncio.open_connection(upstream_host, upstream_port)
@@ -110,8 +110,8 @@ def start(listen_host: str, listen_port: int,
           upstream_host: str, upstream_port: int,
           advertise_host: str = "127.0.0.1") -> asyncio.AbstractServer:
     """
-    Startet die Weiche. Gibt eine Coroutine zurück, die in einer eigenen
-    Ereignisschleife laufen muss (siehe run.py).
+    Starts the switch. Returns a coroutine that has to run in its own
+    event loop (see run.py).
     """
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
         peer_ip = ""
@@ -122,15 +122,15 @@ def start(listen_host: str, listen_port: int,
         except Exception:
             pass
 
-        # Wartet fuer diese IP gerade eine FTP-Datenverbindung? Dann horchen wir
-        # nur ganz kurz - bei Downloads schickt der Client naemlich gar nichts
-        # und soll nicht unnoetig auf das volle Zeitfenster warten.
+        # Is an FTP data connection from this IP currently awaited? Then we only
+        # listen very briefly - on downloads the client sends nothing at all
+        # and should not wait for the full time window needlessly.
         pending = False
         try:
             from rmm_mod_relay import ftp_relay
-            # Reine Speicher-Abfrage (kein Datenbankzugriff): Eintraege gibt es
-            # ueberhaupt nur, solange eine FTP-Sitzung eine Uebertragung
-            # angemeldet hat.
+            # Pure memory lookup (no database access): entries only exist
+            # while an FTP session has announced a
+            # transfer.
             pending = ftp_relay.has_pending(peer_ip)
         except Exception:
             pending = False
@@ -144,9 +144,9 @@ def start(listen_host: str, listen_port: int,
             writer.close()
             return
 
-        # Angemeldete Datenverbindung durchreichen - ausser die ersten Bytes
-        # sind eindeutig eine HTTP-Anfrage, dann gewinnt HTTP.
-        # Dadurch braucht FTP keinen eigenen Portbereich mehr.
+        # Hand through an announced data connection - unless the first bytes
+        # are clearly an HTTP request, then HTTP wins.
+        # This way FTP no longer needs an own port range.
         if pending and not _looks_like_http(first):
             try:
                 from rmm_mod_relay import ftp_relay as _fr
@@ -156,13 +156,13 @@ def start(listen_host: str, listen_port: int,
                 pass
 
         if first:
-            # Der Client hat angefangen -> HTTP (bzw. WebSocket-Aufbau).
+            # The client started -> HTTP (or WebSocket setup).
             await _proxy_http(reader, writer, first,
                               upstream_host, upstream_port, peer_ip)
         else:
-            # Stille -> der Client wartet auf einen Gruß. Wer das ist, sagt die
-            # Einstellung: FTP oder SFTP. Beide gleichzeitig kann es nicht
-            # geben - sie wären hier nicht unterscheidbar.
+            # Silence -> the client waits for a greeting. Who that is, the
+            # setting says: FTP or SFTP. Both at once cannot
+            # exist - they would not be distinguishable here.
             from rmm_mod_relay import ftp_relay
             if ftp_relay.mode() == "sftp":
                 from rmm_mod_relay import sftp_relay
@@ -170,8 +170,8 @@ def start(listen_host: str, listen_port: int,
                 if sock is None:
                     writer.close()
                     return
-                # paramiko braucht einen eigenen, blockierenden Socket.
-                # asyncio darf ihn danach nicht mehr anfassen.
+                # paramiko needs its own blocking socket.
+                # asyncio must not touch it afterwards.
                 try:
                     dup = sock.dup()
                     dup.setblocking(True)
@@ -194,7 +194,7 @@ async def serve_forever(listen_host: str, listen_port: int,
     STATUS["port"] = listen_port
     STATUS["error"] = ""
     addr = ", ".join(str(s.getsockname()) for s in server.sockets or [])
-    print(f"[front-door] HTTP + FTP auf {addr} "
-          f"(Dashboard intern auf {upstream_host}:{upstream_port})")
+    print(f"[front-door] HTTP + FTP on {addr} "
+          f"(dashboard internally on {upstream_host}:{upstream_port})")
     async with server:
         await server.serve_forever()

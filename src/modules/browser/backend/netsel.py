@@ -1,11 +1,11 @@
-# netsel.py (Modul "browser") - welche Netzwerke kann der Browser benutzen?
+# netsel.py (module "browser") - which networks can the browser use?
 # ------------------------------------------------------------------------
-#   "direct"        Verbindungen gehen direkt vom RMM-Server aus. Ist das Backend
-#                   Teilnehmer oder Host eines WireGuard-Tunnels (Modul "vpn"),
-#                   sind dessen Netze damit ebenfalls erreichbar.
-#   "agent:<id>"    Agent-Zugang aus dem VPN-Modul ("Backend <-> Agent"): interne
-#                   Ziele laufen ueber den Agenten in dessen Netz (Split-Tunnel)
-#                   oder - Modus "all" - der gesamte Verkehr.
+#   "direct"        connections go directly from the RMM server. If the backend is
+#                   a participant or host of a WireGuard tunnel (module "vpn"),
+#                   its networks are reachable that way too.
+#   "agent:<id>"    agent access from the VPN module ("backend <-> agent"): internal
+#                   targets run via the agent in its network (split tunnel)
+#                   or - mode "all" - all traffic.
 from __future__ import annotations
 
 from app import db, modules
@@ -37,8 +37,8 @@ def list_for(user: dict) -> list[dict]:
 
 
 def make_router(user: dict, network: str):
-    """Router-Funktion fuer socks.SocksServer. Prueft die Berechtigung bei JEDER
-    Verbindung neu (Zugang geloescht/abgelaufen -> sofort gesperrt)."""
+    """Router function for socks.SocksServer. Checks the permission anew on EVERY
+    connection (access deleted/expired -> blocked at once)."""
     if not network or network == "direct":
         async def direct(host, port):
             return "direct", None

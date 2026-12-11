@@ -1,14 +1,14 @@
-// picker.js - gemeinsame Auswahl-Komponente im VPN-Stil (Filter + scrollbare
-// Liste mit Icons), wie sie beim VPN-Tunnel fuer Benutzer/Agents/Nodes benutzt
-// wird. Damit sehen Auswahlen ueberall gleich aus (nicht "alles als Button").
+// picker.js - shared selection component in VPN style (filter + scrollable
+// list with icons), as used in the VPN tunnel for users/agents/nodes.
+// So selections look the same everywhere (not "everything as a button").
 //
 //   pickEntity(title, groups, opts) -> Promise<id | id[] | null>
 //     groups: [{ title, icon?, items: [{ id, name, icon?, sub?, disabled? }] }]
-//     opts.multi: Mehrfachauswahl (Checkboxen) statt Einzelauswahl.
-//     opts.selected: vorausgewaehlte ids (Array).
-//     Rueckgabe: bei multi ein Array von ids, sonst eine id; null = Abbruch.
+//     opts.multi: multiple selection (checkboxes) instead of single selection.
+//     opts.selected: preselected ids (array).
+//     Returns: for multi an array of ids, otherwise one id; null = cancel.
 //
-//   entityListHtml / wireEntityList: dieselbe Liste INLINE in ein Formular.
+//   entityListHtml / wireEntityList: the same list INLINE in a form.
 import { esc } from "./utils.js";
 import { t as tr } from "./i18n.js";
 
@@ -23,7 +23,7 @@ function rowHtml(it, multi, selected, icon) {
     ${ic ? `<span>${ic}</span>` : ""}<span>${esc(it.name)}</span>${sub}</label>`;
 }
 
-/** Eine filterbare Liste in `box` rendern und verdrahten. `sel` ist ein Set. */
+/** Render and wire a filterable list in `box`. `sel` is a Set. */
 export function wireEntityList(box, groups, sel, { multi = false, onChange } = {}) {
   const filter = box.querySelector("[data-pick-filter]");
   const list = box.querySelector("[data-pick-list]");
@@ -34,9 +34,9 @@ export function wireEntityList(box, groups, sel, { multi = false, onChange } = {
       const items = (g.items || []).filter((x) => sel.has(x.id) || !f || (x.name || "").toLowerCase().includes(f));
       if (!items.length && f) continue;
       if (g.title) html += `<div style="font-size:11px;color:var(--subtext);margin:8px 0 2px">${g.icon ? g.icon + " " : ""}${esc(g.title)}</div>`;
-      html += items.map((it) => rowHtml(it, multi, sel, g.icon)).join("") || `<div style="color:var(--subtext);padding:4px 6px">${esc(tr("none") || "keine")}</div>`;
+      html += items.map((it) => rowHtml(it, multi, sel, g.icon)).join("") || `<div style="color:var(--subtext);padding:4px 6px">${esc(tr("none") || "none")}</div>`;
     }
-    list.innerHTML = html || `<div style="color:var(--subtext);padding:4px 6px">${esc(tr("none") || "keine")}</div>`;
+    list.innerHTML = html || `<div style="color:var(--subtext);padding:4px 6px">${esc(tr("none") || "none")}</div>`;
     list.querySelectorAll("input").forEach((inp) => inp.addEventListener("change", () => {
       if (!multi) sel.clear();
       if (inp.checked) sel.add(inp.value); else sel.delete(inp.value);
@@ -49,11 +49,11 @@ export function wireEntityList(box, groups, sel, { multi = false, onChange } = {
 }
 
 export function entityListHtml({ filter = true } = {}) {
-  return `${filter ? `<input data-pick-filter placeholder="${esc(tr("filter") || "filtern")}" style="width:100%;margin:0 0 6px;box-sizing:border-box">` : ""}
+  return `${filter ? `<input data-pick-filter placeholder="${esc(tr("filter") || "filter")}" style="width:100%;margin:0 0 6px;box-sizing:border-box">` : ""}
     <div data-pick-list style="max-height:260px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:6px 8px"></div>`;
 }
 
-/** Modal-Auswahl im VPN-Stil. */
+/** Modal selection in VPN style. */
 export function pickEntity(title, groups, opts = {}) {
   const multi = !!opts.multi;
   const sel = new Set(opts.selected || []);
@@ -66,7 +66,7 @@ export function pickEntity(title, groups, opts = {}) {
         <div style="font-size:14px;font-weight:600;margin-bottom:10px">${esc(title)}</div>
         <div data-pick-box>${entityListHtml()}</div>
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px">
-          <button class="btn" data-cancel>${esc(tr("cancel") || "Abbrechen")}</button>
+          <button class="btn" data-cancel>${esc(tr("cancel") || "Cancel")}</button>
           <button class="btn btn-primary" data-ok>${esc(tr("ok") || "OK")}</button>
         </div>
       </div>`;

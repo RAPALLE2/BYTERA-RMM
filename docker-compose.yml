@@ -4,17 +4,17 @@
 # Start:      docker compose up -d --build
 # Logs:       docker compose logs -f rmm
 # Stop:       docker compose down
-# Update:     git pull  (oder neues Release entpacken)  &&  docker compose up -d --build
+# Update:     git pull  (or unpack a new release)  &&  docker compose up -d --build
 #
-# WICHTIG - was im Container NICHT mehr zur Laufzeit änderbar ist:
-#   * PORT und HOST. Beides wird beim Container-Start festgelegt (Port-Mapping
-#     unten + Umgebungsvariablen). Wer PORT/HOST in src/backend/data/.env ändert, sperrt
-#     sich aus: der Container mappt weiterhin den alten Port.
-#     -> Port ändern heißt: RMM_PORT unten (bzw. in .env) ändern und
-#        "docker compose up -d" erneut ausführen.
-#   * Alles, was nicht in einem Volume liegt, ist nach einem Rebuild weg.
-#     Deshalb ist src/ (backend, frontend, agent, node) als Bind-Mounts eingehängt.
-# Die Oberfläche zeigt das unter Einstellungen -> Source ebenfalls an.
+# IMPORTANT - what can NOT be changed at runtime in the container any more:
+#   * PORT and HOST. Both are fixed at container start (port mapping
+#     below + environment variables). Whoever changes PORT/HOST in src/backend/data/.env
+#     locks themselves out: the container keeps mapping the old port.
+#     -> Changing the port means: change RMM_PORT below (or in .env) and
+#        run "docker compose up -d" again.
+#   * Everything that is not in a volume is gone after a rebuild.
+#     That is why src/ (backend, frontend, agent, node) is mounted as bind mounts.
+# The UI shows this under Settings -> Source as well.
 # ─────────────────────────────────────────────────────────────────────────────
 
 services:
@@ -25,138 +25,138 @@ services:
     image: bytera/rmm:local
     container_name: bytera-rmm
 
-    # Der Container darf sich selbst neu starten (Settings -> Source ->
-    # "Backend neu starten" und das Selbst-Update beenden den Prozess).
+    # The container may restart itself (Settings -> Source ->
+    # "Restart backend" and the self-update end the process).
     restart: unless-stopped
 
     environment:
-      # Installationsart - wird in der Oberfläche angezeigt. Nicht ändern.
+      # Installation kind - shown in the UI. Do not change.
       RMM_INSTALL_KIND: docker
       # Own TLS port (encrypted endpoint for agents/clients), 0 = off
       RMM_TLS_PORT: ${RMM_TLS_PORT:-4443}
-      # Im Container immer 0.0.0.0, sonst ist das Dashboard von außen nicht
-      # erreichbar. NICHT auf eine LAN-IP setzen.
+      # Always 0.0.0.0 in the container, otherwise the dashboard is not reachable
+      # from outside. Do NOT set it to a LAN IP.
       HOST: 0.0.0.0
-      # Interner Port. Muss zum Port-Mapping unten passen.
+      # Internal port. Must match the port mapping below.
       PORT: "${RMM_PORT:-4000}"
       TZ: "${TZ:-Europe/Berlin}"
-      # Startet der Container nicht, zeigt "docker compose logs -f rmm" seit
-      # dem Start-Skript einen Umgebungsbericht und den genauen Grund.
-      # Zum Nachsehen IM Container: hier auf "1" setzen - dann bleibt er nach
-      # einem Fehler offen und "docker compose exec rmm sh" funktioniert.
+      # If the container does not start, "docker compose logs -f rmm" shows an
+      # environment report and the exact reason (start script).
+      # To look around INSIDE the container: set this to "1" - then it stays open
+      # after an error and "docker compose exec rmm sh" works.
       RMM_KEEP_ALIVE: "${RMM_KEEP_ALIVE:-0}"
-      # Guacamole-Proxy (RDP/VNC/SSH im Browser). Zeigt auf den guacd-Dienst
-      # unten; ist der auskommentiert, bleibt das ohne Wirkung.
+      # Guacamole proxy (RDP/VNC/SSH in the browser). Points to the guacd service
+      # below; if that is commented out, this has no effect.
       GUACD_HOST: guacd
       GUACD_PORT: "4822"
-      # Geheimnisse: unbedingt in einer .env neben dieser Datei setzen!
+      # Secrets: be sure to set them in a .env next to this file!
       # AGENT_TOKEN: "${AGENT_TOKEN}"
       # JWT_SECRET:  "${JWT_SECRET}"
 
     ports:
-      # links = Port auf dem Host (im Browser), rechts = Port im Container.
-      # Beide über RMM_PORT steuerbar; nach Änderung "docker compose up -d".
+      # left = port on the host (in the browser), right = port in the container.
+      # Both controlled via RMM_PORT; after a change run "docker compose up -d".
       - "${RMM_PORT:-4000}:${RMM_PORT:-4000}"
       # Own encrypted endpoint for agents/nodes/clients (self-signed, pinned by the
       # devices). Not published = devices stay on the port above, still end-to-end encrypted.
       - "${RMM_TLS_PORT:-4443}:${RMM_TLS_PORT:-4443}"
-      # Modul "VPN (WireGuard)" mit dem BACKEND als Host: UDP-Ports der Tunnel
-      # (je Tunnel einer, ab 51820 aufsteigend). Fuer mehrere gleichzeitige Tunnel
-      # den Bereich vergroessern, z.B. "51820-51829:51820-51829/udp".
-      # Ist eine Node der Host, braucht es hier nichts.
+      # Module "VPN (WireGuard)" with the BACKEND as host: UDP ports of the tunnels
+      # (one per tunnel, ascending from 51820). For several simultaneous tunnels
+      # enlarge the range, e.g. "51820-51829:51820-51829/udp".
+      # If a node is the host, nothing is needed here.
       - "${VPN_PORTS:-51820-51824}:${VPN_PORTS:-51820-51824}/udp"
-      # RMM-Konsole per SSH (Modul "RMM-Konsole", Einstellung "SSH-Zugang"):
-      #   ssh <benutzer>@<server> -p 2222
-      # Links = Port auf dem Host (frei waehlbar ueber SSH_PORT), rechts = Port im
-      # Container = Modul-Einstellung "SSH-Port" (Standard 2222). Solange SSH im
-      # Modul aus ist, lauscht hier nichts.
+      # RMM console via SSH (module "RMM console", setting "SSH access"):
+      #   ssh <user>@<server> -p 2222
+      # Left = port on the host (freely selectable via SSH_PORT), right = port in the
+      # container = module setting "SSH port" (default 2222). As long as SSH is
+      # off in the module, nothing listens here.
       - "${SSH_PORT:-2222}:2222"
 
-    # Modul "VPN (WireGuard)" mit dem Backend als Host: Weiterleitung zwischen den
-    # Teilnehmern (NET_ADMIN und /dev/net/tun stehen weiter unten).
+    # Module "VPN (WireGuard)" with the backend as host: forwarding between the
+    # participants (NET_ADMIN and /dev/net/tun are further below).
     sysctls:
       - net.ipv4.ip_forward=1
 
     volumes:
-      # Der komplette Projektcode liegt als Bind-Mount im Container.
-      # Nur so funktionieren: Source-Editor (Dateien speichern),
-      # Selbst-Update (Code austauschen), Datenbank/Aufzeichnungen dauerhaft.
+      # The complete project code is a bind mount in the container.
+      # Only that way do these work: source editor (save files),
+      # self-update (swap code), database/recordings permanently.
       - ./src:/app/src
-      # Zeitzone vom Host übernehmen (read-only).
+      # Take over the time zone of the host (read-only).
       - /etc/localtime:/etc/localtime:ro
-      # Docker-Socket: Damit kann das Backend Nachbar-Container selbst starten -
-      # guacd (RDP/VNC/SSH) und die SQL-Datenbank lassen sich dann direkt im
-      # Dashboard dazuschalten (Einstellungen -> Allgemein -> Container-Dienste).
-      # Ohne diese Zeile bleiben genau diese Schalter wirkungslos.
+      # Docker socket: lets the backend start neighbor containers itself -
+      # guacd (RDP/VNC/SSH) and the SQL database can then be switched on directly in the
+      # dashboard (Settings -> General -> Container services).
+      # Without this line exactly these switches have no effect.
       #
-      # SICHERHEITSHINWEIS: Wer den Socket erreicht, kann auf dem HOST beliebige
-      # Container starten - das entspricht faktisch Rootrechten auf dem Host.
-      # Der Zugang zum RMM-Dashboard (und besonders das Recht 'see_source')
-      # muss deshalb entsprechend streng vergeben werden. Wer das nicht will,
-      # kommentiert die Zeile aus; die Container-Dienste sind dann deaktiviert
-      # und guacd/SQL müssen von Hand betrieben werden.
+      # SECURITY NOTE: whoever reaches the socket can start any containers
+      # on the HOST - that is effectively root rights on the host.
+      # Access to the RMM dashboard (and especially the right 'see_source')
+      # must therefore be granted strictly. Whoever does not want that
+      # comments the line out; the container services are then disabled
+      # and guacd/SQL must be run by hand.
       - /var/run/docker.sock:/var/run/docker.sock
 
-    # Der Container laeuft standardmaessig als root IM Container - das ist
-    # nicht dasselbe wie root auf dem Host und in aller Regel richtig so.
-    # Soll er unter einer eigenen UID laufen (rootless Docker, strenge
-    # Vorgaben), hier setzen und die Bind-Mounts entsprechend freigeben:
+    # By default the container runs as root INSIDE the container - that is
+    # not the same as root on the host and usually right.
+    # Should it run under its own UID (rootless Docker, strict
+    # requirements), set it here and open the bind mounts accordingly:
     #   user: "1000:1000"
-    #   und auf dem Host:  chmod -R a+rX src
+    #   and on the host:   chmod -R a+rX src
     #                      chmod -R u+rwX,a+rwX src/backend/data src/backend/logs src/backend/storage
-    # Wichtig bei UNPRIVILEGIERTEM LXC (z.B. Proxmox): dort werden die UIDs der
-    # Bind-Mounts verschoben (root wird zu 100000). Die Projektdateien muessen
-    # dann fuer "andere" les- UND betretbar sein (a+rX), sonst findet Python
-    # das Paket "app" nicht und meldet ModuleNotFoundError.
+    # Important with an UNPRIVILEGED LXC (e.g. Proxmox): there the UIDs of the
+    # bind mounts are shifted (root becomes 100000). The project files must
+    # then be readable AND enterable for "others" (a+rX), otherwise Python does not find
+    # the package "app" and reports ModuleNotFoundError.
 
-    # ── Leistung: CPU und Arbeitsspeicher ──────────────────────────────────
-    # WICHTIG zum Verständnis: Diese Werte VERTEILEN keine Leistung, sie
-    # BEGRENZEN sie. Ohne Angabe darf der Container ohnehin alles nutzen.
-    # Läuft es zäh, liegt es also fast nie an fehlenden Limits, sondern an
-    # bereits gesetzten - etwa im Synology Container Manager, der beim Anlegen
-    # gern enge Grenzen einträgt. Dort unter "Ressourcenbegrenzung" nachsehen.
+    # ── performance: CPU and memory ────────────────────────────────────────
+    # IMPORTANT to understand: these values do not DISTRIBUTE performance, they
+    # LIMIT it. Without them the container may use everything anyway.
+    # If things are sluggish, it is almost never missing limits but
+    # already set ones - e.g. in the Synology Container Manager, which likes
+    # to enter tight limits on creation. Check there under "Resource limit".
     #
-    # Die Werte hier sind deshalb bewusst großzügig und über die .env
-    # anpassbar. Wer gar nicht begrenzen will, kommentiert den Block aus.
+    # The values here are therefore deliberately generous and adjustable via the .env.
+    # Whoever does not want any limit comments the block out.
     cpus: "${RMM_CPUS:-4}"
     mem_limit: "${RMM_MEMORY:-4g}"
-    mem_reservation: "${RMM_MEMORY_MIN:-512m}"   # so viel wird reserviert
-    # Gemeinsamer Speicher: Der Standard von 64 MB ist für Bildschirm-
-    # aufzeichnungen und größere Übertragungen schnell zu knapp.
+    mem_reservation: "${RMM_MEMORY_MIN:-512m}"   # this much is reserved
+    # Shared memory: the default of 64 MB quickly becomes too small for screen
+    # recordings and bigger transfers.
     shm_size: "${RMM_SHM:-512m}"
-    # Nicht in den Auslagerungsspeicher drängen - das ist der häufigste Grund
-    # für plötzliche Hänger bei laufenden Fernsitzungen.
+    # Do not push into swap - that is the most common reason
+    # for sudden hangs in running remote sessions.
     memswap_limit: "${RMM_MEMORY:-4g}"
 
-    # Netzwerk-Scanner und Ping brauchen rohe Sockets, WireGuard braucht
-    # zusaetzlich das Anlegen von Schnittstellen und Routen (NET_ADMIN).
+    # The network scanner and ping need raw sockets, WireGuard additionally needs
+    # to create interfaces and routes (NET_ADMIN).
     cap_add:
       - NET_RAW
       - NET_ADMIN
 
-    # TUN-Geraet fuer wireguard-go (Modul "VPN", falls der Wirt kein
-    # Kernel-WireGuard hat).
+    # TUN device for wireguard-go (module "VPN", if the host has no
+    # kernel WireGuard).
     #
-    # Fehlt /dev/net/tun auf dem Wirt, einmalig laden:
+    # If /dev/net/tun is missing on the host, load it once:
     #     sudo modprobe tun
-    # Dauerhaft (Debian/Ubuntu):  echo tun >> /etc/modules
-    # Auf Synology/QNAP ist das Modul vorhanden, aber nach einem Neustart
-    # oft nicht geladen - dann in den Aufgabenplaner eintragen.
+    # Permanently (Debian/Ubuntu):  echo tun >> /etc/modules
+    # On Synology/QNAP the module is present but often not loaded after a
+    # reboot - then add it to the task scheduler.
     devices:
       - /dev/net/tun:/dev/net/tun
 
     depends_on:
       - guacd
 
-    # HINWEIS Synology Container Manager: Wird hier ein eigener logging-Treiber
-    # gesetzt, zeigt die Weboberflaeche im Reiter "Protokoll" haeufig gar nichts
-    # mehr an ("Keine Protokolle verfuegbar"). Deshalb bleibt der Standard
-    # aktiv. Wer die Rotation braucht, kann den Block wieder einkommentieren -
-    # dann aber die Logs ueber "docker compose logs -f rmm" lesen.
+    # NOTE Synology Container Manager: if an own logging driver is set here,
+    # the web UI often shows nothing at all in the tab "Log" any more
+    # ("No logs available"). That is why the default stays
+    # active. Whoever needs rotation can comment the block in again -
+    # but then read the logs via "docker compose logs -f rmm".
     #
-    # Unabhaengig davon schreibt der Container seinen Start immer zusaetzlich
-    # nach  src/backend/logs/backend/startup.log  - diese Datei ist ueber die Dateifreigabe
-    # bzw. Settings -> Source lesbar, auch wenn die Oberflaeche nichts zeigt.
+    # Independently of that the container always also writes its start
+    # to  src/backend/logs/backend/startup.log  - this file is readable via the file share
+    # or Settings -> Source, even when the UI shows nothing.
     # logging:
     #   driver: json-file
     #   options:
@@ -164,27 +164,27 @@ services:
     #     max-file: "5"
 
   # ───────────────────────────────────────────────────────────────────────────
-  # Apache guacd - Proxy für RDP / VNC / SSH im Browser.
-  # Wird nur gebraucht, wenn Remote-Sitzungen im Browser genutzt werden.
-  # Nicht benötigt? Diesen Block und "depends_on" oben auskommentieren.
+  # Apache guacd - proxy for RDP / VNC / SSH in the browser.
+  # Only needed when remote sessions are used in the browser.
+  # Not needed? Comment out this block and "depends_on" above.
   #
-  # Alternative: den Docker-Socket oben einhängen und guacd im Dashboard unter
-  # Einstellungen -> Allgemein -> Container-Dienste dazuschalten. Dann legt das
-  # Backend den Container selbst an - hier ist dann nichts einzutragen.
+  # Alternative: mount the Docker socket above and switch guacd on in the dashboard under
+  # Settings -> General -> Container services. Then the backend creates the
+  # container itself - nothing has to be entered here.
   # ───────────────────────────────────────────────────────────────────────────
   guacd:
     image: guacamole/guacd:1.5.5
     container_name: bytera-rmm-guacd
     restart: unless-stopped
-    # guacd macht die eigentliche Bildarbeit bei RDP/VNC - ruckelt eine
-    # Fernsitzung, ist meist hier zu wenig Luft, nicht im Backend.
+    # guacd does the actual image work for RDP/VNC - if a remote session
+    # stutters, there is usually too little room here, not in the backend.
     cpus: "${GUACD_CPUS:-2}"
     mem_limit: "${GUACD_MEMORY:-1g}"
     shm_size: "256m"
-    # Kein Port nach außen: nur der RMM-Container spricht mit guacd.
+    # No port to the outside: only the RMM container talks to guacd.
     expose:
       - "4822"
     volumes:
-      # Aufzeichnungen der Sitzungen landen im gleichen Ordner wie beim
-      # nativen Betrieb, damit sie im Dashboard auftauchen.
+      # Session recordings land in the same folder as in
+      # native operation, so they show up in the dashboard.
       - ./src/backend/storage/recordings:/recordings

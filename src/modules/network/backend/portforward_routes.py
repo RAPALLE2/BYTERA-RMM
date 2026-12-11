@@ -1,15 +1,15 @@
 """
 portforward_routes.py
 ---------------------
-Port-Weiterleitungen im Dashboard.
+Port forwardings in the dashboard.
 
-  GET    /api/portforward            alle offenen Weiterleitungen
-  POST   /api/portforward            neue anlegen
-  DELETE /api/portforward/{id}       schliessen
+  GET    /api/portforward            all open forwardings
+  POST   /api/portforward            create a new one
+  DELETE /api/portforward/{id}       close
 
-Gedacht fuer den haeufigsten Fall: "Ich moechte auf den VNC-/RDP-/
-Web-Dienst dieses Rechners." Das geht damit ohne VPN, ohne Treiber und
-ohne offene Ports beim Kunden.
+Meant for the most common case: "I want to reach the VNC/RDP/
+web service of this machine." That works without VPN, without drivers and
+without open ports at the customer.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ PRESETS = [
     {"name": "SSH", "port": 22, "hint": "ssh -p <port> user@<address>"},
     {"name": "HTTP", "port": 80, "hint": "Open in the browser"},
     {"name": "HTTPS", "port": 443, "hint": "Open in the browser"},
-    {"name": "SMB / file share", "port": 445, "hint": "\\\\\\\\<Adresse>\\\\Freigabe"},
+    {"name": "SMB / file share", "port": 445, "hint": "\\\\\\\\<address>\\\\share"},
 ]
 
 

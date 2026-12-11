@@ -1,24 +1,24 @@
 // dashwidgets.js
 // --------------
-// Rendert ein einzelnes Dashboard-Widget in verschiedenen Darstellungen.
+// Renders a single dashboard widget in different views.
 // Ein Widget = { id, preset, kind, title?, text?, gx, gy, gw, gh }.
 //
-// DESIGN-PRINZIP (Raster-Version):
-//   Jede Darstellung ist auf eine natürliche Größe für EINE 1x1-Rasterzelle
-//   optimiert (NAT_W x NAT_H, gut lesbare Schriften). Ein Skalierer
-//   (scaleToContainer) lässt den Inhalt dann proportional mit der Zellgröße
-//   mitwachsen: ein 2x2-Widget zeigt EXAKT denselben Inhalt in denselben
-//   Proportionen, nur ~doppelt so groß.
+// DESIGN PRINCIPLE (grid version):
+//   Every view is optimized for a natural size for ONE 1x1 grid cell
+//   (NAT_W x NAT_H, readable fonts). A scaler
+//   (scaleToContainer) then lets the content grow proportionally with the cell size:
+//   a 2x2 widget shows EXACTLY the same content in the same
+//   proportions, only ~twice as big.
 //
-// HOVER-PRINZIP:
-//   - Einzelwert-Darstellungen (number/gauge/donut/ring/progress/stat):
-//     Tooltip mit Titel + exaktem Live-Wert auf dem ganzen Widget.
-//   - Zeilen-/Segment-Darstellungen (pie/bar/column/list/table/fleetdonut):
-//     Hover PRO Element - das gehoverte Segment/die Zeile wird hervorgehoben
-//     (Rest gedimmt bzw. Zeilen-Hintergrund) und der Tooltip zeigt Label +
-//     exakten Wert GENAU DIESES Elements.
-//   - Verläufe (line/area/spark): getimestampter Hover wie das Netzwerk-
-//     Diagramm im Metrics-Panel (Hover-Linie, Punkt-Marker, Uhrzeit + Wert).
+// HOVER PRINCIPLE:
+//   - Single-value views (number/gauge/donut/ring/progress/stat):
+//     tooltip with title + exact live value on the whole widget.
+//   - Row/segment views (pie/bar/column/list/table/fleetdonut):
+//     hover PER element - the hovered segment/row is highlighted
+//     (rest dimmed or row background) and the tooltip shows label +
+//     exact value of EXACTLY THIS element.
+//   - Histories (line/area/spark): timestamped hover like the network
+//     chart in the metrics panel (hover line, point marker, time + value).
 
 import { state } from "./state.js";
 import { esc } from "./utils.js";
@@ -37,20 +37,20 @@ const PIE_COLORS = [
   "#2dd4bf", "#facc15", "#60a5fa", "#c084fc", "#34d399",
 ];
 
-// Natürliche Inhaltsgröße einer 1x1-Zelle (Body ~240x104 px bei 5 Spalten).
-// Alle Darstellungen sind auf GENAU diese Box designt und füllen sie aus;
-// der Skalierer bringt sie dann verlustfrei auf die echte Widget-Größe.
+// Natural content size of a 1x1 cell (body ~240x104 px with 5 columns).
+// All views are designed for EXACTLY this box and fill it;
+// the scaler then brings them losslessly to the real widget size.
 const NAT_W = 240;
-const NAT_H = 88;   // echte 1x1-Bodyhöhe (~150px-Zelle minus Kopf/Padding)
+const NAT_H = 88;   // real 1x1 body height (~150px cell minus header/padding)
 
-// Rollierende Historie je Widget-Instanz (id -> {ts:[], v:[]}), max N Punkte.
-// Fleet-Widgets zeigen client-uebergreifende Aggregate - dafuer gibt es keinen
-// Backend-Verlauf. Damit die Graphen nach einem Reload (Strg+F5) trotzdem nicht
-// bei 0 anfangen, wird die Historie LOKAL im Browser (localStorage) gespeichert
-// und beim Start wieder geladen.
+// Rolling history per widget instance (id -> {ts:[], v:[]}), max N points.
+// Fleet widgets show aggregates across clients - there is no
+// backend history for that. So that the graphs still do not start at 0 after a reload (Ctrl+F5),
+// the history is stored LOCALLY in the browser (localStorage)
+// and loaded again on start.
 const MAX_POINTS = 120;
 const _HIST_KEY = "rmm_fleet_history";
-const _HIST_MAX_AGE = 6 * 3600 * 1000;   // aelter als 6 h -> verwerfen
+const _HIST_MAX_AGE = 6 * 3600 * 1000;   // older than 6 h -> discard
 
 function _loadHistory() {
   try {
@@ -82,18 +82,18 @@ function _persistHistory() {
       const obj = {};
       for (const [id, h] of _history.entries()) obj[id] = h;
       localStorage.setItem(_HIST_KEY, JSON.stringify(obj));
-    } catch { /* localStorage voll/deaktiviert -> ignorieren */ }
+    } catch { /* localStorage full/disabled -> ignore */ }
   }, 1500);
 }
 
 export function pushWidgetHistory(widget) {
-  // Alle verlaufbasierten Darstellungen sammeln Historie (nicht nur "line").
+  // All history-based views collect history (not only "line").
   if (!["line", "area", "spark", "stat"].includes(widget.kind)) return;
   const p = presetById(widget.preset);
   if (!p || !p.value) return;
   const h = _history.get(widget.id) || { ts: [], v: [] };
   const now = Date.now();
-  // Doppelte Punkte < 2 s überspringen (mehrere Renders pro Tick).
+  // Skip duplicate points < 2 s (several renders per tick).
   if (h.ts.length && now - h.ts[h.ts.length - 1] < 2000) return;
   setHostScope(widget.scope || "all");
   try { h.ts.push(now); h.v.push(p.value(state) || 0); } finally { clearHostScope(); }
@@ -109,10 +109,10 @@ export function formatValue(preset, v) {
   return String(v);
 }
 
-// Zusätzliche Ansichten, die automatisch für JEDES passende Preset verfügbar
-// sind (ohne jedes Preset einzeln anzufassen):
-//   Wert-Presets (value):  area, spark, progress, ring, stat
-//   Zeilen-Presets (rows): column, list
+// Extra views that are automatically available for EVERY matching preset
+// (without touching every preset one by one):
+//   value presets (value):  area, spark, progress, ring, stat
+//   row presets (rows):     column, list
 export const VALUE_EXTRA_KINDS = ["area", "spark", "progress", "ring", "stat"];
 export const ROWS_EXTRA_KINDS = ["column", "list"];
 export function availableKinds(preset) {
@@ -121,7 +121,7 @@ export function availableKinds(preset) {
   const add = (k) => { if (!kinds.includes(k)) kinds.push(k); };
   if (preset.value) for (const k of VALUE_EXTRA_KINDS) add(k);
   if (preset.rows) for (const k of ROWS_EXTRA_KINDS) add(k);
-  // Kreis-Darstellungen gegenseitig anbieten:
+  // Offer the circle views to each other:
   if (kinds.includes("pie") || (preset.rows && kinds.includes("donut"))) { add("pie"); add("donut"); }
   if (preset.value && (kinds.includes("gauge") || kinds.includes("donut") || kinds.includes("ring"))) {
     add("gauge"); add("donut"); add("ring");
@@ -135,13 +135,13 @@ export function renderWidgetBody(target, widget) {
   if (widget.kind === "media-fav") return renderMediaFavorites(target, widget);
 
   const preset = presetById(widget.preset);
-  if (!preset) { target.innerHTML = `<div style="color:var(--subtext);font-size:12px">Unbekannte Metrik.</div>`; return; }
+  if (!preset) { target.innerHTML = `<div style="color:var(--subtext);font-size:12px">Unknown metric.</div>`; return; }
 
-  // Pro-Widget-Zählweise: "physical" = nur physische Geräte, "all" = alle.
-  // WICHTIG: Default ist "all" - exakt das, was das Dropdown anzeigt. Früher
-  // wurde bei fehlendem scope null übergeben und damit die alte GLOBALE
-  // Profileinstellung benutzt; stand die auf "nur physische", zählten
-  // untergeordnete VMs (parent_client_id) trotz Anzeige "alle Geräte" nicht mit.
+  // Per-widget counting: "physical" = physical devices only, "all" = all.
+  // IMPORTANT: the default is "all" - exactly what the dropdown shows. Previously
+  // null was passed for a missing scope and so the old GLOBAL
+  // profile setting was used; if it was set to "physical only", child
+  // VMs (parent_client_id) were not counted despite the display "all devices".
   setHostScope(widget.scope || "all");
   try {
     renderWidgetInner(target, widget, preset);
@@ -151,8 +151,8 @@ export function renderWidgetBody(target, widget) {
 }
 
 function renderWidgetInner(target, widget, preset) {
-  // Skalier-Holder: Inhalt hat eine feste natürliche 1x1-Größe und wird
-  // proportional auf die tatsächliche Widget-Größe skaliert (runter UND rauf).
+  // Scale holder: the content has a fixed natural 1x1 size and is
+  // scaled proportionally to the actual widget size (down AND up).
   const holder = document.createElement("div");
   holder.className = "widget-fit-holder";
   holder.style.cssText = "width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden;min-width:0;min-height:0";
@@ -179,15 +179,15 @@ function renderWidgetInner(target, widget, preset) {
     case "warrantylist": renderWarrantyList(out, widget, preset); break;
     default: out.innerHTML = `<div style="color:var(--subtext)">${esc(widget.kind)}?</div>`; return;
   }
-  // Proportional skalieren (1x1-optimierter Inhalt wächst mit der Zelle mit).
+  // Scale proportionally (content optimized for 1x1 grows with the cell).
   scaleToContainer(holder);
 
-  // Widget-weiter Wert-Tooltip NUR für Einzelwert-Darstellungen. Zeilen-/
-  // Segment-/Verlaufs-Darstellungen haben feinere Per-Element-Hover und
-  // bekommen hier bewusst KEINEN (sonst überschriebe der Widget-Tooltip den
-  // Element-Tooltip - das war das "nur der Widget-Name"-Problem).
-  // Listener nur EINMAL anhängen; die Tooltip-Funktion wird pro Render neu
-  // gesetzt (_tipFn) und kann null sein (= aus).
+  // Widget-wide value tooltip ONLY for single-value views. Row/
+  // segment/history views have finer per-element hovers and
+  // deliberately get NONE here (otherwise the widget tooltip would overwrite the
+  // element tooltip - that was the "only the widget name" problem).
+  // Attach listeners only ONCE; the tooltip function is set anew per render
+  // (_tipFn) and may be null (= off).
   if (!target._hoverTipAttached) {
     target._hoverTipAttached = true;
     attachHoverTip(target, () => (typeof target._tipFn === "function" ? target._tipFn() : null));
@@ -206,19 +206,19 @@ function renderWidgetInner(target, widget, preset) {
   } : null;
 }
 
-// Titel eines Widgets (frei überschreibbar).
+// Title of a widget (freely overridable).
 export function widgetTitle(widget) {
   if (widget.title) return widget.title;
   if (widget.kind === "text") return "Text";
-  if (widget.kind === "media-fav") return "Musik-Favoriten";
+  if (widget.kind === "media-fav") return "Music favourites";
   const p = presetById(widget.preset);
   return p ? p.label : widget.preset;
 }
 
-// -------------------- gemeinsame Hover-Bausteine --------------------
+// -------------------- shared hover building blocks --------------------
 
-// Zeilen-Hover: Hintergrund der Zeile hervorheben + Tooltip mit dem Wert
-// GENAU DIESER Zeile (folgt der Maus). tipFn liefert das Tooltip-HTML.
+// Row hover: highlight the row background + tooltip with the value of
+// EXACTLY THIS row (follows the mouse). tipFn returns the tooltip HTML.
 function bindRowHover(rowEl, tipFn) {
   rowEl.style.borderRadius = rowEl.style.borderRadius || "6px";
   rowEl.style.cursor = "default";
@@ -227,26 +227,26 @@ function bindRowHover(rowEl, tipFn) {
   rowEl.addEventListener("mouseleave", () => { rowEl.style.background = ""; hideFleetTip(); });
 }
 
-// "+N weitere"-Hinweiszeile für gekürzte Listen (Tooltip zeigt den Rest).
+// "+N more" hint row for shortened lists (tooltip shows the rest).
 function moreNote(hidden) {
   if (!hidden.length) return null;
   const el = document.createElement("div");
   el.style.cssText = "font-size:11.5px;color:var(--subtext);padding:2px 4px;cursor:default";
-  el.textContent = `+ ${hidden.length} weitere`;
+  el.textContent = `+ ${hidden.length} more`;
   attachHoverTip(el, () => hidden.slice(0, 15).map((r) => `${esc(r.label)}: <b>${esc(r.raw != null ? r.raw : String(r.value ?? "—"))}</b>`).join("<br>")
     + (hidden.length > 15 ? `<br><span style="color:var(--subtext)">…</span>` : ""));
   return el;
 }
 
-// -------------------- Verläufe (line / area / spark) --------------------
+// -------------------- histories (line / area / spark) --------------------
 
 function widgetHistory(widget) {
   if (!_history.get(widget.id) || !_history.get(widget.id).v.length) pushWidgetHistory(widget);
   return _history.get(widget.id) || { ts: [Date.now()], v: [0] };
 }
 
-// Getimestampter Verlauf mit Kopfzeile (Label + Live-Wert). Der Chart-Hover
-// (Hover-Linie + Punkt + Uhrzeit + Wert) kommt aus timeSeriesChart.
+// Timestamped history with header row (label + live value). The chart hover
+// (hover line + point + time + value) comes from timeSeriesChart.
 function renderSeries(target, widget, preset, mode) {
   const h = widgetHistory(widget);
   const cur = preset.value ? preset.value(state) : 0;
@@ -278,30 +278,30 @@ function renderText(target, widget) {
   target.appendChild(div);
 }
 
-// Garantie-Restlaufzeit als Text + Ampelfarbe. Gemeinsam genutzt vom
-// Client-Panel (dashlayout.js) und vom herausgelösten Panel (panelpart.js).
-// Farbe: grün > 90 Tage, gelb ab 90, orange ab 30, rot = abgelaufen.
+// Remaining warranty time as text + traffic-light colour. Shared by the
+// client panel (dashlayout.js) and the detached panel (panelpart.js).
+// Colour: green > 90 days, yellow from 90, orange from 30, red = expired.
 export function warrantyInfo(untilMs) {
-  if (!untilMs) return { known: false, text: t("u_kein_datum"), sub: "im Garantie-Widget setzen", color: "var(--subtext)", days: null };
+  if (!untilMs) return { known: false, text: t("u_kein_datum"), sub: "set it in the warranty widget", color: "var(--subtext)", days: null };
   const days = Math.floor((untilMs - Date.now()) / 86400000);
   const dateTxt = new Date(untilMs).toLocaleDateString("de-DE");
   if (days < 0) {
     return { known: true, days, color: "#ff4d6d",
-             text: `seit ${Math.abs(days)} Tagen abgelaufen`, sub: `Ende: ${dateTxt}` };
+             text: `expired ${Math.abs(days)} days ago`, sub: `End: ${dateTxt}` };
   }
   const color = days > 90 ? "#3ecf8e" : days > 30 ? "#f5a524" : "#ff8b3d";
   const years = Math.floor(days / 365), rest = days % 365, months = Math.floor(rest / 30);
   let human = t("dw_days_left", { n: days });
   if (years >= 1) human = t("dw_years_left", { y: years, m: months });
   else if (days > 60) human = t("dw_months_left", { n: Math.floor(days / 30) });
-  return { known: true, days, color, text: human, sub: `Garantie bis ${dateTxt}` };
+  return { known: true, days, color, text: human, sub: `Warranty until ${dateTxt}` };
 }
 
 
-// Garantie-Übersicht ALLER Clients: kompakte Liste mit Ampel-Punkt,
-// Restlaufzeit und Ablaufdatum. Oben steht, was zuerst ausläuft.
-// Kopfzeile fasst zusammen, wie viele Garantien abgelaufen bzw. bald fällig
-// sind - so sieht man den Handlungsbedarf ohne Scrollen.
+// Warranty overview of ALL clients: compact list with traffic-light dot,
+// remaining time and expiry date. What expires first is on top.
+// The header summarizes how many warranties have expired or are due soon
+// - so you see what needs action without scrolling.
 function renderWarrantyList(target, widget, preset) {
   const all = preset.rows ? preset.rows(state) : [];
   const expired = all.filter((r) => r.days != null && r.days < 0).length;
@@ -315,10 +315,10 @@ function renderWarrantyList(target, widget, preset) {
   const head = document.createElement("div");
   head.style.cssText = "display:flex;gap:8px;flex:none;font-size:11.5px;padding:1px 2px 4px;color:var(--subtext);white-space:nowrap;overflow:hidden";
   head.innerHTML = all.length
-    ? `<span style="color:#ff4d6d;font-weight:700">${expired} abgelaufen</span>
-       <span style="color:#ff8b3d;font-weight:700">${soon} ≤ 30 T.</span>
+    ? `<span style="color:#ff4d6d;font-weight:700">${expired} expired</span>
+       <span style="color:#ff8b3d;font-weight:700">${soon} ≤ 30 d</span>
        <span>${all.length - expired - soon - none} ok</span>
-       ${none ? `<span>${none} ohne Datum</span>` : ""}`
+       ${none ? `<span>${none} without date</span>` : ""}`
     : "";
   wrap.appendChild(head);
 
@@ -329,19 +329,19 @@ function renderWarrantyList(target, widget, preset) {
       <span style="width:.62em;height:.62em;border-radius:.2em;background:${r.color}"></span>
       <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.kind === "virt" ? "📦 " : ""}${esc(r.label)}</span>
       <span style="font-weight:700;color:${r.color};white-space:nowrap">${esc(r.status)}</span>
-    </div>`).join("") || `<span style="color:var(--subtext);font-size:13px">Keine Clients.</span>`;
+    </div>`).join("") || `<span style="color:var(--subtext);font-size:13px">No clients.</span>`;
   wrap.appendChild(list);
   target.appendChild(wrap);
 
-  // Zeilen-Hover: Datum + Restlaufzeit als Tooltip.
+  // Row hover: date + remaining time as tooltip.
   list.querySelectorAll(".wwar-row").forEach((el) => {
     const r = all[+el.dataset.i];
     if (!r) return;
     bindRowHover(el, () => `<b>${esc(r.label)}</b><br>${esc(r.status)}`
-      + (r.until ? `<br><span style="color:var(--subtext)">Garantie bis ${esc(r.until)}</span>` : ""));
+      + (r.until ? `<br><span style="color:var(--subtext)">Warranty until ${esc(r.until)}</span>` : ""));
   });
 
-  // Schriftgröße an die Widget-Höhe anpassen (wie bei Liste/Tabelle).
+  // Adapt the font size to the widget height (like list/table).
   const applySize = () => {
     if (!wrap.isConnected) { ro.disconnect(); return; }
     const h = Math.max(32, wrap.clientHeight || NAT_H);
@@ -358,7 +358,7 @@ function renderWarrantyList(target, widget, preset) {
 function renderNumber(target, widget, preset) {
   const v = preset.value ? preset.value(state) : 0;
   const txt = formatValue(preset, v);
-  // Wertgröße adaptiv: kurze Werte RIESIG, lange Werte kleiner (passt immer).
+  // Adaptive value size: short values HUGE, long values smaller (always fits).
   const fs = txt.length > 12 ? 26 : txt.length > 8 ? 34 : 44;
   const box = document.createElement("div");
   box.style.cssText = `width:${NAT_W}px;height:${NAT_H}px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center`;
@@ -367,8 +367,8 @@ function renderNumber(target, widget, preset) {
   target.appendChild(box);
 }
 
-// Einzelwert-Donut: Donut SEITLICH (links), rechts großer Wert + Label -
-// so wird die komplette 1x1-Box (240x104) ausgenutzt.
+// Single-value donut: donut SIDEWAYS (left), on the right big value + label -
+// so the complete 1x1 box (240x104) is used.
 function donutSideLayout(pct, insideText, valueText, label, sub, color = "var(--accent)") {
   const size = 88, stroke = 13, r = (size - stroke) / 2 - 1, cx = size / 2, cy = size / 2;
   const C = 2 * Math.PI * r;
@@ -402,8 +402,8 @@ function renderDonut(target, widget, preset) {
     valueText = d.pctText ? `${Math.round(pct)}%` : (preset.format ? preset.format(d.value) : `${Math.round(pct)}%`);
     sub = d.sub;
   } else if (preset.rows) {
-    // Kategorische Verteilung: mehrsegmentiger Donut mit Legende + eigenem
-    // Per-Segment-Hover (buildFleetDonut), füllt die 1x1-Box.
+    // Categorical distribution: multi-segment donut with legend + own
+    // per-segment hover (buildFleetDonut), fills the 1x1 box.
     const segs = (preset.rows(state) || []).filter((r) => (r.value || 0) > 0)
       .map((r, i) => ({ label: r.label, count: r.value, color: r.color || PIE_COLORS[i % PIE_COLORS.length], items: r.items }));
     const box = document.createElement("div");
@@ -421,8 +421,8 @@ function renderDonut(target, widget, preset) {
   target.appendChild(wrap.firstElementChild);
 }
 
-// Halbkreis-Gauge SEITLICH: Bogen links auf voller Höhe, rechts GROSSER
-// Wert + Label - kein Überlappen von Text und Bogen, volle Boxausnutzung.
+// Half-circle gauge SIDEWAYS: arc on the left at full height, on the right a BIG
+// value + label - no overlap of text and arc, full use of the box.
 function renderGauge(target, widget, preset) {
   const v = preset.value(state);
   const max = preset.max || 100;
@@ -450,7 +450,7 @@ function renderGauge(target, widget, preset) {
   target.appendChild(wrap);
 }
 
-// Fortschrittsbalken (Wert / Maximum): füllt die 1x1-Box, große Schriften.
+// Progress bar (value / maximum): fills the 1x1 box, big fonts.
 function renderProgress(target, widget, preset) {
   const v = preset.value ? preset.value(state) : 0;
   const max = typeof preset.max === "number" ? preset.max : 100;
@@ -470,7 +470,7 @@ function renderProgress(target, widget, preset) {
   target.appendChild(wrap);
 }
 
-// Ring (dünner Donut): SEITLICH, rechts großer Wert + Label (volle Box).
+// Ring (thin donut): SIDEWAYS, on the right big value + label (full box).
 function renderRing(target, widget, preset) {
   const v = preset.value ? preset.value(state) : 0;
   const max = typeof preset.max === "number" ? preset.max : 100;
@@ -497,7 +497,7 @@ function renderRing(target, widget, preset) {
   target.appendChild(wrap);
 }
 
-// Stat: großer Wert + Trendpfeil + Mini-Spark (Spark mit Zeit-Hover).
+// Stat: big value + trend arrow + mini spark (spark with time hover).
 function renderStat(target, widget, preset) {
   const h = widgetHistory(widget);
   const data = h.v;
@@ -524,11 +524,11 @@ function renderStat(target, widget, preset) {
   target.appendChild(wrap);
 }
 
-// -------------------- Zeilen / Segmente --------------------
+// -------------------- rows / segments --------------------
 
-// Kreisdiagramm mit Legende, 1x1-optimiert (96er-Kreis, Legende rechts,
-// max. 6 Zeilen + "+N weitere"). Hover: Segment/Zeile hervorheben, Rest
-// dimmen, Tooltip mit Label + Wert + Prozent (+ Client-Liste falls vorhanden).
+// Pie chart with legend, optimized for 1x1 (96 circle, legend on the right,
+// max. 6 rows + "+N more"). Hover: highlight segment/row, dim the rest,
+// tooltip with label + value + percent (+ client list if present).
 function renderPie(target, widget, preset) {
   const all = (preset.rows ? preset.rows(state) : []).filter((r) => (r.value || 0) > 0);
   const total = all.reduce((s, r) => s + r.value, 0);
@@ -548,7 +548,7 @@ function renderPie(target, widget, preset) {
       : `<path d="M ${cx} ${cy} L ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 ${large} 1 ${x1.toFixed(2)} ${y1.toFixed(2)} Z" fill="${color}" class="wpie-seg" data-seg="${i}" style="cursor:pointer;transition:opacity .12s"/>`;
     a0 = a1;
   });
-  // Restsegment für die ausgeblendeten Zeilen (grau, mit Sammel-Tooltip).
+  // Rest segment for the hidden rows (grey, with a collective tooltip).
   if (hidden.length) {
     const x0 = cx + r * Math.cos(a0), y0 = cy + r * Math.sin(a0);
     const frac = hidden.reduce((s, x) => s + x.value, 0) / total;
@@ -569,14 +569,14 @@ function renderPie(target, widget, preset) {
   wrap.style.cssText = `width:${NAT_W}px;height:${NAT_H}px;display:flex;gap:12px;align-items:center`;
   wrap.innerHTML = `
     <svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" style="flex:none">${paths || `<circle cx="${cx}" cy="${cy}" r="${r}" fill="var(--border)"/>`}</svg>
-    <div style="flex:1;min-width:0" class="wpie-legend">${legend || `<span style="color:var(--subtext);font-size:12px">Keine Daten</span>`}</div>`;
+    <div style="flex:1;min-width:0" class="wpie-legend">${legend || `<span style="color:var(--subtext);font-size:12px">No data</span>`}</div>`;
   target.appendChild(wrap);
   if (hidden.length) wrap.querySelector(".wpie-legend").appendChild(moreNote(hidden));
 
   const segEls = wrap.querySelectorAll(".wpie-seg");
   const tipFor = (row) => {
     const pctT = total ? Math.round(((row.value || 0) / total) * 100) : 0;
-    const items = row.items ? `<br><span style="color:var(--subtext)">${row.items.slice(0, 12).map((x) => `• ${esc(x)}`).join("<br>")}${row.items.length > 12 ? `<br>… und ${row.items.length - 12} weitere` : ""}</span>` : "";
+    const items = row.items ? `<br><span style="color:var(--subtext)">${row.items.slice(0, 12).map((x) => `• ${esc(x)}`).join("<br>")}${row.items.length > 12 ? `<br>… and ${row.items.length - 12} more` : ""}</span>` : "";
     return `<b>${esc(row.label)}</b> — ${esc(row.raw != null ? row.raw : String(row.value))} (${pctT}%)${items}`;
   };
   const highlight = (i, on) => {
@@ -595,15 +595,15 @@ function renderPie(target, widget, preset) {
   segEls.forEach(bindHover);
   wrap.querySelectorAll(".wpie-row").forEach(bindHover);
   const rest = wrap.querySelector(".wpie-rest");
-  if (rest) attachHoverTip(rest, () => `<b>${hidden.length} weitere</b><br>` + hidden.slice(0, 12).map((x) => `${esc(x.label)}: <b>${x.value}</b>`).join("<br>"));
+  if (rest) attachHoverTip(rest, () => `<b>${hidden.length} more</b><br>` + hidden.slice(0, 12).map((x) => `${esc(x.label)}: <b>${x.value}</b>`).join("<br>"));
 }
 
-// Säulendiagramm, 1x1-optimiert: max. 6 Säulen, kräftigere Schriften.
-// Hover: Säule hervorheben, andere dimmen, Tooltip mit Label + exaktem Wert.
+// Column chart, optimized for 1x1: max. 6 columns, stronger fonts.
+// Hover: highlight the column, dim the others, tooltip with label + exact value.
 function renderColumn(target, widget, preset) {
   const all = (preset.rows ? preset.rows(state) : []);
   const rows = all.slice(0, 6), hidden = all.slice(6);
-  // Feste 1x1-Box: die Säulen teilen sich die VOLLE Breite auf.
+  // Fixed 1x1 box: the columns share the FULL width.
   const W = NAT_W, H = NAT_H;
   const padL = 30, padR = 4, padT = 13, padB = 20;
   const plotW = W - padL - padR, plotH = H - padT - padB;
@@ -637,9 +637,9 @@ function renderColumn(target, widget, preset) {
         ${gridY}
         <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="var(--subtext)" stroke-width="1.5"/>
         ${bars}
-        ${hidden.length ? `<text x="${W - padR}" y="${padT - 4}" text-anchor="end" font-size="8" fill="var(--subtext)">+${hidden.length} weitere</text>` : ""}
+        ${hidden.length ? `<text x="${W - padR}" y="${padT - 4}" text-anchor="end" font-size="8" fill="var(--subtext)">+${hidden.length} more</text>` : ""}
       </svg>`
-    : `<span style="color:var(--subtext);font-size:12px">Keine Daten</span>`;
+    : `<span style="color:var(--subtext);font-size:12px">No data</span>`;
   target.appendChild(wrap);
   const cols = wrap.querySelectorAll(".wcol");
   cols.forEach((el) => {
@@ -654,7 +654,7 @@ function renderColumn(target, widget, preset) {
   });
 }
 
-// Rundet auf einen "schönen" oberen Achsenwert (1/2/5 * 10^n).
+// Rounds to a "nice" upper axis value (1/2/5 * 10^n).
 function niceCeil(v) {
   if (v <= 0) return 1;
   const exp = Math.floor(Math.log10(v));
@@ -663,7 +663,7 @@ function niceCeil(v) {
   const nice = f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10;
   return nice * base;
 }
-// Kurzformat für Achsenbeschriftung (nutzt preset.format wenn vorhanden).
+// Short format for axis labels (uses preset.format if present).
 function fmtShort(v, preset) {
   if (preset && preset.format) { try { return preset.format(Math.round(v)); } catch {} }
   if (v >= 1e9) return (v / 1e9).toFixed(1) + "G";
@@ -672,8 +672,8 @@ function fmtShort(v, preset) {
   return String(Math.round(v));
 }
 
-// Liste (Top-Zeilen), 1x1: max. 8 Zeilen. Hover: Zeile hervorheben + Tooltip
-// mit Rang, Label und exaktem Wert der Zeile.
+// List (top rows), 1x1: max. 8 rows. Hover: highlight the row + tooltip
+// with rank, label and exact value of the row.
 function renderList(target, widget, preset) {
   const all = (preset.rows ? preset.rows(state) : []);
   const rows = all.slice(0, 10), hidden = all.slice(10);
@@ -685,7 +685,7 @@ function renderList(target, widget, preset) {
       <span style="color:var(--subtext);text-align:right;font-variant-numeric:tabular-nums">${i + 1}.</span>
       <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${row.color ? `<span style="display:inline-block;width:.6em;height:.6em;border-radius:.2em;background:${row.color};margin-right:.42em"></span>` : ""}${esc(row.label)}</span>
       <span style="font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap">${esc(row.raw != null ? row.raw : String(row.value))}</span>
-    </div>`).join("") || `<span style="color:var(--subtext);font-size:14px">Keine Daten</span>`;
+    </div>`).join("") || `<span style="color:var(--subtext);font-size:14px">No data</span>`;
   target.appendChild(wrap);
   const applySize = () => {
     if (!wrap.isConnected) { ro.disconnect(); return; }
@@ -703,11 +703,11 @@ function renderList(target, widget, preset) {
   if (hidden.length) wrap.appendChild(moreNote(hidden));
   wrap.querySelectorAll(".wlist-row").forEach((el) => {
     const row = rows[+el.dataset.i];
-    bindRowHover(el, () => `<b>${esc(row.label)}</b> — ${esc(row.raw != null ? row.raw : String(row.value))} <span style="color:var(--subtext)">(Platz ${+el.dataset.i + 1})</span>`);
+    bindRowHover(el, () => `<b>${esc(row.label)}</b> — ${esc(row.raw != null ? row.raw : String(row.value))} <span style="color:var(--subtext)">(rank ${+el.dataset.i + 1})</span>`);
   });
 }
 
-// Interaktiver Flotten-Donut (Hover-Highlight + Tooltip mit Client-Liste).
+// Interactive fleet donut (hover highlight + tooltip with client list).
 function renderFleetDonut(target, widget, preset) {
   const segments = preset.segments ? preset.segments(state) : [];
   const box = document.createElement("div");
@@ -716,7 +716,7 @@ function renderFleetDonut(target, widget, preset) {
   target.appendChild(box);
 }
 
-// Ein einzelnes Kreisdiagramm mit Legende (für "overview").
+// A single pie chart with legend (for "overview").
 function pieSection(rows, title) {
   rows = (rows || []).filter((r) => (r.value || 0) > 0);
   const total = rows.reduce((s, r) => s + r.value, 0);
@@ -748,8 +748,8 @@ function pieSection(rows, title) {
   el.innerHTML = `
     ${title ? `<div style="width:100%;font-size:10.5px;text-transform:uppercase;color:var(--subtext);letter-spacing:.03em">${esc(title)}</div>` : ""}
     <svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" style="flex:none">${paths || `<circle cx="${cx}" cy="${cy}" r="${r}" fill="var(--border)"/>`}</svg>
-    <div style="flex:1;min-width:0">${legend || `<span style="color:var(--subtext);font-size:12px">Keine Daten</span>`}</div>`;
-  // Per-Segment-Hover wie beim Pie.
+    <div style="flex:1;min-width:0">${legend || `<span style="color:var(--subtext);font-size:12px">No data</span>`}</div>`;
+  // Per-segment hover like the pie.
   const segEls = el.querySelectorAll(".wov-seg");
   const bindHover = (node) => {
     const i = +node.dataset.seg;
@@ -775,18 +775,18 @@ function pieSection(rows, title) {
   return el;
 }
 
-// Zusammengesetzte "Flotten-Übersicht": mehrere Kreisdiagramme untereinander.
+// Composed "fleet overview": several pie charts below each other.
 function renderOverview(target, widget, preset) {
   const sections = preset.sections ? preset.sections(state) : [];
   const wrap = document.createElement("div");
   wrap.style.cssText = `display:flex;flex-direction:column;gap:8px;width:${NAT_W}px`;
-  if (!sections.length) wrap.innerHTML = `<span style="color:var(--subtext);font-size:12px">Keine Daten</span>`;
+  if (!sections.length) wrap.innerHTML = `<span style="color:var(--subtext);font-size:12px">No data</span>`;
   for (const sec of sections) wrap.appendChild(pieSection(sec.rows, sec.title));
   target.appendChild(wrap);
 }
 
-// Horizontale Balken, 1x1: max. 8 Zeilen. Hover: Zeile hervorheben + Tooltip
-// mit Label + exaktem Wert (+ Anteil am Maximum).
+// Horizontal bars, 1x1: max. 8 rows. Hover: highlight the row + tooltip
+// with label + exact value (+ share of the maximum).
 function renderBar(target, widget, preset) {
   const all = (preset.rows ? preset.rows(state) : []);
   const rows = all.slice(0, 8), hidden = all.slice(8);
@@ -803,7 +803,7 @@ function renderBar(target, widget, preset) {
       <span class="wbar-track" style="display:block;min-width:0;height:10px;border-radius:999px;background:var(--panel-2);overflow:hidden"><span class="wbar-fill" style="display:block;height:100%;width:${pct.toFixed(1)}%;background:${color};border-radius:999px"></span></span>
       <span class="wbar-val" style="text-align:right;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap">${esc(row.raw != null ? row.raw : String(row.value))}</span>
     </div>`;
-  }).join("") || `<span style="color:var(--subtext);font-size:14px">Keine Daten</span>`;
+  }).join("") || `<span style="color:var(--subtext);font-size:14px">No data</span>`;
   target.appendChild(wrap);
   const applySize = () => {
     if (!wrap.isConnected) { ro.disconnect(); return; }
@@ -830,12 +830,12 @@ function renderBar(target, widget, preset) {
   wrap.querySelectorAll(".wbar-row").forEach((rowEl) => {
     const row = rows[+rowEl.dataset.i];
     if (!row) return;
-    bindRowHover(rowEl, () => `<b>${esc(row.label)}</b> — ${esc(row.raw != null ? row.raw : String(row.value))} <span style="color:var(--subtext)">(${Math.round(((row.value || 0) / max) * 100)}% vom Maximum)</span>`);
+    bindRowHover(rowEl, () => `<b>${esc(row.label)}</b> — ${esc(row.raw != null ? row.raw : String(row.value))} <span style="color:var(--subtext)">(${Math.round(((row.value || 0) / max) * 100)}% of maximum)</span>`);
   });
 }
 
-// Tabelle, 1x1: max. 8 Zeilen + Hinweiszeile. Hover: Zeile hervorheben +
-// Tooltip mit Client + exaktem Wert.
+// Table, 1x1: max. 8 rows + hint row. Hover: highlight the row +
+// tooltip with client + exact value.
 function renderTable(target, widget, preset) {
   const all = preset.rows ? preset.rows(state) : [];
   const rows = all.slice(0, 7), hidden = all.slice(7);
@@ -847,7 +847,7 @@ function renderTable(target, widget, preset) {
   tbl.style.cssText = "width:100%;border-collapse:collapse;table-layout:fixed;line-height:1.12";
   tbl.innerHTML = `
     <thead><tr><th style="font-size:.66em;letter-spacing:.04em;text-align:left;padding:.15em .45em;color:var(--subtext);text-transform:uppercase">Client</th><th style="font-size:.66em;letter-spacing:.04em;text-align:right;padding:.15em .45em;color:var(--subtext);text-transform:uppercase">${esc(preset.label.replace(/ je Client$/, ""))}</th></tr></thead>
-    <tbody>${rows.map((r, i) => `<tr data-i="${i}"><td style="padding:.18em .45em;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.color ? `<span style="display:inline-block;width:.6em;height:.6em;border-radius:.2em;background:${r.color};margin-right:.42em;vertical-align:baseline"></span>` : ""}${esc(r.label)}</td><td style="padding:.18em .45em;text-align:right;font-weight:800;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.raw != null ? r.raw : String(r.value))}</td></tr>`).join("") || `<tr><td colspan="2" style="color:var(--subtext);padding:.35em .45em">Keine Daten</td></tr>`}</tbody>`;
+    <tbody>${rows.map((r, i) => `<tr data-i="${i}"><td style="padding:.18em .45em;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.color ? `<span style="display:inline-block;width:.6em;height:.6em;border-radius:.2em;background:${r.color};margin-right:.42em;vertical-align:baseline"></span>` : ""}${esc(r.label)}</td><td style="padding:.18em .45em;text-align:right;font-weight:800;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.raw != null ? r.raw : String(r.value))}</td></tr>`).join("") || `<tr><td colspan="2" style="color:var(--subtext);padding:.35em .45em">No data</td></tr>`}</tbody>`;
   box.appendChild(tbl);
   target.appendChild(box);
   const applySize = () => {
@@ -870,15 +870,15 @@ function renderTable(target, widget, preset) {
 }
 
 
-// -------------------- Musik-Favoriten --------------------
-// Zeigt die im Audio-Player mit einem Stern markierten Sender, Titel und
-// Wiedergabelisten. Ein Klick oeffnet den Player und spielt den Eintrag
-// direkt ab - dafuer merkt sich der Player den Wunsch in sessionStorage und
-// arbeitet ihn beim Start ab.
+// -------------------- music favourites --------------------
+// Shows the stations, tracks and playlists starred in the audio player.
+// A click opens the player and plays the entry
+// directly - for that the player remembers the wish in sessionStorage and
+// processes it on start.
 function renderMediaFavorites(target, widget) {
   const box = document.createElement("div");
   box.style.cssText = "width:100%;height:100%;overflow:auto;font-size:12px";
-  box.innerHTML = `<div style="color:var(--subtext)">Lade Favoriten…</div>`;
+  box.innerHTML = `<div style="color:var(--subtext)">Loading favourites…</div>`;
   target.appendChild(box);
 
   const icon = (it) => it.kind === "radio" ? "📻"
@@ -923,7 +923,7 @@ function renderMediaFavorites(target, widget) {
           sessionStorage.setItem("rmm-play-request",
             JSON.stringify({ type: el.dataset.type, id: el.dataset.fav }));
         } catch {}
-        // Player oeffnen - er liest den Wunsch beim Start aus.
+        // Open the player - it reads the wish on start.
         window.openRmmApp?.("audioplayer");
       });
     });

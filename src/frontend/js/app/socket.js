@@ -1,9 +1,9 @@
 // socket.js
 // ---------
-// Verbindet sich mit dem "/dashboard" Namespace des Backends, um Live-Updates
-// zu bekommen (Client online/offline, neue Metriken), ohne ständig die REST-API
-// abzufragen ("Polling"). Die Bibliothek "io()" kommt aus dem <script>-Tag in
-// index.html (CDN), ist also schon global verfügbar, wenn diese Datei läuft.
+// Connects to the "/dashboard" namespace of the backend to get live updates
+// (client online/offline, new metrics) without constantly polling the REST API.
+// The library "io()" comes from the <script> tag in
+// index.html (CDN), so it is already globally available when this file runs.
 
 import { BACKEND_URL } from "./config.js";
 import { t } from "./i18n.js";
@@ -13,38 +13,38 @@ export const dashboardSocket = io(`${BACKEND_URL}/dashboard`, {
   reconnection: true,
 });
 
-// --- Auto-Reload nach Backend-Neustart ---------------------------------
-// Das Backend schickt beim VERBINDEN seine BOOT_ID (pro Prozessstart zufällig)
-// über den Socket ("boot:id"). Wir merken uns die erste ID; kommt nach einem
-// automatischen Reconnect eine ANDERE ID, wurde das Backend neu gestartet
-// (neuer Code/Deploy) -> Seite neu laden. Kein Polling mehr nötig.
+// --- auto reload after a backend restart ---------------------------------
+// On CONNECT the backend sends its BOOT_ID (random per process start)
+// via the socket ("boot:id"). We remember the first ID; if a DIFFERENT ID comes
+// after an automatic reconnect, the backend was restarted
+// (new code/deploy) -> reload the page. No polling needed any more.
 let _knownBootId = null;
 
-// --- Server-Benachrichtigungen (z.B. Uptime-Monitor) ---------------------
-// Das Backend kann jederzeit eine "normale" In-App-Notification an alle
-// Dashboards schicken. Wird als Toast über notify.js angezeigt.
+// --- server notifications (e.g. uptime monitor) ---------------------
+// The backend can send a "normal" in-app notification to all
+// dashboards at any time. Shown as a toast via notify.js.
 dashboardSocket.on("notify", ({ message, level }) => {
-  // source "webhook": diese Meldungen kommen vom Server (Uptime-Monitor,
-  // Webhook-Ereignisse) und werden in der Benachrichtigungs-Zentrale
-  // entsprechend gekennzeichnet.
+  // source "webhook": these messages come from the server (uptime monitor,
+  // webhook events) and are marked accordingly in the notification
+  // centre.
   if (window.notify && message) window.notify(message, level || "info", 8000, { source: "webhook" });
 });
 
 dashboardSocket.on("boot:id", ({ boot_id }) => {
   if (!boot_id) return;
   if (_knownBootId === null) {
-    _knownBootId = boot_id;             // erste Verbindung: nur merken
+    _knownBootId = boot_id;             // first connection: only remember
   } else if (boot_id !== _knownBootId) {
-    console.info("[boot] Backend neu gestartet - lade Webconsole neu.");
+    console.info("[boot] Backend restarted - reloading the web console.");
     location.reload();
   }
 });
 
-// --- Relay automatisch geschlossen (Ablaufzeit erreicht) -----------------
-// Schließt das Backend einen Explorer-Relay automatisch (relay_expires_at),
-// schickt es ein "relay-changed"-Event. Wir spiegeln das auf das gleiche
-// Fenster-Event, auf das die Relay-App und der Relay-Tab im Datei-Explorer
-// ohnehin schon hören - so aktualisieren sich beide Ansichten sofort.
+// --- relay closed automatically (expiry reached) -----------------
+// If the backend closes an explorer relay automatically (relay_expires_at),
+// it sends a "relay-changed" event. We mirror that to the same
+// window event that the relay app and the relay tab in the file explorer
+// already listen to - so both views update at once.
 dashboardSocket.on("relay-changed", (detail = {}) => {
   try {
     window.dispatchEvent(new CustomEvent("relay-changed", { detail }));
@@ -55,10 +55,10 @@ dashboardSocket.on("relay-changed", (detail = {}) => {
   }
 });
 
-// --- Silent-Modus verbraucht -------------------------------------------
-// Der einmalige Remote-Bildschirm-Silent-Modus wurde beim Sitzungsstart
-// genutzt und serverseitig wieder deaktiviert. Aufs Fenster-Event spiegeln,
-// damit der Toggle im Profil (falls offen) sofort wieder AUS geht.
+// --- silent mode used up -------------------------------------------
+// The one-time remote screen silent mode was used at the start of a session
+// and disabled again on the server. Mirror it to the window event
+// so that the toggle in the profile (if open) goes OFF again at once.
 dashboardSocket.on("silent-screen:consumed", (detail = {}) => {
   try {
     window.dispatchEvent(new CustomEvent("silent-screen-consumed", { detail }));

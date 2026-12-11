@@ -3,7 +3,7 @@
   "id": "docker",
   "name": "Docker",
   "version": "1.0.0",
-  "description": "Container verwalten – auf dem RMM-Server (Docker-Socket) oder auf Nodes: Stacks per docker-compose oder aus dem Container-Browser (Katalog + Docker Hub), volle Kontrolle (Start/Stopp, Logs, Statistik, Konsole, Images, Volumes, Netzwerke), Rechte pro Stack für Benutzer und Gruppen, Veröffentlichen über den Webserver.",
+  "description": "Manage containers – on the RMM server (Docker socket) or on nodes: stacks via docker-compose or from the container browser (catalog + Docker Hub), full control (start/stop, logs, statistics, console, images, volumes, networks), rights per stack for users and groups, publishing via the web server.",
   "author": "BYTERA",
   "category": "Virtualisierung",
   "icon": "🐳",

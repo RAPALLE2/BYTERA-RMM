@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "id": "temp-usb",
-  "name": "Digitaler USB-Stick",
+  "name": "Digital USB stick",
   "version": "1.0.0",
-  "description": "Dateien einfach zum Agenten bringen: ein USB-Bereich je Benutzer/Gruppe (/storage/temp-usb/<id>) wird an ein Gerät angehängt - als Ordner-Sync (Standard C:\\bytera bzw. /mnt/bytera) oder, mit hinterlegtem Treiber, als virtueller USB-Stick. Was der Benutzer am Gerät ablegt, erscheint wieder im Bereich (im Relay sichtbar) und lässt sich per Remote-Screen/Shell ausführen.",
+  "description": "Bring files to the agent easily: a USB area per user/group (/storage/temp-usb/<id>) is attached to a device - as a folder sync (default C:\\bytera or /mnt/bytera) or, with a stored driver, as a virtual USB stick. What the user puts on the device appears in the area again (visible in the relay) and can be run via remote screen/shell.",
   "author": "BYTERA",
   "category": "Verteilung",
   "icon": "💾",
@@ -19,9 +19,9 @@
   "apps": [
     {
       "id": "temp-usb",
-      "label": "USB-Stick",
+      "label": "USB stick",
       "icon": "💾",
-      "title": "USB-Stick",
+      "title": "USB stick",
       "entry": "app.js",
       "export": "renderTempUsb",
       "perm": "manage_temp_usb",

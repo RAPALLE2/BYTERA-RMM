@@ -23,8 +23,8 @@ _NO_STORE = {
     "Pragma": "no-cache",
 }
 
-_CHUNK = 1024 * 1024          # 1 MiB Bloecke
-_MAX_MB = 64                  # Obergrenze pro Download-Request (Client loopt)
+_CHUNK = 1024 * 1024          # 1 MiB blocks
+_MAX_MB = 64                  # upper limit per download request (the client loops)
 
 
 @router.get("/api/speedtest/ping")
@@ -52,7 +52,7 @@ async def speedtest_download(mb: int = 16, user: dict = Depends(get_current_user
 
 @router.post("/api/speedtest/upload")
 async def speedtest_upload(request: Request, user: dict = Depends(get_current_user)):
-    # Body nur zaehlen, nie speichern.
+    # Only count the body, never store it.
     received = 0
     async for chunk in request.stream():
         received += len(chunk)

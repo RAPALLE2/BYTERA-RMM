@@ -3,7 +3,7 @@
   "id": "ai",
   "name": "KI-Chat",
   "version": "1.0.0",
-  "description": "Chat mit KI-Anbietern ueber den Server (Verbindungen + Proxy).",
+  "description": "Chat with AI providers via the server (connections + proxy).",
   "author": "BYTERA",
   "category": "KI",
   "icon": "🤖",

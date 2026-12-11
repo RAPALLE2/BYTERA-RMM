@@ -1,19 +1,19 @@
 // apps/speedtest.js
 // -----------------
-// Speedtest im Ookla-Stil: grosse Halbkreis-Anzeige (logarithmische Skala
-// 0-1000 Mbit/s), Phasen Ping -> Download -> Upload, Live-Nadel, danach
-// Ergebnis-Kacheln. Gemessen wird Browser <-> RMM-Server.
+// Speedtest in Ookla style: big semicircle gauge (logarithmic scale
+// 0-1000 Mbit/s), phases ping -> download -> upload, live needle, then
+// result tiles. Measured is browser <-> RMM server.
 //
-// Technik: mehrere parallele Streams (wie Ookla), Download via Streaming-
-// Reader (Bytes live gezaehlt), Upload via wiederholten POSTs mit
-// unkomprimierbaren Zufallsdaten. Endpunkte: backend/routers/speedtest_routes.py
+// Technique: several parallel streams (like Ookla), download via a streaming
+// reader (bytes counted live), upload via repeated POSTs with
+// incompressible random data. Endpoints: modules/network/backend/speedtest_routes.py
 
 import { icon } from "./icons.js";
 import { registerCleanup } from "/js/app/windowmanager.js";
-// t() unter Alias: "t" ist hier bereits als lokaler Variablenname belegt.
+// t() under an alias: "t" is already used as a local variable name here.
 import { t as tr } from "/js/app/i18n.js";
 
-const DURATION_MS = 8000;      // Messdauer je Richtung
+const DURATION_MS = 8000;      // measuring time per direction
 const DL_STREAMS = 4;
 const UL_STREAMS = 3;
 const UL_CHUNK = 2 * 1024 * 1024;   // 2 MiB pro Upload-Request
@@ -23,7 +23,7 @@ function authHeaders() {
   return t ? { Authorization: `Bearer ${t}` } : {};
 }
 
-// Log-Skala wie Ookla: 0..1000 Mbit/s auf 0..1
+// Log scale like Ookla: 0..1000 Mbit/s onto 0..1
 const scalePos = (mbps) => Math.min(1, Math.log10(1 + Math.max(0, mbps)) / 3); // log10(1001)~3
 const fmt = (v, d = 1) => (v >= 100 ? Math.round(v) : v.toFixed(d));
 
@@ -31,7 +31,7 @@ export function renderSpeedtest(body, win) {
   body.innerHTML = `
     <div style="display:flex;flex-direction:column;height:100%;align-items:center;overflow:auto;padding:14px 10px;gap:10px">
 
-      <!-- Halbkreis-Tacho -->
+      <!-- semicircle gauge -->
       <div style="position:relative;width:min(340px,90%)">
         <svg viewBox="0 0 200 118" style="width:100%;display:block">
           <path id="st-arc-bg" d="" fill="none" stroke="var(--border)" stroke-width="10" stroke-linecap="round"/>
@@ -49,8 +49,8 @@ export function renderSpeedtest(body, win) {
       <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:center">
         <label style="color:var(--subtext);font-size:12px">Testziel:</label>
         <select id="st-mode">
-          <option value="ndt7">Google / M-Lab (Browser-Internet, wie speed.measurementlab.net)</option>
-          <option value="local">Browser ↔ RMM-Server (LAN/WAN-Strecke)</option>
+          <option value="ndt7">Google / M-Lab (browser internet, like speed.measurementlab.net)</option>
+          <option value="local">Browser ↔ RMM server (LAN/WAN path)</option>
         </select>
       </div>
 
@@ -60,7 +60,7 @@ export function renderSpeedtest(body, win) {
       <button id="st-start" class="btn-primary"
               style="min-width:150px">Start</button>
 
-      <!-- Ergebnis-Kacheln -->
+      <!-- result tiles -->
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;width:100%;max-width:520px">
         ${[["ping", "Ping", "ms"], ["jitter", "Jitter", "ms"],
            ["down", `${icon("download", 13)} Download`, "Mbit/s"], ["up", `${icon("upload", 13)} Upload`, "Mbit/s"]].map(([id, label, unit]) => `
@@ -78,7 +78,7 @@ export function renderSpeedtest(body, win) {
   const needle = $("st-needle"), valueEl = $("st-value"), phaseEl = $("st-phase");
   const startBtn = $("st-start");
 
-  // ---- Tacho-Geometrie: Halbkreis von 210° bis -30° (240° Bogen) ----
+  // ---- gauge geometry: semicircle from 210° to -30° (240° arc) ----
   const CX = 100, CY = 100, R = 78;
   const A0 = 210, A1 = -30;
   const pt = (deg, r = R) => {
@@ -93,7 +93,7 @@ export function renderSpeedtest(body, win) {
   $("st-arc-bg").setAttribute("d", arcPath(A0, A1));
   const fgArc = $("st-arc-fg");
 
-  // Skalen-Beschriftung (log): 0,1,5,10,50,100,250,500,1000
+  // Scale labels (log): 0,1,5,10,50,100,250,500,1000
   const ticks = $("st-ticks");
   [0, 1, 5, 10, 50, 100, 250, 500, 1000].forEach((v) => {
     const deg = A0 - (A0 - A1) * scalePos(v);
@@ -103,14 +103,14 @@ export function renderSpeedtest(body, win) {
     ticks.appendChild(t);
   });
 
-  let displayed = 0;   // gedaempfte Nadel
-  let gaugeTarget = 0; // Zielwert, den die Nadel anstrebt
+  let displayed = 0;   // damped needle
+  let gaugeTarget = 0; // target value the needle moves towards
   function setGauge(mbps) {
     gaugeTarget = Math.max(0, mbps || 0);
   }
-  // Eigene, gleichmaessige Animationsschleife (unabhaengig von der Poll-Rate):
-  // die Nadel laeuft mit ~60 fps sanft auf gaugeTarget zu - kein Ruckeln mehr,
-  // egal wie schnell/langsam Statusdaten reinkommen.
+  // Own, even animation loop (independent of the poll rate):
+  // the needle moves smoothly towards gaugeTarget at ~60 fps - no more jerking,
+  // no matter how fast/slow status data comes in.
   let gaugeRAF = 0;
   function gaugeTick() {
     displayed += (gaugeTarget - displayed) * 0.18;
@@ -123,17 +123,17 @@ export function renderSpeedtest(body, win) {
     valueEl.textContent = fmt(displayed);
     gaugeRAF = requestAnimationFrame(gaugeTick);
   }
-  setGauge(0); displayed = 0; gaugeTick();  // Nadel-Animation dauerhaft laufen lassen
+  setGauge(0); displayed = 0; gaugeTick();  // keep the needle animation running all the time
 
   // ---- Messphasen ----
   let running = false;
-  let closed = false;               // Fenster geschlossen -> alles abbrechen
-  let ndtSockets = [];              // offene NDT7-WebSockets (fuer Abbruch)
+  let closed = false;               // window closed -> abort everything
+  let ndtSockets = [];              // open NDT7 WebSockets (for aborting)
   const aborters = [];
   const cleanupAbort = () => { aborters.splice(0).forEach((a) => { try { a.abort(); } catch {} }); };
 
-  // Beim Schliessen des Fensters: laufende Messung hart stoppen (lokale Fetches
-  // abbrechen, Nadel-Animation beenden, offene NDT7-WebSockets schliessen).
+  // When the window is closed: stop a running measurement hard (abort local fetches,
+  // end the needle animation, close open NDT7 WebSockets).
   registerCleanup(win.key, () => {
     closed = true;
     cleanupAbort();
@@ -149,7 +149,7 @@ export function renderSpeedtest(body, win) {
       await fetch(`/api/speedtest/ping?nc=${Date.now()}${i}`, { cache: "no-store", headers: authHeaders() });
       times.push(performance.now() - t0);
     }
-    times.shift();                                    // Aufwaermer verwerfen
+    times.shift();                                    // discard the warm-up
     const ping = Math.min(...times);
     let jitter = 0;
     for (let i = 1; i < times.length; i++) jitter += Math.abs(times[i] - times[i - 1]);
@@ -159,7 +159,7 @@ export function renderSpeedtest(body, win) {
     return { ping, jitter };
   }
 
-  // Gemeinsamer Live-Ticker: Bytes-Zaehler -> Mbit/s auf den Tacho
+  // Shared live ticker: byte counter -> Mbit/s on the gauge
   function liveMeter(getBytes, t0) {
     const iv = setInterval(() => {
       const secs = (performance.now() - t0) / 1000;
@@ -179,7 +179,7 @@ export function renderSpeedtest(body, win) {
     const worker = async () => {
       while (performance.now() < deadline && !closed) {
         const ac = new AbortController(); aborters.push(ac);
-        // Deadline hart durchsetzen, auch mitten im Stream
+        // Enforce the deadline hard, also in the middle of the stream
         const kill = setTimeout(() => ac.abort(), Math.max(50, deadline - performance.now()));
         try {
           const res = await fetch(`/api/speedtest/download?mb=32&nc=${Date.now()}${Math.random()}`,
@@ -190,7 +190,7 @@ export function renderSpeedtest(body, win) {
             if (done) break;
             bytes += value.length;
           }
-        } catch { /* Abort am Ende ist Absicht */ }
+        } catch { /* the abort at the end is intended */ }
         clearTimeout(kill);
       }
     };
@@ -204,7 +204,7 @@ export function renderSpeedtest(body, win) {
   async function measureUpload() {
     phaseEl.textContent = tr("u_upload_wird_gemessen");
     displayed = 0;
-    // Unkomprimierbare Zufallsdaten (crypto liefert max 64 KiB pro Aufruf)
+    // Incompressible random data (crypto returns max 64 KiB per call)
     const chunk = new Uint8Array(UL_CHUNK);
     for (let off = 0; off < UL_CHUNK; off += 65536) {
       crypto.getRandomValues(chunk.subarray(off, Math.min(off + 65536, UL_CHUNK)));
@@ -225,8 +225,8 @@ export function renderSpeedtest(body, win) {
             method: "POST", body: blob, cache: "no-store",
             signal: ac.signal, headers: authHeaders(),
           });
-          bytes += blob.size;               // Request komplett angekommen
-        } catch { /* Abort = Zeit um */ }
+          bytes += blob.size;               // request arrived completely
+        } catch { /* abort = time is up */ }
         clearTimeout(kill);
       }
     };
@@ -237,10 +237,10 @@ export function renderSpeedtest(body, win) {
     return mbps;
   }
 
-  // ---- NDT7-Modus (M-Lab / dieselbe Engine wie Googles Speedtest &
-  // speed.measurementlab.net): laeuft KOMPLETT im Browser ueber WebSockets zu
-  // oeffentlichen M-Lab-Servern. Kein Server-Binary, kein Backend, kein CORS-
-  // Problem. Gemessen wird die echte Internet-Anbindung DIESES Geraets.
+  // ---- NDT7 mode (M-Lab / the same engine as Google's speed test &
+  // speed.measurementlab.net): runs COMPLETELY in the browser via WebSockets to
+  // public M-Lab servers. No server binary, no backend, no CORS
+  // problem. Measured is the real internet connection of THIS device.
   const PHASE_TEXT = {
     server: tr("u_m_lab_server_wird_gewahlt"),
     ping: tr("u_latenz_wird_gemessen"),
@@ -249,7 +249,7 @@ export function renderSpeedtest(body, win) {
     done: "Done",
   };
 
-  // Naechstgelegene M-Lab-Server holen (liefert wss-URLs fuer download/upload)
+  // Get the nearest M-Lab servers (returns wss URLs for download/upload)
   async function locateServers() {
     const url = "https://locate.measurementlab.net/v2/nearest/ndt/ndt7"
       + "?client_name=bytera-rmm&client_version=1.0";
@@ -259,14 +259,14 @@ export function renderSpeedtest(body, win) {
     } catch (e) {
       throw new Error(tr("u_m_lab_serverauswahl_nicht_erreichb"));
     }
-    if (!r.ok) throw new Error(`Serverauswahl fehlgeschlagen (HTTP ${r.status})`);
+    if (!r.ok) throw new Error(`Server selection failed (HTTP ${r.status})`);
     const j = await r.json();
     if (!j.results || !j.results.length) throw new Error(tr("u_kein_m_lab_server_verfugbar"));
     return j.results[0];   // { machine, location, urls: {...} }
   }
 
-  // Eine NDT7-Richtung messen. dir = "download" | "upload".
-  // onRate(mbps) wird laufend mit der aktuellen Rate aufgerufen.
+  // Measure one NDT7 direction. dir = "download" | "upload".
+  // onRate(mbps) is called continuously with the current rate.
   function measureNdt(wssUrl, dir, onRate) {
     return new Promise((resolve, reject) => {
       let ws;
@@ -276,9 +276,9 @@ export function renderSpeedtest(body, win) {
       ws.binaryType = "arraybuffer";
       ndtSockets.push(ws);
 
-      // Sicherheitsnetz: oeffnet der Socket nicht binnen 8s (Firewall blockt
-      // wss, kein Internet, ...), sauber mit Fehler abbrechen statt still zu
-      // haengen (dann kaeme "kein Wert").
+      // Safety net: if the socket does not open within 8s (firewall blocks
+      // wss, no internet, ...), abort cleanly with an error instead of hanging
+      // silently (then "no value" would come).
       let opened = false;
       const openTimer = setTimeout(() => {
         if (!opened) { try { ws.close(); } catch {}; reject(new Error(`${dir}: ${tr("st_no_mlab")}`)); }
@@ -288,10 +288,10 @@ export function renderSpeedtest(body, win) {
       const t0 = () => performance.now();
       let start = 0;
       let sentBytes = 0;
-      let recvBytes = 0;        // im Download tatsaechlich empfangene Bytes
+      let recvBytes = 0;        // bytes actually received in the download
       let uploadTimer = null;
       const CHUNK = 1 << 16;                    // 64 KiB
-      const payload = new Uint8Array(CHUNK);    // Uploaddaten (Nullen sind ok fuer NDT7)
+      const payload = new Uint8Array(CHUNK);    // upload data (zeros are fine for NDT7)
 
       const cleanup = () => {
         clearTimeout(openTimer);
@@ -303,7 +303,7 @@ export function renderSpeedtest(body, win) {
         opened = true; clearTimeout(openTimer);
         start = t0();
         if (dir === "upload") {
-          // So viel senden, wie der Socket-Puffer aufnimmt (max ~1s Vorlauf)
+          // Send as much as the socket buffer takes (max ~1s ahead)
           uploadTimer = setInterval(() => {
             if (closed) { try { ws.close(); } catch {}; return; }
             while (ws.bufferedAmount < 8 * CHUNK) {
@@ -312,7 +312,7 @@ export function renderSpeedtest(body, win) {
             }
             const secs = (t0() - start) / 1000;
             if (secs > 0.2) {
-              // Client-seitige Schaetzung (tatsaechlich gesendet minus Puffer)
+              // Client-side estimate (actually sent minus buffer)
               const acked = sentBytes - ws.bufferedAmount;
               const mbps = (acked * 8) / secs / 1e6;
               if (mbps > 0) { finalMbps = mbps; onRate(mbps); }
@@ -324,9 +324,9 @@ export function renderSpeedtest(body, win) {
       ws.onmessage = (ev) => {
         if (closed) { try { ws.close(); } catch {}; return; }
         if (dir === "download") {
-          // Download: Rate rein clientseitig aus tatsaechlich empfangenen Bytes.
-          // Binaerframes koennen je nach Browser als ArrayBuffer ODER Blob
-          // ankommen; Text = Server-Messungen (mitzaehlen ist vernachlaessigbar).
+          // Download: rate purely client-side from the actually received bytes.
+          // Binary frames can arrive as ArrayBuffer OR Blob depending on the browser;
+          // text = server measurements (counting them is negligible).
           const d = ev.data;
           if (typeof d === "string") recvBytes += d.length;
           else if (d && d.byteLength != null) recvBytes += d.byteLength;
@@ -337,7 +337,7 @@ export function renderSpeedtest(body, win) {
             finalMbps = mbps; onRate(mbps);
           }
         } else if (typeof ev.data === "string") {
-          // Upload: der Server meldet seine empfangene Datenmenge (autoritativ).
+          // Upload: the server reports its received amount of data (authoritative).
           try {
             const m = JSON.parse(ev.data);
             const tcp = m.TCPInfo || {};
@@ -345,7 +345,7 @@ export function renderSpeedtest(body, win) {
               const v = (tcp.BytesReceived * 8) / tcp.ElapsedTime; // Mbit/s
               if (v > 0) { finalMbps = v; onRate(v); }
             }
-          } catch { /* ignorieren */ }
+          } catch { /* ignore */ }
         }
       };
 
@@ -385,10 +385,10 @@ export function renderSpeedtest(body, win) {
     });
     if (closed) return;
     $("st-r-up").textContent = fmt(up);
-    setGauge(down);   // Nadel am Ende auf Download-Endwert
+    setGauge(down);   // at the end the needle shows the final download value
 
-    // Ping/Jitter: NDT7 liefert Latenz via MinRTT nicht immer stabil -> wir
-    // messen sie separat kurz gegen den RMM-Server (schnell & robust).
+    // Ping/jitter: NDT7 does not always deliver latency via MinRTT stably -> we
+    // measure it separately and briefly against the RMM server (fast & robust).
     try {
       const { ping, jitter } = await measurePing();
       $("st-r-ping").textContent = fmt(ping);
@@ -425,12 +425,12 @@ export function renderSpeedtest(body, win) {
         phaseEl.textContent = "Done";
       }
     } catch (e) {
-      phaseEl.textContent = `Messung fehlgeschlagen: ${e.message || tr("u_verbindung_prufen")}`;
+      phaseEl.textContent = `Measurement failed:${e.message || tr("u_verbindung_prufen")}`;
     } finally {
       cleanupAbort();
-      // Nadel-Endwert nach erfolgreichem NDT7-Lauf stehen lassen, sonst 0.
+      // Leave the needle at the end value after a successful NDT7 run, otherwise 0.
       if (!isNdt || closed) { setGauge(0); displayed = 0; valueEl.textContent = "–"; }
-      startBtn.disabled = false; startBtn.textContent = "Erneut testen";
+      startBtn.disabled = false; startBtn.textContent = "Test again";
       running = false;
     }
   });

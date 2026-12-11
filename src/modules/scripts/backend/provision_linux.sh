@@ -45,7 +45,7 @@ pm_update() {
     apk)     run apk update ;;
   esac
 }
-pm_install() {   # pm_install paket...
+pm_install() {   # pm_install package...
   [ $# -eq 0 ] && return 0
   case "$PM" in
     apt-get) run apt-get install "${APT_OPTS[@]}" "$@" ;;

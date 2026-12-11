@@ -26,7 +26,7 @@ HOST_RE = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z
 
 
 def _run(coro, timeout=120):
-    """Async-Funktion des Backends aus diesem Thread aufrufen."""
+    """Call an async function of the backend from this thread."""
     loop = modules._loop
     if loop is None:
         raise RuntimeError("Backend event loop not available")
@@ -38,7 +38,7 @@ def tunnel_name(kind: str, extra: str = "") -> str:
     return f"rmm-{host}" if kind == "server" else f"rmm-node-{extra}"[:60]
 
 
-# ===================================================================== Pruefung
+# ===================================================================== checks
 def validate(r: dict, data: dict) -> None:
     proto = services.proto_of(r)
     mode = r.get("mode") or ("http" if proto == "http" else services.MODES[proto][0])
@@ -71,7 +71,7 @@ def validate(r: dict, data: dict) -> None:
     r["access"] = acc
     if r["kind"] == "agent":
         if not (r.get("ref") or {}).get("client_id"):
-            raise ValueError("Agent fehlt")
+            raise ValueError("Agent missing")
         if r.get("endpoint") == "node" and not r.get("node_id"):
             raise ValueError("Please choose the node where the tunnel should end")
 
@@ -302,7 +302,7 @@ def apply(username: str = "") -> dict:
                 cf.tunnel_config(acc, tunnels[key], rules + [{"service": "http_status:404"}], warp[key])
             except CfError as e:
                 report["errors"].append(f"Tunnel {key}: {e}")
-        # Node-Connectoren verteilen (Node-Teil des Moduls mit Tunnel-Token)
+        # Distribute node connectors (node part of the module with tunnel token)
         for key in [k for k in tunnels if k.startswith("node:")]:
             cid = key[5:]
             t = data["tunnels"]["nodes"][cid]

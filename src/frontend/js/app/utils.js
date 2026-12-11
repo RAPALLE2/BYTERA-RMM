@@ -1,13 +1,13 @@
-// t() unter Alias: in dieser Datei ist "t" bereits als lokaler
-// Variablenname belegt (Tenant/Target/Trigger/Token o.ä.).
+// t() under an alias: in this file "t" is already used as a local
+// variable name (tenant/target/trigger/token or similar).
 import { t as tr } from "./i18n.js";
 // utils.js
 // --------
-// Kleine, wiederverwendbare Helferlein, die an mehreren Stellen gebraucht
-// werden: Zahlen hübsch formatieren + zwei SVG-Diagramme (Donut + Linie)
-// selbst zeichnen, ohne externe Chart-Bibliothek.
+// Small, reusable helpers that are needed in several places:
+// format numbers nicely + draw two SVG charts (donut + line)
+// ourselves, without an external chart library.
 
-// ---- Zahlen/Zeit formatieren ----
+// ---- format numbers/time ----
 
 export function formatBytes(bytes) {
   if (!bytes) return "0 B";
@@ -30,9 +30,9 @@ export function formatUptime(seconds) {
   return `${m}m`;
 }
 
-// ---- Farbverlauf berechnen ----
-// Gibt je nach Auslastung (0..100) eine Farbe zwischen zwei Enden zurück.
-// Wird für die Donut-Charts benutzt (CPU: blau->rot, RAM: grün->orange).
+// ---- compute a colour gradient ----
+// Returns a colour between two ends depending on the load (0..100).
+// Used for the donut charts (CPU: blue->red, RAM: green->orange).
 
 function lerp(a, b, t) {
   return Math.round(a + (b - a) * t);
@@ -54,14 +54,14 @@ export function gradientColor(percent, fromHex, toHex) {
   return rgbToHex(lerp(r1, r2, t), lerp(g1, g2, t), lerp(b1, b2, t));
 }
 
-// ---- Donut-Chart (3/4-Kreis) mit echtem FARBVERLAUF als SVG ----
-// Statt einer einzelnen Farbe wird ein vordefinierter Gradient entlang des
-// Bogens gelegt (z.B. CPU: hellblau unten-links -> pink oben). Je höher der
-// Prozentwert, desto mehr vom Gradienten wird "enthüllt". Der Anfang bleibt
-// also immer gleichfarbig, nur das Ende wandert weiter.
+// ---- donut chart (3/4 circle) with a real COLOUR GRADIENT as SVG ----
+// Instead of a single colour a predefined gradient is laid along the
+// arc (e.g. CPU: light blue bottom left -> pink top). The higher the
+// percentage, the more of the gradient is "revealed". So the start always
+// keeps the same colour, only the end moves on.
 //
-// gradientId: eindeutige ID für das SVG-Gradienten-Element
-// stops: Array von {offset: 0..1, color: "#..."} - der Farbverlauf
+// gradientId: unique ID for the SVG gradient element
+// stops: array of {offset: 0..1, color: "#..."} - the colour gradient
 
 let _gradientCounter = 0;
 
@@ -73,21 +73,21 @@ export function gradientDonutSvg(percent, stops, label, valueText) {
   const cy = size / 2;
 
   const circumference = 2 * Math.PI * radius;
-  const arcLength = circumference * 0.75; // 270°-Bogen
+  const arcLength = circumference * 0.75; // 270° arc
   const pct = Math.max(0, Math.min(100, percent));
   const filled = arcLength * (pct / 100);
   const rotate = `rotate(135 ${cx} ${cy})`;
 
   const gid = `grad${_gradientCounter++}`;
 
-  // Farbverlauf-Stops als SVG-Elemente
+  // gradient stops as SVG elements
   const stopEls = stops.map((s) =>
     `<stop offset="${(s.offset * 100).toFixed(0)}%" stop-color="${s.color}" />`
   ).join("");
 
-  // Der Gradient läuft entlang des Bogens. Damit die Farbe am Anfang (unten
-  // links) immer gleich ist, nutzen wir einen linearen Gradienten diagonal,
-  // der grob der Bogenrichtung folgt.
+  // The gradient runs along the arc. So that the colour at the start (bottom
+  // left) is always the same, we use a diagonal linear gradient
+  // that roughly follows the direction of the arc.
   return `
     <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
       <defs>
@@ -112,15 +112,15 @@ export function gradientDonutSvg(percent, stops, label, valueText) {
   `;
 }
 
-// Vordefinierte Gradienten-Stops
+// Predefined gradient stops
 export const CPU_GRADIENT = [
-  { offset: 0, color: "#7cc4ff" },   // hellblau
-  { offset: 0.5, color: "#a97cff" }, // violett
+  { offset: 0, color: "#7cc4ff" },   // light blue
+  { offset: 0.5, color: "#a97cff" }, // violet
   { offset: 1, color: "#ff4d94" },   // pink
 ];
 export const RAM_GRADIENT = [
-  { offset: 0, color: "#3ecf8e" },   // grün
-  { offset: 0.5, color: "#c7d34a" }, // gelbgrün
+  { offset: 0, color: "#3ecf8e" },   // green
+  { offset: 0.5, color: "#c7d34a" }, // yellow-green
   { offset: 1, color: "#f5a524" },   // orange
 ];
 export const DISK_GRADIENT = [
@@ -128,23 +128,23 @@ export const DISK_GRADIENT = [
   { offset: 1, color: "#f75c5c" },
 ];
 
-// ---- Interaktives Linien-Diagramm mit Achsen-Beschriftung + Hover-Tooltip ----
-// Gibt ein Container-Element zurück (kein String!), das man direkt ins DOM
-// hängt. Beim Hovern über die Kurve wird der genaue Wert zu diesem Zeitpunkt
-// angezeigt. "timestamps" ist optional (Array gleicher Länge wie values, in ms).
+// ---- Interactive line chart with axis labels + hover tooltip ----
+// Returns a container element (not a string!) that you append directly to the DOM.
+// When hovering over the curve the exact value at that point in time
+// is shown. "timestamps" is optional (array of the same length as values, in ms).
 //
-// unit: Text hinter dem Wert im Tooltip (z.B. "%" oder "MB/s")
-// yMax: fester Maximalwert der Y-Achse (z.B. 100 für Prozent), oder null für Auto
+// unit: text after the value in the tooltip (e.g. "%" or "MB/s")
+// yMax: fixed maximum of the Y axis (e.g. 100 for percent), or null for auto
 
 export function interactiveChart(series, { unit = "", yMax = null, height = 90, formatValue = null } = {}) {
   // series: Array von { label, color, values, timestamps? }
   const width = 300;
-  const padLeft = 34;   // Platz für Y-Achsen-Beschriftung
-  const padBottom = 16; // Platz für X-Achsen-Beschriftung
+  const padLeft = 34;   // room for the Y axis labels
+  const padBottom = 16; // room for the X axis labels
   const plotW = width - padLeft - 6;
   const plotH = height - padBottom - 6;
 
-  // Maximalwert über alle Serien bestimmen (falls nicht fest vorgegeben)
+  // Determine the maximum over all series (if not fixed)
   let max = yMax;
   if (max == null) {
     max = 1;
@@ -165,7 +165,7 @@ export function interactiveChart(series, { unit = "", yMax = null, height = 90, 
     }));
   }
 
-  // Y-Achsen-Beschriftungen (0, Mitte, Max)
+  // Y axis labels (0, middle, max)
   const yLabels = [0, max / 2, max].map((val, idx) => {
     const y = 6 + plotH - (val / max) * plotH;
     const txt = formatValue ? formatValue(val) : Math.round(val) + unit;
@@ -173,7 +173,7 @@ export function interactiveChart(series, { unit = "", yMax = null, height = 90, 
             <line x1="${padLeft}" y1="${y}" x2="${width - 6}" y2="${y}" stroke="rgba(255,255,255,0.05)" />`;
   }).join("");
 
-  // Linien-Pfade
+  // line paths
   const paths = series.map((s) => {
     const pts = pointsFor(s.values);
     if (!pts.length) return "";
@@ -196,17 +196,17 @@ export function interactiveChart(series, { unit = "", yMax = null, height = 90, 
   const hoverLine = container.querySelector(".hover-line");
   const tooltip = container.querySelector(".chart-tooltip");
 
-  // Hover: nächstgelegenen Datenpunkt finden und Werte anzeigen
+  // Hover: find the nearest data point and show the values
   svg.addEventListener("mousemove", (e) => {
     const rect = svg.getBoundingClientRect();
-    // Mausposition in viewBox-Koordinaten umrechnen (SVG skaliert auf 100% Breite)
+    // Convert the mouse position to viewBox coordinates (the SVG scales to 100% width)
     const scaleX = width / rect.width;
     const mouseX = (e.clientX - rect.left) * scaleX;
 
     const first = series.find((s) => s.values && s.values.length >= 2);
     if (!first) return;
     const pts = pointsFor(first.values);
-    // nächsten Punkt anhand X finden
+    // find the nearest point by X
     let nearest = pts[0];
     for (const p of pts) if (Math.abs(p.x - mouseX) < Math.abs(nearest.x - mouseX)) nearest = p;
     if (!nearest) return;
@@ -215,12 +215,12 @@ export function interactiveChart(series, { unit = "", yMax = null, height = 90, 
     hoverLine.setAttribute("x1", nearest.x);
     hoverLine.setAttribute("x2", nearest.x);
 
-    // Zeitangabe (falls timestamps vorhanden)
+    // time (if timestamps exist)
     let timeStr = "";
     const ts = first.timestamps && first.timestamps[nearest.i];
     if (ts) timeStr = new Date(ts).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) + " · ";
 
-    // Werte aller Serien an diesem Index
+    // values of all series at this index
     const lines = series.map((s) => {
       const v = s.values[nearest.i];
       const val = formatValue ? formatValue(v) : Math.round(v) + unit;
@@ -229,7 +229,7 @@ export function interactiveChart(series, { unit = "", yMax = null, height = 90, 
 
     tooltip.style.display = "";
     tooltip.innerHTML = timeStr + "<br>" + lines;
-    // Tooltip positionieren (in Pixel relativ zum Container)
+    // position the tooltip (in pixels relative to the container)
     const pxX = (nearest.x / width) * rect.width;
     tooltip.style.left = Math.min(pxX + 8, rect.width - 120) + "px";
     tooltip.style.top = "2px";
@@ -243,13 +243,13 @@ export function interactiveChart(series, { unit = "", yMax = null, height = 90, 
   return container;
 }
 
-// ---- Doppel-Linien-Diagramm (z.B. Netzwerk In + Out) als SVG ----
-// Beide Serien teilen sich dieselbe Skala (Maximum beider zusammen).
-// showA/showB steuern, welche Linie sichtbar ist (In/Out ein-/ausblendbar).
+// ---- Double line chart (e.g. network in + out) as SVG ----
+// Both series share the same scale (maximum of both together).
+// showA/showB control which line is visible (in/out can be shown/hidden).
 
 export function dualSparklineSvg(valuesA, valuesB, colorA, colorB, showA, showB, width = 260, height = 70) {
   const all = [...(showA ? valuesA : []), ...(showB ? valuesB : [])];
-  const max = Math.max(1, ...all); // mindestens 1, um Division durch 0 zu vermeiden
+  const max = Math.max(1, ...all); // at least 1 to avoid division by 0
 
   function pathFor(values) {
     if (!values || values.length < 2) return "";
@@ -269,7 +269,7 @@ export function dualSparklineSvg(valuesA, valuesB, colorA, colorB, showA, showB,
   return svg;
 }
 
-// ---- Escaping, um HTML-Injektion in dynamischen Texten zu vermeiden ----
+// ---- escaping to avoid HTML injection in dynamic texts ----
 export function esc(text) {
   const div = document.createElement("div");
   div.textContent = text == null ? "" : String(text);
@@ -277,11 +277,11 @@ export function esc(text) {
 }
 
 // ------------------------------------------------------------------
-// Eigene Dialoge (Ersatz für native alert/confirm/prompt - die sind
-// im gesamten Frontend NICHT erwünscht).
-//   await uiConfirm("Wirklich löschen?")             -> true/false
-//   await uiConfirm("...", { danger: true })         -> roter Bestätigen-Button
-//   await uiPrompt("Neuer Name", { value, placeholder, description }) -> string|null
+// Own dialogs (replacement for native alert/confirm/prompt - those are
+// NOT wanted anywhere in the frontend).
+//   await uiConfirm("Really delete?")             -> true/false
+//   await uiConfirm("...", { danger: true })         -> red confirm button
+//   await uiPrompt("New name", { value, placeholder, description }) -> string|null
 // ------------------------------------------------------------------
 
 function _uiDialog({ title, description = "", input = null, okText = "OK",
@@ -402,9 +402,9 @@ export function uiPrompt(title, opts = {}) {
     okText: opts.okText || tr("u_ubernehmen"), cancelText: opts.cancelText || tr("cancel") });
 }
 
-// Auswahl-Dialog mit Tasten-Optionen. Gibt den value der gewählten Option
-// zurück oder null bei Abbruch.
-//   await uiChoice("Titel", [{label:"10 Min", value:10}, ...], { description })
+// Choice dialog with button options. Returns the value of the chosen option
+// or null on cancel.
+//   await uiChoice("Title", [{label:"10 min", value:10}, ...], { description })
 export function uiChoice(title, options = [], opts = {}) {
   return new Promise((resolve) => {
     const overlay = document.createElement("div");
@@ -435,16 +435,16 @@ export function uiChoice(title, options = [], opts = {}) {
   });
 }
 
-// Doppelte Nachfrage für gefährliche Aktionen (z.B. Tabelle löschen).
+// Double confirmation for dangerous actions (e.g. delete a table).
 export async function uiConfirmTwice(title, opts = {}) {
   if (!(await uiConfirm(title, { ...opts, danger: true }))) return false;
-  return uiConfirm(opts.secondTitle || "Wirklich sicher?", {
+  return uiConfirm(opts.secondTitle || "Are you really sure?", {
     description: opts.secondDescription || tr("u_diese_aktion_kann_nicht_ruckgangig"),
     okText: opts.secondOkText || tr("u_ja_endgultig_ausfuhren"), danger: true,
   });
 }
 
-// Download-Helfer: beliebigen Text als Datei speichern.
+// Download helper: save any text as a file.
 export function downloadText(filename, text, mime = "text/plain") {
   const blob = new Blob([text], { type: mime + ";charset=utf-8" });
   const url = URL.createObjectURL(blob);
@@ -455,25 +455,25 @@ export function downloadText(filename, text, mime = "text/plain") {
 }
 
 // ------------------------------------------------------------------
-// Tastatur-Layout-Kompensation für Text-Sendeboxen (Terminal, Remote
+// Keyboard layout compensation for text send boxes (terminal, remote
 // Screen, Guacamole).
 //
-// Hintergrund: Der Sende-Pfad verhält sich neutral wie ein EN/US-Layout.
-// Steht der CLIENT aber auf DE, interpretiert er die Tasten-Positionen
-// nach deutschem Layout - z.B. wird ein gesendetes "y" dort zu "z".
-// Diese Funktion "reversed" das: Man wählt in der Textbox das Layout des
-// Clients; bei "de" wird jedes Zeichen VOR dem Senden so ersetzt, dass es
-// auf dem DE-Client exakt wie eingetippt ankommt. Bei "en" (bzw. 1:1)
-// wird nichts verändert.
+// Background: the send path behaves neutrally like an EN/US layout.
+// But if the CLIENT is set to DE, it interprets the key positions
+// according to the German layout - e.g. a sent "y" becomes "z" there.
+// This function "reverses" that: in the text box you choose the layout of the
+// client; with "de" every character is replaced BEFORE sending so that it
+// arrives on the DE client exactly as typed. With "en" (or 1:1)
+// nothing is changed.
 //
-// Auswahl-Logik (andersrum als die erste Version, auf Nutzerwunsch):
-//   "de" / "raw"  -> 1:1 senden (Standard, Client-Tastatur = Deutsch)
-//   "us" / "en"   -> kompensieren: Zeichen werden vor dem Senden über die
-//                    Positions-Tabelle ersetzt (z.B. getippt "-.,zy" -> gesendet
-//                    "/.,yz"), damit der Reverse-Effekt des US-Layouts greift.
+// Selection logic (the other way round than the first version, at user request):
+//   "de" / "raw"  -> send 1:1 (default, client keyboard = German)
+//   "us" / "en"   -> compensate: characters are replaced via the
+//                    position table before sending (e.g. typed "-.,zy" -> sent
+//                    "/.,yz"), so that the reverse effect of the US layout applies.
 //
-// Tabelle: gewünschtes Zeichen (DE-Tastenbeschriftung) -> Zeichen, das die
-// gleiche PHYSISCHE Taste unter EN/US-Layout erzeugt.
+// Table: wanted character (DE key label) -> character that the
+// same PHYSICAL key produces under the EN/US layout.
 const _DE_KEY_TO_EN = {
   "z": "y", "y": "z", "Z": "Y", "Y": "Z",
   "ä": "'", "Ä": "\"",
@@ -487,8 +487,8 @@ const _DE_KEY_TO_EN = {
   "^": "`", "°": "~",
 };
 
-// text:         der eingetippte Text (so wie er beim Client erscheinen soll)
-// clientLayout: "us"/"en" -> kompensieren; alles andere ("de"/"raw") -> 1:1
+// text:         the typed text (as it should appear on the client)
+// clientLayout: "us"/"en" -> compensate; everything else ("de"/"raw") -> 1:1
 export function mapKeyboardText(text, clientLayout) {
   if (!text || (clientLayout !== "us" && clientLayout !== "en")) return text;
   let out = "";
@@ -496,22 +496,22 @@ export function mapKeyboardText(text, clientLayout) {
   return out;
 }
 
-// Handy-tauglicher Download. Auf dem Desktop oeffnet der unsichtbare Link mit
-// download-Attribut die Speichern-Abfrage. Mobile Browser (vor allem iOS Safari)
-// ignorieren das download-Attribut oft und tun dann NICHTS - dort oeffnen wir die
-// Datei stattdessen in einem neuen Tab, wo der Nutzer sie teilen/sichern kann.
+// Phone-friendly download. On the desktop the invisible link with the
+// download attribute opens the save prompt. Mobile browsers (above all iOS Safari)
+// often ignore the download attribute and then do NOTHING - there we open the
+// file in a new tab instead, where the user can share/save it.
 // blobOrBytes: Blob | Uint8Array | ArrayBuffer. mime optional.
 export function downloadBlob(filename, blobOrBytes, mime = "application/octet-stream") {
   let blob;
   if (blobOrBytes instanceof Blob) blob = blobOrBytes;
   else blob = new Blob([blobOrBytes], { type: mime });
-  if (!blob.type && mime) { try { blob = new Blob([blob], { type: mime }); } catch { /* egal */ } }
+  if (!blob.type && mime) { try { blob = new Blob([blob], { type: mime }); } catch { /* never mind */ } }
   const url = URL.createObjectURL(blob);
   const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   const supportsDownload = "download" in document.createElement("a");
   try {
     if (isMobile && !supportsDownload) {
-      // z.B. iOS Safari: in neuem Tab oeffnen -> dort "Teilen"/"Sichern".
+      // e.g. iOS Safari: open in a new tab -> "Share"/"Save" there.
       const w = window.open(url, "_blank");
       if (!w) location.href = url;
     } else {
@@ -524,7 +524,7 @@ export function downloadBlob(filename, blobOrBytes, mime = "application/octet-st
   }
 }
 
-// Fertige Blob-URL (z.B. von einem Download-Endpunkt) handygerecht ausliefern.
+// Deliver a finished blob URL (e.g. from a download endpoint) in a phone-friendly way.
 export function saveUrlAs(url, filename) {
   const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   const supportsDownload = "download" in document.createElement("a");

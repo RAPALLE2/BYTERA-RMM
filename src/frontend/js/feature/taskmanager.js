@@ -1,9 +1,9 @@
 // apps/taskmanager.js
 // -------------------
-// Vollwertiger Remote-Task-Manager. Holt die strukturierte Prozessliste vom
-// Agenten (über psutil: PID, Name, Benutzer, CPU%, RAM%) und zeigt sie
-// sortierbar an. Ein "Beenden"-Button beendet den gewählten Prozess.
-// Aktualisiert sich automatisch alle 3 Sekunden.
+// Full remote task manager. Fetches the structured process list from the
+// agent (via psutil: PID, name, user, CPU%, RAM%) and shows it
+// sortable. An "End" button ends the chosen process.
+// Refreshes itself automatically every 3 seconds.
 
 import { api } from "../app/api.js";
 import { registerCleanup } from "../app/windowmanager.js";
@@ -16,10 +16,10 @@ export function renderTaskManager(body, win) {
   body.innerHTML = `
     <div style="display:flex;flex-direction:column;height:100%">
       <div class="explorer-toolbar" style="flex-wrap:wrap;gap:8px">
-        <input type="text" id="tm-search-${win.key}" placeholder="🔍 Prozess suchen..."
+        <input type="text" id="tm-search-${win.key}" placeholder="🔍 Search process..."
           style="flex:1;min-width:140px" />
         <div style="display:flex;gap:4px;align-items:center">
-          <span style="color:var(--subtext);font-size:12px">Sortieren:</span>
+          <span style="color:var(--subtext);font-size:12px">Sort:</span>
           <button class="btn tm-sort-btn" data-sortbtn="cpu" id="tm-sb-cpu-${win.key}">CPU</button>
           <button class="btn tm-sort-btn" data-sortbtn="mem" id="tm-sb-mem-${win.key}">RAM</button>
           <button class="btn tm-sort-btn" data-sortbtn="name" id="tm-sb-name-${win.key}">Name</button>
@@ -34,7 +34,7 @@ export function renderTaskManager(body, win) {
         <table class="data-table">
           <thead>
             <tr>
-              <th data-sort="name" style="cursor:pointer">Prozess</th>
+              <th data-sort="name" style="cursor:pointer">Process</th>
               <th data-sort="pid" style="width:80px;cursor:pointer">PID</th>
               <th data-sort="cpu" style="width:80px;cursor:pointer">CPU %</th>
               <th data-sort="mem" style="width:80px;cursor:pointer">RAM %</th>
@@ -58,7 +58,7 @@ export function renderTaskManager(body, win) {
   let processes = [];
 
   function renderTable() {
-    // Suchfilter anwenden (Prozessname, case-insensitive)
+    // Apply the search filter (process name, case-insensitive)
     const query = (searchInput.value || "").toLowerCase().trim();
     let filtered = processes;
     if (query) {
@@ -71,7 +71,7 @@ export function renderTaskManager(body, win) {
 
     const sorted = [...filtered].sort((a, b) => {
       let av = a[sortKey], bv = b[sortKey];
-      // Name immer alphabetisch (aufsteigend, wenn sortDesc=false)
+      // Name always alphabetical (ascending when sortDesc=false)
       if (typeof av === "string") { av = av.toLowerCase(); bv = (bv || "").toLowerCase(); }
       if (av < bv) return sortDesc ? 1 : -1;
       if (av > bv) return sortDesc ? -1 : 1;
@@ -84,22 +84,22 @@ export function renderTaskManager(body, win) {
         <td>${p.pid}</td>
         <td>${p.cpu?.toFixed ? p.cpu.toFixed(1) : p.cpu}</td>
         <td>${p.mem}</td>
-        <td><button class="btn btn-danger" data-kill="${p.pid}" data-name="${esc(p.name)}">Beenden</button></td>
+        <td><button class="btn btn-danger" data-kill="${p.pid}" data-name="${esc(p.name)}">End</button></td>
       </tr>
-    `).join("") || `<tr><td colspan="5" style="color:var(--subtext)">Keine Treffer.</td></tr>`;
+    `).join("") || `<tr><td colspan="5" style="color:var(--subtext)">No matches.</td></tr>`;
 
     summary.textContent = query
-      ? `${sorted.length} von ${processes.length} Prozessen (gefiltert)`
-      : `${processes.length} Prozesse · sortiert nach ${sortKey.toUpperCase()} ${sortDesc ? "↓" : "↑"}`;
+      ? `${sorted.length} of ${processes.length} processes (filtered)`
+      : `${processes.length} processes · sorted by ${sortKey.toUpperCase()} ${sortDesc ? "↓" : "↑"}`;
 
-    // aktiven Sortier-Button hervorheben
+    // highlight the active sort button
     body.querySelectorAll(".tm-sort-btn").forEach((b) =>
       b.classList.toggle("active", b.dataset.sortbtn === sortKey)
     );
 
     tbody.querySelectorAll("[data-kill]").forEach((btn) =>
       btn.addEventListener("click", async () => {
-        if (!(await uiConfirm(`Prozess "${btn.dataset.name}" (PID ${btn.dataset.kill}) beenden?`, { okText: "Beenden", danger: true }))) return;
+        if (!(await uiConfirm(`End process "${btn.dataset.name}" (PID ${btn.dataset.kill})?`, { okText: "End", danger: true }))) return;
         try {
           await api.killProcess(clientId, parseInt(btn.dataset.kill));
           load();
@@ -118,17 +118,17 @@ export function renderTaskManager(body, win) {
     }
   }
 
-  // Spalten-Sortierung per Klick auf die Kopfzeile
+  // Column sorting via a click on the header row
   body.querySelectorAll("[data-sort]").forEach((th) =>
     th.addEventListener("click", () => {
       const key = th.dataset.sort;
       if (sortKey === key) sortDesc = !sortDesc;
-      else { sortKey = key; sortDesc = key !== "name"; } // Name standardmäßig A-Z
+      else { sortKey = key; sortDesc = key !== "name"; } // name A-Z by default
       renderTable();
     })
   );
 
-  // Sortier-Buttons in der Toolbar (CPU / RAM / Name)
+  // Sort buttons in the toolbar (CPU / RAM / name)
   body.querySelectorAll(".tm-sort-btn").forEach((btn) =>
     btn.addEventListener("click", () => {
       const key = btn.dataset.sortbtn;
@@ -138,12 +138,12 @@ export function renderTaskManager(body, win) {
     })
   );
 
-  // Suchfeld: filtert live (kein Reload nötig, arbeitet auf den geladenen Daten)
+  // Search field: filters live (no reload needed, works on the loaded data)
   searchInput.addEventListener("input", renderTable);
 
   refreshBtn.addEventListener("click", load);
 
-  // Automatische Aktualisierung alle 3 Sekunden
+  // Automatic refresh every 3 seconds
   const interval = setInterval(() => {
     if (autoToggle.checked) load();
   }, 3000);

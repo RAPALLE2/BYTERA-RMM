@@ -1,12 +1,12 @@
 # guard.py (Modul "sso")
 # ----------------------
-# Bedingung fuers Abschalten: Es muss mindestens EIN lokaler, aktiver Admin
-# existieren - sonst koennte sich nach dem Abschalten niemand mehr anmelden.
+# Condition for switching off: at least ONE local, active admin must
+# exist - otherwise nobody could sign in after switching off.
 #
-#   lokal  = kein Verzeichnis-Konto (auth_realm leer)
-#   aktiv  = hat ein Passwort (AD-Konten haben keins) -> kann sich lokal anmelden
-#   Admin  = Rolle "admin" ODER globales Recht "Full Admin" (auth.is_super_admin;
-#            ein ausdrueckliches "deny" auf "admin" entzieht es wieder)
+#   local  = no directory account (auth_realm empty)
+#   active = has a password (AD accounts have none) -> can sign in locally
+#   admin  = role "admin" OR global right "Full Admin" (auth.is_super_admin;
+#            an explicit "deny" on "admin" takes it away again)
 
 from app import db
 from app.auth import is_super_admin

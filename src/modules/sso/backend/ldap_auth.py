@@ -28,7 +28,7 @@ def _import_ldap3():
 
 
 def _build_ldap_server(realm: dict):
-    """Baut ein ldap3.Server-Objekt aus der Realm-Konfiguration (inkl. Port/SSL)."""
+    """Builds an ldap3.Server object from the realm configuration (incl. port/SSL)."""
     ldap3, _ = _import_ldap3()
     use_ssl = bool(realm.get("use_ssl"))
     port = realm.get("port")
@@ -55,7 +55,7 @@ def _build_ldap_server(realm: dict):
 
 
 def _extract_group_names(member_of: list[str]) -> list[str]:
-    """Wandelt AD-memberOf-DNs in reine Gruppennamen um (CN=Gruppe,... -> Gruppe)."""
+    """Turns AD memberOf DNs into plain group names (CN=Group,... -> Group)."""
     names = []
     for dn in member_of:
         first = dn.split(",")[0].strip()
@@ -80,7 +80,7 @@ def test_realm_connection(realm: dict) -> dict:
             auto_bind=True,
         )
     except Exception as e:
-        raise HTTPException(502, f"Verbindung/Anmeldung fehlgeschlagen: {e}")
+        raise HTTPException(502, f"Connection/sign-in failed: {e}")
 
     base_dn = realm.get("base_dn") or ""
     try:
@@ -93,16 +93,16 @@ def test_realm_connection(realm: dict) -> dict:
         }
     except Exception as e:
         conn.unbind()
-        raise HTTPException(502, f"Base DN nicht durchsuchbar: {e}")
+        raise HTTPException(502, f"Base DN not searchable: {e}")
     conn.unbind()
     return info
 
 
 def list_realm_groups(realm: dict) -> list[str]:
     """
-    Listet die Gruppennamen (CN) eines AD/LDAP-Verzeichnisses auf. Wird benutzt,
-    um AD-Gruppen ins RMM zu importieren, damit man ihnen VORAB Rechte geben kann
-    (ohne dass sich erst ein Mitglied anmelden muss).
+    Lists the group names (CN) of an AD/LDAP directory. Used
+    to import AD groups into the RMM so you can give them rights IN ADVANCE
+    (without a member having to sign in first).
     """
     ldap3, _ = _import_ldap3()
     server = _build_ldap_server(realm)
@@ -115,7 +115,7 @@ def list_realm_groups(realm: dict) -> list[str]:
             auto_bind=True,
         )
     except Exception as e:
-        raise HTTPException(502, f"AD-Verbindung fehlgeschlagen: {e}")
+        raise HTTPException(502, f"AD connection failed: {e}")
     try:
         names: set[str] = set()
         # Search paginated so even large directories are loaded completely.
@@ -126,7 +126,7 @@ def list_realm_groups(realm: dict) -> list[str]:
         for e in conn.entries:
             if "cn" in e and str(e.cn):
                 names.add(str(e.cn))
-        # Weitere Seiten holen, falls vorhanden.
+        # Fetch further pages if there are any.
         while True:
             cookie = (conn.result.get("controls", {})
                       .get("1.2.840.113556.1.4.319", {})
@@ -142,7 +142,7 @@ def list_realm_groups(realm: dict) -> list[str]:
                     names.add(str(e.cn))
     except Exception as e:
         conn.unbind()
-        raise HTTPException(502, f"Gruppensuche fehlgeschlagen: {e}")
+        raise HTTPException(502, f"Group search failed: {e}")
     conn.unbind()
     return sorted(names)
 
@@ -170,7 +170,7 @@ def authenticate_realm(username: str, password: str, realm_id: str) -> dict | No
     if not realm:
         return None
     if not realm.get("enabled", 1):
-        raise HTTPException(403, "Dieses Verzeichnis ist deaktiviert.")
+        raise HTTPException(403, "This directory is disabled.")
 
     base_dn = realm.get("base_dn") or ""
     bind_user = realm.get("bind_user")
@@ -183,7 +183,7 @@ def authenticate_realm(username: str, password: str, realm_id: str) -> dict | No
 
     server = _build_ldap_server(realm)
     try:
-        # 1. Mit dem Service-/Bind-Account anmelden, um den Benutzer zu finden
+        # 1. Sign in with the service/bind account to find the user
         conn = ldap3.Connection(
             server, user=bind_user or None, password=bind_password or None, auto_bind=True
         )
@@ -201,7 +201,7 @@ def authenticate_realm(username: str, password: str, realm_id: str) -> dict | No
         display_name = str(entry.displayName) if "displayName" in entry else username
         member_of = [str(g) for g in entry.memberOf] if "memberOf" in entry else []
 
-        # 4b. Verschachtelte Gruppen (AD): Gruppen, in denen der User indirekt
+        # 4b. Nested groups (AD): groups in which the user is indirectly
         #     is a member. If that fails (e.g. non-AD LDAP), we ignore it.
         try:
             nested_filter = f"(member:1.2.840.113556.1.4.1943:={escape_filter_chars(user_dn)})"
@@ -217,19 +217,19 @@ def authenticate_realm(username: str, password: str, realm_id: str) -> dict | No
             return None  # never wave an empty password through as "anonymously valid"
         user_conn = ldap3.Connection(server, user=user_dn, password=password)
         if not user_conn.bind():
-            return None  # falsches Passwort
+            return None  # wrong password
         user_conn.unbind()
 
     except HTTPException:
         raise
     except Exception as e:
-        # Netzwerkfehler, falscher Bind-User etc.
-        raise HTTPException(502, f"AD-Anmeldung fehlgeschlagen: {e}")
+        # Network error, wrong bind user etc.
+        raise HTTPException(502, f"AD sign-in failed: {e}")
 
-    # 3. AD-Gruppennamen aus den memberOf-DNs extrahieren (dedupliziert)
+    # 3. Extract the AD group names from the memberOf DNs (deduplicated)
     ad_group_names = sorted(set(_extract_group_names(member_of)))
 
-    # 5. Benutzer lokal anlegen/aktualisieren und AD-Gruppen zuordnen
+    # 5. Create/update the user locally and assign the AD groups
     user = db.upsert_ad_user(username, display_name, realm_id)
     db.sync_ad_user_groups(user["id"], ad_group_names)
     return db.get_user_by_id(user["id"])

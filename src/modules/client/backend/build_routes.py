@@ -1,21 +1,21 @@
-# build_routes.py (Modul "client") - Client-Pakete auf dem Server neu bauen
+# build_routes.py (module "client") - rebuild the client packages on the server
 # --------------------------------------------------------------------------
-# Wie beim Agenten per Knopfdruck - aber fuer ALLE Formate:
+# At the push of a button as with the agent - but for ALL formats:
 #   Windows .exe .msi .zip | Linux .deb .rpm .pkg.tar.xz .tar .tar.gz .tgz | Android .apk
 #
-# Docker-Betrieb: gebaut wird im Bau-Image (buildenv.py), das beim Aktivieren des
-#                 Moduls angelegt wird -> alle Formate.
-# Nativ:          gebaut wird direkt mit dem Backend-Python -> was mit den lokalen
-#                 Werkzeugen geht (Linux: deb/tar/tgz/pkg, Windows: zusaetzlich exe/zip/msi).
-# Ausgabe: backend/storage/dist/client/ (Vorrang vor src/client/release, uebersteht Updates).
+# Docker mode: the build runs in the build image (buildenv.py), which is created when the
+#              module is enabled -> all formats.
+# Native:      the build runs directly with the backend Python -> whatever works with the local
+#              tools (Linux: deb/tar/tgz/pkg, Windows: additionally exe/zip/msi).
+# Output: backend/storage/dist/client/ (takes precedence over src/client/release, survives updates).
 #
-#   GET  /api/client/build          Stand: laeuft?, Log, Ergebnis, Formate, Version, Bau-Umgebung
+#   GET  /api/client/build          state: running?, log, result, formats, version, build environment
 #   POST /api/client/build          {mode: "replace" | "new", version?: "1.2.1"}
-#                                   replace = gleiche Version, vorhandene Pakete werden ersetzt
-#                                   new     = neue Versionsnummer, aeltere Pakete werden entfernt
-#   POST /api/client/build/stop     Bauvorgang abbrechen
-#   POST /api/client/build/prepare  Bau-Umgebung (neu) vorbereiten {force?: true}
-# Recht: manage_settings.
+#                                   replace = same version, existing packages are replaced
+#                                   new     = new version number, older packages are removed
+#   POST /api/client/build/stop     cancel the build
+#   POST /api/client/build/prepare  prepare the build environment (again) {force?: true}
+# Right: manage_settings.
 
 from __future__ import annotations
 
@@ -46,15 +46,15 @@ _job: dict = {"running": False, "log": [], "started": None, "finished": None, "r
 
 
 # ------------------------------------------------------------------
-# Spiegelung in den Core-Job-Dienst (app/bgjobs.py): Bau und Vorbereitung
-# laufen ohnehin im Backend (Thread); so stehen sie zusaetzlich live in der
-# Aufgaben-Anzeige - mit Log und Abbrechen - fuer jeden Berechtigten.
+# Mirrored into the core job service (app/bgjobs.py): build and preparation
+# run in the backend anyway (thread); this way they also appear live in the
+# task view - with log and cancel - for everyone entitled.
 # ------------------------------------------------------------------
 def _mirror_bg(kind: str, title: str, user: dict, running, log_list, result, on_cancel):
     import asyncio
 
     async def runner(job):
-        last = None          # zuletzt uebernommene Zeile (die Quell-Liste wird gekuerzt)
+        last = None          # last line taken over (the source list gets shortened)
         while True:
             lines = log_list()
             start = 0
@@ -73,7 +73,7 @@ def _mirror_bg(kind: str, title: str, user: dict, running, log_list, result, on_
         if isinstance(res, dict) and res.get("error"):
             raise RuntimeError(res["error"])
         if isinstance(res, dict) and res.get("ok") is False and not res.get("stopped"):
-            raise RuntimeError("Bau fehlgeschlagen – Details im Log")
+            raise RuntimeError("Build failed – details in the log")
         return res
 
     job, _ = bgjobs.start(kind, "client", title=title, user=user, runner=runner, perm="manage_settings",
@@ -96,7 +96,7 @@ def _bump(v: str) -> str:
 
 
 def _formats(env: dict, local: dict) -> dict:
-    """Was laesst sich bauen? Docker + fertiges Bau-Image = alles."""
+    """What can be built? Docker + a finished build image = everything."""
     if env["mode"] == "docker":
         return {k: bool(env.get("ready")) for k in buildenv.ALL_FORMATS}
     return {k: bool(local.get(k)) for k in buildenv.ALL_FORMATS}
@@ -104,7 +104,7 @@ def _formats(env: dict, local: dict) -> dict:
 
 def _line(line: str) -> None:
     line = line.rstrip()
-    if not line or line.lstrip().startswith("$ "):          # Werkzeug-Aufrufe nicht ins Log
+    if not line or line.lstrip().startswith("$ "):          # tool calls not into the log
         return
     _job["log"].append(line)
     del _job["log"][:-400]
@@ -119,8 +119,8 @@ def _finish(rc: int, user: str, version: str, started: float) -> None:
         _job["result"] = {"ok": rc == 0 and bool(built), "built": built, "failed": failed}
     res = _job["result"]
     db.add_audit_entry(user, "client.packages_built",
-                       details=f"Version {version}: {len(res.get('built', []))} Paket(e)"
-                               + (" (abgebrochen)" if res.get("stopped") else "")
+                       details=f"Version {version}: {len(res.get('built', []))} package(s)"
+                               + (" (cancelled)" if res.get("stopped") else "")
                                + f", {_job['where']}, {int(time.time() - started)} s")
 
 
@@ -139,7 +139,7 @@ def _run_native(args: list[str], user: str, version: str) -> None:
             _line(line)
         rc = proc.wait()
     except Exception as e:      # noqa: BLE001
-        _line(f"!! Fehler: {e}")
+        _line(f"!! Error: {e}")
     finally:
         _job["proc"] = None
         _finish(rc, user, version, started)
@@ -184,35 +184,35 @@ class BuildBody(BaseModel):
 def build_start(body: BuildBody, user: dict = Depends(get_current_user)):
     require_perm(user, "manage_settings")
     if not SCRIPT.exists():
-        raise HTTPException(409, "Der Client-Quellcode (src/client) fehlt auf dem Server")
+        raise HTTPException(409, "The client source code (src/client) is missing on the server")
     if body.mode not in ("replace", "new"):
-        raise HTTPException(400, "mode muss replace oder new sein")
+        raise HTTPException(400, "mode must be replace or new")
     env = buildenv.status()
     if env["preparing"]:
-        raise HTTPException(409, "Die Bau-Umgebung wird gerade vorbereitet – bitte warten, bis sie fertig ist")
+        raise HTTPException(409, "The build environment is being prepared right now – please wait until it is finished")
     if env["mode"] == "docker" and not env["ready"]:
-        raise HTTPException(409, "Die Bau-Umgebung ist noch nicht vorbereitet („Bau-Umgebung vorbereiten“)")
+        raise HTTPException(409, "The build environment is not prepared yet (“Prepare build environment”)")
     with _lock:
         if _job["running"]:
-            raise HTTPException(409, "Es läuft bereits ein Bauvorgang")
+            raise HTTPException(409, "A build is already running")
         cur = _script_json("--tools").get("version", "")
         version = cur
         if body.mode == "new":
             version = (body.version or _bump(cur)).strip()
             if not re.fullmatch(r"\d+\.\d+\.\d+", version):
-                raise HTTPException(400, "Version im Format 1.2.3 angeben")
-            # Version im Quellcode setzen (gilt fuer diesen und alle folgenden Bauvorgaenge)
+                raise HTTPException(400, "Specify the version in the format 1.2.3")
+            # Set the version in the source code (applies to this and all following builds)
             res = _script_json("--set-version", version, "--tools")
             if res.get("version") != version:
-                raise HTTPException(500, f"Version konnte nicht gesetzt werden: {res.get('error', '')}")
+                raise HTTPException(500, f"The version could not be set: {res.get('error', '')}")
         OUT_DIR.mkdir(parents=True, exist_ok=True)
-        where = "Docker-Bau-Image" if env["mode"] == "docker" else "nativ"
-        _job.update({"running": True, "log": [f"Starte Bau von Version {version} ({where}) …"], "started": time.time(),
+        where = "Docker build image" if env["mode"] == "docker" else "native"
+        _job.update({"running": True, "log": [f"Starting the build of version {version} ({where}) …"], "started": time.time(),
                      "finished": None, "result": None, "user": user["username"], "version": version,
                      "stopped": False, "where": where})
         target = _run_docker if env["mode"] == "docker" else _run_native
         threading.Thread(target=target, args=(["--available"], user["username"], version), daemon=True).start()
-    job = _mirror_bg("client.build", f"Client-App bauen (Version {version}, {where})", user,
+    job = _mirror_bg("client.build", f"Build client app (version {version}, {where})", user,
                      lambda: _job["running"], lambda: list(_job["log"]), lambda: _job["result"],
                      lambda: build_stop(user))
     return {"ok": True, "version": version, "where": where, "job_id": job.id}
@@ -224,7 +224,7 @@ def build_stop(user: dict = Depends(get_current_user)):
     if not _job["running"]:
         return {"ok": True, "running": False}
     _job["stopped"] = True
-    _job["log"].append("Abbruch angefordert …")
+    _job["log"].append("Cancellation requested …")
     if _job.get("container"):
         buildenv.kill_container(_job["container"])
         return {"ok": True}
@@ -234,7 +234,7 @@ def build_stop(user: dict = Depends(get_current_user)):
             if os.name == "nt":
                 subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
             else:
-                os.killpg(proc.pid, 15)          # ganze Prozessgruppe (inkl. Wine/PyInstaller)
+                os.killpg(proc.pid, 15)          # the whole process group (including Wine/PyInstaller)
         except Exception:
             proc.terminate()
     return {"ok": True}
@@ -248,15 +248,15 @@ class PrepareBody(BaseModel):
 def build_prepare(body: PrepareBody, user: dict = Depends(get_current_user)):
     require_perm(user, "manage_settings")
     if _job["running"]:
-        raise HTTPException(409, "Während eines Bauvorgangs nicht möglich")
+        raise HTTPException(409, "Not possible during a build")
     env = buildenv.env_info()
     if env["mode"] == "native-linux":
-        raise HTTPException(409, "Ohne Docker gibt es nichts vorzubereiten – gebaut wird mit den lokalen Werkzeugen")
+        raise HTTPException(409, "Without Docker there is nothing to prepare – the build uses the local tools")
     started = buildenv.prepare_async(force=body.force)
     if started:
         db.add_audit_entry(user["username"], "client.buildenv_prepare", details=buildenv.IMAGE if env["mode"] == "docker" else "native")
         st = buildenv._state
-        _mirror_bg("client.buildenv", "Bau-Umgebung der Client-App vorbereiten", user,
+        _mirror_bg("client.buildenv", "Prepare the build environment of the client app", user,
                    lambda: st["preparing"], lambda: list(st["log"]),
                    lambda: {"error": st["error"]} if st["error"] else {"ok": True},
                    lambda: st.update({"cancel": True}))

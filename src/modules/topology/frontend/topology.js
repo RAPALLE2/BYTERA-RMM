@@ -764,7 +764,7 @@ export function renderTopology(body, win) {
       el("circle", { r: 8.5, fill: "var(--panel)", stroke: "var(--accent)", "stroke-width": 1.5 }, bg);
       el("text", { x: 0, y: 3.5, "text-anchor": "middle", "font-size": 10 }, bg).textContent = "🛉";
       const lk = bmcLinks[n.agent.id];
-      el("title", {}, bg).textContent = "Externes Management: " + ((lk.vendor || "").includes("HPE") ? "iLO" : (lk.vendor || "").includes("Dell") ? "iDRAC" : "iLO/iDRAC");
+      el("title", {}, bg).textContent = "External management: " + ((lk.vendor || "").includes("HPE") ? "iLO" : (lk.vendor || "").includes("Dell") ? "iDRAC" : "iLO/iDRAC");
       bg.addEventListener("pointerdown", (ev) => ev.stopPropagation());
       bg.addEventListener("click", (ev) => { ev.stopPropagation(); openBmc(n.agent.id); });
     }
@@ -796,7 +796,7 @@ export function renderTopology(body, win) {
   }
 
 
-  // Kurzname/OS-Icon/Tags des verknuepften RMM-Clients (Core-Spalten short_name/tags).
+  // Short name/OS icon/tags of the linked RMM client (core columns short_name/tags).
   function nodeDisplay(n) {
     const cl = n.agent ? findClient(n.agent.id) : null;
     const name = n.label || (cl && cl.short_name) || n.hostname || n.ip || "?";
@@ -1466,7 +1466,7 @@ export function renderTopology(body, win) {
   loadPrefs();
   loadMaps();
   loadMap();
-  loadBmcLinks().then(() => { try { draw(); } catch { /* vor erstem Laden */ } });
+  loadBmcLinks().then(() => { try { draw(); } catch { /* before the first load */ } });
   watchSource();
   if (win?.key) registerCleanup(win.key, () => {
     stopWatch?.();

@@ -1,8 +1,8 @@
-// init.js (Modul "spaces") - läuft einmal pro Seitenaufruf
+// init.js (module "spaces") - runs once per page load
 // --------------------------------------------------------
-// Stellt die Spaces-Funktionen anderen Teilen zur Verfügung
-// (getModuleApi("spaces")): Explorer-Register, Bilder in Chat/Tickets,
-// Musik im Audioplayer. Öffnet außerdem Freigabe-Links (#space-share=<token>).
+// Provides the spaces functions to other parts
+// (getModuleApi("spaces")): explorer tab, images in chat/tickets,
+// music in the audio player. Also opens share links (#space-share=<token>).
 
 import { registerModuleApi } from "/js/app/modules.js";
 import { renderSpacesBrowser, uploadAttachment, blobUrl, openShareLink, sreq, openSpaceSettings, createSpace } from "./spaces.js";

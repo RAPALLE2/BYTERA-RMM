@@ -10,14 +10,14 @@ Endpoints:
 Everywhere optional ?via=<node ID>: the scan then runs IN THE NODE'S NETWORK (node module
 "network", must be loaded on the node). Job IDs of node scans: "n.<node>.<job>".
 
-BACKEND-JOBS (Grundregel: Aufgaben laufen nie in der Browser-Sitzung):
+BACKEND JOBS (basic rule: tasks never run in the browser session):
   POST /api/network/scan/job            LAN-Scan als Backend-Job (?target=&speed=&via=)
   POST /api/network/portscan/job        Portscan als Backend-Job (?ip=&mode=&ports=&via=)
   GET  /api/network/scan/last?source=   last finished scan result of the source
-Fortschritt, Ergebnis und Abbruch ueber /api/bgjobs (kind "network.scan" bzw.
-"network.portscan"), live per Socket "bgjob:update". Neu laden oder ein anderer
-Benutzer sehen denselben Job; das Ergebnis haelt das Backend.
-Die alten Endpunkte unten bleiben fuer Skripte/REST-API erhalten.
+Progress, result and cancel via /api/bgjobs (kind "network.scan" or
+"network.portscan"), live via the socket "bgjob:update". Reloading or another
+user see the same job; the backend keeps the result.
+The old endpoints below are kept for scripts/REST API.
 """
 
 import asyncio
@@ -36,7 +36,7 @@ router = APIRouter(prefix="/api/network", tags=["network"])
 
 
 async def _node(user: dict, via: str, op: str, data: dict, timeout: float = 60):
-    """Befehl an das Node-Modul "network" der gewaehlten Node."""
+    """Command to the node module "network" of the chosen node."""
     from app import node_manager
     from app.auth import can_access_client
     if not can_access_client(user, via):
@@ -137,7 +137,7 @@ async def scan_job_cancel(job_id: str, user: dict = Depends(get_current_user)):
     if node:
         return await _node(user, node, "net-scan-cancel", {"job_id": jid})
     if not cancel_scan_job(job_id):
-        raise HTTPException(404, "Kein laufender Scan mit dieser ID")
+        raise HTTPException(404, "No running scan with this ID")
     return {"ok": True}
 
 
@@ -182,7 +182,7 @@ def _scan_runner(source: str, target: str | None, speed: str, via: str):
             async def status():
                 j = get_scan_job(jid)
                 if not j:
-                    raise RuntimeError("Scan verschwunden")
+                    raise RuntimeError("Scan vanished")
                 return {k: v for k, v in j.items() if k != "cancel"}
 
             async def cancel():
@@ -260,7 +260,7 @@ def _portscan_plan(mode: str, ports: str | None) -> tuple[list[int] | None, int,
         if not plist:
             raise HTTPException(400, "No valid ports given.")
         return plist, (500 if len(plist) > 2000 else 200), 0.6
-    return None, 100, 1.0                      # gaengige Ports
+    return None, 100, 1.0                      # common ports
 
 
 @router.post("/portscan/job")
@@ -269,7 +269,7 @@ async def portscan_job_start(ip: str, mode: str = "standard", ports: str | None 
     require_perm(user, "port_scan")
     ip = (ip or "").strip()
     if not ip:
-        raise HTTPException(400, "IP fehlt")
+        raise HTTPException(400, "IP missing")
     mode = (mode or "standard").lower()
     plist, conc, tmo = _portscan_plan(mode, ports)
     if via:
@@ -291,7 +291,7 @@ async def portscan_job_start(ip: str, mode: str = "standard", ports: str | None 
         return {"ip": ip, "mode": mode, "scanned": n, "ports": found, "via": via}
 
     def hard_cancel(job: bgjobs.BgJob):
-        if job._task:                          # Portscan hat keine Zwischenstaende -> sofort beenden
+        if job._task:                          # the port scan has no intermediate states -> stop at once
             job._task.cancel()
 
     job, new = bgjobs.start(
@@ -308,12 +308,12 @@ async def portscan_job_start(ip: str, mode: str = "standard", ports: str | None 
 async def run_portscan(
     ip: str,
     mode: str = "standard",       # "standard" | "all" | "custom"
-    ports: str | None = None,      # bei mode=custom: z.B. "22,80,8000-8100"
+    ports: str | None = None,      # with mode=custom: e.g. "22,80,8000-8100"
     via: str = "",                 # node ID: port scan from the node's network
     user: dict = Depends(get_current_user),
 ):
     """
-    Portscan einer IP.
+    Port scan of an IP.
       - standard: common ports (fast)
       - all:      all ports 1-65535 (takes longer, higher concurrency)
       - custom:   freely given ports/ranges (parameter 'ports')

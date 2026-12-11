@@ -33,7 +33,7 @@ from . import store
 
 router = APIRouter(tags=["cloudflare-oidc"])
 _codes: dict[str, dict] = {}          # code -> {rid, user_id, nonce, challenge, method, redirect, exp}
-_pending: dict[str, dict] = {}        # 2FA-Zwischenstand -> {username, password, realm, exp, params}
+_pending: dict[str, dict] = {}        # 2FA intermediate state -> {username, password, realm, exp, params}
 _tokens: dict[str, dict] = {}         # access_token -> {user_id, rid, exp}
 
 
@@ -182,7 +182,7 @@ def _clean():
             d.pop(k, None)
 
 
-# ------------------------------------------------------------------ Endpunkte
+# ------------------------------------------------------------------ endpoints
 @router.get("/cf-oidc/{rid}/.well-known/openid-configuration")
 def discovery(rid: str):
     try:

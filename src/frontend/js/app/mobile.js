@@ -1,15 +1,15 @@
 // mobile.js
 // ---------
-// Steuert den Handy-/Hochkant-Modus. Rein additiv:
-// - setzt html.is-mobile per matchMedia (gleiche Bedingung wie mobile.css)
-// - ☰-Button in der Topbar öffnet die Sidebar als Off-Canvas-Drawer
-// - Backdrop / Auswahl im Baum / Escape / Zurück-Geste schließt den Drawer
-// - Fenster sind auf Mobile per CSS immer Vollbild (mobile.css),
-//   hier wird nur sichergestellt, dass ein neu fokussiertes Fenster
-//   nicht minimiert "unsichtbar" bleibt.
-// - Bildschirmtastatur: fokussiertes Eingabefeld wird in Sicht gescrollt.
+// Controls the phone/portrait mode. Purely additive:
+// - sets html.is-mobile via matchMedia (same condition as mobile.css)
+// - the ☰ button in the top bar opens the sidebar as an off-canvas drawer
+// - backdrop / selection in the tree / Escape / back gesture closes the drawer
+// - windows are always full screen on mobile via CSS (mobile.css),
+//   here it is only made sure that a newly focused window
+//   does not stay minimized "invisibly".
+// - On-screen keyboard: the focused input field is scrolled into view.
 //
-// KEINE Änderungen an windowmanager/sidebar nötig — Desktop bleibt 1:1.
+// NO changes to windowmanager/sidebar needed — the desktop stays 1:1.
 
 const MQ = window.matchMedia(
   "(max-width: 900px), ((pointer: coarse) and (orientation: portrait))"
@@ -19,11 +19,11 @@ function isMobile() { return MQ.matches; }
 
 function applyModeClass() {
   document.documentElement.classList.toggle("is-mobile", isMobile());
-  if (!isMobile()) closeDrawer(); // beim Wechsel auf Desktop: Drawer-Zustand weg
+  if (!isMobile()) closeDrawer(); // when switching to desktop: drawer state gone
 }
 
 // ------------------------------------------------------------
-// Drawer (Sidebar) öffnen/schließen
+// Open/close the drawer (sidebar)
 // ------------------------------------------------------------
 const el = {
   get sidebar()  { return document.getElementById("sidebar"); },
@@ -35,7 +35,7 @@ function openDrawer() {
   if (!isMobile()) return;
   el.sidebar?.classList.add("mobile-open");
   el.backdrop?.classList.add("visible");
-  // Zurück-Geste des Handys soll erst den Drawer schließen, nicht die Seite verlassen
+  // The phone's back gesture should close the drawer first instead of leaving the page
   try { history.pushState({ rmmDrawer: true }, ""); _pushedState = true; } catch (_) {}
 }
 
@@ -73,27 +73,27 @@ function init() {
     if (el.sidebar?.classList.contains("mobile-open")) closeDrawer(true);
   });
 
-  // Auswahl im Baum => Drawer zu. Delegiert, damit es auch für per JS
-  // nachgeladene Baum-Einträge gilt. Auf-/Zuklappen (Caret/Expander) und
-  // Kopf-Buttons lassen den Drawer offen.
+  // Selection in the tree => drawer closed. Delegated so that it also applies to
+  // tree entries loaded later via JS. Expanding/collapsing (caret/expander) and
+  // header buttons leave the drawer open.
   el.sidebar?.addEventListener("click", (e) => {
     if (!isMobile()) return;
     const t = e.target;
-    if (t.closest(".sidebar-header")) return;                 // ⚙️ / « bleiben offen
+    if (t.closest(".sidebar-header")) return;                 // ⚙️ / « stay open
     if (t.closest(".tree-caret, .caret, .expander, .fav-caret, .sidebar-fav-header")) return;
-    // Navigationsziele: Dashboard-Eintrag, Clients, Favoriten, Tenants/Standorte
+    // Navigation targets: dashboard entry, clients, favourites, tenants/locations
     if (t.closest("[data-nav], .tree-client, .tree-node, .fav-item, .sidebar-nav-item")) {
-      // kleines Delay, damit der Klick-Handler der Sidebar zuerst feuert
+      // small delay so that the click handler of the sidebar fires first
       setTimeout(() => closeDrawer(), 120);
     }
   });
 
-  // "+ Client hinzufügen" öffnet ein Fenster => Drawer zu
+  // "+ Add client" opens a window => drawer closed
   document.getElementById("btn-add-client")
     ?.addEventListener("click", () => setTimeout(() => closeDrawer(), 120));
 
   // ----------------------------------------------------------
-  // Bildschirmtastatur: fokussiertes Feld sichtbar halten
+  // On-screen keyboard: keep the focused field visible
   // ----------------------------------------------------------
   if (window.visualViewport) {
     let t = null;
@@ -110,10 +110,10 @@ function init() {
   }
 
   // ----------------------------------------------------------
-  // Options-Leisten in Fenstern (Terminal/VNC/Guacamole): der ⚙️-Toggle
-  // oben links klappt ALLE Optionen des Fensters ein/aus (Klasse
-  // "opts-open" am Fenster, Rest macht mobile.css). Delegiert, damit es
-  // fuer jedes (auch spaeter geoeffnete) Fenster gilt.
+  // Option bars in windows (terminal/VNC/Guacamole): the ⚙️ toggle
+  // at the top left folds ALL options of the window in/out (class
+  // "opts-open" on the window, mobile.css does the rest). Delegated so that it
+  // applies to every window (also those opened later).
   // ----------------------------------------------------------
   document.addEventListener("click", (e) => {
     const btn = e.target.closest(".bar-opts-toggle");
@@ -122,56 +122,56 @@ function init() {
   });
 
   // ----------------------------------------------------------
-  // Bildschirmtastatur = maximaler Platz: sobald ein Eingabefeld in der
-  // App fokussiert ist, Topbar/Taskbar/Sidebar ausblenden (html.kbd-open,
-  // Rest macht mobile.css). Beim Verlassen wieder einblenden.
+  // On-screen keyboard = maximum space: as soon as an input field in the
+  // app is focused, hide top bar/taskbar/sidebar (html.kbd-open,
+  // mobile.css does the rest). Show them again when leaving.
   // ----------------------------------------------------------
-  // Nur Felder, die wirklich die Bildschirmtastatur oeffnen - Haekchen, Radios,
-  // Schieberegler usw. NICHT (sonst verschwanden die Leisten beim Antippen).
+  // Only fields that really open the on-screen keyboard - checkboxes, radios,
+  // sliders etc. NOT (otherwise the bars disappeared when tapping them).
   const NO_KBD = new Set(["checkbox", "radio", "range", "color", "file", "button", "submit", "reset", "image"]);
   const isEditable = (el) => el && (
     (el.tagName === "INPUT" && !NO_KBD.has((el.type || "").toLowerCase())) ||
     el.tagName === "TEXTAREA" || el.isContentEditable ||
-    el.closest?.(".xterm")   // xterm.js-Terminals fangen Tastatur ueber ein Hidden-Textarea
+    el.closest?.(".xterm")   // xterm.js terminals catch the keyboard via a hidden textarea
   );
-  // Nur wenn der BENUTZER das Feld angetippt hat, kommt die Bildschirmtastatur.
-  // Setzt eine App den Fokus von selbst (z.B. ein wiederhergestelltes Terminal-
-  // oder Task-Manager-Fenster mit Autofokus), oeffnet das Handy KEINE Tastatur -
-  // frueher verschwanden dann trotzdem alle Leisten samt der vier Knoepfe, und
-  // man kam erst nach einem Tipper ins Leere wieder an die Bedienung.
+  // The on-screen keyboard only comes when the USER tapped the field.
+  // If an app sets the focus by itself (e.g. a restored terminal
+  // or task manager window with autofocus), the phone opens NO keyboard -
+  // previously all bars including the four buttons still disappeared then, and
+  // you only got back to the controls after a tap into nowhere.
   let lastUserTap = 0;
   for (const ev of ["pointerdown", "touchstart", "keydown"]) {
     document.addEventListener(ev, () => { lastUserTap = Date.now(); }, { capture: true, passive: true });
   }
   document.addEventListener("focusin", (e) => {
     if (!isMobile()) return;
-    if (!e.target.closest?.("#app")) return;        // Login etc. unangetastet
+    if (!e.target.closest?.("#app")) return;        // login etc. untouched
     if (!isEditable(e.target)) return;
-    if (Date.now() - lastUserTap > 1200) return;    // Fokus kam nicht vom Benutzer
+    if (Date.now() - lastUserTap > 1200) return;    // the focus did not come from the user
     closeDrawer();
     document.documentElement.classList.add("kbd-open");
   });
   document.addEventListener("focusout", () => {
     if (!isMobile()) return;
-    // kleines Delay: Fokuswechsel zwischen zwei Feldern nicht flackern lassen
+    // small delay: do not let a focus change between two fields flicker
     setTimeout(() => {
       if (!isEditable(document.activeElement)) {
         document.documentElement.classList.remove("kbd-open");
       }
     }, 150);
   });
-  // Sicherheitsnetz + Viewport-Fix: --vvh = Hoehe des SICHTBAREN Bereichs
-  // (ohne Tastatur). mobile.css setzt die App im kbd-open-Modus exakt auf
-  // diese Hoehe -> nichts wird mehr nach oben aus dem Bild geschoben, der
-  // Prompt bleibt sichtbar. Zusaetzlich wird die Scroll-Verschiebung, die
-  // der Browser beim Tastatur-Oeffnen erzeugt, sofort zurueckgesetzt.
+  // Safety net + viewport fix: --vvh = height of the VISIBLE area
+  // (without keyboard). mobile.css sets the app in kbd-open mode exactly to
+  // this height -> nothing is pushed out of view at the top any more, the
+  // prompt stays visible. Additionally the scroll offset that
+  // the browser creates when opening the keyboard is reset at once.
   if (window.visualViewport) {
     const vv = window.visualViewport;
     let lastH = vv.height;
     const applyVvh = () => {
       document.documentElement.style.setProperty("--vvh", `${Math.round(vv.height)}px`);
       if (document.documentElement.classList.contains("kbd-open")) {
-        // Browser-Verschiebung (offsetTop/pageYOffset) neutralisieren
+        // Neutralize the browser offset (offsetTop/pageYOffset)
         if (window.scrollY || vv.offsetTop) window.scrollTo(0, 0);
       }
     };
@@ -188,8 +188,8 @@ function init() {
   }
 
   // ----------------------------------------------------------
-  // Doppeltipp-Zoom auf Buttons/Titelleisten unterbinden
-  // (Pinch-Zoom bleibt erlaubt — Barrierefreiheit)
+  // Prevent double-tap zoom on buttons/title bars
+  // (pinch zoom stays allowed — accessibility)
   // ----------------------------------------------------------
   let lastTouch = 0;
   document.addEventListener("touchend", (e) => {

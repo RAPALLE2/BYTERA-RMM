@@ -164,7 +164,7 @@ class RedfishClient:
     def __exit__(self, *a):
         self.close()
 
-    # ------------------------------------------------ Entdeckung
+    # ------------------------------------------------ discovery
     def _get_root(self):
         if self._root is None:
             self._root = self._get("/redfish/v1/")
@@ -252,7 +252,7 @@ class RedfishClient:
 
     def power(self, reset_type: str) -> dict:
         if reset_type not in RESET_TYPES:
-            raise RedfishError(f"Unbekannter Power-Befehl {reset_type}")
+            raise RedfishError(f"Unknown power command {reset_type}")
         sys = self._system()
         target = self._reset_action(sys)
         self._ok(self._req("POST", target, json={"ResetType": reset_type}), f"Power {reset_type}")
@@ -269,7 +269,7 @@ class RedfishClient:
 
     def identify(self, on: bool) -> dict:
         sysuri = self._systems()[0]
-        # Neuere Schemas: LocationIndicatorActive (bool); aeltere: IndicatorLED (Lit/Off)
+        # Newer schemas: LocationIndicatorActive (bool); older ones: IndicatorLED (Lit/Off)
         r = self._req("PATCH", sysuri, json={"LocationIndicatorActive": bool(on)})
         if r.status_code >= 400:
             r = self._req("PATCH", sysuri, json={"IndicatorLED": "Lit" if on else "Off"})

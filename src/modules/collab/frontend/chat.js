@@ -1,11 +1,11 @@
 // apps/chat.js
 // ------------
-// Chat zwischen Dashboard-Benutzern (WhatsApp-artig):
-//   - Direktnachrichten und Gruppen (mit Gruppen-Admins)
-//   - Ungelesen-Badges, Live-Updates über das Socket-Event "chat:message"
-//   - Gruppen-Verwaltung (umbenennen, Mitglieder, Admin-Status, verlassen,
-//     löschen) für Gruppen-Admins
-// Benötigt das globale Recht 'use_chat' (Server erzwingt es zusätzlich).
+// Chat between dashboard users (WhatsApp-like):
+//   - direct messages and groups (with group admins)
+//   - unread badges, live updates via the socket event "chat:message"
+//   - group management (rename, members, admin status, leave,
+//     delete) for group admins
+// Needs the global right 'use_chat' (the server enforces it as well).
 
 import { api } from "/js/app/api.js";
 import { state } from "/js/app/state.js";
@@ -18,11 +18,11 @@ import { getModuleApi } from "/js/app/modules.js";
 const fmtTime = (ms) => new Date(ms).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
 const fmtDay = (ms) => new Date(ms).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
 
-// --- Bilder im Chat (Modul "spaces") -----------------------------------
-// Ein Bild steht als [[space-img:<token>|<name>]] im Nachrichtentext. Die Datei
-// liegt im Space des Absenders; geladen wird sie mit Anmeldung (Blob-URL).
+// --- images in the chat (module "spaces") -----------------------------------
+// An image is in the message text as [[space-img:<token>|<name>]]. The file
+// lies in the sender's space; it is loaded with login (blob URL).
 const IMG_RE = /\[\[space-img:([A-Za-z0-9_-]+)\|([^\]]*)\]\]/g;
-const imgCache = new Map();          // token -> Objekt-URL
+const imgCache = new Map();          // token -> object URL
 const spaces = () => getModuleApi("spaces");
 
 function renderText(text) {
@@ -37,17 +37,17 @@ async function loadImages(box, jumpToEnd) {
     img.addEventListener("click", () => api2?.openShareLink(tok));
     img.addEventListener("error", () => {
       if (!img.src) return;
-      img.replaceWith(Object.assign(document.createElement("span"), { textContent: `🖼️ ${img.alt || "Bild"} (nicht darstellbar)` }));
+      img.replaceWith(Object.assign(document.createElement("span"), { textContent: `🖼️ ${img.alt || "Image"} (cannot be shown)` }));
     }, { once: true });
     if (imgCache.has(tok)) { img.src = imgCache.get(tok); continue; }
-    if (!api2) { img.replaceWith(Object.assign(document.createElement("span"), { textContent: "🖼️ " + (img.alt || "Bild") })); continue; }
+    if (!api2) { img.replaceWith(Object.assign(document.createElement("span"), { textContent: "🖼️ " + (img.alt || "Image") })); continue; }
     try {
       const u = await api2.blobUrl(`/api/spaces/s/${tok}/download?inline=1`);
       imgCache.set(tok, u);
       img.src = u;
       if (jumpToEnd) img.addEventListener("load", () => { box.scrollTop = box.scrollHeight; }, { once: true });
     } catch {
-      img.replaceWith(Object.assign(document.createElement("span"), { textContent: "🖼️ " + (img.alt || "Bild") + " (nicht verfügbar)" }));
+      img.replaceWith(Object.assign(document.createElement("span"), { textContent: "🖼️ " + (img.alt || "Image") + " (not available)" }));
     }
   }
 }
@@ -64,8 +64,8 @@ export function renderChat(body, win) {
     <div style="display:flex;height:100%;background:var(--panel)">
       <div style="width:250px;flex:none;border-right:1px solid var(--border);display:flex;flex-direction:column;min-width:0">
         <div style="display:flex;gap:6px;padding:8px;border-bottom:1px solid var(--border)">
-          <button class="btn-primary" id="ch-new-dm" style="flex:1">✉️ Neuer Chat</button>
-          <button class="btn" id="ch-new-group" style="flex:1">👥 Gruppe</button>
+          <button class="btn-primary" id="ch-new-dm" style="flex:1">✉️ New chat</button>
+          <button class="btn" id="ch-new-group" style="flex:1">👥 Group</button>
         </div>
         <div id="ch-list" style="flex:1;overflow:auto"></div>
       </div>
@@ -75,7 +75,7 @@ export function renderChat(body, win) {
   const listEl = body.querySelector("#ch-list");
   const mainEl = body.querySelector("#ch-main");
 
-  // ---------------- Unterhaltungs-Liste ----------------
+  // ---------------- conversation list ----------------
 
   async function loadConvs(keepScroll = false) {
     try { convs = await api.chatConversations(); } catch (e) {
@@ -97,7 +97,7 @@ export function renderChat(body, win) {
       const icon = c.type === "group" ? "👥" : "👤";
       const last = c.last_message
         ? `${c.type === "group" ? esc(c.last_message.sender || "?") + ": " : ""}${esc(c.last_message.text)}`
-        : "<i>Keine Nachrichten</i>";
+        : "<i>No messages</i>";
       return `
       <div class="ch-conv" data-id="${c.id}" style="display:flex;gap:8px;align-items:center;padding:9px 10px;cursor:pointer;
            border-bottom:1px solid var(--border);${c.id === currentId ? "background:var(--panel-2,#1b2740)" : ""}">
@@ -117,7 +117,7 @@ export function renderChat(body, win) {
       el.addEventListener("click", () => { currentId = el.dataset.id; showSettings = false; drawList(); drawMain(); }));
   }
 
-  // ---------------- Nachrichten-Bereich ----------------
+  // ---------------- message area ----------------
 
   async function drawMain() {
     const conv = convs.find((c) => c.id === currentId);
@@ -133,21 +133,21 @@ export function renderChat(body, win) {
           <strong style="font-size:14px">${esc(conv.name)}</strong>
           <div style="font-size:11px;color:var(--subtext)">
             ${conv.type === "group"
-              ? `${conv.members.length} Mitglieder${conv.is_admin ? " · du bist Gruppen-Admin" : ""}`
+              ? `${conv.members.length} members${conv.is_admin ? " · you are group admin" : ""}`
               : "Direktnachricht"}</div>
         </div>
-        ${conv.type === "group" ? `<button class="btn" id="ch-settings">⚙️ Gruppe</button>` : ""}
-        <button class="btn btn-danger" id="ch-del" title="${conv.type === "group" ? (conv.is_admin ? "Gruppe löschen" : "Gruppe verlassen") : t("u_chat_loschen")}">
+        ${conv.type === "group" ? `<button class="btn" id="ch-settings">⚙️ Group</button>` : ""}
+        <button class="btn btn-danger" id="ch-del" title="${conv.type === "group" ? (conv.is_admin ? "Delete group" : "Leave group") : t("u_chat_loschen")}">
           ${conv.type === "group" && !conv.is_admin ? "🚪" : "🗑"}</button>
       </div>
       <div id="ch-settings-box" style="display:none;border-bottom:1px solid var(--border);padding:10px 12px;max-height:45%;overflow:auto"></div>
       <div id="ch-msgs" style="flex:1;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:4px"></div>
       <div style="display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--border)">
-        <textarea id="ch-input" rows="1" placeholder="Nachricht schreiben…  (Enter = senden, Shift+Enter = Zeile)"
+        <textarea id="ch-input" rows="1" placeholder="Write a message…  (Enter = send, Shift+Enter = new line)"
           style="flex:1;resize:none;min-height:36px;max-height:120px"></textarea>
-        ${spaces() ? `<button class="btn btn-icon" id="ch-img" title="Bild senden (wird in deinem Space gespeichert)" style="flex:none;align-self:stretch;height:auto">🖼️</button>
+        ${spaces() ? `<button class="btn btn-icon" id="ch-img" title="Send an image (stored in your space)" style="flex:none;align-self:stretch;height:auto">🖼️</button>
         <input type="file" id="ch-imgfile" accept="image/*" multiple style="display:none">` : ""}
-        <button class="btn-primary" id="ch-send" style="flex:none;width:100px">Senden ➤</button>
+        <button class="btn-primary" id="ch-send" style="flex:none;width:100px">Send ➤</button>
       </div>`;
 
     const input = mainEl.querySelector("#ch-input");
@@ -160,7 +160,7 @@ export function renderChat(body, win) {
     });
     mainEl.querySelector("#ch-del").addEventListener("click", async () => {
       if (conv.type === "group" && !conv.is_admin) {
-        if (!(await uiConfirm(`Gruppe „${conv.name}“ verlassen?`, { okText: "Verlassen" }))) return;
+        if (!(await uiConfirm(`Leave group “${conv.name}”?`, { okText: "Leave" }))) return;
         await api.chatRemoveMember(conv.id, state.user.id);
       } else {
         const what = conv.type === "group" ? t("ch_del_group_q", { name: conv.name }) : t("u_chat_fur_beide_seiten_loschen");
@@ -170,7 +170,7 @@ export function renderChat(body, win) {
       currentId = null; loadConvs();
     });
 
-    // --- Bilder (Modul "spaces"): Knopf, Einfügen (Strg+V), Drag & Drop ---
+    // --- images (module "spaces"): button, paste (Ctrl+V), drag & drop ---
     async function sendImages(files) {
       const api2 = spaces();
       const imgs = [...files].filter((f) => f.type.startsWith("image/"));
@@ -178,9 +178,9 @@ export function renderChat(body, win) {
       for (const f of imgs) {
         try {
           const a = await api2.uploadAttachment(f, "chat");
-          const name = (a.name || "Bild").replace(/[\]|]/g, "_");
+          const name = (a.name || "Image").replace(/[\]|]/g, "_");
           await api.chatSend(conv.id, `[[space-img:${a.token}|${name}]]`);
-        } catch (e) { window.notify?.("Bild nicht gesendet: " + e.message, "error"); }
+        } catch (e) { window.notify?.("Image not sent: " + e.message, "error"); }
       }
       await loadMessages(conv, true);
       loadConvs(true);
@@ -208,7 +208,7 @@ export function renderChat(body, win) {
         await api.chatSend(conv.id, text);
         await loadMessages(conv, true);
         loadConvs(true);
-      } catch (e) { window.notify?.("Senden fehlgeschlagen: " + e.message, "error"); }
+      } catch (e) { window.notify?.("Sending failed: " + e.message, "error"); }
       input.focus();
     }
 
@@ -248,7 +248,7 @@ export function renderChat(body, win) {
           </div>
         </div>`;
       }).join("");
-    // Ältere Nachrichten nachladen
+    // Load older messages
     if (messages.length >= 50) {
       const more = document.createElement("button");
       more.className = "btn btn-sm";
@@ -267,7 +267,7 @@ export function renderChat(body, win) {
     loadImages(box, jumpToEnd);
   }
 
-  // ---------------- Gruppen-Einstellungen ----------------
+  // ---------------- group settings ----------------
 
   async function drawSettings(conv) {
     const boxEl = mainEl.querySelector("#ch-settings-box");
@@ -283,9 +283,9 @@ export function renderChat(body, win) {
     boxEl.innerHTML = `
       ${admin ? `<div style="display:flex;gap:6px;margin-bottom:8px">
         <input id="chs-name" value="${esc(conv.name)}" style="flex:1" />
-        <button class="btn" id="chs-rename">Umbenennen</button>
+        <button class="btn" id="chs-rename">Rename</button>
       </div>` : ""}
-      <div style="font-size:12px;color:var(--subtext);margin-bottom:4px">Mitglieder</div>
+      <div style="font-size:12px;color:var(--subtext);margin-bottom:4px">Members</div>
       ${conv.members.map((m) => `
         <div style="display:flex;align-items:center;gap:8px;padding:3px 0;font-size:13px">
           <span style="flex:1">${esc(m.username)}${m.user_id === state.user?.id ? " (du)" : ""}
@@ -293,13 +293,13 @@ export function renderChat(body, win) {
           </span>
           ${admin && m.user_id !== state.user?.id ? `
             <button class="btn btn-sm" data-admin="${m.user_id}" data-to="${m.is_admin ? 0 : 1}">
-              ${m.is_admin ? "Admin entziehen" : "Zum Admin machen"}</button>
-            <button class="btn btn-sm btn-danger" data-kick="${m.user_id}">Entfernen</button>` : ""}
+              ${m.is_admin ? "Remove admin" : "Make admin"}</button>
+            <button class="btn btn-sm btn-danger" data-kick="${m.user_id}">Remove</button>` : ""}
         </div>`).join("")}
       ${admin && addable.length ? `
         <div style="display:flex;gap:6px;margin-top:8px">
           <select id="chs-add" style="flex:1">${addable.map((u) => `<option value="${u.id}">${esc(u.username)}</option>`).join("")}</select>
-          <button class="btn" id="chs-add-btn">+ Hinzufügen</button>
+          <button class="btn" id="chs-add-btn">+ Add</button>
         </div>` : ""}`;
 
     boxEl.querySelector("#chs-rename")?.addEventListener("click", async () => {
@@ -312,7 +312,7 @@ export function renderChat(body, win) {
       catch (e) { window.notify?.(e.message, "error"); }
     });
     boxEl.querySelectorAll("[data-kick]").forEach((b) => b.addEventListener("click", async () => {
-      if (!(await uiConfirm("Mitglied aus der Gruppe entfernen?", { okText: "Entfernen", danger: true }))) return;
+      if (!(await uiConfirm("Remove this member from the group?", { okText: "Remove", danger: true }))) return;
       try { await api.chatRemoveMember(conv.id, b.dataset.kick); loadConvs(); } catch (e) { window.notify?.(e.message, "error"); }
     }));
     boxEl.querySelectorAll("[data-admin]").forEach((b) => b.addEventListener("click", async () => {
@@ -321,13 +321,13 @@ export function renderChat(body, win) {
     }));
   }
 
-  // ---------------- Neue Unterhaltung ----------------
+  // ---------------- new conversation ----------------
 
   body.querySelector("#ch-new-dm").addEventListener("click", async () => {
     let users = [];
     try { users = await api.chatUsers(); } catch (e) { window.notify?.(e.message, "error"); return; }
     if (!users.length) { window.notify?.(t("u_keine_anderen_benutzer_vorhanden"), "info"); return; }
-    pickerDialog("Neuer Chat mit …", users, false, async (ids) => {
+    pickerDialog("New chat with …", users, false, async (ids) => {
       if (!ids.length) return;
       const conv = await api.chatCreate({ type: "dm", user_id: ids[0] });
       currentId = conv.id;
@@ -337,7 +337,7 @@ export function renderChat(body, win) {
   });
 
   body.querySelector("#ch-new-group").addEventListener("click", async () => {
-    const name = await uiPrompt("Name der neuen Gruppe", { placeholder: "z.B. Technik-Team" });
+    const name = await uiPrompt("Name of the new group", { placeholder: "e.g. tech team" });
     if (!name || !name.trim()) return;
     let users = [];
     try { users = await api.chatUsers(); } catch {}
@@ -349,7 +349,7 @@ export function renderChat(body, win) {
     });
   });
 
-  // Kleiner Auswahl-Dialog (Einzel- oder Mehrfachauswahl von Benutzern).
+  // Small selection dialog (single or multiple selection of users).
   function pickerDialog(title, users, multi, onDone) {
     const back = document.createElement("div");
     back.className = "widget-picker-back";
@@ -361,10 +361,10 @@ export function renderChat(body, win) {
             <label style="display:flex;gap:8px;align-items:center;padding:6px 4px;cursor:pointer;font-size:13.5px">
               <input type="${multi ? "checkbox" : "radio"}" name="ch-pick" value="${u.id}" />
               <span>👤 ${esc(u.username)}</span>
-            </label>`).join("") || `<div style="color:var(--subtext);font-size:13px">Keine Benutzer.</div>`}
+            </label>`).join("") || `<div style="color:var(--subtext);font-size:13px">No users.</div>`}
         </div>
         <div style="padding:10px;display:flex;justify-content:flex-end">
-          <button class="btn-primary" data-ok>${multi ? "Gruppe erstellen" : "Chat starten"}</button>
+          <button class="btn-primary" data-ok>${multi ? "Create group" : "Start chat"}</button>
         </div>
       </div>`;
     document.body.appendChild(back);

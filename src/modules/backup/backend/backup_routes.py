@@ -1,14 +1,14 @@
 """
-backup_routes.py (Modul "backup") - API im Proxmox-Stil.
+backup_routes.py (module "backup") - API in Proxmox style.
 
-Speicherziele  /api/backup/storages          (nur Admin)
-Backup-Jobs    /api/backup/jobs              (nur Admin)
-Pro Client     /api/backup/clients/{cid}/... (Recht "use_terminal" am Client)
-  backups      Liste (Agent-Repos + Proxmox-vzdump), sichern, umbenennen,
-               Notizen, schuetzen, loeschen, wiederherstellen, Dateien ansehen
-  snapshots    Proxmox-Snapshots (VM/LXC) oder Betriebssystem-Snapshots
+Storage targets  /api/backup/storages          (admin only)
+Backup jobs      /api/backup/jobs              (admin only)
+Per client       /api/backup/clients/{cid}/... (right "use_terminal" on the client)
+  backups      list (agent repos + Proxmox vzdump), back up, rename,
+               notes, protect, delete, restore, view files
+  snapshots    Proxmox snapshots (VM/LXC) or operating system snapshots
                (Windows VSS, Linux btrfs/ZFS/LVM)
-Werkzeuge      /api/backup/tools/restic      (nur Agents, per Agent-Token)
+Tools            /api/backup/tools/restic      (agents only, with the agent token)
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ class StorageBody(BaseModel):
     host: str = ""
     port: int | None = None
     tls: bool = False
-    # gemeinsam
+    # shared
     path: str = ""
     user: str = ""
     password: str = ""
@@ -81,7 +81,7 @@ def list_storages(user: dict = Depends(get_current_user)):
 
 def _storage_data(body: StorageBody) -> dict:
     if body.type not in store.STORAGE_TYPES:
-        raise HTTPException(400, "Unbekannter Speicherziel-Typ")
+        raise HTTPException(400, "Unknown storage target type")
     fields = {
         "backend": ("path",),
         "smb": ("server", "share", "path", "user", "password", "domain"),
@@ -97,9 +97,9 @@ def _storage_data(body: StorageBody) -> dict:
             "pbs": ("server", "datastore", "user")}.get(body.type, ())
     for f in need:
         if not str(data.get(f) or "").strip():
-            raise HTTPException(400, f"Feld „{f}“ fehlt")
+            raise HTTPException(400, f"Field “{f}” missing")
     if body.type == "backend" and body.path:
-        raise HTTPException(400, "Pfad für das Backend-Ziel ist fest (storage/backup)")
+        raise HTTPException(400, "The path of the backend target is fixed (storage/backup)")
     return data
 
 
@@ -108,9 +108,9 @@ def create_storage(body: StorageBody, user: dict = Depends(get_current_user)):
     _admin(user)
     sid = body.id.strip().lower()
     if not ID_RE.match(sid):
-        raise HTTPException(400, "ID: 2-32 Zeichen, a-z, 0-9, - und _")
+        raise HTTPException(400, "ID: 2-32 characters, a-z, 0-9, - and _")
     if sid in store.storages():
-        raise HTTPException(409, "ID ist bereits vergeben")
+        raise HTTPException(409, "The ID is already taken")
     s = store.save_storage(sid, _storage_data(body))
     db.add_audit_entry(user["username"], "backup.storage.create", None, f"{sid} ({body.type})")
     return store.storage_public(sid, s)
@@ -121,9 +121,9 @@ def update_storage(sid: str, body: StorageBody, user: dict = Depends(get_current
     _admin(user)
     old = store.storages().get(sid)
     if not old:
-        raise HTTPException(404, "Speicherziel nicht gefunden")
+        raise HTTPException(404, "Storage target not found")
     data = _storage_data(body)
-    for k in ("private_key", "public_key"):          # SFTP-Schluessel behalten
+    for k in ("private_key", "public_key"):          # keep the SFTP keys
         if old.get(k):
             data[k] = old[k]
     s = store.save_storage(sid, data)
@@ -134,9 +134,9 @@ def update_storage(sid: str, body: StorageBody, user: dict = Depends(get_current
 def delete_storage(sid: str, user: dict = Depends(get_current_user)):
     _admin(user)
     if sid == "local":
-        raise HTTPException(400, "Das Backend-Ziel lässt sich nicht löschen")
+        raise HTTPException(400, "The backend target cannot be deleted")
     if any(j.get("storage") == sid for j in store.jobs().values()):
-        raise HTTPException(409, "Speicherziel wird noch von einem Backup-Job benutzt")
+        raise HTTPException(409, "The storage target is still used by a backup job")
     store.delete_storage(sid)
     db.add_audit_entry(user["username"], "backup.storage.delete", None, sid)
     return {"ok": True}
@@ -147,27 +147,27 @@ async def test_storage(sid: str, user: dict = Depends(get_current_user)):
     _admin(user)
     st = store.storage(sid)
     if not st:
-        raise HTTPException(404, "Speicherziel nicht gefunden")
+        raise HTTPException(404, "Storage target not found")
     if st["type"] == "pbs":
         from rmm_mod_backup import pbs
         try:
             return await asyncio.to_thread(pbs.test, st)
         except Exception as exc:
-            raise HTTPException(502, f"PBS nicht erreichbar: {exc}")
+            raise HTTPException(502, f"PBS not reachable: {exc}")
     try:
         return await asyncio.to_thread(drivers.test, st)
     except Exception as exc:
-        raise HTTPException(502, f"Verbindung fehlgeschlagen: {exc}")
+        raise HTTPException(502, f"Connection failed: {exc}")
 
 
 @router.post("/storages/{sid}/sftp-key")
 def sftp_key(sid: str, user: dict = Depends(get_current_user)):
-    """SSH-Schluesselpaar fuer SFTP erzeugen (restic braucht Schluessel-Login)."""
+    """Generate an SSH key pair for SFTP (restic needs key login)."""
     _admin(user)
     d = store.storages()
     st = d.get(sid)
     if not st or st.get("type") != "sftp":
-        raise HTTPException(404, "SFTP-Speicherziel nicht gefunden")
+        raise HTTPException(404, "SFTP storage target not found")
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     key = Ed25519PrivateKey.generate()
@@ -206,21 +206,21 @@ class JobBody(BaseModel):
 
 def _job_data(body: JobBody) -> dict:
     if body.engine not in ("agent", "pve"):
-        raise HTTPException(400, "Ungültige Engine")
+        raise HTTPException(400, "Invalid engine")
     if body.mode not in ("files", "image") or body.compression not in engine.COMPRESSION:
-        raise HTTPException(400, "Ungültiger Modus oder Komprimierung")
+        raise HTTPException(400, "Invalid mode or compression")
     if body.engine == "agent":
         st = store.storage(body.storage)
         if not st:
-            raise HTTPException(400, "Speicherziel fehlt")
+            raise HTTPException(400, "Storage target missing")
         try:
             engine.check_route(st, body.route)
         except EngineError as exc:
             raise HTTPException(400, str(exc))
     elif not body.pve_storage or body.pve_mode not in ("snapshot", "suspend", "stop"):
-        raise HTTPException(400, "Proxmox-Storage und -Modus angeben")
+        raise HTTPException(400, "Specify the Proxmox storage and mode")
     if not body.clients and not body.tags:
-        raise HTTPException(400, "Mindestens einen Client oder Tag auswählen")
+        raise HTTPException(400, "Choose at least one client or tag")
     return {**body.model_dump(), "name": body.name.strip()[:80] or "Backup-Job"}
 
 
@@ -250,7 +250,7 @@ def update_job(jid: str, body: JobBody, user: dict = Depends(get_current_user)):
     _admin(user)
     old = store.job(jid)
     if not old:
-        raise HTTPException(404, "Job nicht gefunden")
+        raise HTTPException(404, "Job not found")
     data = _job_data(body)
     data["created"] = old.get("created") or int(time.time() * 1000)
     data["runs"] = old.get("runs") or {}
@@ -270,7 +270,7 @@ async def run_job_now(jid: str, background: bool = False, user: dict = Depends(g
     _admin(user)
     job = store.job(jid)
     if not job:
-        raise HTTPException(404, "Job nicht gefunden")
+        raise HTTPException(404, "Job not found")
 
     async def work(bj):
         from app.sockets import state
@@ -279,7 +279,7 @@ async def run_job_now(jid: str, background: bool = False, user: dict = Depends(g
             c = db.get_client(cid) or {}
             host = c.get("short_name") or c.get("hostname") or cid
             if job.get("engine") == "agent" and not state.is_online(cid):
-                bj.log(f"⤼ {host}: offline - übersprungen")
+                bj.log(f"⤼ {host}: offline - skipped")
                 results.append({"client": host, "status": "offline"})
                 continue
             bj.log(f"▶ {host}")
@@ -293,10 +293,10 @@ async def run_job_now(jid: str, background: bool = False, user: dict = Depends(g
                 results.append({"client": host, "status": "failed", "error": str(exc)})
         store.update_job_state(jid, last_run=int(time.time() * 1000),
                                last_status="ok" if all(r["status"] != "failed" for r in results)
-                               else "teilweise fehlgeschlagen")
+                               else "partly failed")
         return {"results": results}
 
-    return await bgjobs.run("backup", f"job:{jid}", title=f"Backup-Job „{job['name']}“ jetzt",
+    return await bgjobs.run("backup", f"job:{jid}", title=f"Backup job “{job['name']}” now",
                             user=user, work=work, background=background)
 
 
@@ -374,14 +374,14 @@ async def client_backup_now(cid: str, body: ManualBackup, background: bool = Fal
             pve_storage=body.pve_storage, pve_mode=body.pve_mode, log=plog)
 
     db.add_audit_entry(user["username"], "backup.manual", cid, body.name or body.mode)
-    return await bgjobs.run("backup", f"manual:{cid}", title=f"Backup jetzt: {host}",
+    return await bgjobs.run("backup", f"manual:{cid}", title=f"Back up now: {host}",
                             user=user, work=work, background=background, client_id=cid)
 
 
 def _repo_spec(cid: str, sid: str, route: str = "") -> tuple[dict, dict]:
     st = store.storage(sid)
     if not st:
-        raise HTTPException(404, "Speicherziel nicht gefunden")
+        raise HTTPException(404, "Storage target not found")
     entry = store.catalog().get(f"{cid}|{sid}", {})
     route = route or entry.get("route") or engine.default_route(st)
     try:
@@ -396,12 +396,12 @@ class RefreshBody(BaseModel):
 
 @router.post("/clients/{cid}/refresh")
 async def client_refresh(cid: str, body: RefreshBody, user: dict = Depends(get_current_user)):
-    """Snapshot-Liste vom Repo neu einlesen (Client muss online sein)."""
+    """Read the snapshot list from the repo again (the client must be online)."""
     _client_perm(user, cid)
     st, spec = _repo_spec(cid, body.storage)
     res = await agentlink.call(cid, "snapshots", spec, {}, timeout=600)
     if not res.get("ok"):
-        raise HTTPException(502, res.get("error") or "Fehlgeschlagen")
+        raise HTTPException(502, res.get("error") or "Failed")
     store.set_snapshots(cid, body.storage, spec["kind"], res.get("snapshots") or [])
     return {"ok": True, "count": len(res.get("snapshots") or [])}
 
@@ -416,7 +416,7 @@ class MetaBody(BaseModel):
 
 @router.patch("/clients/{cid}/backups")
 async def client_backup_meta(cid: str, body: MetaBody, user: dict = Depends(get_current_user)):
-    """Umbenennen / Notizen / Schuetzen (wie bei Proxmox)."""
+    """Rename / notes / protect (as with Proxmox)."""
     _client_perm(user, cid)
     if body.storage in store.storages():
         st, spec = _repo_spec(cid, body.storage)
@@ -424,17 +424,17 @@ async def client_backup_meta(cid: str, body: MetaBody, user: dict = Depends(get_
             res = await agentlink.call(cid, "meta", spec, {"id": body.id, "protected": body.protected,
                                                            "notes": body.notes}, timeout=300)
             if not res.get("ok"):
-                raise HTTPException(502, res.get("error") or "Client nicht erreichbar - Schutz "
-                                         "lässt sich nur bei online Client ändern")
+                raise HTTPException(502, res.get("error") or "Client not reachable - the protection "
+                                         "can only be changed with the client online")
         s = store.update_snapshot_meta(cid, body.storage, body.id, name=body.name,
                                        notes=body.notes, protected=body.protected)
         if s is None:
-            raise HTTPException(404, "Backup nicht gefunden")
+            raise HTTPException(404, "Backup not found")
         return s
-    # Proxmox-vzdump: Notizen/Schutz direkt am Proxmox-Storage-Volume
+    # Proxmox vzdump: notes/protection directly on the Proxmox storage volume
     pve = engine.pve_target(cid)
     if not pve:
-        raise HTTPException(404, "Speicherziel nicht gefunden")
+        raise HTTPException(404, "Storage target not found")
     cl = engine._pve_client(pve["host"])
     params = {}
     if body.notes is not None or body.name is not None:
@@ -457,16 +457,16 @@ async def client_backup_delete(cid: str, body: DeleteBody, user: dict = Depends(
     if body.storage in store.storages():
         meta = next((s for s in _catalog_for(cid) if s["id"] == body.id and s["storage"] == body.storage), None)
         if meta and meta.get("protected"):
-            raise HTTPException(409, "Backup ist geschützt - zuerst den Schutz aufheben")
+            raise HTTPException(409, "The backup is protected - remove the protection first")
         st, spec = _repo_spec(cid, body.storage)
         res = await agentlink.call(cid, "forget", spec, {"ids": [body.id]}, timeout=3600)
         if not res.get("ok"):
-            raise HTTPException(502, res.get("error") or "Löschen fehlgeschlagen")
+            raise HTTPException(502, res.get("error") or "Deleting failed")
         store.set_snapshots(cid, body.storage, spec["kind"], res.get("snapshots") or [])
     else:
         pve = engine.pve_target(cid)
         if not pve:
-            raise HTTPException(404, "Speicherziel nicht gefunden")
+            raise HTTPException(404, "Storage target not found")
         cl = engine._pve_client(pve["host"])
         upid = await asyncio.to_thread(cl.call, "DELETE",
                                        f"/nodes/{pve['node']}/storage/{body.storage}/content/{body.id}")
@@ -479,13 +479,13 @@ async def client_backup_delete(cid: str, body: DeleteBody, user: dict = Depends(
 class RestoreBody(BaseModel):
     storage: str
     id: str
-    target_client: str = ""           # leer = derselbe Client
+    target_client: str = ""           # empty = the same client
     target: str = "original"          # original | path
-    path: str = ""                    # Zielordner bei target=path
-    include: list[str] = []           # nur diese Dateien/Ordner
-    image_dest: str = ""              # Image: Datei- oder Datentraeger-Pfad
+    path: str = ""                    # target folder with target=path
+    include: list[str] = []           # only these files/folders
+    image_dest: str = ""              # image: file or disk path
     image_to_device: bool = False
-    pve_vmid: int | None = None       # Proxmox: Ziel-VMID (leer = gleiche, überschreibt)
+    pve_vmid: int | None = None       # Proxmox: target VMID (empty = the same, overwrites)
     pve_start: bool = False
 
 
@@ -504,7 +504,7 @@ async def client_restore(cid: str, body: RestoreBody, background: bool = False,
         if body.storage not in store.storages():
             pve = engine.pve_target(cid)
             if not pve:
-                raise EngineError("Speicherziel nicht gefunden")
+                raise EngineError("Storage target not found")
             cl = engine._pve_client(pve["host"])
             vmid = int(body.pve_vmid or pve["vmid"])
             params = {"vmid": vmid, "storage": "", "force": 1 if vmid == int(pve["vmid"]) else 0}
@@ -515,7 +515,7 @@ async def client_restore(cid: str, body: RestoreBody, background: bool = False,
                 params.update({"ostemplate": body.id, "restore": 1})
             if body.pve_start:
                 params["start"] = 1
-            plog(f"Proxmox-Wiederherstellung {pve['type']}/{vmid} aus {body.id}")
+            plog(f"Proxmox restore {pve['type']}/{vmid} from {body.id}")
             upid = await asyncio.to_thread(cl.call, "POST", f"/nodes/{pve['node']}/{pve['type']}", params)
             await engine.pve_wait(pve["host"], pve["node"], upid, plog)
             return {"ok": True}
@@ -525,23 +525,23 @@ async def client_restore(cid: str, body: RestoreBody, background: bool = False,
             "image_dest": body.image_dest, "image_to_device": body.image_to_device},
             timeout=24 * 3600, progress=plog)
         if not res.get("ok"):
-            raise EngineError(res.get("error") or "Wiederherstellung fehlgeschlagen")
+            raise EngineError(res.get("error") or "Restore failed")
         return res
 
     db.add_audit_entry(user["username"], "backup.restore", tgt, f"{body.storage}: {body.id}")
-    return await bgjobs.run("backup", f"restore:{tgt}", title="Wiederherstellung", user=user,
+    return await bgjobs.run("backup", f"restore:{tgt}", title="Restore", user=user,
                             work=work, background=background, client_id=tgt)
 
 
 @router.get("/clients/{cid}/ls")
 async def client_ls(cid: str, storage: str, id: str, path: str = "/",
                     user: dict = Depends(get_current_user)):
-    """Dateien in einem Backup ansehen (fuer Einzel-Wiederherstellung)."""
+    """View the files in a backup (for single restore)."""
     _client_perm(user, cid)
     st, spec = _repo_spec(cid, storage)
     res = await agentlink.call(cid, "ls", spec, {"id": id, "path": path}, timeout=600)
     if not res.get("ok"):
-        raise HTTPException(502, res.get("error") or "Fehlgeschlagen")
+        raise HTTPException(502, res.get("error") or "Failed")
     return {"entries": res.get("entries") or []}
 
 
@@ -560,7 +560,7 @@ async def client_snapshots(cid: str, user: dict = Depends(get_current_user)):
              "parent": s.get("parent")} for s in items if s.get("name") != "current"]}
     res = await agentlink.call(cid, "fs-snap-list", {}, {}, timeout=120)
     if not res.get("ok"):
-        raise HTTPException(502, res.get("error") or "Client nicht erreichbar")
+        raise HTTPException(502, res.get("error") or "Client not reachable")
     names = store.fs_snapshot_names()
     snaps = [{**s, "name": names.get(f"{cid}|{s['id']}") or s.get("name") or ""}
              for s in res.get("snapshots") or []]
@@ -583,7 +583,7 @@ async def client_snapshot_create(cid: str, body: SnapBody, user: dict = Depends(
     pve = engine.pve_target(cid)
     if pve:
         if not SNAP_RE.match(body.name):
-            raise HTTPException(400, "Snapshot-Name: Buchstabe am Anfang, danach a-z, 0-9, - und _ (max. 40)")
+            raise HTTPException(400, "Snapshot name: a letter at the start, then a-z, 0-9, - and _ (max. 40)")
         cl = engine._pve_client(pve["host"])
         params = {"snapname": body.name, "description": body.notes}
         if pve["type"] == "qemu" and body.vmstate:
@@ -595,7 +595,7 @@ async def client_snapshot_create(cid: str, body: SnapBody, user: dict = Depends(
         res = await agentlink.call(cid, "fs-snap-create", {}, {"name": body.name, "volume": body.volume},
                                    timeout=600)
         if not res.get("ok"):
-            raise HTTPException(502, res.get("error") or "Snapshot fehlgeschlagen")
+            raise HTTPException(502, res.get("error") or "Snapshot failed")
         if res.get("id"):
             store.set_fs_snapshot_name(cid, res["id"], body.name)
     db.add_audit_entry(user["username"], "backup.snapshot.create", cid, body.name)
@@ -605,8 +605,8 @@ async def client_snapshot_create(cid: str, body: SnapBody, user: dict = Depends(
 class SnapActionBody(BaseModel):
     id: str
     action: str = "rollback"         # rollback | restore-path | delete
-    path: str = ""                   # restore-path: Datei/Ordner im Snapshot
-    dest: str = ""                   # restore-path: Ziel (leer = Originalort)
+    path: str = ""                   # restore-path: file/folder in the snapshot
+    dest: str = ""                   # restore-path: target (empty = original location)
 
 
 @router.post("/clients/{cid}/snapshots/action")
@@ -621,17 +621,17 @@ async def client_snapshot_action(cid: str, body: SnapActionBody, user: dict = De
         elif body.action == "delete":
             upid = await asyncio.to_thread(cl.call, "DELETE", base)
         else:
-            raise HTTPException(400, "Für Proxmox-Snapshots gibt es Zurücksetzen oder Löschen")
+            raise HTTPException(400, "Proxmox snapshots support roll back or delete")
         await engine.pve_wait(pve["host"], pve["node"], upid)
     else:
         op = {"rollback": "fs-snap-rollback", "restore-path": "fs-snap-restore",
               "delete": "fs-snap-delete"}.get(body.action)
         if not op:
-            raise HTTPException(400, "Unbekannte Aktion")
+            raise HTTPException(400, "Unknown action")
         res = await agentlink.call(cid, op, {}, {"id": body.id, "path": body.path, "dest": body.dest},
                                    timeout=3600)
         if not res.get("ok"):
-            raise HTTPException(502, res.get("error") or "Aktion fehlgeschlagen")
+            raise HTTPException(502, res.get("error") or "Action failed")
         if res.get("note"):
             db.add_audit_entry(user["username"], f"backup.snapshot.{body.action}", cid, f"{body.id}: {res['note']}")
             return {"ok": True, "note": res["note"]}
@@ -639,25 +639,25 @@ async def client_snapshot_action(cid: str, body: SnapActionBody, user: dict = De
     return {"ok": True}
 
 
-# ================================================================== Werkzeuge fuer Agents
+# ================================================================== tools for agents
 
 @router.get("/tools/restic")
 async def tool_restic(os: str, arch: str, x_agent_token: str | None = Header(default=None)):
     if not x_agent_token or not hmac.compare_digest(x_agent_token, AGENT_TOKEN):
-        raise HTTPException(403, "Agent-Token fehlt oder ist falsch")
+        raise HTTPException(403, "Agent token missing or wrong")
     try:
         data = await asyncio.to_thread(agentlink.restic_binary, os, arch)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     except Exception as exc:
-        raise HTTPException(502, f"restic konnte nicht geladen werden: {exc}")
+        raise HTTPException(502, f"restic could not be loaded: {exc}")
     return Response(data, media_type="application/octet-stream",
                     headers={"X-Restic-Version": agentlink.RESTIC_VERSION})
 
 
 @router.get("/overview")
 def overview(user: dict = Depends(get_current_user)):
-    """Kleine Uebersicht fuer die Startseite des Moduls."""
+    """Small overview for the start page of the module."""
     cat = store.catalog()
     return {"storages": len(store.storages()), "jobs": len(store.jobs()),
             "backups": sum(len(e.get("snapshots", [])) for e in cat.values()),

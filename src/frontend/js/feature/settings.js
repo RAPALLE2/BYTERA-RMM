@@ -3,7 +3,7 @@
 // Settings with tabs:
 //   - Users:           create/delete users, assign groups
 //   - Groups & roles:  create groups with permissions, bind to users/AD groups
-//   - SSO / directory: now the module "sso" (src/modules/frontend/sso)
+//   - SSO / directory: now the module "sso" (src/modules/sso/frontend)
 //   - Notifications:    pointer to the webhook management
 //
 // The permission system: admins always have all rights. Other users get
@@ -923,7 +923,7 @@ export function renderSettings(body, win) {
     });
 
     // Database (local/external/Docker DB) and backups: module "sql"
-    // (src/modules/frontend/sql/settings.js)
+    // (src/modules/sql/frontend/settings.js)
     } // end of admin-only wiring (mayAdminSet)
 
     // Finally tidy up the page:
@@ -1234,11 +1234,11 @@ export function renderSettings(body, win) {
   }
 
   // ---------------- SSO / REALMS ----------------
-  // SSO / directory login (realms): module "sso" (src/modules/frontend/sso/settings.js)
+  // SSO / directory login (realms): module "sso" (src/modules/sso/frontend/settings.js)
 
   // ---------------- NOTIFICATIONS ----------------
   // Notifications (rules, webhooks, SMTP): module "notify"
-  // (src/modules/frontend/notify/notifications.js)
+  // (src/modules/notify/frontend/notifications.js)
 
   draw();
 }

@@ -1,11 +1,11 @@
 # module.py (Modul "inventory") - Einstiegspunkt
 # -----------------------------------------------
-# Legt beim Start die Tabellen an (CREATE TABLE IF NOT EXISTS).
-# Die Daten bleiben beim Deaktivieren des Moduls erhalten.
+# Creates the tables at start (CREATE TABLE IF NOT EXISTS).
+# The data is kept when the module is disabled.
 
 from rmm_mod_inventory.inventory_routes import ensure_tables
 
 
 async def on_startup(ctx):
     ensure_tables()
-    ctx.log("Inventar bereit")
+    ctx.log("inventory ready")

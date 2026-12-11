@@ -3,7 +3,7 @@
   "id": "canary",
   "name": "Canary & IP-Tracker",
   "version": "1.0.0",
-  "description": "Honeypot-Werkzeuge: IP-Tracker-Links (öffentlicher Link sammelt IP, Standort, Browser/OS u. a. und leitet sofort auf ein Ziel weiter) und Canary-Tokens (Web-Link, E-Mail-Pixel, Köder-Datei in Word/PDF/Excel, QR-Code und DNS), die bei Aufruf Alarm schlagen – im Dashboard und (mit Modul „Benachrichtigungen“) per Webhook/E-Mail.",
+  "description": "Honeypot tools: IP tracker links (a public link collects IP, location, browser/OS and more and redirects to a target at once) and canary tokens (web link, e-mail pixel, bait file in Word/PDF/Excel, QR code and DNS) that raise an alarm when used – in the dashboard and (with the module “Notifications”) via webhook/e-mail.",
   "author": "BYTERA",
   "category": "Sicherheit",
   "icon": "🕵️",
@@ -22,7 +22,7 @@
   "apps": [
     {
       "id": "iptracker",
-      "label": "IP-Tracker",
+      "label": "IP tracker",
       "icon": "📍",
       "title": "IP-Tracker",
       "entry": "app.js",
@@ -33,7 +33,7 @@
     },
     {
       "id": "canary",
-      "label": "Canary-Tokens",
+      "label": "Canary tokens",
       "icon": "🕵️",
       "title": "Canary-Tokens",
       "entry": "app.js",
@@ -47,21 +47,21 @@
     {
       "key": "alert_email",
       "type": "string",
-      "label": "Alarm-E-Mail (optional)",
+      "label": "Alarm e-mail (optional)",
       "default": "",
-      "help": "Zusätzlich zu Dashboard/Webhook per E-Mail benachrichtigen. Braucht SMTP im Modul „Benachrichtigungen“."
+      "help": "Notify by e-mail in addition to dashboard/webhook. Needs SMTP in the module “Notifications”."
     },
     {
       "key": "dns_enabled",
       "type": "bool",
-      "label": "DNS-Canary-Server aktiv",
+      "label": "DNS canary server active",
       "default": false,
-      "help": "Nur nötig für DNS-Tokens. Die Token-Domain muss per NS-Eintrag auf diesen Server delegiert sein."
+      "help": "Only needed for DNS tokens. The token domain must be delegated to this server via an NS record."
     },
     {
       "key": "dns_port",
       "type": "number",
-      "label": "DNS-Port",
+      "label": "DNS port",
       "default": 53,
       "min": 1,
       "max": 65535
@@ -69,7 +69,7 @@
     {
       "key": "dns_answer_ip",
       "type": "string",
-      "label": "DNS-Antwort-IP",
+      "label": "DNS answer IP",
       "default": "0.0.0.0"
     }
   ]

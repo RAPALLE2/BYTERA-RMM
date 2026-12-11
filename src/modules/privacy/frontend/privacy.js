@@ -18,7 +18,7 @@ import { state, hasGlobalPerm, isAdmin } from "/js/app/state.js";
 import { t } from "/js/app/i18n.js";
 
 
-// Einheitliche Meldung statt des nativen Browser-Dialogs alert().
+// Uniform message instead of the native browser dialog alert().
 const uiAlert = (m) => { window.notify?.(String(m ?? ""), "error", 9000); };
 
 const fmtTs = (ms) => ms ? new Date(Number(ms)).toLocaleString("de-DE") : "—";
@@ -73,7 +73,7 @@ export function renderPrivacy(body, win) {
   };
 
   // ---------------------------------------------------------------
-  // Meine Daten
+  // My data
   // ---------------------------------------------------------------
 
   async function drawMe() {
@@ -309,7 +309,7 @@ export function renderPrivacy(body, win) {
     const mode = await uiConfirm(t("privacy_erase_how", { name: username }), {
       description: t("privacy_erase_how_note"),
       okText: t("privacy_anonymize"), cancelText: t("privacy_hard") });
-    // uiConfirm liefert true = OK-Button (anonymisieren), false = Abbruch.
+    // uiConfirm returns true = OK button (anonymize), false = cancel.
     // For "complete" a deliberate second, explicit step is required.
     const hard = mode === false
       ? await uiConfirm(t("privacy_hard_q"), {

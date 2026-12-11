@@ -81,7 +81,7 @@ def _agent_macs(client_id: str) -> set[str]:
 
 
 def _cfg() -> dict:
-    """Modul-Einstellungen mit Standardwerten."""
+    """Module settings with default values."""
     from app import modules
 
     def g(k, d):
@@ -155,7 +155,7 @@ def _read_guests(host_cid: str) -> list[dict]:
 
 
 async def scan(host_cid: str, cfg: dict | None = None) -> dict:
-    """Einen Host abgleichen -> {"found": n, "new": n, "assigned": n, "error": str|None}"""
+    """Match one host -> {"found": n, "new": n, "assigned": n, "error": str|None}"""
     cfg = cfg or _cfg()
     loop = asyncio.get_running_loop()
     try:
@@ -184,12 +184,12 @@ async def scan(host_cid: str, cfg: dict | None = None) -> dict:
             if cfg["match_mac"]:
                 for m in _agent_macs(cid):
                     if m in by_mac:
-                        g, reason, sure = by_mac[m], "MAC-Adresse", True
+                        g, reason, sure = by_mac[m], "MAC address", True
                         break
             if g is None and cfg["match_ip"]:
                 for ip in _agent_ips(c):
                     if ip_count.get(ip) == 1:
-                        g, reason, sure = by_ip[ip], "IP-Adresse", True
+                        g, reason, sure = by_ip[ip], "IP address", True
                         break
             if g is None and cfg["match_hostname"]:
                 cands = names.get((c.get("hostname") or "").strip().lower()) or []
@@ -201,7 +201,7 @@ async def scan(host_cid: str, cfg: dict | None = None) -> dict:
             entry = {"host": host_cid, "node": g["node"], "type": g["type"], "vmid": g["vmid"], "name": g["name"]}
             cur = d["map"].get(cid)
             if cur and all(cur.get(k) == entry[k] for k in ("host", "type", "vmid")):
-                cur.update(entry)                                     # schon zugeordnet (Node/Name aktualisieren)
+                cur.update(entry)                                     # already assigned (update node/name)
                 continue
             head, src = guess_head(d, host_cid, g["node"], clients)
             dt = c.get("device_type") or "physical"
@@ -235,7 +235,7 @@ async def scan_all(force: bool = False) -> dict:
 
 
 def suggestions_with_heads() -> dict:
-    """Vorschlaege inkl. aktuellem Head (geraten oder festgelegt) -> {cid: {..., head, head_source}}"""
+    """Suggestions incl. the current head (guessed or set) -> {cid: {..., head, head_source}}"""
     d = _load()
     clients = db.list_clients()
     out = {}
@@ -298,7 +298,7 @@ def ignore(client_id: str) -> None:
 
 
 def unlink(client_id: str) -> None:
-    """Zuordnung aufheben (Agent bleibt als VM/LXC markiert, bis man ihn umstellt)."""
+    """Remove the assignment (the agent stays marked as VM/LXC until you change it)."""
     with _lock:
         d = _load()
         if d["map"].pop(client_id, None) is not None:
@@ -306,7 +306,7 @@ def unlink(client_id: str) -> None:
 
 
 def forget_host(host_cid: str) -> None:
-    """Proxmox-Verbindung entfernt -> Zuordnungen/Vorschlaege dieses Hosts loeschen."""
+    """Proxmox connection removed -> delete the assignments/suggestions of this host."""
     with _lock:
         d = _load()
         for k in ("map", "suggestions"):
@@ -316,7 +316,7 @@ def forget_host(host_cid: str) -> None:
         _save(d)
 
 
-# ------------------------------------------------------------------ automatisch alle 10 Minuten
+# ------------------------------------------------------------------ automatically every 10 minutes
 _task: asyncio.Task | None = None
 
 
@@ -326,7 +326,7 @@ async def _loop():
         try:
             await scan_all()
         except Exception as e:      # noqa: BLE001
-            print(f"[proxmox] Abgleich: {e}")
+            print(f"[proxmox] matching: {e}")
         await asyncio.sleep(_cfg()["scan_minutes"] * 60)
 
 
@@ -341,11 +341,11 @@ def scan_soon(delay: float = 45.0) -> None:
         return
 
     async def _run():
-        await asyncio.sleep(delay)              # Live-Messwerte (MAC/IP) abwarten
+        await asyncio.sleep(delay)              # wait for live metrics (MAC/IP)
         try:
             await scan_all()
         except Exception as e:  # noqa: BLE001
-            print(f"[proxmox] Abgleich (neuer Agent): {e}")
+            print(f"[proxmox] matching (new agent): {e}")
     try:
         _soon = asyncio.get_running_loop().create_task(_run())
     except RuntimeError:

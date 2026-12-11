@@ -1,32 +1,32 @@
 // subjectpicker.js
 // ----------------
-// Gemeinsame Auswahl-Liste für "für bestimmte …": Benutzer UND Gruppen.
+// Shared selection list for "for specific …": users AND groups.
 //
-// Wichtig für die Übersicht: UNVERWALTETE AD-Gruppen (aus dem Verzeichnis
-// importiert, aber im RMM nicht gepflegt) landen in einem eigenen,
-// zugeklappten Ordner. Sonst gehen die tatsächlich genutzten Gruppen in
-// hunderten AD-Einträgen unter.
+// Important for the overview: UNMANAGED AD groups (imported from the directory
+// but not maintained in the RMM) land in an own,
+// collapsed folder. Otherwise the groups actually used get lost among
+// hundreds of AD entries.
 //
-// Verwendung:
+// Usage:
 //   subjectPickerHtml({ users, groups }, selected, { name: "np" })
 //   readSubjectPicker(rootEl)  ->  [{type:"user"|"group", id}]
-//   initSubjectPicker(rootEl)  (Ordner auf-/zuklappen + Suche)
+//   initSubjectPicker(rootEl)  (expand/collapse folders + search)
 
 import { esc } from "./utils.js";
 import { t } from "./i18n.js";
 
-// Ist eine Gruppe "unverwaltet"? Entweder ausdrücklich markiert oder eine
-// AD-Gruppe, die im RMM keinerlei Rechte besitzt.
+// Is a group "unmanaged"? Either explicitly marked or an
+// AD group that has no permissions at all in the RMM.
 export function isUnmanagedGroup(g) {
   if (g.unmanaged) return true;
   if (!g.is_ad_group) return false;
   const perms = g.permissions;
   if (Array.isArray(perms)) return perms.length === 0;
   if (typeof perms === "string") return perms.trim() === "";
-  return false;   // unbekannt -> als verwaltet behandeln
+  return false;   // unknown -> treat as managed
 }
 
-/** Teilt Gruppen in "normal" und "unverwaltete AD-Gruppen". */
+/** Splits groups into "normal" and "unmanaged AD groups". */
 export function splitGroups(groups = []) {
   const managed = [], unmanaged = [];
   for (const g of groups) (isUnmanagedGroup(g) ? unmanaged : managed).push(g);
@@ -56,8 +56,8 @@ function row(type, id, label, icon, checked, name) {
 
 /**
  * @param data     {users:[{id,username}], groups:[{id,name,is_ad_group,unmanaged}]}
- * @param selected Liste aus {type,id} (oder Benutzer-IDs als String)
- * @param opts     {name} - name-Attribut der Checkboxen
+ * @param selected list of {type,id} (or user IDs as strings)
+ * @param opts     {name} - name attribute of the checkboxes
  */
 export function subjectPickerHtml(data, selected = [], opts = {}) {
   const name = opts.name || "sp";
@@ -73,16 +73,16 @@ export function subjectPickerHtml(data, selected = [], opts = {}) {
   const groupsHtml = managed.length
     ? managed.map((g) => row("group", g.id, g.name, g.is_ad_group ? "🏢" : "👥",
         sel.has(key("group", g.id)), name)).join("")
-    : `<div style="font-size:11.5px;color:var(--subtext)">Keine Gruppen.</div>`;
+    : `<div style="font-size:11.5px;color:var(--subtext)">No groups.</div>`;
 
-  // Unverwaltete AD-Gruppen: eigener Ordner, standardmäßig zu (außer es ist
-  // bereits eine davon ausgewählt - dann offen, damit man sie sieht).
+  // Unmanaged AD groups: own folder, closed by default (unless one of them
+  // is already selected - then open so that you see it).
   const unmanagedHtml = unmanaged.length ? `
     <details class="sp-folder" ${anyUnmanagedSelected ? "open" : ""}
              style="margin-top:6px;border:1px dashed var(--border);border-radius:7px;padding:4px 7px">
       <summary style="cursor:pointer;font-size:12px;color:var(--subtext);list-style:none">
-        📂 Unverwaltete AD-Gruppen (${unmanaged.length})
-        <span style="font-size:11px">– aus dem Verzeichnis, im RMM ohne Rechte</span>
+        📂 Unmanaged AD groups (${unmanaged.length})
+        <span style="font-size:11px">– from the directory, without permissions in the RMM</span>
       </summary>
       <div style="margin-top:4px">
         ${unmanaged.map((g) => row("group", g.id, g.name, "🏢",
@@ -92,7 +92,7 @@ export function subjectPickerHtml(data, selected = [], opts = {}) {
 
   return `
     <div class="subject-picker" style="display:flex;flex-direction:column;gap:4px">
-      <input type="text" class="sp-search" placeholder="Suchen…"
+      <input type="text" class="sp-search" placeholder="Search…"
               />
       <div class="sp-scroll" style="max-height:170px;overflow:auto;border:1px solid var(--border);
            border-radius:7px;padding:5px 7px">
@@ -105,7 +105,7 @@ export function subjectPickerHtml(data, selected = [], opts = {}) {
     </div>`;
 }
 
-/** Liest die Auswahl als [{type, id}] aus. */
+/** Reads the selection as [{type, id}]. */
 export function readSubjectPicker(rootEl) {
   if (!rootEl) return [];
   return [...rootEl.querySelectorAll(".sp-item:checked")].map((i) => {
@@ -114,7 +114,7 @@ export function readSubjectPicker(rootEl) {
   });
 }
 
-/** Suche verdrahten (Ordner klappen von selbst über <details>). */
+/** Wire the search (folders fold by themselves via <details>). */
 export function initSubjectPicker(rootEl) {
   if (!rootEl) return;
   const search = rootEl.querySelector(".sp-search");
@@ -123,9 +123,9 @@ export function initSubjectPicker(rootEl) {
     rootEl.querySelectorAll(".sp-row").forEach((r) => {
       r.style.display = !q || (r.dataset.label || "").includes(q) ? "" : "none";
     });
-    // Bei aktiver Suche den AD-Ordner öffnen, damit Treffer sichtbar sind.
+    // With an active search open the AD folder so that hits are visible.
     rootEl.querySelectorAll(".sp-folder").forEach((f) => { if (q) f.open = true; });
-    // Abschnitts-Überschriften ausblenden, wenn darunter nichts übrig ist.
+    // Hide section headings when nothing is left below them.
     rootEl.querySelectorAll(".sp-section-title").forEach((t) => {
       let el = t.nextElementSibling, visible = false;
       while (el && !el.classList.contains("sp-section-title")) {

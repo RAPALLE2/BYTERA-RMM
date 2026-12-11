@@ -1,24 +1,24 @@
 # client_routes.py (Modul "client")
 # ---------------------------------
-# Schnittstelle fuer die Client-App (src/client) und die Profil-Seite.
+# Interface for the client app (src/client) and the profile page.
 #
-# Anmeldung / Geraete
-#   POST   /api/client/register          (normales Login-Token) {name, platform, os, app_version}
+# Login / devices
+#   POST   /api/client/register          (normal login token) {name, platform, os, app_version}
 #                                        -> {device, device_token, access_token}
 #   POST   /api/client/session           {device_token, app_version?} -> {access_token, user, device}
-#   GET    /api/client/devices           meine Geraete (current = dieses Geraet)
+#   GET    /api/client/devices           my devices (current = this device)
 #   PATCH  /api/client/devices/{id}      {name}
-#   DELETE /api/client/devices/{id}      Geraet abmelden (sofort wirksam)
-#   GET    /api/client/admin/devices     alle Geraete (Recht manage_users)
+#   DELETE /api/client/devices/{id}      sign out a device (effective immediately)
+#   GET    /api/client/admin/devices     all devices (right manage_users)
 # App
-#   GET    /api/client/config            Server-Funktionen fuer die App (Relay/WebDAV, Spaces, Fernbild ...)
-#   POST   /api/client/screen            {client_id, protocol: rdp|vnc, port?} -> Weiterleitung nur fuer meine IP
+#   GET    /api/client/config            server functions for the app (relay/WebDAV, spaces, remote screen ...)
+#   POST   /api/client/screen            {client_id, protocol: rdp|vnc, port?} -> forwarding only for my IP
 #   DELETE /api/client/screen/{id}
 # Installer
-#   GET    /api/client/downloads         verfuegbare Pakete (je Plattform)
+#   GET    /api/client/downloads         available packages (per platform)
 #   GET    /api/client/download/{name}
-#   POST   /api/client/installers        hochladen (manage_settings)   DELETE /api/client/installers/{name}
-# Oeffentliche Installationswege (Einzeiler, Pakete): dist_routes.py (/client-dist/...)
+#   POST   /api/client/installers        upload (manage_settings)   DELETE /api/client/installers/{name}
+# Public installation ways (one-liners, packages): dist_routes.py (/client-dist/...)
 
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ def _payload(authorization: str | None) -> dict:
 
 
 def _device_session(user: dict, dev: dict) -> str:
-    """Sitzung fuer ein Geraet: normales JWT plus "dev"-Claim (sofort widerrufbar)."""
+    """Session for a device: normal JWT plus a "dev" claim (revocable immediately)."""
     return jwt.encode({"sub": user["id"], "username": user["username"], "role": user["role"], "dev": dev["id"],
                        "exp": int(time.time()) + JWT_EXPIRE_HOURS * 3600}, JWT_SECRET, algorithm="HS256")
 
@@ -67,7 +67,7 @@ def _user_public(u: dict) -> dict:
     return {k: u.get(k) for k in ("id", "username", "display_name", "role", "language", "theme", "accent")}
 
 
-# ================================================================== Anmeldung
+# ================================================================== login
 class RegisterBody(BaseModel):
     name: str = ""
     platform: str = ""
@@ -89,24 +89,24 @@ def register(body: RegisterBody, request: Request, user: dict = Depends(get_curr
 
 @router.post("/session")
 def session(body: SessionBody, request: Request):
-    """Gespeicherten Geraetetoken gegen eine Sitzung tauschen (ohne Passwort)."""
+    """Exchange a stored device token for a session (without a password)."""
     dev = devices.check_token(body.device_token)
     if not dev:
-        time.sleep(0.5)          # Durchprobieren unattraktiv machen
-        raise HTTPException(401, "Gerät nicht (mehr) angemeldet - bitte neu anmelden")
+        time.sleep(0.5)          # make trying through unattractive
+        raise HTTPException(401, "Device no longer signed in - please sign in again")
     user = db.get_user_by_id(dev["user_id"])
     if not user:
         devices.remove(dev["id"])
-        raise HTTPException(401, "Benutzer existiert nicht mehr")
+        raise HTTPException(401, "The user no longer exists")
     if user.get("auth_realm"):
         from app.auth import sso_enabled
         if not sso_enabled():
-            raise HTTPException(401, "Die Verzeichnis-Anmeldung (SSO) ist deaktiviert")
+            raise HTTPException(401, "Directory sign-in (SSO) is disabled")
     devices.touch(dev["id"], _ip(request), body.app_version)
     return {"access_token": _device_session(user, dev), "user": _user_public(user), "device": devices.get(dev["id"])}
 
 
-# ================================================================== Geraete
+# ================================================================== devices
 class RenameBody(BaseModel):
     name: str
 
@@ -123,9 +123,9 @@ def my_devices(request: Request, user: dict = Depends(get_current_user),
 def _own(user, dev_id: str) -> dict:
     dev = devices.get(dev_id)
     if not dev:
-        raise HTTPException(404, "Gerät nicht gefunden")
+        raise HTTPException(404, "Device not found")
     if dev["user_id"] != user["id"] and not user_has_permission(user, "manage_users"):
-        raise HTTPException(403, "Nicht dein Gerät")
+        raise HTTPException(403, "Not your device")
     return dev
 
 
@@ -149,7 +149,7 @@ def all_devices(user: dict = Depends(get_current_user)):
     return {"devices": devices.list_for(None)}
 
 
-# ================================================================== App-Konfiguration
+# ================================================================== app configuration
 def _relay_info() -> dict:
     if not modules.is_enabled("relay"):
         return {"enabled": False}
@@ -177,11 +177,11 @@ def config(request: Request, user: dict = Depends(get_current_user)):
         "remote_screen": bool(portforward),
         "remote_screen_protocols": list(SCREEN_PORTS),
         "downloads": _downloads(),
-        "vpn": {"available": False, "note": "WireGuard folgt in einer späteren Version"},
+        "vpn": {"available": False, "note": "WireGuard follows in a later version"},
     }
 
 
-# ================================================================== Fernbild (RDP/VNC)
+# ================================================================== remote screen (RDP/VNC)
 class ScreenBody(BaseModel):
     client_id: str
     protocol: str = "rdp"
@@ -191,13 +191,13 @@ class ScreenBody(BaseModel):
 
 @router.post("/screen")
 async def screen(body: ScreenBody, request: Request, user: dict = Depends(get_current_user)):
-    """Weiterleitung zu RDP/VNC des Zielrechners - erreichbar NUR von der IP dieses Geraets."""
+    """Forwarding to RDP/VNC of the target machine - reachable ONLY from the IP of this device."""
     if body.protocol not in SCREEN_PORTS:
-        raise HTTPException(400, "Protokoll muss rdp oder vnc sein")
+        raise HTTPException(400, "The protocol must be rdp or vnc")
     require_perm(user, "c_portforward", body.client_id)
     pf = modules.use("network", "portforward") if modules.is_enabled("network") else None
     if pf is None or not modules.feature("network", "portforward"):
-        raise HTTPException(409, "Fernbild braucht das Modul „Netzwerk“ mit Port-Weiterleitung")
+        raise HTTPException(409, "Remote screen needs the module “Network” with port forwarding")
     ip = _ip(request)
     allow = ""
     try:
@@ -215,7 +215,7 @@ async def screen(body: ScreenBody, request: Request, user: dict = Depends(get_cu
     except RuntimeError as e:
         raise HTTPException(503, str(e))
     db.add_audit_entry(user["username"], "client.screen", target=body.client_id,
-                       details=f"{body.protocol} {rec['listen_port']} -> {port} (nur {allow or 'alle'})")
+                       details=f"{body.protocol} {rec['listen_port']} -> {port} (only {allow or 'all'})")
     host = request.url.hostname or ""
     return {"forward_id": rec.get("id"), "host": host, "port": rec["listen_port"], "protocol": body.protocol,
             "allow_from": allow, "expires": rec.get("expires_at")}
@@ -225,19 +225,19 @@ async def screen(body: ScreenBody, request: Request, user: dict = Depends(get_cu
 async def screen_stop(forward_id: str, user: dict = Depends(get_current_user)):
     pf = modules.use("network", "portforward") if modules.is_enabled("network") else None
     if pf is None:
-        raise HTTPException(409, "Modul „Netzwerk“ ist aus")
+        raise HTTPException(409, "The module “Network” is off")
     rec = next((f for f in pf.overview() if f.get("id") == forward_id), None)
     if not rec:
         return {"ok": True}
     if rec.get("username") != user["username"] and not user_has_permission(user, "manage_settings"):
-        raise HTTPException(403, "Nicht deine Weiterleitung")
+        raise HTTPException(403, "Not your forwarding")
     await pf.stop(forward_id)
     return {"ok": True}
 
 
 # ================================================================== Installer
-# Paketliste/-pfade kommen aus dist_routes.py (mitgelieferte in src/client/release
-# + hochgeladene in storage/client; Einzeiler-Installer ebenfalls dort).
+# The package list/paths come from dist_routes.py (included ones in src/client/release
+# + uploaded ones in storage/client; one-liner installers there as well).
 from . import dist_routes as _dist
 
 
@@ -247,7 +247,7 @@ def _downloads() -> list[dict]:
 
 def _installer(name: str) -> Path:
     if "/" in name or "\\" in name or name.startswith(".") or not _dist.platform_of(name):
-        raise HTTPException(400, "Ungültiger Dateiname")
+        raise HTTPException(400, "Invalid file name")
     return INSTALLER_DIR / name
 
 
@@ -279,7 +279,7 @@ async def upload_installer(file: UploadFile = File(...), user: dict = Depends(ge
 
 @router.delete("/installers/{name}")
 def delete_installer(name: str, user: dict = Depends(get_current_user)):
-    """Loescht nur HOCHGELADENE Pakete; mitgelieferte (src/client/release) bleiben."""
+    """Deletes only UPLOADED packages; included ones (src/client/release) stay."""
     require_perm(user, "manage_settings")
     p = _installer(name)
     if p.is_file():

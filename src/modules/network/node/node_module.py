@@ -31,7 +31,7 @@ def scan_cancel(ctx, data: dict) -> dict:
 
 
 async def portscan(ctx, data: dict) -> dict:
-    ports = [int(p) for p in (data.get("ports") or []) if 0 < int(p) < 65536] or None   # leer = gaengige Ports
+    ports = [int(p) for p in (data.get("ports") or []) if 0 < int(p) < 65536] or None   # empty = common ports
     res = await ns.scan_ports(str(data.get("ip") or ""), ports,
                               concurrency=int(data.get("concurrency") or 200),
                               timeout=float(data.get("timeout") or 0.6))

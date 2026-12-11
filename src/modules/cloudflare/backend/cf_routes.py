@@ -1,16 +1,16 @@
-# cf_routes.py (Modul "cloudflare") - Verwaltung (Recht manage_cloudflare)
+# cf_routes.py (module "cloudflare") - management (right manage_cloudflare)
 # ------------------------------------------------------------------------
 #   GET    /api/cloudflare/state            settings, routes, connector, services, nodes
 #   POST   /api/cloudflare/auth             {type: token|key, token|key, email} -> check + accounts
-#   POST   /api/cloudflare/account          {account_id, public_base} -> Zonen + Team-Domain
-#   POST   /api/cloudflare/refresh          Zonen/Team-Domain neu holen
+#   POST   /api/cloudflare/account          {account_id, public_base} -> zones + team domain
+#   POST   /api/cloudflare/refresh          fetch zones/team domain again
 #   POST   /api/cloudflare/routes           create/modify a route (+ sync immediately)
 #   DELETE /api/cloudflare/routes/{rid}     remove the route + everything in Cloudflare
 #   POST   /api/cloudflare/sync             re-sync everything
 #   POST   /api/cloudflare/connector/{act}  start | stop | restart
 #   DELETE /api/cloudflare/nodes/{cid}      remove the node tunnel
 #   DELETE /api/cloudflare/all              remove EVERYTHING (routes, tunnels, access)
-#   GET    /api/cloudflare/directory        Benutzer + Gruppen (Freigabe RMM-Login)
+#   GET    /api/cloudflare/directory        users + groups (sharing RMM login)
 
 from __future__ import annotations
 
@@ -83,7 +83,7 @@ def set_auth(body: AuthBody, user: dict = Depends(get_current_user)):
         raise HTTPException(400, "type: token or key")
     secret = (body.token if body.type == "token" else body.key).strip()
     cur = store.load().get("auth") or {}
-    if not secret:                          # leer = gespeichertes Geheimnis behalten
+    if not secret:                          # empty = keep the stored secret
         secret = store.dec(cur.get("token_enc") if body.type == "token" else cur.get("key_enc"))
     if not secret:
         raise HTTPException(400, "Give an API token or API key")
@@ -206,24 +206,24 @@ KINDS = ("dashboard", "webdav", "sftp", "ftp", "console_ssh", "website", "docker
 
 @router.post("/routes")
 async def save_route(body: RouteBody, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Progress + result in the task view. ?background=1 -> job immediately."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     _perm(user)
     async def _work(job):
-        job.update(phase='cloudflare.sync', detail="Cloudflare: Route speichern + abgleichen")
+        job.update(phase='cloudflare.sync', detail="Cloudflare: save route + sync")
         return await asyncio.to_thread(_save_route_impl, body=body, user=user)
-    return await bgjobs.run('cloudflare.sync', None, title="Cloudflare: Route speichern + abgleichen", user=user, work=_work,
+    return await bgjobs.run('cloudflare.sync', None, title="Cloudflare: save route + sync", user=user, work=_work,
                             background=background, perm='manage_cloudflare')
 
 
 def _save_route_impl(body: RouteBody, user: dict = Depends(get_current_user)):
     _perm(user)
     if body.kind not in KINDS:
-        raise HTTPException(400, "Unbekannte Art")
+        raise HTTPException(400, "Unknown kind")
     if not body.name.strip():
-        raise HTTPException(400, "Name fehlt")
+        raise HTTPException(400, "Name missing")
     if body.kind == "agent" and not db.get_client(body.ref.get("client_id", "")):
-        raise HTTPException(400, "Agent unbekannt")
+        raise HTTPException(400, "Unknown agent")
 
     def upd(d):
         old = store.route(d, body.id) if body.id else None
@@ -261,8 +261,8 @@ def _save_route_impl(body: RouteBody, user: dict = Depends(get_current_user)):
 
 @router.delete("/routes/{rid}")
 async def delete_route(rid: str, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Progress + result in the task view. ?background=1 -> job immediately."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     _perm(user)
     async def _work(job):
         job.update(phase='cloudflare.sync', detail="Cloudflare: delete route + sync")
@@ -275,7 +275,7 @@ def _delete_route_impl(rid: str, user: dict = Depends(get_current_user)):
     _perm(user)
     r = store.route(store.load(), rid)
     if not r:
-        raise HTTPException(404, "Route nicht gefunden")
+        raise HTTPException(404, "Route not found")
     sync.remove_route(rid)
     db.add_audit_entry(user["username"], "cloudflare.route_deleted", details=r["name"])
     try:
@@ -287,13 +287,13 @@ def _delete_route_impl(rid: str, user: dict = Depends(get_current_user)):
 
 @router.post("/sync")
 async def do_sync(background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Progress + result in the task view. ?background=1 -> job immediately."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     _perm(user)
     async def _work(job):
-        job.update(phase='cloudflare.sync', detail="Cloudflare: Abgleich")
+        job.update(phase='cloudflare.sync', detail="Cloudflare: sync")
         return await asyncio.to_thread(_do_sync_impl, user=user)
-    return await bgjobs.run('cloudflare.sync', 'sync', title="Cloudflare: Abgleich", user=user, work=_work,
+    return await bgjobs.run('cloudflare.sync', 'sync', title="Cloudflare: sync", user=user, work=_work,
                             background=background, perm='manage_cloudflare')
 
 
@@ -307,8 +307,8 @@ def _do_sync_impl(user: dict = Depends(get_current_user)):
 
 @router.post("/connector/{act}")
 async def connector_act(act: str, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Progress + result in the task view. ?background=1 -> job immediately."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     _perm(user)
     async def _work(job):
         job.update(phase='cloudflare.connector', detail=f"Cloudflare-Connector: {act}")
@@ -334,13 +334,13 @@ def _connector_act_impl(act: str, user: dict = Depends(get_current_user)):
 
 @router.delete("/nodes/{cid}")
 async def delete_node(cid: str, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Progress + result in the task view. ?background=1 -> job immediately."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     _perm(user)
     async def _work(job):
-        job.update(phase='cloudflare.sync', detail="Cloudflare: Node-Tunnel entfernen")
+        job.update(phase='cloudflare.sync', detail="Cloudflare: remove node tunnel")
         return await asyncio.to_thread(_delete_node_impl, cid=cid, user=user)
-    return await bgjobs.run('cloudflare.sync', f'node:{cid}', title="Cloudflare: Node-Tunnel entfernen", user=user, work=_work,
+    return await bgjobs.run('cloudflare.sync', f'node:{cid}', title="Cloudflare: remove node tunnel", user=user, work=_work,
                             background=background, perm='manage_cloudflare')
 
 
@@ -355,13 +355,13 @@ def _delete_node_impl(cid: str, user: dict = Depends(get_current_user)):
 
 @router.delete("/all")
 async def delete_all(background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Progress + result in the task view. ?background=1 -> job immediately."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     _perm(user)
     async def _work(job):
-        job.update(phase='cloudflare.sync', detail="Cloudflare: alles entfernen")
+        job.update(phase='cloudflare.sync', detail="Cloudflare: remove everything")
         return await asyncio.to_thread(_delete_all_impl, user=user)
-    return await bgjobs.run('cloudflare.sync', 'all', title="Cloudflare: alles entfernen", user=user, work=_work,
+    return await bgjobs.run('cloudflare.sync', 'all', title="Cloudflare: remove everything", user=user, work=_work,
                             background=background, perm='manage_cloudflare')
 
 

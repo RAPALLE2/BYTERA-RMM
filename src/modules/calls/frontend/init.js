@@ -1,17 +1,17 @@
-// init.js (Modul "calls") - läuft global im Dashboard
+// init.js (module "calls") - runs globally in the dashboard
 // ----------------------------------------------------
-// 1) Registriert den Dashboard-Socket dieses Benutzers per REST beim Backend
-//    (nur so erreichen ihn Klingeln + Signalisierung; die Zuordnung ist damit
-//    an die Anmeldung gebunden, nicht an behauptete Namen am Socket).
-// 2) Prüft die Backend-Signatur JEDER Anruf-Nachricht (HMAC-SHA256).
-// 3) Lässt es überall im Dashboard klingeln - egal ob die Anruf-App offen ist.
+// 1) Registers this user's dashboard socket with the backend via REST
+//    (only that way do ringing + signaling reach them; the mapping is thereby
+//    bound to the login, not to names claimed at the socket).
+// 2) Checks the backend signature of EVERY call message (HMAC-SHA256).
+// 3) Rings everywhere in the dashboard - no matter whether the call app is open.
 
 import { dashboardSocket } from "/js/app/socket.js";
 import { moduleRequest, registerModuleApi } from "/js/app/modules.js";
 import { esc } from "/js/app/utils.js";
 
-let _key = null;              // HMAC-Prüfschlüssel (hex), nur angemeldet abrufbar
-const _handlers = new Set();  // Signal-Abonnenten der Anruf-Fenster
+let _key = null;              // HMAC verification key (hex), only available when signed in
+const _handlers = new Set();  // signal subscribers of the call windows
 
 async function _verifyKey() {
   if (!_key) _key = (await moduleRequest("/api/calls/verify-key")).key;
@@ -30,14 +30,14 @@ async function _sha256hex(text) {
 }
 
 function _canonical(obj) {
-  // JSON mit sortierten Schlüsseln - muss zur Backend-Seite passen
+  // JSON with sorted keys - must match the backend side
   // (json.dumps(..., sort_keys=True, separators=(",", ":"))).
   if (obj === null || typeof obj !== "object") return JSON.stringify(obj);
   if (Array.isArray(obj)) return "[" + obj.map(_canonical).join(",") + "]";
   return "{" + Object.keys(obj).sort().map((k) => JSON.stringify(k) + ":" + _canonical(obj[k])).join(",") + "}";
 }
 
-/** Backend-Signatur eines Anruf-Umschlags prüfen. false = Fälschung/verworfen. */
+/** Check the backend signature of a call envelope. false = forgery/discarded. */
 export async function verifyEnvelope(env) {
   try {
     const keyHex = await _verifyKey();
@@ -60,21 +60,21 @@ async function _register() {
         method: "POST", noJob: true, body: JSON.stringify({ sid: dashboardSocket.id }),
       });
     }
-  } catch { /* nicht angemeldet o.ä. - beim nächsten Connect erneut */ }
+  } catch { /* not signed in or similar - again on the next connect */ }
 }
 
-// --------------------------- Klingeln ---------------------------
+// --------------------------- ringing ---------------------------
 let _ringBox = null;
 let _ringAudio = null;
 
 function _stopRing() {
   _ringBox?.remove(); _ringBox = null;
-  try { _ringAudio?.stop(); } catch { /* egal */ }
+  try { _ringAudio?.stop(); } catch { /* never mind */ }
   _ringAudio = null;
 }
 
 function _ringTone() {
-  // Dezenter Klingelton per WebAudio (keine Datei nötig, offline-tauglich).
+  // Subtle ring tone via WebAudio (no file needed, works offline).
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     const gain = ctx.createGain(); gain.gain.value = 0.06; gain.connect(ctx.destination);
@@ -83,7 +83,7 @@ function _ringTone() {
     const lfoGain = ctx.createGain(); lfoGain.gain.value = 0.06;
     lfo.connect(lfoGain); lfoGain.connect(gain.gain); lfo.start();
     osc.start();
-    return { stop: () => { try { osc.stop(); lfo.stop(); ctx.close(); } catch { /* egal */ } } };
+    return { stop: () => { try { osc.stop(); lfo.stop(); ctx.close(); } catch { /* never mind */ } } };
   } catch { return null; }
 }
 
@@ -101,28 +101,28 @@ async function _showRing(env) {
       ${p.video ? "📹" : "📞"} <span>${esc(env.from)}</span>
     </div>
     <div style="color:var(--subtext);margin:4px 0 10px">
-      ${p.group ? "lädt dich zu einem Gruppenanruf ein" : "ruft dich an"}
-      ${p.video ? " (mit Video)" : ""} - Ende-zu-Ende verschlüsselt</div>
+      ${p.group ? "invites you to a group call" : "is calling you"}
+      ${p.video ? " (with video)" : ""} - end-to-end encrypted</div>
     <div style="display:flex;gap:8px">
-      <button class="btn-primary" data-acc style="flex:1">✅ Annehmen</button>
-      <button class="btn btn-danger" data-dec style="flex:1">✖ Ablehnen</button>
+      <button class="btn-primary" data-acc style="flex:1">✅ Accept</button>
+      <button class="btn btn-danger" data-dec style="flex:1">✖ Decline</button>
     </div>`;
   box.setAttribute("data-ui-dialog", "");
   document.body.appendChild(box);
   const to = setTimeout(_stopRing, 45000);
   box.querySelector("[data-dec]").addEventListener("click", async () => {
     clearTimeout(to); _stopRing();
-    try { await moduleRequest("/api/calls/decline", { method: "POST", noJob: true, body: JSON.stringify({ room: env.room }) }); } catch { /* egal */ }
+    try { await moduleRequest("/api/calls/decline", { method: "POST", noJob: true, body: JSON.stringify({ room: env.room }) }); } catch { /* never mind */ }
   });
   box.querySelector("[data-acc]").addEventListener("click", async () => {
     clearTimeout(to); _stopRing();
     const { openWindow } = await import("/js/app/windowmanager.js");
-    openWindow({ key: `calls-${env.room}`, appId: "calls", title: "📞 Anruf",
+    openWindow({ key: `calls-${env.room}`, appId: "calls", title: "📞 Call",
                  props: { room: env.room, video: !!p.video }, w: 900, h: 640 });
   });
 }
 
-/** Anruf-Fenster abonnieren eingehende (geprüfte!) Umschläge. */
+/** Call windows subscribe to incoming (checked!) envelopes. */
 export function onCallMessage(fn) { _handlers.add(fn); return () => _handlers.delete(fn); }
 
 export function init() {
@@ -132,7 +132,7 @@ export function init() {
   dashboardSocket.on("call-msg", async (env) => {
     if (!env || typeof env !== "object") return;
     if (!(await verifyEnvelope(env))) {
-      console.warn("[calls] Nachricht mit UNGÜLTIGER Signatur verworfen", env.event);
+      console.warn("[calls] message with INVALID signature discarded", env.event);
       return;
     }
     if (env.event === "ring") { _showRing(env); return; }

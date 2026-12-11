@@ -33,7 +33,7 @@ NAME_RE = re.compile(r"[^A-Za-z0-9._ äöüÄÖÜß()+-]")
 
 
 def _perm(user):
-    require_perm(user, "use_terminal")   # ausrollen = Befehle ausfuehren
+    require_perm(user, "use_terminal")   # rolling out = running commands
 
 
 @router.get("/packages")
@@ -56,7 +56,7 @@ def create_package(body: PackageBody, user: dict = Depends(get_current_user)):
     _perm(user)
     name = (body.name or "").strip()
     if not name:
-        raise HTTPException(400, "Name fehlt")
+        raise HTTPException(400, "Name missing")
     data = load_packages()
     pid = uuid.uuid4().hex[:10]
     data["packages"][pid] = {"name": name[:120], "files": [],
@@ -76,7 +76,7 @@ def update_package(pid: str, body: PackageBody, user: dict = Depends(get_current
     data = load_packages()
     pkg = data["packages"].get(pid)
     if not pkg:
-        raise HTTPException(404, "Paket nicht gefunden")
+        raise HTTPException(404, "Package not found")
     pkg["name"] = (body.name or pkg["name"]).strip()[:120]
     pkg["commands"] = {k: str(v)[:1000] for k, v in (body.commands or {}).items()
                        if k in ("win", "linux", "all")}
@@ -103,8 +103,8 @@ async def upload_file(pid: str, file: UploadFile = File(...),
     data = load_packages()
     pkg = data["packages"].get(pid)
     if not pkg:
-        raise HTTPException(404, "Paket nicht gefunden")
-    name = NAME_RE.sub("_", (file.filename or "datei").rsplit("/", 1)[-1])[:120]
+        raise HTTPException(404, "Package not found")
+    name = NAME_RE.sub("_", (file.filename or "file").rsplit("/", 1)[-1])[:120]
     if not name:
         raise HTTPException(400, "Invalid file name")
     target_dir = FILES_DIR / pid
@@ -133,7 +133,7 @@ def delete_file(pid: str, name: str, user: dict = Depends(get_current_user)):
     data = load_packages()
     pkg = data["packages"].get(pid)
     if not pkg:
-        raise HTTPException(404, "Paket nicht gefunden")
+        raise HTTPException(404, "Package not found")
     safe = NAME_RE.sub("_", name)[:120]
     (FILES_DIR / pid / safe).unlink(missing_ok=True)
     pkg["files"] = [f for f in pkg.get("files", []) if f["name"] != safe]
@@ -153,7 +153,7 @@ async def deploy(body: DeployBody, background: bool = False,
     _perm(user)
     pkg = load_packages()["packages"].get(body.package_id or "")
     if not pkg:
-        raise HTTPException(404, "Paket nicht gefunden")
+        raise HTTPException(404, "Package not found")
     clients = list(dict.fromkeys(body.clients or []))
     if not clients:
         raise HTTPException(400, "No clients selected")
@@ -182,7 +182,7 @@ async def deploy(body: DeployBody, background: bool = False,
                             f"{str(res.get('output') or '')[:300]}")
             elif body.queue_offline:
                 await db.call(db.queue_add, cid, "software",
-                              f"Software installieren: {pkg['name']}",
+                              f"Install software: {pkg['name']}",
                               {"package_id": body.package_id}, user.get("username"))
                 results.append({"client": label, "status": "queued", "info": ""})
                 job.log(f"{label}: offline - queued "
@@ -203,9 +203,9 @@ async def deploy(body: DeployBody, background: bool = False,
 def agent_file(pid: str, name: str, x_agent_token: str | None = Header(default=None)):
     """Installation file for the AGENT (not public, only with an agent token)."""
     if not x_agent_token or not hmac.compare_digest(x_agent_token, AGENT_TOKEN):
-        raise HTTPException(403, "Agent-Token fehlt oder ist falsch")
+        raise HTTPException(403, "Agent token missing or wrong")
     safe = NAME_RE.sub("_", name)[:120]
     p = (FILES_DIR / pid / safe).resolve()
     if not str(p).startswith(str(FILES_DIR.resolve())) or not p.is_file():
-        raise HTTPException(404, "Datei nicht gefunden")
+        raise HTTPException(404, "File not found")
     return FileResponse(p, media_type="application/octet-stream")

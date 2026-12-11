@@ -1,12 +1,12 @@
 // links.js (Modul "links") - URL-Shortener & QR-Code-Generator
 // -------------------------------------------------------------
-// Kurzlinks:  rmm.url/s/<code>  (Klicks werden gezaehlt)
-// QR ueber RMM: rmm.url/qr/<code> (Scans werden getrennt gezaehlt; Ziel bleibt
-//               nachtraeglich aenderbar, weil der Code nur auf das RMM zeigt)
-// QR direkt:  der QR-Code enthaelt die Zieladresse selbst (ohne RMM dazwischen)
+// Short links:  rmm.url/s/<code>  (clicks are counted)
+// QR via RMM: rmm.url/qr/<code> (scans are counted separately; the target stays
+//               changeable afterwards because the code only points to the RMM)
+// QR direct:  the QR code contains the target address itself (without the RMM in between)
 //
-// Die QR-Grafik entsteht KOMPLETT im Browser (qrcode.js, lokal im Modul -
-// kein CDN, funktioniert im abgeschotteten LAN). Download als PNG oder SVG.
+// The QR graphic is created COMPLETELY in the browser (qrcode.js, local in the module -
+// no CDN, works in an isolated LAN). Download as PNG or SVG.
 
 import { moduleRequest } from "/js/app/modules.js";
 import { esc, uiConfirm } from "/js/app/utils.js";
@@ -14,10 +14,10 @@ import { qrcode } from "./qrcode.js";
 
 const ORIGIN = () => window.location.origin;
 
-// ---------------- QR-Erzeugung (Browser, offline) ----------------
+// ---------------- QR creation (browser, offline) ----------------
 function makeQr(text) {
-  // Typ 0 = automatisch passende Groesse, Fehlerkorrektur M (Standard-Mix
-  // aus Robustheit und Dichte).
+  // Type 0 = automatically fitting size, error correction M (standard mix
+  // of robustness and density).
   const qr = qrcode(0, "M");
   qr.addData(text);
   qr.make();
@@ -58,9 +58,9 @@ export function renderLinks(body, win) {
           <span style="font-size:11px;color:var(--subtext)"> · ${esc(ORIGIN())}/s/&lt;code&gt;</span>
         </div>
         <div style="display:flex;gap:6px;padding:10px 14px;flex-wrap:wrap;border-bottom:1px solid var(--border)">
-          <input id="lk-url" placeholder="https://ziel-seite.example.com/sehr/lange/adresse" style="flex:2;min-width:220px">
+          <input id="lk-url" placeholder="https://target-page.example.com/very/long/address" style="flex:2;min-width:220px">
           <input id="lk-name" placeholder="Name (optional)" style="flex:1;min-width:120px">
-          <input id="lk-code" placeholder="Wunsch-Code (optional)" style="width:150px">
+          <input id="lk-code" placeholder="Wished code (optional)" style="width:150px">
           <button class="btn-primary" id="lk-add">＋ Kurzlink</button>
         </div>
         <div id="lk-err" class="form-error hidden" style="margin:6px 14px 0"></div>
@@ -70,14 +70,14 @@ export function renderLinks(body, win) {
       <div style="flex:1;min-width:300px;display:flex;flex-direction:column">
         <div style="padding:10px 14px;border-bottom:1px solid var(--border)"><b>⬛ QR-Code</b></div>
         <div style="padding:10px 14px;display:flex;flex-direction:column;gap:8px;overflow:auto">
-          <input id="qr-text" placeholder="Adresse oder Text für den QR-Code">
+          <input id="qr-text" placeholder="Address or text for the QR code">
           <label style="font-size:12px;color:var(--subtext)">
             <input type="checkbox" id="qr-via" checked>
-            Über das RMM leiten (erzeugt einen Kurzlink; Scans werden gezählt und das Ziel bleibt änderbar).
-            Ohne Haken zeigt der QR-Code direkt zur Seite.
+            Route via the RMM (creates a short link; scans are counted and the target stays changeable).
+            Without the tick the QR code points straight to the page.
           </label>
           <div style="display:flex;gap:6px">
-            <button class="btn-primary" id="qr-make">QR erzeugen</button>
+            <button class="btn-primary" id="qr-make">Create QR</button>
             <button class="btn" id="qr-png" disabled>⬇ PNG</button>
             <button class="btn" id="qr-svg" disabled>⬇ SVG</button>
           </div>
@@ -91,13 +91,13 @@ export function renderLinks(body, win) {
   const err = $("#lk-err");
   const showErr = (e) => { err.textContent = e.message || String(e); err.classList.remove("hidden"); };
 
-  // ---------------- Kurzlink-Liste ----------------
+  // ---------------- short link list ----------------
   function drawList() {
     const box = $("#lk-list");
     if (!links.length) {
       box.innerHTML = `<div style="color:var(--subtext);font-size:13px;padding:8px 0">
-        Noch keine Kurzlinks. Oben eine Ziel-Adresse eintragen - der Kurzlink ist sofort unter
-        <code>/s/&lt;code&gt;</code> erreichbar.</div>`;
+        No short links yet. Enter a target address above - the short link is reachable at once under
+        <code>/s/&lt;code&gt;</code>.</div>`;
       return;
     }
     box.innerHTML = links.map((l) => `
@@ -107,17 +107,17 @@ export function renderLinks(body, win) {
             <code>/s/${esc(l.code)}</code>${l.name ? ` · ${esc(l.name)}` : ""}
           </div>
           <div style="font-size:11px;color:var(--subtext);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(l.url)}">→ ${esc(l.url)}</div>
-          <div style="font-size:11px;color:var(--subtext)">👆 ${l.clicks || 0} Klicks · ⬛ ${l.qr_scans || 0} QR-Scans${l.created_by ? ` · von ${esc(l.created_by)}` : ""}</div>
+          <div style="font-size:11px;color:var(--subtext)">👆 ${l.clicks || 0} clicks · ⬛ ${l.qr_scans || 0} QR scans${l.created_by ? ` · by ${esc(l.created_by)}` : ""}</div>
         </div>
-        <button class="btn btn-sm" data-copy="${esc(l.code)}" title="Kurzlink kopieren">📋</button>
-        <button class="btn btn-sm" data-qr="${esc(l.code)}" title="QR-Code für diesen Kurzlink (läuft über das RMM)">⬛ QR</button>
-        <button class="btn btn-sm" data-edit="${esc(l.code)}" title="Ziel ändern">✏️</button>
-        <button class="btn btn-sm btn-danger" data-del="${esc(l.code)}" title="Löschen">✕</button>
+        <button class="btn btn-sm" data-copy="${esc(l.code)}" title="Copy short link">📋</button>
+        <button class="btn btn-sm" data-qr="${esc(l.code)}" title="QR code for this short link (runs via the RMM)">⬛ QR</button>
+        <button class="btn btn-sm" data-edit="${esc(l.code)}" title="Change target">✏️</button>
+        <button class="btn btn-sm btn-danger" data-del="${esc(l.code)}" title="Delete">✕</button>
       </div>`).join("");
 
     box.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () => {
       navigator.clipboard?.writeText(`${ORIGIN()}/s/${b.dataset.copy}`);
-      window.notify?.("Kurzlink kopiert", "success");
+      window.notify?.("Short link copied", "success");
     }));
     box.querySelectorAll("[data-qr]").forEach((b) => b.addEventListener("click", () => {
       showQr(`${ORIGIN()}/qr/${b.dataset.qr}`, `qr-${b.dataset.qr}`);
@@ -125,7 +125,7 @@ export function renderLinks(body, win) {
     box.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", async () => {
       const l = links.find((x) => x.code === b.dataset.edit);
       const { uiPrompt } = await import("/js/app/utils.js");
-      const url = await uiPrompt("Neues Ziel für /s/" + l.code, { value: l.url });
+      const url = await uiPrompt("New target for /s/" + l.code, { value: l.url });
       if (!url || url === l.url) return;
       try {
         await moduleRequest(`/api/links/${encodeURIComponent(l.code)}`, {
@@ -134,7 +134,7 @@ export function renderLinks(body, win) {
       } catch (e) { showErr(e); }
     }));
     box.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
-      if (!(await uiConfirm(`Kurzlink /s/${b.dataset.del} löschen? QR-Codes, die darauf zeigen, funktionieren dann nicht mehr.`, { danger: true }))) return;
+      if (!(await uiConfirm(`Delete short link /s/${b.dataset.del}? QR codes pointing to it stop working.`, { danger: true }))) return;
       try {
         await moduleRequest(`/api/links/${encodeURIComponent(b.dataset.del)}`, { method: "DELETE", noJob: true });
         load();
@@ -151,18 +151,18 @@ export function renderLinks(body, win) {
       });
       $("#lk-url").value = ""; $("#lk-name").value = ""; $("#lk-code").value = "";
       navigator.clipboard?.writeText(`${ORIGIN()}/s/${l.code}`);
-      window.notify?.(`Kurzlink /s/${l.code} erstellt und kopiert`, "success");
+      window.notify?.(`Short link /s/${l.code} created and copied`, "success");
       load();
     } catch (e) { showErr(e); }
   });
 
-  // ---------------- QR-Bereich ----------------
+  // ---------------- QR area ----------------
   let lastQr = null;   // { qr, text, name }
   function showQr(text, name = "qrcode") {
     const out = $("#qr-out"), sub = $("#qr-sub");
     let qr;
     try { qr = makeQr(text); }
-    catch (e) { showErr(new Error("QR-Code konnte nicht erzeugt werden: " + e.message)); return; }
+    catch (e) { showErr(new Error("The QR code could not be created: " + e.message)); return; }
     lastQr = { qr, text, name };
     out.style.display = "";
     out.innerHTML = "";
@@ -177,11 +177,11 @@ export function renderLinks(body, win) {
   $("#qr-make").addEventListener("click", async () => {
     err.classList.add("hidden");
     const text = $("#qr-text").value.trim();
-    if (!text) { showErr(new Error("Bitte eine Adresse oder einen Text eingeben")); return; }
+    if (!text) { showErr(new Error("Please enter an address or a text")); return; }
     if ($("#qr-via").checked) {
-      // Ueber das RMM: erst einen Kurzlink anlegen, dann /qr/<code> einbetten.
+      // Via the RMM: first create a short link, then embed /qr/<code>.
       if (!/^https?:\/\//i.test(text)) {
-        showErr(new Error("Für den Weg über das RMM muss es eine http(s)-Adresse sein - Haken entfernen für freien Text"));
+        showErr(new Error("The route via the RMM needs an http(s) address - remove the tick for free text"));
         return;
       }
       try {

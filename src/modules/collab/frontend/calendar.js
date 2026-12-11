@@ -1,29 +1,29 @@
 // apps/calendar.js
 // ----------------
-// Kalender mit Monats- und Listenansicht.
-//   - Termine anlegen/ändern/löschen (Ersteller bzw. 'manage_calendar')
-//   - Ziele: Benutzer, Gruppen UND Clients (unverwaltete AD-Gruppen im
-//     eigenen Ordner, wie überall sonst)
-//   - Datum, Uhrzeit, Dauer und Wichtigkeit
-// Vorgesetzte sehen laut Organigramm die Termine ihrer Untergebenen und
-// dürfen dort eintragen - das erzwingt der Server.
+// Calendar with month and list view.
+//   - create/change/delete appointments (creator or 'manage_calendar')
+//   - targets: users, groups AND clients (unmanaged AD groups in their
+//     own folder, as everywhere else)
+//   - date, time, duration and importance
+// According to the org chart, managers see the appointments of their reports and
+// may add entries there - the server enforces that.
 
 import { api } from "/js/app/api.js";
 import { esc, uiConfirm } from "/js/app/utils.js";
 import { splitGroups } from "/js/app/subjectpicker.js";
-// t() unter Alias: in dieser Datei ist "t" bereits als lokaler
-// Variablenname belegt (Tenant/Target/Trigger/Token o.ä.).
+// t() under an alias: in this file "t" is already taken as a local
+// variable name (tenant/target/trigger/token etc.).
 import { t as tr } from "/js/app/i18n.js";
 
 const IMPORTANCE = {
-  low: { label: "niedrig", color: "#64748b", icon: "○" },
+  low: { label: "low", color: "#64748b", icon: "○" },
   normal: { label: "normal", color: "#4da6ff", icon: "●" },
-  high: { label: "hoch", color: "#f5a524", icon: "▲" },
-  critical: { label: "kritisch", color: "#ff4d6d", icon: "⬤" },
+  high: { label: "high", color: "#f5a524", icon: "▲" },
+  critical: { label: "critical", color: "#ff4d6d", icon: "⬤" },
 };
-const DAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
-const MONTHS = ["Januar", "Februar", tr("u_marz"), "April", "Mai", "Juni", "Juli",
-  "August", "September", "Oktober", "November", "Dezember"];
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July",
+  "August", "September", "October", "November", "December"];
 
 const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const pad = (n) => String(n).padStart(2, "0");
@@ -35,10 +35,10 @@ const toTimeInput = (ms) => {
   const d = new Date(ms);
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
-const fmtTime = (ms) => new Date(ms).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+const fmtTime = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
 export function renderCalendar(body, win) {
-  let cursor = startOfDay(new Date());     // angezeigter Monat
+  let cursor = startOfDay(new Date());     // displayed month
   let events = [];
   let opts = { users: [], groups: [], clients: [], can_manage_all: false };
   let view = "month";                      // month | list
@@ -47,12 +47,12 @@ export function renderCalendar(body, win) {
     <div style="display:flex;flex-direction:column;height:100%;background:var(--panel)">
       <div class="explorer-toolbar" style="gap:8px;flex-wrap:wrap">
         <button class="btn" id="cal-prev">‹</button>
-        <button class="btn" id="cal-today">Heute</button>
+        <button class="btn" id="cal-today">Today</button>
         <button class="btn" id="cal-next">›</button>
         <strong id="cal-title" style="font-size:14px;margin:0 6px"></strong>
         <span style="flex:1"></span>
-        <button class="btn" id="cal-view">📋 Liste</button>
-        <button class="btn-primary" id="cal-new">+ Termin</button>
+        <button class="btn" id="cal-view">📋 List</button>
+        <button class="btn-primary" id="cal-new">+ Appointment</button>
       </div>
       <div id="cal-body" style="flex:1;overflow:auto;padding:8px 10px 14px"></div>
     </div>`;
@@ -67,7 +67,7 @@ export function renderCalendar(body, win) {
   });
   body.querySelector("#cal-view").addEventListener("click", (e) => {
     view = view === "month" ? "list" : "month";
-    e.target.textContent = view === "month" ? "📋 Liste" : "🗓️ Monat";
+    e.target.textContent = view === "month" ? "📋 List" : "🗓️ Month";
     draw();
   });
   body.querySelector("#cal-new").addEventListener("click", () => openEditor(null));
@@ -78,7 +78,7 @@ export function renderCalendar(body, win) {
   }
 
   function range() {
-    // Ganzer Monat plus die angezeigten Randtage
+    // Whole month plus the displayed edge days
     const first = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
     const last = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0);
     const from = new Date(first); from.setDate(first.getDate() - 7);
@@ -119,7 +119,7 @@ export function renderCalendar(body, win) {
   function draw() {
     titleEl.textContent = view === "month"
       ? `${MONTHS[cursor.getMonth()]} ${cursor.getFullYear()}`
-      : `Termine ab ${new Date().toLocaleDateString("de-DE")}`;
+      : `Appointments from ${new Date().toLocaleDateString()}`;
     if (view === "list") return drawList();
     drawMonth();
   }
@@ -127,7 +127,7 @@ export function renderCalendar(body, win) {
   // ---------------- Monatsansicht ----------------
   function drawMonth() {
     const first = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
-    // Montag als Wochenstart
+    // Monday as the start of the week
     const offset = (first.getDay() + 6) % 7;
     const gridStart = new Date(first); gridStart.setDate(first.getDate() - offset);
     const todayKey = startOfDay(new Date()).getTime();
@@ -157,7 +157,7 @@ export function renderCalendar(body, win) {
                      border-radius:4px;padding:1px 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
               ${e.all_day ? "" : esc(fmtTime(e.start_at)) + " "}${esc(e.title)}</div>`;
           }).join("")}
-          ${dayEvents.length > 3 ? `<div style="font-size:10px;color:var(--subtext)">+${dayEvents.length - 3} weitere</div>` : ""}
+          ${dayEvents.length > 3 ? `<div style="font-size:10px;color:var(--subtext)">+${dayEvents.length - 3} more</div>` : ""}
         </div>`;
     }
     html += `</div>`;
@@ -179,13 +179,13 @@ export function renderCalendar(body, win) {
     const upcoming = events.filter((e) => e.end_at >= now).sort((a, b) => a.start_at - b.start_at);
     if (!upcoming.length) {
       bodyEl.innerHTML = `<div style="color:var(--subtext);font-size:13px;padding:10px">
-        Keine anstehenden Termine in diesem Zeitraum.</div>`;
+        No upcoming appointments in this period.</div>`;
       return;
     }
     let lastDay = "";
     bodyEl.innerHTML = upcoming.map((e) => {
       const imp = IMPORTANCE[e.importance] || IMPORTANCE.normal;
-      const day = new Date(e.start_at).toLocaleDateString("de-DE",
+      const day = new Date(e.start_at).toLocaleDateString(undefined,
         { weekday: "long", day: "2-digit", month: "long" });
       const head = day !== lastDay
         ? `<div style="font-size:12px;color:var(--accent);font-weight:700;margin:10px 0 4px">${esc(day)}</div>` : "";
@@ -212,7 +212,7 @@ export function renderCalendar(body, win) {
       }));
   }
 
-  // ---------------- Detail-Ansicht ----------------
+  // ---------------- detail view ----------------
   function openDetail(ev) {
     const imp = IMPORTANCE[ev.importance] || IMPORTANCE.normal;
     const mins = Math.round((ev.end_at - ev.start_at) / 60000);
@@ -222,23 +222,23 @@ export function renderCalendar(body, win) {
       <div class="widget-picker" style="max-width:430px">
         <div class="wp-head"><strong>${esc(ev.title)}</strong><button class="dash-w-btn" data-close>✕</button></div>
         <div class="wp-body" style="padding:12px;display:flex;flex-direction:column;gap:7px;font-size:13px">
-          <div><span style="color:var(--subtext)">Wann:</span>
-            ${esc(new Date(ev.start_at).toLocaleString("de-DE"))}
+          <div><span style="color:var(--subtext)">When:</span>
+            ${esc(new Date(ev.start_at).toLocaleString(undefined))}
             ${ev.all_day ? tr("u_ganztagig_2") : `– ${esc(fmtTime(ev.end_at))} (${mins} Min.)`}</div>
-          <div><span style="color:var(--subtext)">Wichtigkeit:</span>
+          <div><span style="color:var(--subtext)">Importance:</span>
             <span style="color:${imp.color}">${imp.icon} ${esc(imp.label)}</span></div>
-          ${ev.location ? `<div><span style="color:var(--subtext)">Ort:</span> ${esc(ev.location)}</div>` : ""}
-          <div><span style="color:var(--subtext)">Beteiligte:</span><br>
+          ${ev.location ? `<div><span style="color:var(--subtext)">Location:</span> ${esc(ev.location)}</div>` : ""}
+          <div><span style="color:var(--subtext)">Participants:</span><br>
             ${(ev.targets || []).map((t) => `<span style="display:inline-block;background:var(--panel-2);
               border:1px solid var(--border);border-radius:20px;padding:2px 9px;margin:2px 3px 0 0;font-size:12px">
               ${esc(targetLabel(t))}</span>`).join("") || "—"}</div>
           ${ev.description ? `<div style="white-space:pre-wrap;border-top:1px solid var(--border);padding-top:7px">${esc(ev.description)}</div>` : ""}
           <div style="font-size:11px;color:var(--subtext);border-top:1px solid var(--border);padding-top:6px">
-            Angelegt von ${esc(ev.created_by_name || "?")}</div>
+            Created by ${esc(ev.created_by_name || "?")}</div>
         </div>
         ${ev.can_edit ? `<div style="padding:10px;display:flex;justify-content:flex-end;gap:6px">
-          <button class="btn btn-danger" data-del>Löschen</button>
-          <button class="btn-primary" data-edit>Bearbeiten</button>
+          <button class="btn btn-danger" data-del>Delete</button>
+          <button class="btn-primary" data-edit>Edit</button>
         </div>` : ""}
       </div>`;
     document.body.appendChild(back);
@@ -254,14 +254,14 @@ export function renderCalendar(body, win) {
     });
   }
 
-  // ---------------- Termin anlegen/bearbeiten ----------------
+  // ---------------- create/edit appointment ----------------
   function openEditor(ev, presetDate) {
     const start = ev ? ev.start_at : (presetDate ? presetDate + 9 * 3600000 : Date.now() + 3600000);
     const dur = ev ? Math.round((ev.end_at - ev.start_at) / 60000) : 60;
     const sel = new Set((ev?.targets || []).map((t) => `${t.type}:${t.id}`));
     const { managed, unmanaged } = splitGroups(opts.groups || []);
 
-    // Nur Personen anbieten, für die man eintragen DARF (Server prüft erneut).
+    // Only offer people one MAY add entries for (the server checks again).
     const assignable = opts.users.filter((u) => u.assignable);
     const blocked = opts.users.length - assignable.length;
 
@@ -275,52 +275,52 @@ export function renderCalendar(body, win) {
     back.className = "widget-picker-back";
     back.innerHTML = `
       <div class="widget-picker" style="max-width:520px">
-        <div class="wp-head"><strong>${ev ? "Termin bearbeiten" : "Neuer Termin"}</strong>
+        <div class="wp-head"><strong>${ev ? "Edit appointment" : "New appointment"}</strong>
           <button class="dash-w-btn" data-close>✕</button></div>
         <div class="wp-body" style="padding:12px;max-height:66vh;overflow:auto">
-          <div class="form-row"><label>Titel</label>
-            <input id="ce-title" value="${esc(ev?.title || "")}" placeholder="z.B. Wartungsfenster SRV-01" /></div>
+          <div class="form-row"><label>Title</label>
+            <input id="ce-title" value="${esc(ev?.title || "")}" placeholder="e.g. maintenance window SRV-01" /></div>
           <div style="display:flex;gap:10px">
-            <div class="form-row" style="flex:1"><label>Datum</label>
+            <div class="form-row" style="flex:1"><label>Date</label>
               <input type="date" id="ce-date" value="${toDateInput(start)}" /></div>
-            <div class="form-row" style="flex:1"><label>Uhrzeit</label>
+            <div class="form-row" style="flex:1"><label>Time</label>
               <input type="time" id="ce-time" value="${toTimeInput(start)}" /></div>
-            <div class="form-row" style="flex:1"><label>Dauer (Min.)</label>
+            <div class="form-row" style="flex:1"><label>Duration (min)</label>
               <input type="number" id="ce-dur" min="5" step="5" value="${dur}" /></div>
           </div>
           <div style="display:flex;gap:10px">
-            <div class="form-row" style="flex:1"><label>Wichtigkeit</label>
+            <div class="form-row" style="flex:1"><label>Importance</label>
               <select id="ce-imp">${Object.entries(IMPORTANCE).map(([k, v]) =>
                 `<option value="${k}" ${(ev?.importance || "normal") === k ? "selected" : ""}>${v.icon} ${v.label}</option>`).join("")}</select></div>
-            <div class="form-row" style="flex:1"><label>Ort (optional)</label>
-              <input id="ce-loc" value="${esc(ev?.location || "")}" placeholder="Raum, Link…" /></div>
+            <div class="form-row" style="flex:1"><label>Location (optional)</label>
+              <input id="ce-loc" value="${esc(ev?.location || "")}" placeholder="Room, link…" /></div>
           </div>
           <label style="display:flex;gap:6px;align-items:center;font-size:12.5px;margin-bottom:8px">
             <input type="checkbox" id="ce-allday" ${ev?.all_day ? "checked" : ""} /> ${tr("cl_allday")}
           </label>
-          <div class="form-row"><label>Beschreibung</label>
+          <div class="form-row"><label>Description</label>
             <textarea id="ce-desc" rows="2">${esc(ev?.description || "")}</textarea></div>
 
           <div class="form-row"><label>${tr("cl_for_whom")}</label>
             <input type="text" id="ce-search" placeholder="${tr("pm_search")}" style="margin-bottom:4px" />
             <div style="max-height:190px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:6px 8px">
-              <div class="ce-sec" style="font-size:11px;color:var(--subtext);margin-bottom:2px">Personen</div>
+              <div class="ce-sec" style="font-size:11px;color:var(--subtext);margin-bottom:2px">People</div>
               ${assignable.map((u) => chk("user", u.id, u.name,
                   u.workspace ? ` <span style="color:var(--subtext);font-size:11px">· ${esc(u.workspace)}</span>` : "")).join("")}
               ${blocked ? `<div style="font-size:11px;color:var(--subtext);margin-top:2px">
-                ${blocked} weitere Person(en) nicht wählbar – nur für dich selbst und dein Team möglich.</div>` : ""}
-              <div class="ce-sec" style="font-size:11px;color:var(--subtext);margin:7px 0 2px">Gruppen</div>
+                ${blocked} more person(s) not selectable – only possible for yourself and your team.</div>` : ""}
+              <div class="ce-sec" style="font-size:11px;color:var(--subtext);margin:7px 0 2px">Groups</div>
               ${managed.map((g) => chk("group", g.id, g.name)).join("") ||
-                `<div style="font-size:11.5px;color:var(--subtext)">Keine Gruppen.</div>`}
+                `<div style="font-size:11.5px;color:var(--subtext)">No groups.</div>`}
               ${unmanaged.length ? `
                 <details style="margin-top:6px;border:1px dashed var(--border);border-radius:7px;padding:4px 7px">
                   <summary style="cursor:pointer;font-size:12px;color:var(--subtext)">
-                    📂 Unverwaltete AD-Gruppen (${unmanaged.length})</summary>
+                    📂 Unmanaged AD groups (${unmanaged.length})</summary>
                   <div>${unmanaged.map((g) => chk("group", g.id, g.name)).join("")}</div>
                 </details>` : ""}
               <div class="ce-sec" style="font-size:11px;color:var(--subtext);margin:7px 0 2px">Clients</div>
               ${opts.clients.map((c) => chk("client", c.id, c.name)).join("") ||
-                `<div style="font-size:11.5px;color:var(--subtext)">Keine Clients.</div>`}
+                `<div style="font-size:11.5px;color:var(--subtext)">No clients.</div>`}
             </div>
             <div style="font-size:11px;color:var(--subtext);margin-top:4px">
               ${tr("cl_no_pick_hint")}</div>
@@ -338,7 +338,7 @@ export function renderCalendar(body, win) {
     back.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", close));
     back.querySelector("#ce-title").focus();
 
-    // Suche über alle Auswahl-Zeilen
+    // Search across all selection rows
     back.querySelector("#ce-search").addEventListener("input", (e) => {
       const q = e.target.value.trim().toLowerCase();
       back.querySelectorAll(".ce-target").forEach((i) => {
@@ -346,7 +346,7 @@ export function renderCalendar(body, win) {
         row.style.display = !q || row.textContent.toLowerCase().includes(q) ? "" : "none";
       });
     });
-    // Ganztägig -> Uhrzeit/Dauer sind dann ohne Bedeutung
+    // All day -> time/duration have no meaning then
     const allday = back.querySelector("#ce-allday");
     const syncAllDay = () => {
       back.querySelector("#ce-time").disabled = allday.checked;
@@ -365,9 +365,9 @@ export function renderCalendar(body, win) {
       const isAllDay = allday.checked;
       const time = isAllDay ? "00:00" : (back.querySelector("#ce-time").value || "09:00");
       const startMs = new Date(`${date}T${time}`).getTime();
-      // Ganztägig: 00:00 bis 23:59:59 DESSELBEN Tages (nicht 24 h ab Start -
-      // das reichte bis in den Folgetag). Der Server rechnet das ohnehin noch
-      // einmal sauber nach (_day_bounds), hier nur damit die Vorschau stimmt.
+      // All day: 00:00 to 23:59:59 of THE SAME day (not 24 h from the start -
+      // that reached into the next day). The server recalculates it cleanly
+      // anyway (_day_bounds), this is only so the preview is right.
       const duration = isAllDay
         ? 24 * 60 - 1
         : Math.max(5, parseInt(back.querySelector("#ce-dur").value, 10) || 60);

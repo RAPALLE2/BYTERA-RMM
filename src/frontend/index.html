@@ -5,104 +5,104 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>BYTERA RMM</title>
 
-  <!-- Socket.IO Client-Bibliothek von einem CDN (kein npm/Build nötig) -->
+  <!-- Socket.IO client library from a CDN (no npm/build needed) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.min.js"></script>
-  <!-- guacamole-common-js wird NICHT mehr hier vorab geladen: Das npm-Paket
-       1.5.0 enthält kein klassisches <script>-Bundle (nur dist/esm + dist/cjs,
-       beide als <script src> untauglich -> 404 bzw. "module is not defined").
-       Die Guacamole-App (js/feature/guacamole.js) lädt die Bibliothek bei Bedarf
-       selbst: zuerst lokal aus /js/vendor/, dann per import()/Shim vom CDN. -->
+  <!-- guacamole-common-js is NO longer preloaded here: the npm package
+       1.5.0 contains no classic <script> bundle (only dist/esm + dist/cjs,
+       both unusable as <script src> -> 404 or "module is not defined").
+       The Guacamole app (js/feature/guacamole.js) loads the library itself when
+       needed: first locally from /js/vendor/, then via import()/shim from the CDN. -->
 
 
   <link rel="stylesheet" href="/css/style.css" />
   <link rel="stylesheet" href="/css/ui.css" />
   <link rel="stylesheet" href="/css/mobile.css" />
-  <!-- Weitere Styles (Classic, Classic Hard, eigene) bringt das Modul "styles" mit -->
+  <!-- Further styles (Classic, Classic Hard, own ones) come with the module "styles" -->
   <link rel="icon" href="/image/logo_r.png"/>
 </head>
 <body>
 
   <!-- ============================================================ -->
-  <!-- LOGIN-BILDSCHIRM (wird per JS ein-/ausgeblendet)               -->
+  <!-- LOGIN SCREEN (shown/hidden via JS)               -->
   <!-- ============================================================ -->
   <div id="login-screen" class="login-screen">
     <div class="login-box">
       <h1 class="login-logo">BYTERA <span>RMM</span></h1>
-      <p class="login-subtitle">Anmelden</p>
+      <p class="login-subtitle">Sign in</p>
 
       <form id="login-form">
-        <label>Anmeldung über</label>
+        <label>Sign in via</label>
         <select id="login-realm">
-          <option value="local">Lokal</option>
+          <option value="local">Local</option>
         </select>
 
-        <label>Benutzername</label>
+        <label>Username</label>
         <input type="text" id="login-username" autocomplete="username" required />
 
-        <label>Passwort</label>
+        <label>Password</label>
         <input type="password" id="login-password" autocomplete="current-password" required />
 
-        <!-- Zwei-Faktor: wird erst eingeblendet, wenn das Backend danach fragt.
-             So sehen Benutzer ohne 2FA das Feld nie. -->
+        <!-- Two-factor: only shown when the backend asks for it.
+             So users without 2FA never see the field. -->
         <div id="login-2fa-row" class="hidden">
-          <label for="login-code">Einmalcode aus der Authenticator-App</label>
+          <label for="login-code">One-time code from the authenticator app</label>
           <input type="text" id="login-code" inputmode="numeric" autocomplete="one-time-code"
                  pattern="[0-9a-z\- ]*" maxlength="12" placeholder="123456" />
           <div style="font-size:11px;opacity:.7;margin-top:4px">
-            Kein Zugriff auf die App? Einen Wiederherstellungscode eingeben.
+            No access to the app? Enter a recovery code.
           </div>
         </div>
         <div id="login-error" class="form-error hidden"></div>
 
-        <button type="submit" class="btn-primary">Anmelden</button>
+        <button type="submit" class="btn-primary">Sign in</button>
       </form>
     </div>
   </div>
 
   <!-- ============================================================ -->
-  <!-- PFLICHT-PASSWORTWECHSEL (nach erstem Login mit Einmalpasswort)  -->
+  <!-- MANDATORY PASSWORD CHANGE (after the first login with a one-time password)  -->
   <!-- ============================================================ -->
   <div id="change-pw-screen" class="login-screen hidden">
     <div class="login-box">
       <h1 class="login-logo">BYTERA <span>RMM</span></h1>
-      <p class="login-subtitle">Bitte neues Passwort setzen</p>
+      <p class="login-subtitle">Please set a new password</p>
 
       <form id="change-pw-form">
-        <label>Aktuelles (Einmal-)Passwort</label>
+        <label>Current (one-time) password</label>
         <input type="password" id="cpw-current" required />
 
-        <label>Neues Passwort (min. 8 Zeichen)</label>
+        <label>New password (min. 8 characters)</label>
         <input type="password" id="cpw-new" required minlength="8" />
 
-        <label>Neues Passwort wiederholen</label>
+        <label>Repeat new password</label>
         <input type="password" id="cpw-repeat" required minlength="8" />
 
         <div id="cpw-error" class="form-error hidden"></div>
 
-        <button type="submit" class="btn-primary">Passwort setzen</button>
+        <button type="submit" class="btn-primary">Set password</button>
       </form>
     </div>
   </div>
 
   <!-- ============================================================ -->
-  <!-- HAUPT-APP (Dashboard) - erst sichtbar nach erfolgreichem Login  -->
+  <!-- MAIN APP (dashboard) - only visible after a successful login  -->
   <!-- ============================================================ -->
   <div id="app" class="app hidden">
 
-    <!-- Kopfleiste -->
+    <!-- Header bar -->
     <header class="topbar">
       <div class="topbar-left">
-        <button id="mobile-menu-btn" class="mobile-nav-btn mobile-menu-btn" title="Menü" aria-label="Anwendungsmenü öffnen">
+        <button id="mobile-menu-btn" class="mobile-nav-btn mobile-menu-btn" title="Menu" aria-label="Open application menu">
           <span class="mnav-h"></span><span class="mnav-h"></span><span class="mnav-h"></span></button>
-        <button id="mobile-sidebar-btn" class="mobile-nav-btn mobile-sidebar-btn" title="Geräte" aria-label="Geräte-Liste öffnen">
+        <button id="mobile-sidebar-btn" class="mobile-nav-btn mobile-sidebar-btn" title="Devices" aria-label="Open device list">
           <span class="mnav-v"></span><span class="mnav-v"></span><span class="mnav-v"></span></button>
         <img src="/image/logo_r.png" alt="Logo" class="topbar-logo" onerror="this.style.display='none'" />
         <span class="topbar-title">BYTERA <span class="accent">RMM</span></span>
-        <span class="topbar-version"><!-- wird aus /api/version (version.txt) befüllt --></span>
+        <span class="topbar-version"><!-- filled from /api/version (version.txt) --></span>
       </div>
       <div class="topbar-search">
         <input id="global-search" type="text" autocomplete="off" spellcheck="false"
-               placeholder="bytera://agent/… eingeben oder suchen" />
+               placeholder="Enter bytera://agent/… or search" />
         <div id="global-search-results" class="global-search-results hidden"></div>
       </div>
       <div class="topbar-right">
@@ -110,106 +110,106 @@
           <span id="user-menu-name">...</span> ▾
         </button>
         <div id="user-menu" class="user-menu hidden">
-          <button id="btn-open-profile">Profil / Passwort ändern</button>
-          <button id="btn-open-notifications">Benachrichtigungen</button>
-          <button id="btn-open-settings">Einstellungen</button>
+          <button id="btn-open-profile">Profile / change password</button>
+          <button id="btn-open-notifications">Notifications</button>
+          <button id="btn-open-settings">Settings</button>
           <hr />
-          <button id="btn-logout">Abmelden</button>
+          <button id="btn-logout">Sign out</button>
         </div>
       </div>
     </header>
 
-    <!-- Hauptbereich: Sidebar links + Content rechts -->
+    <!-- Main area: sidebar on the left + content on the right -->
     <div class="main-area">
 
-      <!-- Backdrop hinter dem Mobile-Drawer (nur auf kleinen Screens sichtbar) -->
+      <!-- Backdrop behind the mobile drawer (only visible on small screens) -->
       <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
 
-      <!-- Einklappbare Seitenleiste mit der Tenant/Location/Client-Hierarchie -->
+      <!-- Collapsible sidebar with the tenant/location/client hierarchy -->
       <aside id="sidebar" class="sidebar">
         <div class="sidebar-header">
-          <span>Geräte</span>
+          <span>Devices</span>
           <div>
-            <button id="btn-manage-hierarchy" title="Tenants/Standorte verwalten">⚙️</button>
-            <button id="sidebar-collapse-btn" title="Einklappen">«</button>
+            <button id="btn-manage-hierarchy" title="Manage tenants/locations">⚙️</button>
+            <button id="sidebar-collapse-btn" title="Collapse">«</button>
           </div>
         </div>
         
-        <!-- Dashboard-Eintrag (Platzhalter für die Zukunft) -->
+        <!-- Dashboard entry -->
         <div id="sidebar-dashboard" class="sidebar-nav-item" data-nav="dashboard">
           <span class="nav-ico">📊</span> Dashboard
           <!-- <span class="nav-soon">bald</span>-->
         </div>
 
-        <!-- Ausklappbare Favoriten (Tenants + Clients mit Stern) -->
+        <!-- Expandable favourites (tenants + clients with a star) -->
         <div class="sidebar-fav">
           <div id="fav-header" class="sidebar-fav-header">
             <span class="fav-caret">▾</span> <span class="nav-ico">★</span>
-            <span class="fav-title">Favoriten</span>
-            <!-- Eigenen Favoriten anlegen (App, App-Unterseite, Client-Sitzung, Link) -->
+            <span class="fav-title">Favorites</span>
+            <!-- Create an own favourite (app, app sub-page, client session, link) -->
             <button id="fav-add-btn" class="fav-add-btn" type="button"
-                    title="Favorit anheften (App, Unterseite, Client-Sitzung, Link)"
-                    aria-label="Favorit anheften">★</button>
+                    title="Pin a favourite (app, sub-page, client session, link)"
+                    aria-label="Pin a favourite">★</button>
           </div>
           <div id="sidebar-fav-list" class="sidebar-fav-list">
-            <!-- wird per JS befüllt (sidebar.js) -->
+            <!-- filled by JS (sidebar.js) -->
           </div>
         </div>
 
-        <div class="sidebar-section-label">Alle Geräte</div>
+        <div class="sidebar-section-label">All devices</div>
         <div id="sidebar-tree" class="sidebar-tree">
-          <!-- wird per JS befüllt (sidebar.js) -->
+          <!-- filled by JS (sidebar.js) -->
         </div>
-        <button id="btn-add-client" class="btn-add-client">+ Client hinzufügen</button>
+        <button id="btn-add-client" class="btn-add-client">+ Add client</button>
       </aside>
-      <div id="sidebar-resizer" class="sidebar-resizer" title="Breite ziehen"></div>
+      <div id="sidebar-resizer" class="sidebar-resizer" title="Drag to resize"></div>
 
-      <!-- Hauptinhalt: Status/Metrics/Actions für den ausgewählten Client,
-           oder eine aggregierte Übersicht für Tenant/Location -->
+      <!-- Main content: status/metrics/actions for the selected client,
+           or an aggregated overview for tenant/location -->
       <main id="main-content" class="main-content">
         <div class="empty-state">
-          Wähle links einen Tenant, Standort oder Client aus.
+          Select a tenant, location or client on the left.
         </div>
       </main>
     </div>
 
-    <!-- Bereich, in dem alle offenen Fenster (Terminal, Explorer, ...) liegen -->
+    <!-- Area in which all open windows (terminal, explorer, ...) live -->
     <div id="window-layer" class="window-layer"></div>
 
     <!-- Taskleiste -->
     <footer class="taskbar">
-      <button id="taskbar-menu-btn" class="taskbar-btn taskbar-menu-btn" title="Menü">☰</button>
-      <button id="taskbar-minimize-all-btn" class="taskbar-btn" title="Alle minimieren">▁</button>
+      <button id="taskbar-menu-btn" class="taskbar-btn taskbar-menu-btn" title="Menu">☰</button>
+      <button id="taskbar-minimize-all-btn" class="taskbar-btn" title="Minimize all">▁</button>
       <div id="taskbar-windows" class="taskbar-windows"></div>
-      <!-- Sauberer Neustart der Oberfläche: lädt neu, OHNE die offenen
-           Fenster/Apps und den ausgewählten Client wiederherzustellen. -->
-      <button id="taskbar-reload-btn" class="taskbar-btn" title="Oberfläche neu laden (ohne offene Fenster wiederherzustellen)">⟳</button>
+      <!-- Clean restart of the UI: reloads WITHOUT restoring the open
+           windows/apps and the selected client. -->
+      <button id="taskbar-reload-btn" class="taskbar-btn" title="Reload the UI (without restoring open windows)">⟳</button>
       <div id="taskbar-clock" class="taskbar-clock"></div>
     </footer>
 
-    <!-- Großes DSM-artiges App-Menü (zentriertes Overlay mit Kacheln) -->
+    <!-- Large DSM-like app menu (centred overlay with tiles) -->
     <div id="start-menu" class="start-menu-overlay hidden">
       <div class="start-menu-panel">
-        <div class="start-menu-header">Anwendungen</div>
+        <div class="start-menu-header">Applications</div>
         <div class="start-menu-grid">
-          <button data-app="clients"><span class="app-icon">📊</span><span>Geräte-Übersicht</span></button>
-          <button data-app="manage"><span class="app-icon">🏢</span><span>Tenants &amp; Standorte</span></button>
+          <button data-app="clients"><span class="app-icon">📊</span><span>Device overview</span></button>
+          <button data-app="manage"><span class="app-icon">🏢</span><span>Tenants &amp; locations</span></button>
           <button data-app="audit"><span class="app-icon">📝</span><span>Audit-Log</span></button>
-          <button data-app="settings"><span class="app-icon">⚙️</span><span>Einstellungen</span></button>
-          <button data-app="permissions"><span class="app-icon">🔐</span><span>Berechtigungen</span></button>
+          <button data-app="settings"><span class="app-icon">⚙️</span><span>Settings</span></button>
+          <button data-app="permissions"><span class="app-icon">🔐</span><span>Permissions</span></button>
           <button data-app="modules"><span class="app-icon">🧩</span><span>Module</span></button>
           <button data-app="nodes"><span class="app-icon">🧱</span><span>Nodes</span></button>
-          <button data-app="dist"><span class="app-icon">📦</span><span>Verteilung</span></button>
+          <button data-app="dist"><span class="app-icon">📦</span><span>Distribution</span></button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Eigener Code, als ES-Modul geladen (erlaubt "import" zwischen Dateien) -->
-  <!-- Sicherer Lader: laedt icons.js, app.js, mobile.js einzeln per import().
-       Scheitert ein Teil (fehlender Export, Syntaxfehler, alter Cache), zeigt
-       er eine Fehlermeldung bzw. den Notfall-Modus (Anmeldung, Update, Hotfix,
-       Neustart) statt einer toten Seite. Notfall-Modus manuell: /?notfall=1 -->
+  <!-- Own code, loaded as ES module (allows "import" between files) -->
+  <!-- Safe loader: loads icons.js, app.js, mobile.js one by one via import().
+       If a part fails (missing export, syntax error, old cache), it shows
+       an error message or the emergency mode (login, update, hotfix,
+       restart) instead of a dead page. Emergency mode manually: /?rescue=1 -->
   <script src="/js/boot.js"></script>
 </body>
 </html>

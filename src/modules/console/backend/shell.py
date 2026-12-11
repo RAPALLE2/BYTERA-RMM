@@ -1,13 +1,13 @@
-# shell.py (Modul "console") - die RMM-Konsole (unabhaengig vom Transport)
+# shell.py (module "console") - the RMM console (independent of the transport)
 # ------------------------------------------------------------------------
-# EINE Konsole fuer drei Wege: SSH (sshd.py), Dashboard-Terminal und Client-App (WebSocket,
-# console_routes.py). Der Transport liefert Tastendruecke (feed) und nimmt Text an (out).
+# ONE console for three ways: SSH (sshd.py), dashboard terminal and client app (WebSocket,
+# console_routes.py). The transport delivers key presses (feed) and takes text (out).
 #
-# Zeileneditor: Verlauf (Pfeil hoch/runter), Cursor (links/rechts, Pos1/Ende, Entf),
-#   Strg+A/E (Anfang/Ende), Strg+U/K (bis Anfang/Ende loeschen), Strg+W (Wort), Strg+L (leeren),
-#   Strg+C (Zeile/Befehl abbrechen), Strg+D (beenden), Tab (Vervollstaendigung).
-# Betriebsarten: line (Eingabe) | busy (Befehl laeuft) | confirm (j/n) | app (Vollbild, z.B. top) |
-#   remote (Shell auf einem Geraet, Strg+] beendet).
+# Line editor: history (arrow up/down), cursor (left/right, Home/End, Del),
+#   Ctrl+A/E (start/end), Ctrl+U/K (delete to start/end), Ctrl+W (word), Ctrl+L (clear),
+#   Ctrl+C (cancel line/command), Ctrl+D (quit), Tab (completion).
+# Modes: line (input) | busy (command running) | confirm (y/n) | app (full screen, e.g. top) |
+#   remote (shell on a device, Ctrl+] ends it).
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ KEYS = {f"{ESC}[A": "up", f"{ESC}[B": "down", f"{ESC}[C": "right", f"{ESC}[D": "
 
 
 def split_keys(data: str) -> list[str]:
-    """Eingabe in einzelne Tasten zerlegen (Escape-Folgen bleiben zusammen)."""
+    """Split input into single keys (escape sequences stay together)."""
     out, i = [], 0
     while i < len(data):
         if data[i] == ESC:
@@ -60,7 +60,7 @@ class Console:
         from . import commands
         self.commands = commands.REGISTRY
 
-    # ------------------------------------------------------------ Ausgabe
+    # ------------------------------------------------------------ output
     def w(self, s: str = "") -> None:
         if not self.closed:
             self._out(s)
@@ -83,8 +83,8 @@ class Console:
 
     async def start(self) -> None:
         from app import modules
-        self.line(f"{BOLD}BYTERA RMM – Konsole{RST}  {GREY}(angemeldet als {self.user['username']} über {self.via}){RST}")
-        self.line(f"{GREY}Befehle: {BOLD}help{RST}{GREY} · Tab vervollständigt · Strg+C bricht ab · {BOLD}exit{RST}{GREY} beendet{RST}")
+        self.line(f"{BOLD}BYTERA RMM – console{RST}  {GREY}(signed in as {self.user['username']} via {self.via}){RST}")
+        self.line(f"{GREY}Commands: {BOLD}help{RST}{GREY} · Tab completes · Ctrl+C cancels · {BOLD}tui{RST}{GREY} full-screen view · {BOLD}exit{RST}{GREY} quits{RST}")
         self.line()
         self.prompt()
 
@@ -107,7 +107,7 @@ class Console:
         self.closed = True
         self._close()
 
-    # ------------------------------------------------------------ Eingabe
+    # ------------------------------------------------------------ input
     async def feed(self, data: str) -> None:
         if self.closed:
             return
@@ -126,11 +126,11 @@ class Console:
                 continue
             if self.mode == "confirm":
                 if self._confirm and not self._confirm.done():
-                    if k in ("j", "J", "y", "Y"):
-                        self.line("ja")
+                    if k in ("y", "Y", "j", "J"):
+                        self.line("yes")
                         self._confirm.set_result(True)
                     elif k in ("n", "N", "\r", "\x03", ESC):
-                        self.line("nein")
+                        self.line("no")
                         self._confirm.set_result(False)
                 continue
             if self.mode == "busy":
@@ -187,11 +187,11 @@ class Console:
             self.cur = len(self.buf)
         elif len(k) == 1 and (k >= " " or k == "\t"):
             self.buf, self.cur = b[:c] + k + b[c:], c + 1
-        elif len(k) > 1 and not k.startswith(ESC):  # eingefuegter Text
+        elif len(k) > 1 and not k.startswith(ESC):  # pasted text
             self.buf, self.cur = b[:c] + k + b[c:], c + len(k)
         self.redraw()
 
-    # ------------------------------------------------------------ Vervollstaendigung
+    # ------------------------------------------------------------ completion
     def complete(self) -> None:
         from . import commands
         left = self.buf[:self.cur]
@@ -218,7 +218,7 @@ class Console:
         if len(cands) == 1:
             add += " "
         if add:
-            q = add if " " not in common else add          # Namen mit Leerzeichen
+            q = add if " " not in common else add          # names with spaces
             self.buf = self.buf[:self.cur] + q + self.buf[self.cur:]
             self.cur += len(q)
             self.redraw()
@@ -230,7 +230,7 @@ class Console:
             self.line("".join(x.ljust(width) for x in cands[i:i + per]))
         self.redraw()
 
-    # ------------------------------------------------------------ Ausfuehren
+    # ------------------------------------------------------------ run
     async def run_line(self, text: str) -> None:
         text = text.strip()
         if not text:
@@ -241,12 +241,12 @@ class Console:
         try:
             argv = shlex.split(text)
         except ValueError as e:
-            self.line(f"{RED}Eingabe nicht verstanden: {e}{RST}")
+            self.line(f"{RED}Input not understood: {e}{RST}")
             return self.prompt()
         name = argv[0].lower()
         cmd = self.commands.get(name) or next((c for c in self.commands.values() if name in c.aliases), None)
         if not cmd or not cmd.allowed(self.user):
-            self.line(f"{RED}Unbekannter Befehl: {argv[0]}{RST}  {GREY}(help zeigt alle Befehle){RST}")
+            self.line(f"{RED}Unknown command: {argv[0]}{RST}  {GREY}(help shows all commands){RST}")
             return self.prompt()
         self.mode = "busy"
 
@@ -254,20 +254,20 @@ class Console:
             try:
                 await cmd.run(self, argv[1:])
             except asyncio.CancelledError:
-                self.line(f"{YELLOW}abgebrochen{RST}")
+                self.line(f"{YELLOW}cancelled{RST}")
             except UsageError as e:
-                self.line(f"{RED}{e}{RST}  {GREY}Aufruf: {cmd.usage}{RST}")
+                self.line(f"{RED}{e}{RST}  {GREY}Usage: {cmd.usage}{RST}")
             except CommandError as e:
                 self.line(f"{RED}{e}{RST}")
             except Exception as e:      # noqa: BLE001
-                self.line(f"{RED}Fehler: {e}{RST}")
+                self.line(f"{RED}Error: {e}{RST}")
             finally:
                 if not self.closed and self.mode in ("busy", "confirm"):
                     self.prompt()
         self.task = asyncio.create_task(runner())
 
     async def confirm(self, question: str) -> bool:
-        self.w(f"{YELLOW}{question} [j/N] {RST}")
+        self.w(f"{YELLOW}{question} [y/N] {RST}")
         self.mode = "confirm"
         self._confirm = asyncio.get_running_loop().create_future()
         try:
@@ -277,9 +277,9 @@ class Console:
 
     # ------------------------------------------------------------ Vollbild / Remote
     async def run_app(self, app) -> None:
-        """Vollbild-Anzeige (z.B. top) bis q/Esc/Strg+C."""
+        """Full-screen view (e.g. top) until q/Esc/Ctrl+C."""
         self.app, self.mode = app, "app"
-        self.w(f"{ESC}[?25l")                       # Cursor ausblenden
+        self.w(f"{ESC}[?25l")                       # hide the cursor
         try:
             await app.run()
         finally:
@@ -293,7 +293,7 @@ class Console:
             await remote.wait()
         finally:
             self.remote = None
-            self.w(f"\r\n{GREY}[Shell beendet]{RST}\r\n")
+            self.w(f"\r\n{GREY}[session ended]{RST}\r\n")
             self.mode = "busy"
 
 

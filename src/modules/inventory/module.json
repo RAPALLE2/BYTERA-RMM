@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "id": "inventory",
-  "name": "Inventar",
+  "name": "Inventory",
   "version": "1.0.0",
-  "description": "Inventarverwaltung für alle Arten von Geräten (z. B. Laptops der Mitarbeiter, Handys, Monitore, Möbel): Notizen, Kosten, Garantie, Seriennummer und Besitzer. Geräte lassen sich an Besitzer ausgeben oder in Lager mit Regalen einlagern – mit Verlauf jeder Änderung.",
+  "description": "Inventory management for all kinds of devices (e.g. employee laptops, phones, monitors, furniture): notes, costs, warranty, serial number and owner. Devices can be handed out to owners or stored in warehouses with shelves – with a history of every change.",
   "author": "BYTERA",
   "category": "Verwaltung",
   "icon": "📦",
@@ -19,9 +19,9 @@
   "apps": [
     {
       "id": "inventory",
-      "label": "Inventar",
+      "label": "Inventory",
       "icon": "📦",
-      "title": "Inventar",
+      "title": "Inventory",
       "entry": "inventory.js",
       "export": "renderInventory",
       "w": 1100,

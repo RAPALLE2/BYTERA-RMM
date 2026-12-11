@@ -1,18 +1,18 @@
 // notifycenter.js
 // ---------------
-// Benachrichtigungs-Zentrale: sammelt ALLE Benachrichtigungen (Toasts aus
-// notify.js UND Server-/Webhook-Meldungen über den Socket) in localStorage
-// und zeigt sie in einem eigenen Fenster (erreichbar über das Benutzermenü).
+// Notification centre: collects ALL notifications (toasts from
+// notify.js AND server/webhook messages via the socket) in localStorage
+// and shows them in an own window (reachable via the user menu).
 //
-// Verhalten (wie gewünscht):
-//   - Toast oben in der Mitte gehovert oder weggeXt/interagiert -> gelesen.
-//   - Fenster: Umschalter "Nur neue" / "Alle anzeigen".
-//     "Alle anzeigen" zeigt auch die bereits gelesenen; gelesene Einträge
-//     haben eine Lösch-Option, plus "Alle gelesenen löschen".
-//   - Buttons "Als gelesen markieren" (pro Eintrag) und "Alle als gelesen".
-//   - Punkt am Benutzermenü-Button, solange ungelesene Meldungen da sind -
-//     Farbe nach schwerster ungelesener Stufe (rot=error, orange=warn,
-//     blau=info, grün=success).
+// Behaviour (as requested):
+//   - Toast at the top centre hovered or closed/interacted -> read.
+//   - Window: switch "Only new" / "Show all".
+//     "Show all" also shows the ones already read; read entries
+//     have a delete option, plus "Delete all read".
+//   - Buttons "Mark as read" (per entry) and "Mark all as read".
+//   - Dot on the user menu button while unread messages exist -
+//     colour by the most severe unread level (red=error, orange=warn,
+//     blue=info, green=success).
 
 import { esc, uiConfirm } from "./utils.js";
 import { t } from "./i18n.js";
@@ -23,7 +23,7 @@ const MAX_ENTRIES = 300;
 const LEVEL_COLORS = {
   error: "#ff4d6d", warn: "#f5a524", info: "#4da6ff", success: "#3ecf8e",
 };
-// Schwere-Reihenfolge für die Punkt-Farbe (schwerste ungelesene gewinnt).
+// Severity order for the dot colour (the most severe unread one wins).
 const SEVERITY = ["error", "warn", "info", "success"];
 
 let _uid = 0;
@@ -42,8 +42,8 @@ function emitChanged() {
   window.dispatchEvent(new CustomEvent("rmm:notifications-changed"));
 }
 
-// Neue Benachrichtigung aufnehmen. Gibt die id zurück (damit der Toast sie
-// beim Hover/Schließen als gelesen markieren kann).
+// Take up a new notification. Returns the id (so that the toast can
+// mark it as read on hover/close).
 export function recordNotification(message, level = "info", source = "app") {
   const list = load();
   const id = `n-${Date.now().toString(36)}-${(_uid++).toString(36)}`;
@@ -75,7 +75,7 @@ export function deleteAllRead() {
   save(load().filter((x) => !x.read));
 }
 
-// Für den Punkt am Benutzermenü-Button: Anzahl + schwerste ungelesene Stufe.
+// For the dot on the user menu button: count + most severe unread level.
 export function unreadInfo() {
   const unread = load().filter((x) => !x.read);
   if (!unread.length) return { count: 0, level: null, color: null };
@@ -86,8 +86,8 @@ export function unreadInfo() {
   return { count: unread.length, level, color: LEVEL_COLORS[level] };
 }
 
-// Punkt-Element am Benutzermenü-Button (und optional weiteren Zielen) pflegen.
-// Wird von app.js einmal aufgerufen; aktualisiert sich bei jeder Änderung.
+// Maintain the dot element on the user menu button (and optionally further targets).
+// Called once by app.js; updates itself on every change.
 export function attachUnreadDot(targetEl) {
   if (!targetEl) return;
   let dot = targetEl.querySelector(".notify-unread-dot");
@@ -104,7 +104,7 @@ export function attachUnreadDot(targetEl) {
       dot.style.display = "inline-block";
       dot.style.background = info.color;
       dot.style.color = info.color;
-      dot.title = `${info.count} neue Benachrichtigung(en)`;
+      dot.title = `${info.count} new notification(s)`;
     } else {
       dot.style.display = "none";
     }
@@ -119,26 +119,26 @@ function fmtTime(ts) {
 }
 
 // ------------------------------------------------------------------
-// Fenster "Benachrichtigungen" (appId: notifycenter)
+// Window "Notifications" (appId: notifycenter)
 //
-// WICHTIG: Es wird NIE die ganze Liste neu gebaut. Jede Änderung (gelesen,
-// gelöscht, neue Meldung) wird per Reconcile nur auf die betroffene Zeile
-// angewendet - Scroll-Position und alles Drumherum bleiben exakt stehen.
+// IMPORTANT: the whole list is NEVER rebuilt. Every change (read,
+// deleted, new message) is only applied to the affected row via reconcile
+// - the scroll position and everything around it stay exactly as they are.
 // ------------------------------------------------------------------
 export function renderNotifyCenter(body, win) {
-  let showAll = false;   // false = nur neue, true = alle anzeigen
+  let showAll = false;   // false = only new, true = show all
 
-  // ----- Grundgerüst EINMAL bauen (Header + Listen-Container) -----
+  // ----- build the skeleton ONCE (header + list container) -----
   body.innerHTML = `
     <div style="display:flex;flex-direction:column;height:100%">
       <div style="display:flex;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--border);flex-wrap:wrap">
         <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer" title="${t("u_ja_alle_meldungen_auch_gelesene_mi")}">
           <input type="checkbox" id="nc-showall" />
-          Alles anzeigen <span id="nc-showall-state" style="color:var(--subtext)">(nein)</span>
+          Show all <span id="nc-showall-state" style="color:var(--subtext)">(no)</span>
         </label>
         <span id="nc-counts" style="font-size:11px;color:var(--subtext)"></span>
         <span style="flex:1"></span>
-        <button class="btn" id="nc-markall">✓ Alle als gelesen</button>
+        <button class="btn" id="nc-markall">✓ Mark all as read</button>
         <button class="btn btn-danger" id="nc-delread" style="display:none">🗑 ${t("nc_clear_read")}</button>
       </div>
       <div id="nc-list" style="flex:1;overflow:auto;padding:8px 10px;display:flex;flex-direction:column;gap:8px"></div>
@@ -166,12 +166,12 @@ export function renderNotifyCenter(body, win) {
       <div style="flex:1;min-width:0">
         <div style="font-size:13px;white-space:pre-wrap;word-break:break-word">${esc(n.message)}</div>
         <div style="font-size:11px;color:var(--subtext);margin-top:3px">
-          ${fmtTime(n.ts)} · ${esc(n.level)} · ${n.source === "webhook" ? "Server/Webhook" : "App"} ${n.read ? "· gelesen" : ""}
+          ${fmtTime(n.ts)} · ${esc(n.level)} · ${n.source === "webhook" ? "Server/Webhook" : "App"} ${n.read ? "· read" : ""}
         </div>
       </div>
       <div style="display:flex;gap:4px;flex-shrink:0">
-        ${!n.read ? `<button class="btn btn-sm" data-read="${n.id}" title="Als gelesen markieren">✓</button>` : ""}
-        ${n.read ? `<button class="btn btn-danger btn-sm" data-del="${n.id}" title=t("delete")>🗑</button>` : ""}
+        ${!n.read ? `<button class="btn btn-sm" data-read="${n.id}" title="Mark as read">✓</button>` : ""}
+        ${n.read ? `<button class="btn btn-danger btn-sm" data-del="${n.id}" title="${t("delete")}">🗑</button>` : ""}
       </div>
     `;
     row.querySelector("[data-read]")?.addEventListener("click", () => markRead(n.id));
@@ -179,35 +179,35 @@ export function renderNotifyCenter(body, win) {
     return row;
   }
 
-  // ----- Reconcile: nur die betroffenen Zeilen einfügen/ersetzen/entfernen -----
+  // ----- reconcile: only insert/replace/remove the affected rows -----
   function reconcile() {
     const list = load();
     const shown = showAll ? list : list.filter((n) => !n.read);
     const unread = list.filter((n) => !n.read).length;
 
-    // Header-Werte in-place aktualisieren (kein Neuaufbau).
-    countsEl.textContent = `${unread} neu · ${list.length} gesamt`;
+    // Update the header values in place (no rebuild).
+    countsEl.textContent = `${unread} new · ${list.length} total`;
     markAllBtn.disabled = unread === 0;
     delReadBtn.style.display = showAll ? "" : "none";
-    showAllState.textContent = showAll ? "(ja)" : "(nein)";
+    showAllState.textContent = showAll ? "(yes)" : "(no)";
     showAllChk.checked = showAll;
 
     const wantIds = shown.map((n) => n.id);
     const wantSet = new Set(wantIds);
 
-    // 1) Zeilen entfernen, die nicht mehr angezeigt werden (gelöscht bzw.
-    //    im "Nur neue"-Modus gerade gelesen).
+    // 1) Remove rows that are no longer shown (deleted or
+    //    just read in "only new" mode).
     for (const row of [...listEl.children]) {
       if (!wantSet.has(row.dataset.nid)) row.remove();
     }
-    // 2) Zeilen einfügen/aktualisieren - Reihenfolge = Datenreihenfolge.
+    // 2) Insert/update rows - order = data order.
     shown.forEach((n, idx) => {
       const existing = listEl.querySelector(`[data-nid="${n.id}"]`);
       const refNode = listEl.children[idx] || null;
       if (!existing) {
         listEl.insertBefore(buildRow(n), refNode);
       } else {
-        // Nur ersetzen, wenn sich der Lese-Zustand geändert hat.
+        // Only replace when the read state changed.
         if (existing.dataset.read !== (n.read ? "1" : "0")) {
           listEl.replaceChild(buildRow(n), existing);
         } else if (existing !== refNode) {
@@ -217,7 +217,7 @@ export function renderNotifyCenter(body, win) {
     });
 
     emptyEl.style.display = shown.length ? "none" : "";
-    emptyEl.textContent = showAll ? "Keine Benachrichtigungen vorhanden." : "Keine neuen Benachrichtigungen. 🎉";
+    emptyEl.textContent = showAll ? "No notifications." : "No new notifications. 🎉";
   }
 
   showAllChk.addEventListener("change", () => { showAll = showAllChk.checked; reconcile(); });
@@ -228,9 +228,9 @@ export function renderNotifyCenter(body, win) {
     if (ok) deleteAllRead();
   });
 
-  // Jede Datenänderung (neuer Toast, gelesen, gelöscht) -> Reconcile.
-  // Scroll-Position bleibt erhalten, weil der Listen-Container nie neu
-  // gebaut wird - es ändern sich ausschließlich die betroffenen Zeilen.
+  // Every data change (new toast, read, deleted) -> reconcile.
+  // The scroll position is kept because the list container is never
+  // rebuilt - only the affected rows change.
   const onChanged = () => {
     if (!document.body.contains(body)) {
       window.removeEventListener("rmm:notifications-changed", onChanged);

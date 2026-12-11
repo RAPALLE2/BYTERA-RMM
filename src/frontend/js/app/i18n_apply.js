@@ -1,12 +1,12 @@
 // i18n_apply.js
 // -------------
-// Wendet die aktuelle Sprache auf die FESTEN HTML-Elemente an (die direkt in
-// index.html stehen, z.B. Sidebar-Überschrift, "Client hinzufügen"-Button,
-// Startmenü-Einträge). Dynamisch gerenderte Bereiche (Panel, Fenster) nutzen
-// t() direkt beim Rendern.
+// Applies the current language to the FIXED HTML elements (that stand directly in
+// index.html, e.g. sidebar heading, "Add client" button,
+// start menu entries). Dynamically rendered areas (panel, windows) use
+// t() directly while rendering.
 //
-// Diese Datei re-exportiert setLanguage/getLanguage/t aus i18n.js, damit
-// andere Module nur EINEN Import brauchen.
+// This file re-exports setLanguage/getLanguage/t from i18n.js so that
+// other modules only need ONE import.
 
 import { t, setLanguage as _setLanguage, getLanguage } from "./i18n.js";
 
@@ -15,23 +15,23 @@ export { t } from "./i18n.js";
 
 export function setLanguage(lang) {
   _setLanguage(lang);
-  // Sprache zusätzlich serverseitig sichern (in jedem Browser gleich).
+  // Additionally store the language on the server (the same in every browser).
   import("./persist.js").then((m) => m.syncToServerSoon()).catch(() => {});
 }
 
-// Übersetzt die statischen Elemente in index.html
+// Translates the static elements in index.html
 export function applyStaticTranslations() {
-  // Sidebar-Kopf ("Geräte")
+  // Sidebar header ("Devices")
   const sidebarHeader = document.querySelector(".sidebar-header span");
   if (sidebarHeader) sidebarHeader.textContent = t("devices");
 
-  // "Client hinzufügen"-Button
+  // "Add client" button
   const addBtn = document.getElementById("btn-add-client");
   if (addBtn) addBtn.textContent = t("add_client");
 
-  // Startmenü-Kacheln (data-app -> Übersetzungsschlüssel). Die Kacheln haben
-  // die Struktur <button><span class="app-icon">…</span><span>Text</span></button>,
-  // wir ersetzen nur den Text-Span, das Icon bleibt.
+  // Start menu tiles (data-app -> translation key). The tiles have
+  // the structure <button><span class="app-icon">…</span><span>Text</span></button>,
+  // we only replace the text span, the icon stays.
   const startMenuKeys = {
     clients: "device_overview", manage: "tenants_locations", scripts: "scripts",
     bulk: "bulk_shell", network: "network_scanner", recordings: "recordings",
@@ -42,19 +42,19 @@ export function applyStaticTranslations() {
   document.querySelectorAll("#start-menu [data-app]").forEach((btn) => {
     const key = startMenuKeys[btn.dataset.app];
     if (!key) return;
-    // WICHTIG: ":scope >" — nur direkte Kind-Spans! Ohne das traf der Selektor
-    // nach der Emoji->SVG-Ersetzung den .svgicon-Span IM Icon und schrieb den
-    // uebersetzten Text mit 34px ins Icon (doppelter Riesentext im Startmenue).
+    // IMPORTANT: ":scope >" — only direct child spans! Without it the selector
+    // hit the .svgicon span IN the icon after the emoji->SVG replacement and wrote the
+    // translated text with 34px into the icon (double giant text in the start menu).
     const textSpan = btn.querySelector(":scope > span:not(.app-icon)");
     if (textSpan) textSpan.textContent = t(key);
     else btn.textContent = t(key);
   });
 
-  // Benutzermenü
+  // User menu
   const profileBtn = document.getElementById("btn-open-profile");
-  // Der Schluessel existiert in BEIDEN Sprachen - die frueher hier fest
-  // eingebaute englische Zeichenkette war doppelt gepflegt und wich vom
-  // Sprachpaket ab. t() erledigt das allein.
+  // The key exists in BOTH languages - the English string that used to be
+  // hard-coded here was maintained twice and differed from the
+  // language pack. t() does it alone.
   if (profileBtn) profileBtn.textContent = t("u_profil_passwort_andern");
   const settingsBtn = document.getElementById("btn-open-settings");
   if (settingsBtn) settingsBtn.textContent = t("settings");

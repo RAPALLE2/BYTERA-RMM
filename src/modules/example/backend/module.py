@@ -1,47 +1,47 @@
 """
-Beispiel-Modul - Einstiegspunkt (module.py)
+Example module - entry point (module.py)
 ===========================================
 
-Dieses File wird beim Aktivieren des Moduls importiert. Alle Funktionen, die in
-der module.json unter "hooks" stehen, werden vom Core zum passenden Zeitpunkt
-aufgerufen. Jede Funktion ist optional.
+This file is imported when the module is enabled. All functions listed in
+module.json under "hooks" are called by the core at the matching time.
+Every function is optional.
 
-Lebenszyklus-Hooks bekommen nur den Kontext:      def on_startup(ctx): ...
-Ereignis-Hooks bekommen Kontext + Daten (dict):   def on_client_online(ctx, data): ...
+Lifecycle hooks only get the context:             def on_startup(ctx): ...
+Event hooks get context + data (dict):            def on_client_online(ctx, data): ...
 
-Alles hier ist abgesichert: Wirft eine Funktion eine Ausnahme, wird ein
-Crashbericht geschrieben, das Modul deaktiviert - und das Backend laeuft weiter.
+Everything here is protected: if a function raises an exception, a
+crash report is written, the module is disabled - and the backend keeps running.
 """
 
 import asyncio
 
 
 async def on_startup(ctx):
-    """Bei jedem Laden: Backend-Start UND Aktivieren. Hier Hintergrundaufgaben starten."""
-    ctx.log(f"startet (Version {ctx.version}), Datenordner: {ctx.data_dir}")
+    """On every load: backend start AND enabling. Start background tasks here."""
+    ctx.log(f"starting (version {ctx.version}), data folder: {ctx.data_dir}")
     if ctx.feature("ticker"):
-        ctx.spawn("ticker", lambda: _ticker(ctx))      # laeuft bis zum Deaktivieren
+        ctx.spawn("ticker", lambda: _ticker(ctx))      # runs until disabled
 
 
 async def on_shutdown(ctx):
-    """Beim Deaktivieren und beim Beenden des Backends. Aufgaben werden automatisch gestoppt."""
-    ctx.log("faehrt herunter")
+    """On disabling and on backend shutdown. Tasks are stopped automatically."""
+    ctx.log("shutting down")
 
 
 def on_enable(ctx):
-    """NUR wenn der Benutzer das Modul einschaltet (nicht bei jedem Backend-Start)."""
-    ctx.log("wurde eingeschaltet - hier kaeme z.B. die Ersteinrichtung hin")
+    """ONLY when the user switches the module on (not on every backend start)."""
+    ctx.log("was switched on - first-time setup would go here, for example")
 
 
 def on_disable(ctx):
-    """NUR wenn der Benutzer das Modul ausschaltet."""
-    ctx.log("wurde ausgeschaltet")
+    """ONLY when the user switches the module off."""
+    ctx.log("was switched off")
 
 
 async def on_client_online(ctx, data):
     """
-    Trigger: ein Client ist online gegangen - dieselben Trigger wie bei den
-    Webhook-/Mail-Benachrichtigungen. data = {"event", "client_id", "notification"}.
+    Trigger: a client came online - the same triggers as for the
+    webhook/mail notifications. data = {"event", "client_id", "notification"}.
     """
     if ctx.setting("mode") == "verbose":
         ctx.log(f"Client online: {data.get('client_id')}")
@@ -54,18 +54,18 @@ async def on_client_offline(ctx, data):
 
 async def on_node_online(ctx, data):
     """
-    Trigger: eine Node ist online gegangen. data = {"client_id"}.
-    ctx.nodes bietet: list(), get(id), online(), deploy(id, params), remove(id), action(id, "up"/"down"/...).
-    Hier: Den Node-Teil dieses Moduls (src/modules/node/example/) automatisch bereitstellen.
+    Trigger: a node came online. data = {"client_id"}.
+    ctx.nodes offers: list(), get(id), online(), deploy(id, params), remove(id), action(id, "up"/"down"/...).
+    Here: deploy the node part of this module (src/modules/example/node/) automatically.
     """
     cid = data.get("client_id")
     ctx.log(f"Node online: {cid}")
     if ctx.setting("auto_deploy"):
         try:
             await ctx.nodes.deploy(cid, {"port": ctx.setting("node_port", 18080)})
-            ctx.log(f"Node-Teil auf {cid} bereitgestellt")
-        except Exception as exc:                       # z.B. Docker fehlt - darf das Modul nicht abstuerzen lassen
-            ctx.log(f"Bereitstellung auf {cid} nicht moeglich: {exc}")
+            ctx.log(f"Node part deployed on {cid}")
+        except Exception as exc:                       # e.g. Docker missing - must not crash the module
+            ctx.log(f"Deployment on {cid} not possible: {exc}")
 
 
 async def on_node_offline(ctx, data):

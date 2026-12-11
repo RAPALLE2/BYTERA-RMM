@@ -1,19 +1,19 @@
 /* ============================================================
-   mobile.css — 100% Handy- & Hochkant-Support (BYTERA RMM)
+   mobile.css — 100% phone & portrait support (BYTERA RMM)
    ------------------------------------------------------------
-   Wird IMMER geladen, greift aber nur per Media-Queries bzw.
-   über die Klasse "is-mobile" auf <html> (gesetzt von js/mobile.js).
-   Desktop-Verhalten bleibt zu 100% unverändert.
+   ALWAYS loaded, but only applies via media queries or
+   the class "is-mobile" on <html> (set by js/mobile.js).
+   Desktop behaviour stays 100% unchanged.
 
-   Konzept auf kleinen Screens:
-   - Sidebar = Off-Canvas-Drawer (☰ oben links), mit Backdrop
-   - Jedes Fenster = automatisch Vollbild (CSS erzwingt Geometrie,
-     der windowmanager-State bleibt unangetastet)
-   - Fenster-Wechsel über die Taskleiste (Touch-groß + Safe-Area)
-   - Snap/Resize/Drag-UI ausgeblendet (auf Touch sinnlos)
+   Concept on small screens:
+   - Sidebar = off-canvas drawer (☰ top left), with backdrop
+   - Every window = automatically full screen (CSS forces the geometry,
+     the windowmanager state stays untouched)
+   - Switch windows via the taskbar (touch-sized + safe area)
+   - Snap/resize/drag UI hidden (pointless on touch)
    ============================================================ */
 
-/* ---- Basis-Variablen für Leisten-Höhen (Desktop-Defaults) ---- */
+/* ---- Base variables for bar heights (desktop defaults) ---- */
 :root {
   --mob-topbar-h: 48px;
   --mob-taskbar-h: 40px;
@@ -23,13 +23,13 @@
   --safe-right: env(safe-area-inset-right, 0px);
 }
 
-/* Hamburger + Backdrop existieren im DOM, sind am Desktop unsichtbar */
-.mobile-nav-btn { display: none; }   /* Handy-Navigationsknoepfe (Menue + Geraete) */
+/* Hamburger + backdrop exist in the DOM, invisible on the desktop */
+.mobile-nav-btn { display: none; }   /* phone navigation buttons (menu + devices) */
 .sidebar-backdrop { display: none; }
 
 /* ============================================================
-   HAUPT-BREAKPOINT: Handys & schmale Hochkant-Monitore
-   (greift bei <= 900px Breite ODER Touch-Gerät im Hochformat)
+   MAIN BREAKPOINT: phones & narrow portrait monitors
+   (applies at <= 900px width OR touch device in portrait)
    ============================================================ */
 @media (max-width: 900px), ((pointer: coarse) and (orientation: portrait)) {
 
@@ -40,7 +40,7 @@
 
   html, body { height: 100%; overscroll-behavior: none; }
 
-  /* dvh statt vh: berücksichtigt ein-/ausfahrende Browser-Leisten */
+  /* dvh instead of vh: accounts for browser bars sliding in/out */
   .app { height: 100dvh; }
 
   /* ---------------- Login ---------------- */
@@ -52,7 +52,7 @@
     margin: 0 16px;
   }
   .login-box input, .login-box select {
-    font-size: 16px;           /* verhindert iOS-Auto-Zoom beim Fokus */
+    font-size: 16px;           /* prevents iOS auto zoom on focus */
     min-height: 44px;
   }
   .login-box .btn-primary { min-height: 46px; font-size: 15px; }
@@ -69,7 +69,7 @@
   .user-menu { top: 42px; max-width: calc(100vw - 20px); }
   .user-menu button { min-height: 44px; }
 
-  /* Hamburger sichtbar */
+  /* Hamburger visible */
   .mobile-nav-btn {
     display: inline-flex; align-items: center; justify-content: center;
     gap: 3px; width: 40px; height: 40px; margin-right: 2px;
@@ -78,10 +78,10 @@
     -webkit-tap-highlight-color: transparent;
   }
   .mobile-nav-btn:active { background: rgba(255,255,255,0.14); }
-  /* Drei waagerechte Striche = Anwendungsmenue */
+  /* Three horizontal bars = application menu */
   .mobile-menu-btn { flex-direction: column; gap: 3px; }
   .mobile-menu-btn .mnav-h { width: 18px; height: 2px; border-radius: 2px; background: var(--accent); display: block; }
-  /* Drei senkrechte Striche = Geraete-Seitenleiste */
+  /* Three vertical bars = device sidebar */
   .mobile-sidebar-btn { flex-direction: row; gap: 3px; }
   .mobile-sidebar-btn .mnav-v { width: 2px; height: 18px; border-radius: 2px; background: var(--accent); display: block; }
 
@@ -91,7 +91,7 @@
     top: var(--mob-topbar-h);
     bottom: var(--mob-taskbar-h);
     left: 0;
-    width: min(86vw, 320px) !important;   /* schlägt Inline-Breite vom Resizer */
+    width: min(86vw, 320px) !important;   /* beats the inline width of the resizer */
     z-index: 1500;
     transform: translateX(-105%);
     transition: transform 0.22s ease;
@@ -101,7 +101,7 @@
   }
   .sidebar.mobile-open { transform: translateX(0); }
 
-  /* Eingeklappt-Zustand vom Desktop hat auf dem Handy keine Bedeutung */
+  /* The collapsed state of the desktop has no meaning on the phone */
   .sidebar.collapsed { width: min(86vw, 320px) !important; cursor: default; }
   .sidebar.collapsed .sidebar-tree, .sidebar.collapsed .btn-add-client,
   .sidebar.collapsed .sidebar-header span, .sidebar.collapsed .sidebar-fav,
@@ -109,7 +109,7 @@
   #sidebar-collapse-btn { display: none; }
   .sidebar-resizer { display: none; }
 
-  /* Touch-Größen im Baum */
+  /* Touch sizes in the tree */
   .sidebar-header { min-height: 46px; }
   .sidebar-header button { min-width: 40px; min-height: 40px; font-size: 16px; }
   .sidebar-nav-item, .sidebar-fav-header { min-height: 44px; display: flex; align-items: center; }
@@ -117,7 +117,7 @@
   .sidebar-tree * { -webkit-tap-highlight-color: transparent; }
   .btn-add-client { min-height: 46px; margin-bottom: 4px; }
 
-  /* Backdrop hinter dem Drawer */
+  /* Backdrop behind the drawer */
   .sidebar-backdrop {
     display: block;
     position: fixed; inset: 0; z-index: 1400;
@@ -127,7 +127,7 @@
   }
   .sidebar-backdrop.visible { opacity: 1; pointer-events: auto; }
 
-  /* ---------------- Hauptinhalt ---------------- */
+  /* ---------------- Main content ---------------- */
   .main-area { min-width: 0; }
   .main-content {
     width: 100%;
@@ -137,17 +137,17 @@
   }
   .client-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 
-  /* Breite Tabellen horizontal scrollbar statt Layout-Bruch */
+  /* Wide tables scroll horizontally instead of breaking the layout */
   .main-content table, .rmm-window-body table { max-width: 100%; }
 
-  /* ---------------- Fenster => Vollbild ---------------- */
+  /* ---------------- Windows => full screen ---------------- */
   .window-layer {
     top: var(--mob-topbar-h);
     bottom: var(--mob-taskbar-h);
   }
   .rmm-window {
-    /* Geometrie hart erzwingen — Inline-Styles (Drag/Resize/Restore)
-       können das nicht überschreiben. windowmanager bleibt unverändert. */
+    /* Force the geometry hard — inline styles (drag/resize/restore)
+       cannot override this. windowmanager stays unchanged. */
     left: 0 !important;
     top: 0 !important;
     width: 100% !important;
@@ -158,7 +158,7 @@
     border-left: none; border-right: none;
     box-shadow: none;
   }
-  /* Resize-/Snap-/Pin-UI ausblenden */
+  /* Hide resize/snap/pin UI */
   .rmm-window-resize-handle,
   .rmm-window-resize-edge-r,
   .rmm-window-resize-edge-b,
@@ -170,13 +170,13 @@
     width: 32px; height: 30px; font-size: 15px;
     -webkit-tap-highlight-color: transparent;
   }
-  /* Handy: Fenster sind immer Vollbild oder minimiert -> Maximieren sinnlos.
-     Am PC bleibt der Button normal sichtbar (Regel liegt im Mobile-Breakpoint). */
+  /* Phone: windows are always full screen or minimized -> maximize is pointless.
+     On the PC the button stays visible as usual (the rule lives in the mobile breakpoint). */
   .win-max-btn { display: none !important; }
   .rmm-window-titlebar .win-controls { gap: 6px; }
   .rmm-window-body { -webkit-overflow-scrolling: touch; }
 
-  /* Eingaben in Fenstern: kein iOS-Zoom, Touch-Höhe */
+  /* Inputs in windows: no iOS zoom, touch height */
   .rmm-window-body input, .rmm-window-body select, .rmm-window-body textarea {
     font-size: 16px;
   }
@@ -192,9 +192,9 @@
   .taskbar-windows { gap: 8px; scrollbar-width: none; }
   .taskbar-windows::-webkit-scrollbar { display: none; }
   .taskbar-window-btn { height: 38px; font-size: 13px; padding: 0 12px; }
-  .taskbar-clock { display: none; }   /* Uhr hat das Handy selbst */
+  .taskbar-clock { display: none; }   /* the phone has its own clock */
 
-  /* ---------------- Startmenü ---------------- */
+  /* ---------------- Start menu ---------------- */
   .start-menu-overlay { padding: 12px; }
   .start-menu-panel {
     width: 100%;
@@ -206,14 +206,14 @@
   .start-menu-grid button { padding: 14px 6px; font-size: 11.5px; gap: 8px; }
   .start-menu-grid .app-icon { font-size: 28px; }
 
-  /* Terminal etwas kompakter, aber gut tippbar */
+  /* Terminal a bit more compact, but easy to type */
   .terminal-body { font-size: 12.5px; }
   .terminal-input-row { padding: 10px 8px calc(8px + var(--safe-bottom) * 0.5); }
   .terminal-input-row input { font-size: 16px; min-height: 34px; }
 }
 
 /* ============================================================
-   Sehr schmale Geräte (< 400px): Titel eindampfen
+   Very narrow devices (< 400px): shrink titles
    ============================================================ */
 @media (max-width: 400px) {
   .topbar-title { display: none; }
@@ -222,7 +222,7 @@
 }
 
 /* ============================================================
-   Handy quer (niedrige Höhe): Leisten kompakter
+   Phone in landscape (low height): more compact bars
    ============================================================ */
 @media ((pointer: coarse) and (max-height: 500px)) {
   :root {
@@ -233,27 +233,27 @@
 }
 
 /* ============================================================
-   is-mobile-Feinschliff (Klasse setzt js/mobile.js via matchMedia)
+   is-mobile fine tuning (class set by js/mobile.js via matchMedia)
    ============================================================ */
 html.is-mobile .rmm-window-titlebar { user-select: none; }
 html.is-mobile ::-webkit-scrollbar { width: 0; height: 0; }
 html.is-mobile { -webkit-text-size-adjust: 100%; }
 
 /* ============================================================
-   WIDGET-RASTER (Client-Ansicht + Dashboard) — "Handy-Profil"
+   WIDGET GRID (client view + dashboard) — "phone profile"
    ------------------------------------------------------------
-   Auf kleinen Screens gibt es nur EINE Spalte: alle Kacheln
-   werden untereinander gestapelt (Reihenfolge = Desktop-Reihen-
-   folge über style.order aus gridengine.applyGridPos). Höhe je
-   Kachel = Inhalt (kein starres 150px-Raster mehr).
-   Gilt identisch für Client-Panels UND Flotten-Dashboard, da
-   beide denselben Host ".dash-grid-layout" benutzen.
+   On small screens there is only ONE column: all tiles
+   are stacked (order = desktop row order
+   via style.order from gridengine.applyGridPos). Height per
+   tile = content (no rigid 150px grid any more).
+   Applies identically to client panels AND fleet dashboard, since
+   both use the same host ".dash-grid-layout".
    ============================================================ */
 @media (max-width: 900px), ((pointer: coarse) and (orientation: portrait)) {
 
-  /* ---- Raster => 1 Spalte, gestapelt ---- */
+  /* ---- Grid => 1 column, stacked ---- */
   .dash-grid-layout {
-    grid-template-columns: 1fr !important;   /* schlägt Inline repeat(5,...) */
+    grid-template-columns: 1fr !important;   /* beats inline repeat(5,...) */
     grid-auto-rows: auto !important;
     grid-auto-flow: row;
     gap: 12px !important;
@@ -261,18 +261,18 @@ html.is-mobile { -webkit-text-size-adjust: 100%; }
   }
   .dash-grid-layout > .dash-lp,
   .dash-grid-layout > .dash-w {
-    grid-column: 1 / -1 !important;          /* schlägt Inline gx/gw */
-    grid-row: auto !important;               /* schlägt Inline gy/gh */
+    grid-column: 1 / -1 !important;          /* beats inline gx/gw */
+    grid-row: auto !important;               /* beats inline gy/gh */
     min-height: 150px;
     height: auto;
     min-width: 0;
     max-width: 100%;
   }
-  /* Leerzellen + Resize-Griffe: auf Touch nutzlos */
+  /* Empty cells + resize grips: useless on touch */
   .dash-grid-layout .grid-empty-cell { display: none !important; }
   .tile-grip { display: none !important; }
 
-  /* ---- Client-Kopf: Name + Online-Punkt IMMER sichtbar ---- */
+  /* ---- Client header: name + online dot ALWAYS visible ---- */
   .client-view-head {
     flex-wrap: wrap;
     gap: 6px 10px;
@@ -299,7 +299,7 @@ html.is-mobile { -webkit-text-size-adjust: 100%; }
     white-space: normal;
   }
 
-  /* ---- Metrics-Widget: Donuts & Verläufe untereinander ---- */
+  /* ---- Metrics widget: donuts & histories below each other ---- */
   .metrics-row {
     flex-direction: column;
     align-items: stretch;
@@ -309,16 +309,16 @@ html.is-mobile { -webkit-text-size-adjust: 100%; }
   .mini-chart { min-width: 0 !important; width: 100%; }
   .mini-chart svg { max-width: 100%; }
 
-  /* ---- Übersicht-Ordner: Tab-Leisten umbruch-/scrollfähig ---- */
+  /* ---- Overview folder: tab bars can wrap/scroll ---- */
   .panelpart-tabs, .tab-bar {
     flex-wrap: wrap;
     row-gap: 6px;
     max-width: 100%;
   }
-  /* Einheitliche Touch-Größen für alle Bedienelemente (ui.css) */
+  /* Uniform touch sizes for all controls (ui.css) */
   :root { --ui-h: 38px; --ui-h-sm: 32px; --ui-h-tab: 34px; }
 
-  /* ---- Kachel-Inhalte: nichts darf seitlich rausragen ---- */
+  /* ---- Tile contents: nothing may stick out sideways ---- */
   .dash-lp-body, .dash-w-body, .panelpart-body, .overview-content {
     min-width: 0;
     max-width: 100%;
@@ -329,18 +329,18 @@ html.is-mobile { -webkit-text-size-adjust: 100%; }
   .dash-lp-head .dash-lp-btn, .dash-w-head button { min-width: 34px; min-height: 34px; }
   .dash-lp-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  /* Balken-/Listen-Widgets (wbar/wlist): Spalten dürfen schrumpfen */
+  /* Bar/list widgets (wbar/wlist): columns may shrink */
   .wbar-row { grid-template-columns: minmax(56px, 30%) 1fr auto; }
   .wp-grid { grid-template-columns: 1fr; }
 
-  /* Layout-Werkzeugleiste (Profil-Dropdown etc.) umbrechen lassen */
+  /* Let the layout toolbar (profile dropdown etc.) wrap */
   #dash-layout-toolbar { display: inline-flex; flex-wrap: wrap; gap: 6px; max-width: 100%; }
 }
 
 
 /* ============================================================
-   EINGEKLAPPTE OPTIONS-LEISTEN (Handy): Terminal / VNC / Guacamole
-   Toggle (⚙️) oben links im Fenster zeigt/versteckt alle Optionen.
+   COLLAPSED OPTION BARS (phone): terminal / VNC / Guacamole
+   Toggle (⚙️) top left in the window shows/hides all options.
    ============================================================ */
 @media (max-width: 900px), ((pointer: coarse) and (orientation: portrait)) {
   .bar-opts-toggle {
@@ -351,20 +351,20 @@ html.is-mobile { -webkit-text-size-adjust: 100%; }
     width: 38px;
   }
   .bar-opts-toggle .svgicon { width: 17px; height: 17px; vertical-align: middle; }
-  /* Eingeklappt: Options-Gruppe UND Options-Zeilen (untere Sendeleisten) weg */
+  /* Collapsed: option group AND option rows (lower send bars) gone */
   .rmm-window:not(.opts-open) .bar-opts   { display: none !important; }
   .rmm-window:not(.opts-open) .bar-optrow { display: none !important; }
-  /* Ausgeklappt: Gruppe als umbrechende Zeile. Elemente MIT eigenem
-     Inline-display (Guacamole-Tools, Sendbar) behalten ihre JS-Steuerung. */
+  /* Expanded: group as a wrapping row. Elements WITH their own
+     inline display (Guacamole tools, send bar) keep their JS control. */
   .rmm-window.opts-open .bar-opts {
     display: flex; flex-wrap: wrap; gap: 6px; width: 100%; align-items: center;
   }
 }
 
 /* ============================================================
-   BILDSCHIRMTASTATUR OFFEN (html.kbd-open, gesetzt von mobile.js):
-   Topbar, Taskbar, Sidebar & Backdrop weg -> Fenster nutzt den
-   KOMPLETTEN Bildschirm, es bleibt maximal Platz ueber der Tastatur.
+   ON-SCREEN KEYBOARD OPEN (html.kbd-open, set by mobile.js):
+   top bar, taskbar, sidebar & backdrop gone -> the window uses the
+   COMPLETE screen, maximum space stays above the keyboard.
    ============================================================ */
 @media (max-width: 900px), ((pointer: coarse) and (orientation: portrait)) {
   html.kbd-open .topbar,
@@ -372,30 +372,30 @@ html.is-mobile { -webkit-text-size-adjust: 100%; }
   html.kbd-open .sidebar,
   html.kbd-open .sidebar-backdrop { display: none !important; }
   html.kbd-open .window-layer { top: 0; bottom: 0; }
-  /* BUGFIX "Prompt hinter der Tastatur": Die App wird exakt auf die Hoehe des
-     SICHTBAREN Viewports (visualViewport, ohne Tastatur) gesetzt (--vvh kommt
-     live aus mobile.js). Der Browser hat dann nichts zum Wegschieben und der
-     Terminal-Inhalt (inkl. Prompt oben) bleibt vollstaendig im Bild — xterm
-     fittet sich per ResizeObserver automatisch auf die neue Hoehe ein. */
+  /* BUGFIX "prompt behind the keyboard": the app is set exactly to the height of the
+     VISIBLE viewport (visualViewport, without keyboard) (--vvh comes
+     live from mobile.js). The browser then has nothing to push away and the
+     terminal content (incl. the prompt at the top) stays completely in view — xterm
+     fits itself to the new height automatically via ResizeObserver. */
   html.kbd-open .app { height: var(--vvh, 100dvh) !important; }
   html.kbd-open body { overflow: hidden; }
-  /* Titelleiste auf ein Minimum: nur Titel + Minimieren/Schliessen */
+  /* Title bar reduced to a minimum: only title + minimize/close */
   html.kbd-open .rmm-window-titlebar { min-height: 30px; padding: 1px 6px; }
   html.kbd-open .rmm-window-titlebar button { height: 26px; width: 30px; }
   html.kbd-open .rmm-window-titlebar .rmm-window-title { font-size: 11px; }
-  /* Terminal-Statuszeile eindampfen */
+  /* Shrink the terminal status line */
   html.kbd-open [id^="term-status-"] { display: none; }
 }
 
 /* ============================================================
-   AUTO-AUSBLENDEN von Kopf- und Taskleiste (js/app/bars.js)
+   AUTO-HIDE of header bar and taskbar (js/app/bars.js)
    ------------------------------------------------------------
-   Pro Benutzer einstellbar (Profil -> "Leisten"), PC und Handy
-   getrennt. html.bars-hide-<top|task> = Leiste im Auto-Modus
-   (aus dem Fluss, Fenster/Inhalt bekommen den Platz),
-   html.bars-show-<top|task> = gerade eingeblendet.
-   PC: unsichtbare Randzone (4 px) blendet per Hover ein.
-   Handy: Knopfgruppe oben links (☰ / Kopfleiste / Taskleiste).
+   Configurable per user (Profile -> "Bars"), PC and phone
+   separately. html.bars-hide-<top|task> = bar in auto mode
+   (out of the flow, windows/content get the space),
+   html.bars-show-<top|task> = currently shown.
+   PC: invisible edge zone (4 px) shows it on hover.
+   Phone: button group top left (☰ / header bar / taskbar).
    ============================================================ */
 .bars-hot { display: none; }
 .bars-fab { display: none; }
@@ -433,7 +433,7 @@ html.bars-hide-task .window-layer { bottom: 0; }
 }
 
 @media (max-width: 900px), ((pointer: coarse) and (orientation: portrait)) {
-  /* Fenster/Drawer nutzen den frei gewordenen Platz (Safe-Area bleibt frei) */
+  /* Windows/drawer use the freed space (the safe area stays free) */
   html.bars-hide-top .window-layer { top: var(--safe-top); }
   html.bars-hide-task .window-layer { bottom: var(--safe-bottom); }
   html.bars-hide-task .sidebar { bottom: 0; padding-bottom: var(--safe-bottom); }
@@ -441,8 +441,8 @@ html.bars-hide-task .window-layer { bottom: 0; }
   html.bars-hide-top .start-menu-panel,
   html.bars-hide-task .start-menu-panel { max-height: calc(100dvh - 24px - var(--safe-top) - var(--safe-bottom)); }
 
-  /* Knopfgruppe oben links - IMMER vier Knoepfe in fester Reihenfolge:
-     Taskleiste | Seitenleiste | Kopfleiste | Menue */
+  /* Button group top left - ALWAYS four buttons in a fixed order:
+     taskbar | sidebar | header bar | menu */
   html.bars-fab-on .bars-fab {
     display: flex; gap: 4px; align-items: center;
     position: fixed; z-index: 2060;
@@ -458,24 +458,24 @@ html.bars-hide-task .window-layer { bottom: 0; }
     box-shadow: 0 2px 8px rgba(0, 0, 0, .3);
     -webkit-tap-highlight-color: transparent;
   }
-  /* Kopfleiste sichtbar: Knoepfe mittig in der Kopfleiste */
+  /* Header bar visible: buttons centred in the header bar */
   html.bars-fab-on:not(.bars-hide-top) .bars-fab,
   html.bars-show-top .bars-fab { top: calc(var(--safe-top) + (var(--mob-topbar-h) - var(--safe-top) - 30px) / 2); }
   .bars-fab button:active { background: rgba(255, 255, 255, .16); }
   .bars-fab button.active { background: var(--accent); color: var(--bg, #0b1220); border-color: var(--accent); }
   .bars-fab button svg { display: block; pointer-events: none; }
-  /* Sehr schmale Geraete: Knoepfe etwas enger, damit rechts Platz bleibt */
+  /* Very narrow devices: buttons a bit tighter so that space remains on the right */
   @media (max-width: 340px) { html.bars-fab-on .bars-fab { gap: 2px; } .bars-fab button { width: 31px; } }
 
-  /* Platz fuer die Knopfgruppe: eigener ☰ der Kopfleiste weg, Logo/Titel/Fenstertitel nach rechts */
-  html.bars-fab-on .mobile-nav-btn { display: none; }   /* Handy-Navigationsknoepfe (Menue + Geraete) */
+  /* Room for the button group: the header bar's own ☰ goes, logo/title/window title move right */
+  html.bars-fab-on .mobile-nav-btn { display: none; }   /* phone navigation buttons (menu + devices) */
   html.bars-fab-on .topbar-left { padding-left: var(--bars-fab-w, 80px); }
   html.bars-fab-on.bars-hide-top:not(.kbd-open) .rmm-window-titlebar { padding-left: calc(var(--bars-fab-w, 80px) + 6px); }
   html.bars-fab-on.bars-hide-top .main-content { padding-top: calc(var(--safe-top) + 40px); }
   html.bars-fab-on.bars-hide-top .topbar { padding-top: var(--safe-top); }
 
-  /* Bildschirmtastatur offen: Knopfgruppe stoert nur */
+  /* On-screen keyboard open: the button group only gets in the way */
   html.kbd-open .bars-fab { display: none !important; }
 }
-/* Einzelfenster-Modus (Client-App) kennt keine Leisten */
+/* Single window mode (client app) has no bars */
 body.solo-mode .bars-fab, body.solo-mode .bars-hot { display: none !important; }

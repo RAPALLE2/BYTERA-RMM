@@ -45,7 +45,7 @@ CFG_FILE = CFG_DIR / "portal.json"
 _lock = threading.RLock()
 
 DEFAULT_CFG = {"enabled": False, "require_login": False,
-               "title": "Support-Portal", "intro": "Beschreibe dein Anliegen - wir melden uns."}
+               "title": "Support portal", "intro": "Describe your request - we will get back to you."}
 
 
 def _cfg() -> dict:
@@ -63,8 +63,8 @@ def _save_cfg(cfg: dict) -> None:
 
 
 def _optional_user(authorization: str | None = Header(default=None)) -> dict | None:
-    """Wie get_current_user, aber ohne Zwang - fuer Routen, die je nach
-    Portal-Einstellung mit ODER ohne Anmeldung arbeiten."""
+    """Like get_current_user, but without force - for routes that work with OR
+    without login depending on the portal setting."""
     if not authorization or not authorization.startswith("Bearer "):
         return None
     try:
@@ -74,7 +74,7 @@ def _optional_user(authorization: str | None = Header(default=None)) -> dict | N
         return None
 
 
-# IP -> Zeitstempel der letzten anonymen Ticket-Erstellungen (Spam-Bremse)
+# IP -> timestamps of the last anonymous ticket creations (spam brake)
 _rate: dict[str, list[float]] = {}
 RATE_MAX, RATE_WINDOW = 10, 3600.0
 
@@ -91,7 +91,7 @@ def _rate_ok(ip: str) -> bool:
 
 
 def _portal_may(user: dict, t: dict) -> bool:
-    """Portal-Sicht: Ersteller oder (direkt/per Gruppe) zugewiesen."""
+    """Portal view: creator or assigned (directly/via group)."""
     if t["created_by"] == user["username"]:
         return True
     gids = set(db.get_user_group_ids(user["id"]))
@@ -120,7 +120,7 @@ def _assign_support(ticket_id: str) -> None:
 
 
 # ------------------------------------------------------------------
-# Konfiguration (Admin, aus der Ticket-App)
+# Configuration (admin, from the ticket app)
 # ------------------------------------------------------------------
 
 class PortalCfgBody(BaseModel):
@@ -152,7 +152,7 @@ def set_admin_config(body: PortalCfgBody, user: dict = Depends(get_current_user)
 
 
 # ------------------------------------------------------------------
-# Oeffentliche Portal-API
+# Public portal API
 # ------------------------------------------------------------------
 
 @router.get("/api/tickets/portal/config")
@@ -166,8 +166,8 @@ class PortalCreate(BaseModel):
     title: str
     text: str = ""
     priority: str = "normal"
-    name: str = ""      # nur ohne Anmeldung: Kontaktname
-    email: str = ""     # nur ohne Anmeldung: Kontakt
+    name: str = ""      # only without login: contact name
+    email: str = ""     # only without login: contact
 
 
 @router.post("/api/tickets/portal/create")

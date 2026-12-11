@@ -34,7 +34,7 @@ router = APIRouter(prefix="/api/tickets", tags=["tickets"])
 
 # Attachment storage: backend/ticket_files/<ticket_id>/<file_id>
 from app.paths import TICKET_FILES_DIR as FILES_DIR
-MAX_FILE_BYTES = 25 * 1024 * 1024   # 25 MB pro Anhang
+MAX_FILE_BYTES = 25 * 1024 * 1024   # 25 MB per attachment
 
 VALID_STATUS = ("open", "in_progress", "resolved", "closed")
 VALID_PRIO = ("low", "normal", "high", "critical")
@@ -49,7 +49,7 @@ def _now() -> int:
 
 
 # ------------------------------------------------------------------
-# Sichtbarkeit
+# Visibility
 # ------------------------------------------------------------------
 
 def _assignees_of(ticket_id: str) -> list[dict]:
@@ -66,7 +66,7 @@ def _clients_of(ticket_id: str) -> list[str]:
 
 
 def _user_may_see(user: dict, ticket: dict) -> bool:
-    """Admin, Ersteller, zugewiesener Benutzer oder Mitglied zugewiesener Gruppe."""
+    """Admin, creator, assigned user or member of an assigned group."""
     if is_super_admin(user):
         return True
     if ticket["created_by"] == user["username"]:
@@ -83,7 +83,7 @@ def _user_may_see(user: dict, ticket: dict) -> bool:
 def _get_visible_ticket(user: dict, ticket_id: str) -> dict:
     row = _conn().execute("SELECT * FROM tickets WHERE id = ?", (ticket_id,)).fetchone()
     if not row:
-        raise HTTPException(404, "Ticket nicht gefunden")
+        raise HTTPException(404, "Ticket not found")
     t = dict(row)
     if not _user_may_see(user, t):
         raise HTTPException(403, "No access to this ticket")
@@ -113,7 +113,7 @@ def _visible_comments(ticket_id: str, user: dict | None) -> list[dict]:
 
 
 def _full(t: dict, user: dict | None = None) -> dict:
-    """Ticket inkl. Zuweisungen, Clients, Kommentaren und Datei-Liste."""
+    """Ticket incl. assignments, clients, comments and file list."""
     out = dict(t)
     out["assignees"] = _assignees_of(t["id"])
     out["clients"] = _clients_of(t["id"])
@@ -130,7 +130,7 @@ def _touch(ticket_id: str):
 
 
 # ------------------------------------------------------------------
-# Liste + Detail
+# List + detail
 # ------------------------------------------------------------------
 
 @router.get("")
@@ -166,13 +166,13 @@ class TicketBody(BaseModel):
     title: str
     description: str = ""
     priority: str = "normal"
-    due_date: int | None = None            # ms oder None
+    due_date: int | None = None            # ms or None
     clients: list[str] = []
     assignees: list[AssigneeEntry] = []
-    # Rechte-Anfrage: gesetzt, wenn das Ticket aus dem Dialog "Dir fehlt eine
-    # Berechtigung" entsteht. Dann wird die Support-Gruppe zugewiesen, AUCH
-    # wenn der Ersteller kein 'ticket_assign' hat - sonst landet die Meldung
-    # bei niemandem. Titel und Ziel setzt in diesem Fall das Frontend fest.
+    # Permission request: set when the ticket comes from the dialog "You are missing a
+    # permission". Then the support group is assigned, EVEN
+    # if the creator has no 'ticket_assign' - otherwise the report lands
+    # with nobody. Title and target are set by the frontend in this case.
     perm_request: bool = False
 
 
@@ -200,7 +200,7 @@ def _save_clients(ticket_id: str, clients: list[str]):
 def create_ticket(body: TicketBody, user: dict = Depends(get_current_user)):
     require_perm(user, "ticket_create")
     if not body.title.strip():
-        raise HTTPException(400, "Titel fehlt")
+        raise HTTPException(400, "Title missing")
     if body.priority not in VALID_PRIO:
         raise HTTPException(400, "Invalid priority")
     tid = uuid.uuid4().hex
@@ -212,13 +212,13 @@ def create_ticket(body: TicketBody, user: dict = Depends(get_current_user)):
          user["username"], now, now, body.due_date))
     _conn().commit()
     _save_clients(tid, body.clients)
-    # Zuweisen direkt beim Erstellen nur mit ticket_assign - sonst still leer.
+    # Assigning directly on creation only with ticket_assign - otherwise silently empty.
     if body.assignees and user_has_permission(user, "ticket_assign"):
         _save_assignees(tid, body.assignees)
     elif body.perm_request:
-        # Rechte-Anfrage: immer an die Support-Gruppe, unabhaengig von
-        # 'ticket_assign'. Gibt es die Gruppe nicht, bleibt das Ticket
-        # unzugewiesen - es ist trotzdem angelegt und sichtbar.
+        # Permission request: always to the support group, regardless of
+        # 'ticket_assign'. If the group does not exist, the ticket stays
+        # unassigned - it is still created and visible.
         grp = db.get_group_by_name(db.DEFAULT_GROUP_SUPPORT)
         if grp:
             _save_assignees(tid, [AssigneeEntry(subject_type="group",
@@ -235,7 +235,7 @@ def update_ticket(ticket_id: str, body: TicketBody,
     require_perm(user, "ticket_edit")
     t = _get_visible_ticket(user, ticket_id)
     if not body.title.strip():
-        raise HTTPException(400, "Titel fehlt")
+        raise HTTPException(400, "Title missing")
     if body.priority not in VALID_PRIO:
         raise HTTPException(400, "Invalid priority")
     _conn().execute(
@@ -284,7 +284,7 @@ def delete_ticket(ticket_id: str, user: dict = Depends(get_current_user)):
 
 
 # ------------------------------------------------------------------
-# Zuweisen / Status / Kommentare
+# Assign / status / comments
 # ------------------------------------------------------------------
 
 class AssignBody(BaseModel):
@@ -299,9 +299,9 @@ def set_assignees(ticket_id: str, body: AssignBody,
     _save_assignees(ticket_id, body.assignees)
     _touch(ticket_id)
     db.add_audit_entry(user["username"], "ticket.assigned", target=ticket_id,
-                       details=f"{t['title']}: {len(body.assignees)} Zuweisung(en)")
+                       details=f"{t['title']}: {len(body.assignees)} assignment(s)")
     vis.log("ticket", ticket_id, user, "ticket.assignees",
-            f"{len(body.assignees)} Zuweisung(en)")
+            f"{len(body.assignees)} assignment(s)")
     return _full(_get_visible_ticket(user, ticket_id), user)
 
 
@@ -351,7 +351,7 @@ def add_comment(ticket_id: str, body: CommentBody,
     _get_visible_ticket(user, ticket_id)
     text = (body.text or "").strip()
     if not text:
-        raise HTTPException(400, "Kommentar ist leer")
+        raise HTTPException(400, "The comment is empty")
     v = vis.normalize_visibility(body.visibility)
     cid = uuid.uuid4().hex
     _conn().execute(
@@ -376,7 +376,7 @@ def delete_comment(ticket_id: str, comment_id: str,
         "SELECT * FROM ticket_comments WHERE id = ? AND ticket_id = ?",
         (comment_id, ticket_id)).fetchone()
     if not row:
-        raise HTTPException(404, "Kommentar nicht gefunden")
+        raise HTTPException(404, "Comment not found")
     c = dict(row)
     if not vis.may_modify(user, c):
         raise HTTPException(403, "Only the author may delete this comment")
@@ -385,7 +385,7 @@ def delete_comment(ticket_id: str, comment_id: str,
     _conn().commit()
     _touch(ticket_id)
     vis.log("ticket", ticket_id, user, "comment.deleted",
-            c["text"][:60] if vis.may_see(user, c) else "(privater Kommentar)")
+            c["text"][:60] if vis.may_see(user, c) else "(private comment)")
     return _full(_get_visible_ticket(user, ticket_id), user)
 
 
@@ -423,17 +423,17 @@ def ticket_users(user: dict = Depends(get_current_user)):
 # ------------------------------------------------------------------
 
 @router.post("/{ticket_id}/files")
-async def upload_file(ticket_id: str, request: Request, filename: str = "datei",
+async def upload_file(ticket_id: str, request: Request, filename: str = "file",
                       user: dict = Depends(get_current_user)):
     require_perm(user, "ticket_comment")
     _get_visible_ticket(user, ticket_id)
     data = await request.body()
     if not data:
-        raise HTTPException(400, "Leerer Upload")
+        raise HTTPException(400, "Empty upload")
     if len(data) > MAX_FILE_BYTES:
         raise HTTPException(413, "File too large (max. 25 MB)")
     # Sanitize the file name (basename only, no paths).
-    safe_name = pathlib.Path(filename).name or "datei"
+    safe_name = pathlib.Path(filename).name or "file"
     fid = uuid.uuid4().hex
     target_dir = FILES_DIR / ticket_id
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -459,10 +459,10 @@ def download_file(ticket_id: str, file_id: str,
         "SELECT * FROM ticket_files WHERE id = ? AND ticket_id = ?",
         (file_id, ticket_id)).fetchone()
     if not row:
-        raise HTTPException(404, "Datei nicht gefunden")
+        raise HTTPException(404, "File not found")
     path = FILES_DIR / ticket_id / file_id
     if not path.exists():
-        raise HTTPException(404, "Datei fehlt auf dem Server")
+        raise HTTPException(404, "File missing on the server")
     return FileResponse(path, media_type=row["mime"] or "application/octet-stream",
                         filename=row["filename"])
 
@@ -491,9 +491,9 @@ def delete_file(ticket_id: str, file_id: str,
 # Selection lists for the assignment dialog.
 @router.get("/meta/support-group")
 def support_group(user: dict = Depends(get_current_user)):
-    """Die Support-Standardgruppe - fuer den Dialog bei fehlenden Rechten.
-    Braucht absichtlich nur einen Login: Wer ein Ticket aufmachen darf, muss
-    auch wissen duerfen, wohin es geht."""
+    """The default support group - for the dialog on missing rights.
+    Deliberately needs only a login: whoever may open a ticket must
+    also be allowed to know where it goes."""
     grp = db.get_group_by_name(db.DEFAULT_GROUP_SUPPORT)
     return {"id": grp["id"] if grp else None,
             "name": db.DEFAULT_GROUP_SUPPORT,
@@ -505,8 +505,8 @@ def assign_subjects(user: dict = Depends(get_current_user)):
     require_perm(user, "ticket_read")
     users = [{"id": u["id"], "label": u.get("display_name") or u["username"]}
              for u in db.list_users()]
-    # Flags mitliefern, damit das Frontend unverwaltete AD-Gruppen in einen
-    # eigenen Ordner einsortieren kann.
+    # Pass flags along so the frontend can sort unmanaged AD groups into
+    # a folder of their own.
     groups = [{"id": g["id"], "label": g["name"], "name": g["name"],
                "is_ad_group": bool(g.get("is_ad_group")),
                "unmanaged": bool(g.get("unmanaged"))}

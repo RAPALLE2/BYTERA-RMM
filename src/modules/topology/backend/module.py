@@ -1,9 +1,9 @@
 # module.py (Modul "topology") - Einstiegspunkt
 # ----------------------------------------------
-# Legt beim Start nur den Datenordner an. Die eigentliche Arbeit passiert in
-# topology_routes.py (REST) und topo_discovery.py (Erkennung).
+# Only creates the data folder at start. The actual work happens in
+# topology_routes.py (REST) and topo_discovery.py (discovery).
 
 
 async def on_startup(ctx):
     ctx.data_dir.mkdir(parents=True, exist_ok=True)
-    ctx.log("Netzwerk-Topologie bereit")
+    ctx.log("network topology ready")

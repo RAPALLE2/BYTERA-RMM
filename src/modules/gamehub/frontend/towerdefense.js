@@ -1,44 +1,44 @@
 // apps/towerdefense.js
 // --------------------
-// Tower-Defense-Spiel mit IT-Security-Thema (Teil des Gaming Hubs).
+// Tower defense game with an IT security theme (part of the gaming hub).
 //
-// NEU: Raster-System (Türme rasten auf Zellen ein, Pfad belegt Zellen) und
-// mehrere Maps/Level mit unterschiedlichen Pfaden.
+// Grid system (towers snap to cells, the path occupies cells) and
+// several maps/levels with different paths.
 //
-// Türme (alle bis Stufe 5 aufrüstbar):
-//   🧱 Firewall   50$  - blockt Threads: solide Einzelziel-Schüsse
-//   🔎 IDS        75$  - schnelle Erkennung: sehr hohe Feuerrate, große Reichweite
-//   🦠 Antivirus 100$  - High-Damage-Scan: langsam, aber richtig viel Schaden
-//   ☣️ Quarantäne 150$ - isoliert MEHRERE Gegner gleichzeitig (Flächenschaden)
+// Towers (all upgradable up to level 5):
+//   🧱 Firewall   50$  - blocks threats: solid single-target shots
+//   🔎 IDS        75$  - fast detection: very high fire rate, large range
+//   🦠 Antivirus 100$  - high-damage scan: slow, but a lot of damage
+//   ☣️ Quarantine 150$ - isolates SEVERAL enemies at once (area damage)
 //
-// Upgrade-Kosten = Basispreis × 50% × aktuelle Stufe.
-// Verkauf erstattet 70% der GESAMT investierten Summe.
-// Gegner: 🐛 Bugs (niedrigste Werte), ⚠️ Threats (mittel), 🦠 Viren (stark).
+// Upgrade cost = base price × 50% × current level.
+// Selling refunds 70% of the TOTAL invested sum.
+// Enemies: 🐛 bugs (lowest values), ⚠️ threats (medium), 🦠 viruses (strong).
 
-// ---- Maps: Pfade in RASTER-Koordinaten (logisches Gitter 20 x 13 Zellen) ----
+// ---- maps: paths in GRID coordinates (logical grid 20 x 13 cells) ----
 import { reportScore } from "./gaminghub.js";
-// t() unter Alias: "t" ist hier bereits als lokaler Variablenname belegt.
+// t() under an alias: "t" is already used as a local variable name here.
 import { t as tr } from "/js/app/i18n.js";
 
 const GRID_COLS = 20, GRID_ROWS = 13;
 const MAPS = [
   {
     id: "serverraum", name: "Serverraum", icon: "🖥️",
-    desc: "Der Klassiker: eine S-Kurve durchs Rechenzentrum.",
+    desc: "The classic: an S-curve through the data center.",
     path: [[0, 2], [6, 2], [6, 8], [13, 8], [13, 4], [19, 4]],
   },
   {
-    id: "zickzack", name: "Zickzack-Backbone", icon: "⚡",
+    id: "zickzack", name: "Zigzag backbone", icon: "⚡",
     desc: tr("u_vier_enge_kurven_perfekt_fur_quara"),
     path: [[0, 1], [16, 1], [16, 4], [3, 4], [3, 7], [16, 7], [16, 10], [0, 10], [0, 12], [19, 12]],
   },
   {
-    id: "spirale", name: "Malware-Spirale", icon: "🌀",
-    desc: "Langer Spiralweg ins Zentrum - viel Zeit zum Scannen.",
+    id: "spirale", name: "Malware spiral", icon: "🌀",
+    desc: "Long spiral path to the center - lots of time to scan.",
     path: [[0, 0], [18, 0], [18, 11], [2, 11], [2, 3], [15, 3], [15, 8], [5, 8], [5, 5], [19, 5]],
   },
   {
-    id: "autobahn", name: "Daten-Autobahn", icon: "🛣️",
+    id: "autobahn", name: "Data highway", icon: "🛣️",
     desc: tr("u_kurzer_direkter_weg_hier_zahlt_feu"),
     path: [[0, 6], [8, 6], [8, 3], [12, 3], [12, 9], [19, 9]],
   },
@@ -51,13 +51,13 @@ export function renderTowerDefense(body, win) {
         <span id="td-mapname" style="font-weight:700"></span>
         <span>🛡️ <b id="td-hp">100</b>%</span>
         <span>💰 <b id="td-money">200</b>$</span>
-        <span>🌊 Welle: <b id="td-wave">0</b></span>
+        <span>🌊 Wave: <b id="td-wave">0</b></span>
         <span style="flex:1"></span>
-        <button class="btn" data-tower="fw" title="Firewall: blockt Threads (solide Einzelschüsse)">🧱 50$</button>
-        <button class="btn" data-tower="ids" title="IDS: schnelle Erkennung (hohe Feuerrate, große Reichweite)">🔎 75$</button>
+        <button class="btn" data-tower="fw" title="Firewall: blocks threats (solid single shots)">🧱 50$</button>
+        <button class="btn" data-tower="ids" title="IDS: fast detection (high fire rate, large range)">🔎 75$</button>
         <button class="btn" data-tower="av" title="Antivirus: High-Damage-Scan">🦠 100$</button>
-        <button class="btn" data-tower="qr" title="Quarantäne: isoliert mehrere Gegner (Flächenschaden)">☣️ 150$</button>
-        <button class="btn" id="td-start">▶ Welle</button>
+        <button class="btn" data-tower="qr" title="Quarantine: isolates several enemies (area damage)">☣️ 150$</button>
+        <button class="btn" id="td-start">▶ Wave</button>
         <button class="btn" id="td-maps" title="${tr("u_andere_map_wahlen")}">🗺️</button>
       </div>
       <div style="flex:1;position:relative;overflow:hidden">
@@ -103,22 +103,22 @@ export function renderTowerDefense(body, win) {
     { key: "virus",  name: "Virus",  emoji: "🦠", hp: 90,  speed: 1.25, dmg: 14, reward: 28, minWave: 4 },
   ];
 
-  // ---- Zustand ----
+  // ---- state ----
   let W = 700, H = 480;
-  let cell = 34;                       // Pixelgröße einer Rasterzelle (dynamisch)
-  let offX = 0, offY = 0;              // Zentrier-Offset des Rasters
+  let cell = 34;                       // pixel size of a grid cell (dynamic)
+  let offX = 0, offY = 0;              // centering offset of the grid
   let map = MAPS[0];
-  let pathCells = new Set();           // "x,y" - vom Pfad belegte Zellen
+  let pathCells = new Set();           // "x,y" - cells occupied by the path
   let hp = 100, money = 200, wave = 0;
   let placing = null, selected = null;
-  let hoverCell = null;                // {gx,gy} unter der Maus
+  let hoverCell = null;                // {gx,gy} under the mouse
   let towers = [];                     // + gx,gy (Rasterzelle)
   let enemies = [], projectiles = [];
   let running = false;
   let spawnQueue = [], spawnTimer = 0;
   let animId = null;
 
-  // ---- Raster-Helfer ----
+  // ---- grid helpers ----
   const cellCenter = (gx, gy) => [offX + gx * cell + cell / 2, offY + gy * cell + cell / 2];
   const cellAt = (px, py) => {
     const gx = Math.floor((px - offX) / cell), gy = Math.floor((py - offY) / cell);
@@ -126,7 +126,7 @@ export function renderTowerDefense(body, win) {
   };
   const pathPoints = () => map.path.map(([gx, gy]) => cellCenter(gx, gy));
 
-  // Alle Zellen entlang der Pfad-Segmente als belegt markieren.
+  // Mark all cells along the path segments as occupied.
   function computePathCells() {
     pathCells = new Set();
     const p = map.path;
@@ -146,7 +146,7 @@ export function renderTowerDefense(body, win) {
     cell = Math.floor(Math.min(W / GRID_COLS, H / GRID_ROWS));
     offX = Math.floor((W - cell * GRID_COLS) / 2);
     offY = Math.floor((H - cell * GRID_ROWS) / 2);
-    // Turm-Positionen ans neue Raster anpassen
+    // Adapt tower positions to the new grid
     for (const t of towers) [t.x, t.y] = cellCenter(t.gx, t.gy);
   }
 
@@ -179,7 +179,7 @@ export function renderTowerDefense(body, win) {
       return;
     }
     const base = TOWER_TYPES[placing];
-    if (money < base.cost) { flash("Nicht genug Budget!"); return; }
+    if (money < base.cost) { flash("Not enough budget!"); return; }
     if (pathCells.has(`${c.gx},${c.gy}`)) { flash(tr("u_pfad_zelle_hier_lauft_die_malware")); return; }
     if (towers.some((t) => t.gx === c.gx && t.gy === c.gy)) { flash(tr("u_zelle_schon_belegt")); return; }
 
@@ -192,7 +192,7 @@ export function renderTowerDefense(body, win) {
     updateHud();
   });
 
-  // ---- Upgrade-/Verkaufs-Panel ----
+  // ---- upgrade/sell panel ----
   function renderTowerInfo() {
     if (!selected) { tinfo.style.display = "none"; return; }
     const t = selected;
@@ -200,15 +200,15 @@ export function renderTowerDefense(body, win) {
     const canUp = t.level < MAX_LEVEL;
     tinfo.style.display = "block";
     tinfo.innerHTML = `
-      <div style="font-weight:700;margin-bottom:4px">${base.emoji} ${base.name} <span style="color:var(--subtext)">Stufe ${t.level}/${MAX_LEVEL}</span></div>
-      <div style="color:var(--subtext)">Schaden: <b>${t.dmg}</b> · Reichweite: <b>${t.range}</b><br>
-      Feuerrate: <b>${(60 / t.cooldown).toFixed(1)}/s</b>${t.aoe ? ` · Fläche: <b>${t.aoe}</b>` : ""}<br>
-      Investiert: <b>${t.invested}$</b></div>
+      <div style="font-weight:700;margin-bottom:4px">${base.emoji} ${base.name} <span style="color:var(--subtext)">Level ${t.level}/${MAX_LEVEL}</span></div>
+      <div style="color:var(--subtext)">Damage: <b>${t.dmg}</b> · Range: <b>${t.range}</b><br>
+      Fire rate: <b>${(60 / t.cooldown).toFixed(1)}/s</b>${t.aoe ? ` · Area:<b>${t.aoe}</b>` : ""}<br>
+      Invested: <b>${t.invested}$</b></div>
       <div style="display:flex;gap:6px;margin-top:8px">
         ${canUp
           ? `<button class="btn-primary" id="td-up">⬆ Upgrade (${upgradeCost(t)}$)</button>`
-          : `<span style="color:#3ecf8e;font-size:12px">★ Max. Stufe</span>`}
-        <button class="btn" id="td-sell">💰 Verkaufen (${refundValue(t)}$)</button>
+          : `<span style="color:#3ecf8e;font-size:12px">★ Max. level</span>`}
+        <button class="btn" id="td-sell">💰 Sell (${refundValue(t)}$)</button>
       </div>
     `;
     tinfo.querySelector("#td-up")?.addEventListener("click", () => {
@@ -229,7 +229,7 @@ export function renderTowerDefense(body, win) {
   let flashMsg = "", flashTimer = 0;
   function flash(msg) { flashMsg = msg; flashTimer = 90; }
 
-  // ---- Wellen ----
+  // ---- waves ----
   function startWave() {
     if (running && spawnQueue.length > 0) return;
     wave++;
@@ -299,7 +299,7 @@ export function renderTowerDefense(body, win) {
     for (const e of enemies) {
       if (moveEnemy(e)) {
         e.dead = true; hp -= e.dmg;
-        flash("⚠ Durchbruch! -" + e.dmg + tr("u_integritat"));
+        flash("⚠ Breach! -" + e.dmg + tr("u_integritat"));
         updateHud();
       }
     }
@@ -370,7 +370,7 @@ export function renderTowerDefense(body, win) {
     animId = requestAnimationFrame(loop);
   }
 
-  // ---- Zeichnen ----
+  // ---- drawing ----
   function drawGrid() {
     ctx.strokeStyle = "#14243a";
     ctx.lineWidth = 1;
@@ -392,7 +392,7 @@ export function renderTowerDefense(body, win) {
       || towers.some((t) => t.gx === hoverCell.gx && t.gy === hoverCell.gy);
     ctx.fillStyle = blocked ? "rgba(255,77,109,0.28)" : "rgba(62,207,142,0.25)";
     ctx.fillRect(offX + hoverCell.gx * cell, offY + hoverCell.gy * cell, cell, cell);
-    // Reichweiten-Vorschau
+    // range preview
     if (!blocked) {
       const [cx, cy] = cellCenter(hoverCell.gx, hoverCell.gy);
       ctx.strokeStyle = TOWER_TYPES[placing].color + "77";
@@ -403,7 +403,7 @@ export function renderTowerDefense(body, win) {
   }
 
   function drawPath() {
-    // Pfad als Raster-Zellen einfärben + Mittellinie
+    // color the path as grid cells + center line
     ctx.fillStyle = "#1c2e44";
     for (const key of pathCells) {
       const [gx, gy] = key.split(",").map(Number);
@@ -428,7 +428,7 @@ export function renderTowerDefense(body, win) {
         ctx.strokeStyle = tw.color + "66";
         ctx.beginPath(); ctx.arc(tw.x, tw.y, tw.range, 0, Math.PI * 2); ctx.stroke();
       }
-      // Turm-Sockel füllt die Zelle
+      // tower base fills the cell
       ctx.fillStyle = tw.color + "22";
       ctx.fillRect(offX + tw.gx * cell + 2, offY + tw.gy * cell + 2, cell - 4, cell - 4);
       ctx.fillStyle = tw.color;
@@ -477,7 +477,7 @@ export function renderTowerDefense(body, win) {
     ctx.fillText("🖥️", ex, ey);
   }
 
-  // ---- Map-Auswahl / Game Over / Start ----
+  // ---- map selection / game over / start ----
   function showMapSelect(initial) {
     overlay.style.display = "flex";
     overlay.innerHTML = `
@@ -494,7 +494,7 @@ export function renderTowerDefense(body, win) {
             <div style="color:#9fb3c8;font-size:11px;line-height:1.35">${m.desc}</div>
           </button>`).join("")}
       </div>
-      ${initial ? "" : `<button class="btn" id="td-back" style="margin-top:12px">Abbrechen (weiterspielen)</button>`}
+      ${initial ? "" : `<button class="btn" id="td-back" style="margin-top:12px">Cancel (keep playing)</button>`}
     `;
     overlay.querySelectorAll("[data-map]").forEach((b) =>
       b.addEventListener("click", () => {
@@ -511,17 +511,17 @@ export function renderTowerDefense(body, win) {
   function gameOver() {
     running = false;
     if (animId) { cancelAnimationFrame(animId); animId = null; }
-    reportScore("towerdefense", wave);   // Scoreboard: überstandene Wellen
+    reportScore("towerdefense", wave);   // scoreboard: survived waves
     overlay.style.display = "flex";
     overlay.innerHTML = `
       <h2 style="color:#ff4d6d;margin:0 0 8px">💀 FATAL: DATA BREACH OCCURRED</h2>
       <p style="color:#9fb3c8;font-size:13px">
-        ${map.icon} ${map.name}: Die Malware hat deinen Server kompromittiert.<br>
+        ${map.icon} ${map.name}: The malware has compromised your server.<br>
         ${tr("td_survived", { n: `<b>${wave}</b>` })}
       </p>
       <div style="display:flex;gap:8px;margin-top:12px">
-        <button class="btn-primary" id="td-restart">Neu starten</button>
-        <button class="btn" id="td-other">🗺️ Andere Map</button>
+        <button class="btn-primary" id="td-restart">Restart</button>
+        <button class="btn" id="td-other">🗺️ Other map</button>
       </div>
     `;
     overlay.querySelector("#td-restart").addEventListener("click", resetGame);

@@ -3,7 +3,7 @@ notifier.py (Core)
 ------------------
 Event trigger for notifications. The actual work (rules, SMTP, webhooks,
 dashboard toasts, warranty check) is done by the MODULE "notify"
-(src/modules/backend/notify). If it is off, all calls here run silently into
+(src/modules/notify/backend). If it is off, all calls here run silently into
 the void.
 
 The core reports events at the known places:

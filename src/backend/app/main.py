@@ -263,9 +263,9 @@ _mount("audit_routes", audit_routes)
 _mount("admin_routes", admin_routes)
 _mount("agent_update_routes", agent_update_routes)
 _mount("update_routes", update_routes)
-# Database management (local/external/Docker DB): module "sql" (src/modules/backend/sql)
+# Database management (local/external/Docker DB): module "sql" (src/modules/sql/backend)
 _mount("source_routes", source_routes)
-# Notifications (rules, SMTP, webhooks): module "notify" (src/modules/backend/notify)
+# Notifications (rules, SMTP, webhooks): module "notify" (src/modules/notify/backend)
 _mount("notes_routes", notes_routes)       # client notes (visibility + log)
 # VPN REMOVED (2026-09-20): the WireGuard part is completely gone.
 # Reason: its data path hung in the event loop (see below) and repeatedly sent

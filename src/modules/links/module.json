@@ -3,7 +3,7 @@
   "id": "links",
   "name": "Links & QR",
   "version": "1.0.0",
-  "description": "URL-Shortener und QR-Code-Generator. Kurzlinks laufen über das RMM (rmm.url/s/<code>, Klicks werden gezählt); QR-Codes enthalten wahlweise den RMM-Link (rmm.url/qr/<code>, Scans werden getrennt gezählt und das Ziel bleibt nachträglich änderbar) oder direkt die Zieladresse. QR-Codes werden komplett im Browser erzeugt (lokale Bibliothek, kein Internet nötig) und lassen sich als PNG oder SVG herunterladen.",
+  "description": "URL shortener and QR code generator. Short links run through the RMM (rmm.url/s/<code>, clicks are counted); QR codes contain either the RMM link (rmm.url/qr/<code>, scans are counted separately and the target stays changeable afterwards) or the target address directly. QR codes are created completely in the browser (local library, no internet needed) and can be downloaded as PNG or SVG.",
   "author": "BYTERA",
   "category": "Werkzeuge",
   "icon": "🔗",

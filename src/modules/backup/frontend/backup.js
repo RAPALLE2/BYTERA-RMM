@@ -1,6 +1,6 @@
-// backup.js (Modul "backup") - Backup & Snapshots im Proxmox-Stil
+// backup.js (module "backup") - backup & snapshots in Proxmox style
 // ----------------------------------------------------------------
-// Reiter: Backups | Snapshots (je Client) | Backup-Jobs | Speicher (Admin)
+// Tabs: backups | snapshots (per client) | backup jobs | storage (admin)
 
 import { moduleRequest } from "/js/app/modules.js";
 import { state } from "/js/app/state.js";
@@ -8,14 +8,14 @@ import { esc, uiConfirm, uiModal } from "/js/app/utils.js";
 import { t } from "/js/app/i18n.js";
 import { displayName, osIcon } from "/js/app/deviceicons.js";
 
-const COMP = { none: "Keine", fast: "Schnell (wie LZO)", good: "Gut (wie GZIP)", zstd: "Schnell & gut (ZSTD)" };
-const ROUTE = { direct: "Direkt vom Client", backend: "Aufs Backend", via_backend: "Über das Backend" };
+const COMP = { none: "None", fast: "Fast (like LZO)", good: "Good (like GZIP)", zstd: "Fast & good (ZSTD)" };
+const ROUTE = { direct: "Directly from the client", backend: "To the backend", via_backend: "Via the backend" };
 const ROUTES_FOR = { backend: ["backend"], smb: ["direct", "via_backend"], sftp: ["direct", "via_backend"],
                      ftp: ["via_backend"], pbs: ["direct"] };
-const TYPE = { backend: "Backend (lokal)", smb: "SMB / CIFS", sftp: "SFTP", ftp: "FTP / FTPS", pbs: "Proxmox Backup Server" };
-const KEEP = [["keep_last", "Letzte"], ["keep_hourly", "Stündlich"], ["keep_daily", "Täglich"],
-              ["keep_weekly", "Wöchentlich"], ["keep_monthly", "Monatlich"], ["keep_yearly", "Jährlich"]];
-const DAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+const TYPE = { backend: "Backend (local)", smb: "SMB / CIFS", sftp: "SFTP", ftp: "FTP / FTPS", pbs: "Proxmox Backup Server" };
+const KEEP = [["keep_last", "Last"], ["keep_hourly", "Hourly"], ["keep_daily", "Daily"],
+              ["keep_weekly", "Weekly"], ["keep_monthly", "Monthly"], ["keep_yearly", "Yearly"]];
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 const fmtSize = (n) => (n == null ? "" : n > 1073741824 ? `${(n / 1073741824).toFixed(2)} GB`
   : n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`);
@@ -30,9 +30,9 @@ const foot = (okId, okText) => `<div class="ui-modal-foot"><button class="btn" d
   <button class="btn-primary" id="${okId}">${okText}</button></div>`;
 
 function scheduleText(s) {
-  if (!s || s.type === "manual") return "manuell";
-  if (s.type === "hourly") return `alle ${s.every || 1} h`;
-  if (s.type === "daily") return `täglich ${s.time || "02:00"}`;
+  if (!s || s.type === "manual") return "manual";
+  if (s.type === "hourly") return `every ${s.every || 1} h`;
+  if (s.type === "daily") return `daily ${s.time || "02:00"}`;
   return `${(s.days || []).map((d) => DAYS[d - 1]).join(",")} ${s.time || ""}`;
 }
 
@@ -48,7 +48,7 @@ export function renderBackup(body, win) {
         <button class="tab-btn" data-tab="backups">💾 Backups</button>
         <button class="tab-btn" data-tab="snapshots">📸 Snapshots</button>
         <button class="tab-btn" data-tab="jobs">🗓️ Backup-Jobs</button>
-        <button class="tab-btn" data-tab="storage">🗄️ Speicher</button>
+        <button class="tab-btn" data-tab="storage">🗄️ Storage</button>
         <span style="flex:1"></span>
         <select id="bk-client" style="min-width:220px"></select>
       </div>
@@ -83,7 +83,7 @@ export function renderBackup(body, win) {
 
   // ================================================================ BACKUPS
   async function renderBackups() {
-    if (!cid) { main.innerHTML = `<p style="color:var(--subtext)">Keine Clients vorhanden.</p>`; return; }
+    if (!cid) { main.innerHTML = `<p style="color:var(--subtext)">No clients available.</p>`; return; }
     main.innerHTML = `<p style="color:var(--subtext)">Lade Backups …</p>`;
     let d;
     try { d = await moduleRequest(`/api/backup/clients/${cid}/backups`); }
@@ -91,30 +91,30 @@ export function renderBackup(body, win) {
     const usedStorages = [...new Set(d.backups.filter((b) => b.engine !== "pve").map((b) => b.storage))];
     main.innerHTML = `
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
-        <button class="btn-primary" id="bk-now">💾 Jetzt sichern</button>
-        ${usedStorages.map((s) => `<button class="btn" data-refresh="${esc(s)}" title="Liste vom Speicherziel neu einlesen (Client muss online sein)">⟳ ${esc(s)}</button>`).join("")}
+        <button class="btn-primary" id="bk-now">💾 Back up now</button>
+        ${usedStorages.map((s) => `<button class="btn" data-refresh="${esc(s)}" title="Read the list from the storage target again (the client must be online)">⟳ ${esc(s)}</button>`).join("")}
         <span style="flex:1"></span>
-        ${d.pve ? `<span style="font-size:12px;color:var(--subtext)">🟧 Proxmox-${d.pve.type === "qemu" ? "VM" : "LXC"} ${esc(String(d.pve.vmid))} auf ${esc(d.pve.node)}</span>` : ""}
+        ${d.pve ? `<span style="font-size:12px;color:var(--subtext)">🟧 Proxmox ${d.pve.type === "qemu" ? "VM" : "LXC"} ${esc(String(d.pve.vmid))} on ${esc(d.pve.node)}</span>` : ""}
       </div>
       ${d.pve_error ? `<div class="form-error">Proxmox: ${esc(d.pve_error)}</div>` : ""}
       <table style="width:100%;border-collapse:collapse;font-size:13px">
         <thead><tr style="text-align:left;color:var(--subtext);font-size:12px">
-          <th>Zeit</th><th>Name / Notizen</th><th>Art</th><th>Ziel</th><th>Größe</th><th></th><th></th></tr></thead>
+          <th>Time</th><th>Name / notes</th><th>Kind</th><th>Target</th><th>Size</th><th></th><th></th></tr></thead>
         <tbody>${d.backups.map((b, i) => `
           <tr style="border-top:1px solid var(--border)">
             <td style="padding:6px 4px;white-space:nowrap">${esc(fmtTime(b.time))}</td>
             <td>${esc(b.name || b.notes || "")}${b.notes && b.name && b.notes !== b.name ? `<div style="font-size:11px;color:var(--subtext)">${esc(b.notes)}</div>` : ""}</td>
-            <td>${b.engine === "pve" ? "vzdump" : b.mode === "image" ? "💽 Image" : "📁 Ordner"}</td>
+            <td>${b.engine === "pve" ? "vzdump" : b.mode === "image" ? "💽 Image" : "📁 Folder"}</td>
             <td style="font-size:12px">${esc(b.storage_label || b.storage)}</td>
             <td style="white-space:nowrap">${esc(fmtSize(b.size))}</td>
             <td>${b.protected ? "🔒" : ""}</td>
             <td style="white-space:nowrap;text-align:right">
-              <button class="btn btn-sm" data-restore="${i}">↩ Wiederherstellen</button>
-              ${b.engine === "restic" && b.mode !== "image" ? `<button class="btn btn-sm" data-browse="${i}" title="Dateien ansehen">📂</button>` : ""}
-              <button class="btn btn-sm" data-edit="${i}" title="Name / Notizen">✏️</button>
-              <button class="btn btn-sm" data-protect="${i}" title="${b.protected ? "Schutz aufheben" : "Schützen (wird von der Aufbewahrung nie gelöscht)"}">${b.protected ? "🔓" : "🔒"}</button>
-              <button class="btn btn-sm btn-danger" data-del="${i}" title="Löschen">✕</button>
-            </td></tr>`).join("") || `<tr><td colspan="7" style="color:var(--subtext);padding:10px 4px">Noch keine Backups.</td></tr>`}
+              <button class="btn btn-sm" data-restore="${i}">↩ Restore</button>
+              ${b.engine === "restic" && b.mode !== "image" ? `<button class="btn btn-sm" data-browse="${i}" title="View files">📂</button>` : ""}
+              <button class="btn btn-sm" data-edit="${i}" title="Name / notes">✏️</button>
+              <button class="btn btn-sm" data-protect="${i}" title="${b.protected ? "Remove protection" : "Protect (never deleted by the retention)"}">${b.protected ? "🔓" : "🔒"}</button>
+              <button class="btn btn-sm btn-danger" data-del="${i}" title="Delete">✕</button>
+            </td></tr>`).join("") || `<tr><td colspan="7" style="color:var(--subtext);padding:10px 4px">No backups yet.</td></tr>`}
         </tbody></table>`;
 
     main.querySelector("#bk-now").addEventListener("click", () => backupNowDialog(d));
@@ -122,7 +122,7 @@ export function renderBackup(body, win) {
       try {
         const r = await moduleRequest(`/api/backup/clients/${cid}/refresh`, { method: "POST", noJob: true,
           body: JSON.stringify({ storage: b.dataset.refresh }) });
-        window.notify?.(`${r.count} Backup(s) eingelesen`, "success"); renderBackups();
+        window.notify?.(`${r.count} backup(s) read`, "success"); renderBackups();
       } catch (e) { window.notify?.(e.message, "error"); }
     }));
     const pick = (el, k) => d.backups[+el.dataset[k]];
@@ -139,11 +139,11 @@ export function renderBackup(body, win) {
     }));
     main.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
       const it = pick(b, "del");
-      if (!(await uiConfirm(`Backup vom ${fmtTime(it.time)} endgültig löschen?`, { danger: true }))) return;
+      if (!(await uiConfirm(`Permanently delete the backup from ${fmtTime(it.time)}?`, { danger: true }))) return;
       try {
         await moduleRequest(`/api/backup/clients/${cid}/backups/delete`, { method: "POST", noJob: true,
           body: JSON.stringify({ storage: it.storage, id: it.id }) });
-        window.notify?.("Backup gelöscht", "success"); renderBackups();
+        window.notify?.("Backup deleted", "success"); renderBackups();
       } catch (e) { window.notify?.(e.message, "error"); }
     }));
   }
@@ -161,29 +161,29 @@ export function renderBackup(body, win) {
     `<option value="${k}" ${k === v ? "selected" : ""}>${l}</option>`).join("");
 
   function backupNowDialog(d) {
-    const m = modal("💾 Jetzt sichern", `
-      ${d.pve ? `<div class="form-row"><label>Methode</label><select id="bn-engine" style="width:100%">
-        <option value="agent">BYTERA-Agent (Ordner/Image)</option>
-        <option value="pve">Proxmox vzdump (ganze ${d.pve.type === "qemu" ? "VM" : "LXC"})</option></select></div>` : ""}
+    const m = modal("💾 Back up now", `
+      ${d.pve ? `<div class="form-row"><label>Method</label><select id="bn-engine" style="width:100%">
+        <option value="agent">BYTERA agent (folder/image)</option>
+        <option value="pve">Proxmox vzdump (whole ${d.pve.type === "qemu" ? "VM" : "LXC"})</option></select></div>` : ""}
       <div data-agent>
-        ${isAdmin ? "" : `<p style="font-size:12px;color:var(--warn)">Speicherziele kann nur ein Admin verwalten.</p>`}
-        <div style="display:flex;gap:8px"><div class="form-row" style="flex:1"><label>Speicher</label><select id="bn-storage" style="width:100%">${storageOptions("local")}</select></div>
-        <div class="form-row" style="flex:1"><label>Weg</label><select id="bn-route" style="width:100%"></select></div></div>
-        <div style="display:flex;gap:8px"><div class="form-row" style="flex:1"><label>Modus</label><select id="bn-mode" style="width:100%">
-          <option value="files">📁 Ordner/Dateien</option><option value="image">💽 Image (ganzer Datenträger)</option></select></div>
-        <div class="form-row" style="flex:1"><label>Komprimierung</label><select id="bn-comp" style="width:100%">${compOptions()}</select></div></div>
-        <div class="form-row" data-files><label>Ordner (eine Zeile je Ordner; leer = Standard: Benutzerprofile bzw. /etc /home /root)</label>
+        ${isAdmin ? "" : `<p style="font-size:12px;color:var(--warn)">Only an admin can manage storage targets.</p>`}
+        <div style="display:flex;gap:8px"><div class="form-row" style="flex:1"><label>Storage</label><select id="bn-storage" style="width:100%">${storageOptions("local")}</select></div>
+        <div class="form-row" style="flex:1"><label>Way</label><select id="bn-route" style="width:100%"></select></div></div>
+        <div style="display:flex;gap:8px"><div class="form-row" style="flex:1"><label>Mode</label><select id="bn-mode" style="width:100%">
+          <option value="files">📁 Folders/files</option><option value="image">💽 Image (whole disk)</option></select></div>
+        <div class="form-row" style="flex:1"><label>Compression</label><select id="bn-comp" style="width:100%">${compOptions()}</select></div></div>
+        <div class="form-row" data-files><label>Folders (one line per folder; empty = default: user profiles or /etc /home /root)</label>
           <textarea id="bn-paths" rows="3" style="width:100%"></textarea></div>
-        <div class="form-row" data-files><label>Ausschlüsse (Muster, eine Zeile je Muster)</label><textarea id="bn-ex" rows="2" style="width:100%" placeholder="*.tmp&#10;**/node_modules"></textarea></div>
-        <div class="form-row" data-image style="display:none"><label>Datenträger (nur Linux, leer = Systemplatte; Windows: immer C: per VSS)</label><input id="bn-dev" placeholder="/dev/sda" style="width:100%"></div>
+        <div class="form-row" data-files><label>Exclusions (patterns, one line per pattern)</label><textarea id="bn-ex" rows="2" style="width:100%" placeholder="*.tmp&#10;**/node_modules"></textarea></div>
+        <div class="form-row" data-image style="display:none"><label>Disk (Linux only, empty = system disk; Windows: always C: via VSS)</label><input id="bn-dev" placeholder="/dev/sda" style="width:100%"></div>
       </div>
       <div data-pve style="display:none">
         <div class="form-row"><label>Proxmox-Storage</label><select id="bn-pvest" style="width:100%">${(d.pve_storages || []).map((s) => `<option>${esc(s)}</option>`).join("")}</select></div>
-        <div style="display:flex;gap:8px"><div class="form-row" style="flex:1"><label>Modus</label><select id="bn-pvemode" style="width:100%"><option value="snapshot">Snapshot</option><option value="suspend">Suspend</option><option value="stop">Stop</option></select></div>
-        <div class="form-row" style="flex:1"><label>Komprimierung</label><select id="bn-pvecomp" style="width:100%">${compOptions()}</select></div></div>
+        <div style="display:flex;gap:8px"><div class="form-row" style="flex:1"><label>Mode</label><select id="bn-pvemode" style="width:100%"><option value="snapshot">Snapshot</option><option value="suspend">Suspend</option><option value="stop">Stop</option></select></div>
+        <div class="form-row" style="flex:1"><label>Compression</label><select id="bn-pvecomp" style="width:100%">${compOptions()}</select></div></div>
       </div>
-      <div class="form-row"><label>Name</label><input id="bn-name" style="width:100%" placeholder="z.B. vor Update"></div>
-      ${foot("bn-go", "Sichern")}`);
+      <div class="form-row"><label>Name</label><input id="bn-name" style="width:100%" placeholder="e.g. before update"></div>
+      ${foot("bn-go", "Back up")}`);
     const $ = (s) => m.el.querySelector(s);
     const syncRoute = () => { $("#bn-route").innerHTML = routeOptions($("#bn-storage").value); };
     syncRoute();
@@ -210,7 +210,7 @@ export function renderBackup(body, win) {
       m.close();
       try {
         await moduleRequest(`/api/backup/clients/${cid}/backup`, { method: "POST", body: JSON.stringify(payload) });
-        window.notify?.("Backup abgeschlossen", "success");
+        window.notify?.("Backup finished", "success");
       } catch (e) { window.notify?.(e.message, "error"); }
       renderBackups();
     });
@@ -220,30 +220,30 @@ export function renderBackup(body, win) {
     const isPve = b.engine === "pve";
     const isImg = b.mode === "image";
     const clients = [...(state.clients || [])];
-    const m = modal("↩ Wiederherstellen", `
-      <p style="font-size:12px;color:var(--subtext)">Backup vom <b>${esc(fmtTime(b.time))}</b> ${esc(b.name || "")}</p>
+    const m = modal("↩ Restore", `
+      <p style="font-size:12px;color:var(--subtext)">Backup from <b>${esc(fmtTime(b.time))}</b> ${esc(b.name || "")}</p>
       ${isPve ? `
-        <div class="form-row"><label>Ziel-VMID (leer = ${esc(String(d.pve.vmid))}, überschreibt - Gast muss gestoppt sein)</label>
+        <div class="form-row"><label>Target VMID (empty = ${esc(String(d.pve.vmid))}, overwrites - the guest must be stopped)</label>
           <input id="rs-vmid" type="number" style="width:100%"></div>
-        <label style="font-size:13px"><input type="checkbox" id="rs-start"> Nach dem Wiederherstellen starten</label>`
+        <label style="font-size:13px"><input type="checkbox" id="rs-start"> Start after restoring</label>`
       : `
         <div class="form-row"><label>Auf Client</label><select id="rs-client" style="width:100%">
           ${clients.map((c) => `<option value="${esc(c.id)}" ${c.id === cid ? "selected" : ""}>${osIcon(c)} ${esc(displayName(c))}</option>`).join("")}</select></div>
         ${isImg ? `
-          <div class="form-row"><label>Ziel (Datei, z.B. D:\\restore\\c.img oder /mnt/x/disk.img)</label><input id="rs-img" style="width:100%"></div>
-          <label style="font-size:13px"><input type="checkbox" id="rs-dev"> Direkt auf einen Datenträger schreiben (nur Linux, Ziel z.B. /dev/sdb - darf NICHT eingehängt sein!)</label>
-          <p style="font-size:11px;color:var(--subtext)">Ein komplettes System-Image wird für den Bare-Metal-Restore typischerweise aus einem Rettungssystem zurückgespielt.</p>`
+          <div class="form-row"><label>Target (file, e.g. D:\\restore\\c.img or /mnt/x/disk.img)</label><input id="rs-img" style="width:100%"></div>
+          <label style="font-size:13px"><input type="checkbox" id="rs-dev"> Write directly to a disk (Linux only, target e.g. /dev/sdb - must NOT be mounted!)</label>
+          <p style="font-size:11px;color:var(--subtext)">A complete system image is typically restored for a bare-metal restore from a rescue system.</p>`
         : `
-          <div class="form-row"><label>Wohin?</label><select id="rs-target" style="width:100%">
-            <option value="original">An den Originalort (überschreibt vorhandene Dateien)</option>
-            <option value="path">In einen Ordner</option></select></div>
-          <div class="form-row" id="rs-pathrow" style="display:none"><label>Zielordner</label><input id="rs-path" style="width:100%"></div>
-          ${include.length ? `<p style="font-size:12px">Nur ausgewählt: <code>${include.map(esc).join("</code>, <code>")}</code></p>` : ""}`}`}
-      ${foot("rs-go", "Wiederherstellen")}`);
+          <div class="form-row"><label>Where to?</label><select id="rs-target" style="width:100%">
+            <option value="original">To the original location (overwrites existing files)</option>
+            <option value="path">Into a folder</option></select></div>
+          <div class="form-row" id="rs-pathrow" style="display:none"><label>Target folder</label><input id="rs-path" style="width:100%"></div>
+          ${include.length ? `<p style="font-size:12px">Selected only: <code>${include.map(esc).join("</code>, <code>")}</code></p>` : ""}`}`}
+      ${foot("rs-go", "Restore")}`);
     const $ = (s) => m.el.querySelector(s);
     $("#rs-target")?.addEventListener("change", () => { $("#rs-pathrow").style.display = $("#rs-target").value === "path" ? "" : "none"; });
     $("#rs-go").addEventListener("click", async () => {
-      if (!(await uiConfirm("Wiederherstellung jetzt starten? Vorhandene Daten am Ziel können überschrieben werden.", { danger: true }))) return;
+      if (!(await uiConfirm("Start the restore now? Existing data at the target can be overwritten.", { danger: true }))) return;
       const payload = { storage: b.storage, id: b.id, include };
       if (isPve) { payload.pve_vmid = $("#rs-vmid").value ? +$("#rs-vmid").value : null; payload.pve_start = $("#rs-start").checked; }
       else {
@@ -254,16 +254,16 @@ export function renderBackup(body, win) {
       m.close();
       try {
         await moduleRequest(`/api/backup/clients/${cid}/restore`, { method: "POST", body: JSON.stringify(payload) });
-        window.notify?.("Wiederherstellung abgeschlossen", "success");
+        window.notify?.("Restore finished", "success");
       } catch (e) { window.notify?.(e.message, "error"); }
     });
   }
 
   function browseDialog(b, d) {
-    const m = modal(`📂 Dateien - ${esc(fmtTime(b.time))}`, `<div id="br-path" style="font-family:monospace;font-size:12px;margin-bottom:6px"></div>
+    const m = modal(`📂 Files -${esc(fmtTime(b.time))}`, `<div id="br-path" style="font-family:monospace;font-size:12px;margin-bottom:6px"></div>
       <div id="br-list" style="max-height:52vh;overflow:auto;font-size:13px"></div>
       <div class="ui-modal-foot"><span id="br-count" style="flex:1;font-size:12px;color:var(--subtext)"></span>
-      <button class="btn" data-cancel>${esc(t("cancel"))}</button><button class="btn-primary" id="br-go" disabled>↩ Auswahl wiederherstellen</button></div>`, { width: 680 });
+      <button class="btn" data-cancel>${esc(t("cancel"))}</button><button class="btn-primary" id="br-go" disabled>↩ Restore selection</button></div>`, { width: 680 });
     const chosen = new Set();
     const $ = (s) => m.el.querySelector(s);
     async function go(path) {
@@ -280,7 +280,7 @@ export function renderBackup(body, win) {
         m.el.querySelectorAll("[data-go]").forEach((x) => x.addEventListener("click", () => go(x.dataset.go)));
         m.el.querySelectorAll("[data-pick]").forEach((x) => x.addEventListener("change", () => {
           if (x.checked) chosen.add(x.dataset.pick); else chosen.delete(x.dataset.pick);
-          $("#br-count").textContent = `${chosen.size} ausgewählt`; $("#br-go").disabled = !chosen.size;
+          $("#br-count").textContent = `${chosen.size} selected`; $("#br-go").disabled = !chosen.size;
         }));
       } catch (e) { $("#br-list").innerHTML = `<div class="form-error">${esc(e.message)}</div>`; }
     }
@@ -289,10 +289,10 @@ export function renderBackup(body, win) {
   }
 
   function editMetaDialog(b) {
-    const m = modal("✏️ Name & Notizen", `
+    const m = modal("✏️ Name & notes", `
       <div class="form-row"><label>Name</label><input id="em-name" style="width:100%" value="${esc(b.name || "")}"></div>
-      <div class="form-row"><label>Notizen</label><textarea id="em-notes" rows="3" style="width:100%">${esc(b.notes || "")}</textarea></div>
-      ${foot("em-go", "Speichern")}`);
+      <div class="form-row"><label>Notes</label><textarea id="em-notes" rows="3" style="width:100%">${esc(b.notes || "")}</textarea></div>
+      ${foot("em-go", "Save")}`);
     m.el.querySelector("#em-go").addEventListener("click", async () => {
       try {
         await moduleRequest(`/api/backup/clients/${cid}/backups`, { method: "PATCH", noJob: true,
@@ -314,53 +314,53 @@ export function renderBackup(body, win) {
     const canRollback = pve || d.kind === "zfs" || d.kind === "lvm";
     main.innerHTML = `
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
-        <button class="btn-primary" id="sn-new">📸 Snapshot erstellen</button>
-        <span style="font-size:12px;color:var(--subtext);flex:1">${pve ? `Proxmox-Snapshots der ${d.pve.type === "qemu" ? "VM" : "LXC"} ${esc(String(d.pve.vmid))}` : esc(d.info || "")}</span>
+        <button class="btn-primary" id="sn-new">📸 Create snapshot</button>
+        <span style="font-size:12px;color:var(--subtext);flex:1">${pve ? `Proxmox snapshots of the ${d.pve.type === "qemu" ? "VM" : "LXC"} ${esc(String(d.pve.vmid))}` : esc(d.info || "")}</span>
       </div>
       <table style="width:100%;border-collapse:collapse;font-size:13px">
-        <thead><tr style="text-align:left;color:var(--subtext);font-size:12px"><th>Name</th><th>Zeit</th><th>${pve ? "RAM" : "Volume"}</th><th>Notizen</th><th></th></tr></thead>
+        <thead><tr style="text-align:left;color:var(--subtext);font-size:12px"><th>Name</th><th>Time</th><th>${pve ? "RAM" : "Volume"}</th><th>Notes</th><th></th></tr></thead>
         <tbody>${d.snapshots.map((s, i) => `<tr style="border-top:1px solid var(--border)">
           <td style="padding:6px 4px">${esc(s.name || s.id)}</td><td>${esc(fmtTime(s.time))}</td>
           <td>${pve ? (s.vmstate ? "✓" : "") : esc(s.volume || "")}</td><td style="font-size:12px">${esc(s.notes || "")}</td>
           <td style="text-align:right;white-space:nowrap">
-            ${canRollback ? `<button class="btn btn-sm" data-rb="${i}">⏪ Zurücksetzen</button>` : ""}
-            ${!pve ? `<button class="btn btn-sm" data-rp="${i}" title="Datei/Ordner aus dem Snapshot zurückholen">↩ Datei</button>` : ""}
+            ${canRollback ? `<button class="btn btn-sm" data-rb="${i}">⏪ Roll back</button>` : ""}
+            ${!pve ? `<button class="btn btn-sm" data-rp="${i}" title="Bring back a file/folder from the snapshot">↩ File</button>` : ""}
             <button class="btn btn-sm btn-danger" data-sdel="${i}">✕</button></td></tr>`).join("")
-          || `<tr><td colspan="5" style="color:var(--subtext);padding:10px 4px">Keine Snapshots.</td></tr>`}</tbody></table>`;
+          || `<tr><td colspan="5" style="color:var(--subtext);padding:10px 4px">No snapshots.</td></tr>`}</tbody></table>`;
     const act = async (s, action, extra = {}) => {
       try {
         const r = await moduleRequest(`/api/backup/clients/${cid}/snapshots/action`, { method: "POST", noJob: true,
           body: JSON.stringify({ id: s.id, action, ...extra }) });
-        window.notify?.(r.note || "Erledigt", "success"); renderSnapshots();
+        window.notify?.(r.note || "Done", "success"); renderSnapshots();
       } catch (e) { window.notify?.(e.message, "error"); }
     };
     main.querySelector("#sn-new").addEventListener("click", () => {
-      const m = modal("📸 Snapshot erstellen", `
-        <div class="form-row"><label>Name${pve ? " (Buchstabe am Anfang, a-z 0-9 - _)" : ""}</label><input id="sn-name" style="width:100%" value="vor-update"></div>
-        ${pve ? `<div class="form-row"><label>Beschreibung</label><input id="sn-notes" style="width:100%"></div>
-          ${d.pve.type === "qemu" ? `<label style="font-size:13px"><input type="checkbox" id="sn-ram"> RAM einschließen</label>` : ""}`
-        : d.kind === "vss" ? `<div class="form-row"><label>Laufwerk</label><input id="sn-vol" style="width:100%" value="C:"></div>` : ""}
-        ${foot("sn-go", "Erstellen")}`);
+      const m = modal("📸 Create snapshot", `
+        <div class="form-row"><label>Name${pve ? " (letter at the start, a-z 0-9 - _)" : ""}</label><input id="sn-name" style="width:100%" value="before-update"></div>
+        ${pve ? `<div class="form-row"><label>Description</label><input id="sn-notes" style="width:100%"></div>
+          ${d.pve.type === "qemu" ? `<label style="font-size:13px"><input type="checkbox" id="sn-ram"> Include RAM</label>` : ""}`
+        : d.kind === "vss" ? `<div class="form-row"><label>Drive</label><input id="sn-vol" style="width:100%" value="C:"></div>` : ""}
+        ${foot("sn-go", "Create")}`);
       m.el.querySelector("#sn-go").addEventListener("click", async () => {
         const v = (s) => m.el.querySelector(s);
         try {
           await moduleRequest(`/api/backup/clients/${cid}/snapshots`, { method: "POST", noJob: true,
             body: JSON.stringify({ name: v("#sn-name").value.trim(), notes: v("#sn-notes")?.value || "",
                                    vmstate: !!v("#sn-ram")?.checked, volume: v("#sn-vol")?.value || "" }) });
-          m.close(); window.notify?.("Snapshot erstellt", "success"); renderSnapshots();
+          m.close(); window.notify?.("Snapshot created", "success"); renderSnapshots();
         } catch (e) { window.notify?.(e.message, "error"); }
       });
     });
     main.querySelectorAll("[data-rb]").forEach((b) => b.addEventListener("click", async () => {
       const s = d.snapshots[+b.dataset.rb];
-      if (await uiConfirm(`Auf Snapshot „${s.name || s.id}“ zurücksetzen? Alle späteren Änderungen gehen verloren.`, { danger: true })) act(s, "rollback");
+      if (await uiConfirm(`Roll back to snapshot “${s.name || s.id}”? All later changes are lost.`, { danger: true })) act(s, "rollback");
     }));
     main.querySelectorAll("[data-rp]").forEach((b) => b.addEventListener("click", () => {
       const s = d.snapshots[+b.dataset.rp];
-      const m = modal("↩ Datei/Ordner aus Snapshot", `
-        <div class="form-row"><label>Pfad (wie er auf dem Gerät heißt)</label><input id="rp-path" style="width:100%" placeholder="${d.kind === "vss" ? "C:\\Users\\max\\Dokumente" : "/etc/nginx"}"></div>
-        <div class="form-row"><label>Ziel (leer = Originalort überschreiben)</label><input id="rp-dest" style="width:100%"></div>
-        ${foot("rp-go", "Zurückholen")}`);
+      const m = modal("↩ File/folder from snapshot", `
+        <div class="form-row"><label>Path (as it is called on the device)</label><input id="rp-path" style="width:100%" placeholder="${d.kind === "vss" ? "C:\\Users\\max\\Documents" : "/etc/nginx"}"></div>
+        <div class="form-row"><label>Target (empty = overwrite the original location)</label><input id="rp-dest" style="width:100%"></div>
+        ${foot("rp-go", "Bring back")}`);
       m.el.querySelector("#rp-go").addEventListener("click", () => {
         const path = m.el.querySelector("#rp-path").value.trim();
         const dest = m.el.querySelector("#rp-dest").value.trim();
@@ -369,7 +369,7 @@ export function renderBackup(body, win) {
     }));
     main.querySelectorAll("[data-sdel]").forEach((b) => b.addEventListener("click", async () => {
       const s = d.snapshots[+b.dataset.sdel];
-      if (await uiConfirm(`Snapshot „${s.name || s.id}“ löschen?`, { danger: true })) act(s, "delete");
+      if (await uiConfirm(`Delete snapshot “${s.name || s.id}”?`, { danger: true })) act(s, "delete");
     }));
   }
 
@@ -382,28 +382,28 @@ export function renderBackup(body, win) {
     main.innerHTML = `
       <div style="margin-bottom:8px"><button class="btn-primary" id="jb-new">＋ Backup-Job</button></div>
       <table style="width:100%;border-collapse:collapse;font-size:13px">
-        <thead><tr style="text-align:left;color:var(--subtext);font-size:12px"><th></th><th>Name</th><th>Zeitplan</th><th>Ziele</th><th>Speicher / Weg</th><th>Aufbewahrung</th><th>Letzter Lauf</th><th></th></tr></thead>
+        <thead><tr style="text-align:left;color:var(--subtext);font-size:12px"><th></th><th>Name</th><th>Schedule</th><th>Targets</th><th>Storage / way</th><th>Retention</th><th>Last run</th><th></th></tr></thead>
         <tbody>${jobs.map((j, i) => `<tr style="border-top:1px solid var(--border)">
           <td>${j.enabled === false ? "⏸" : "✅"}</td>
-          <td style="padding:6px 4px">${esc(j.name)}<div style="font-size:11px;color:var(--subtext)">${j.engine === "pve" ? "Proxmox vzdump" : j.mode === "image" ? "💽 Image" : "📁 Ordner"} · ${esc(COMP[j.compression] || "")}</div></td>
+          <td style="padding:6px 4px">${esc(j.name)}<div style="font-size:11px;color:var(--subtext)">${j.engine === "pve" ? "Proxmox vzdump" : j.mode === "image" ? "💽 Image" : "📁 Folder"} · ${esc(COMP[j.compression] || "")}</div></td>
           <td>${esc(scheduleText(j.schedule))}</td>
           <td title="${esc(j.targets.map(clientName).join(", "))}">${j.targets.length} Client(s)${(j.tags || []).length ? `<div style="font-size:11px;color:var(--subtext)">🏷 ${esc(j.tags.join(", "))}</div>` : ""}</td>
           <td style="font-size:12px">${j.engine === "pve" ? esc(j.pve_storage) : `${esc(j.storage)} · ${esc(ROUTE[j.route] || "")}`}</td>
-          <td style="font-size:12px">${esc(Object.entries(j.retention || {}).filter(([, v]) => +v).map(([k, v]) => `${k.replace("keep_", "")}=${v}`).join(", ") || "alle")}</td>
+          <td style="font-size:12px">${esc(Object.entries(j.retention || {}).filter(([, v]) => +v).map(([k, v]) => `${k.replace("keep_", "")}=${v}`).join(", ") | "all")}</td>
           <td style="font-size:12px">${esc(fmtTime(j.last_run))}<div style="color:${(j.last_status || "").startsWith("ok") ? "var(--online)" : "var(--danger)"}">${esc(j.last_status || "")}</div></td>
-          <td style="text-align:right;white-space:nowrap"><button class="btn btn-sm" data-run="${i}">▶ Jetzt</button>
+          <td style="text-align:right;white-space:nowrap"><button class="btn btn-sm" data-run="${i}">▶ Now</button>
             <button class="btn btn-sm" data-jedit="${i}">✏️</button><button class="btn btn-sm btn-danger" data-jdel="${i}">✕</button></td></tr>`).join("")
-          || `<tr><td colspan="8" style="color:var(--subtext);padding:10px 4px">Noch keine Backup-Jobs.</td></tr>`}</tbody></table>`;
+          || `<tr><td colspan="8" style="color:var(--subtext);padding:10px 4px">No backup jobs yet.</td></tr>`}</tbody></table>`;
     main.querySelector("#jb-new").addEventListener("click", () => jobDialog(null));
     main.querySelectorAll("[data-jedit]").forEach((b) => b.addEventListener("click", () => jobDialog(jobs[+b.dataset.jedit])));
     main.querySelectorAll("[data-jdel]").forEach((b) => b.addEventListener("click", async () => {
       const j = jobs[+b.dataset.jdel];
-      if (!(await uiConfirm(`Job „${j.name}“ löschen? Vorhandene Backups bleiben erhalten.`, { danger: true }))) return;
+      if (!(await uiConfirm(`Delete job “${j.name}”? Existing backups are kept.`, { danger: true }))) return;
       await moduleRequest(`/api/backup/jobs/${j.id}`, { method: "DELETE", noJob: true }); renderJobs();
     }));
     main.querySelectorAll("[data-run]").forEach((b) => b.addEventListener("click", async () => {
       const j = jobs[+b.dataset.run];
-      try { await moduleRequest(`/api/backup/jobs/${j.id}/run`, { method: "POST" }); window.notify?.(`Job „${j.name}“ ausgeführt`, "success"); }
+      try { await moduleRequest(`/api/backup/jobs/${j.id}/run`, { method: "POST" }); window.notify?.(`Job “${j.name}” run`, "success"); }
       catch (e) { window.notify?.(e.message, "error"); }
       renderJobs();
     }));
@@ -419,54 +419,54 @@ export function renderBackup(body, win) {
     const clients = [...(state.clients || [])].sort((a, b) => displayName(a).localeCompare(displayName(b)));
     const m = modal(j.id ? "✏️ Backup-Job" : "＋ Backup-Job", `
       <div style="display:flex;gap:8px"><div class="form-row" style="flex:2"><label>Name</label><input id="jf-name" style="width:100%" value="${esc(j.name)}"></div>
-        <div class="form-row" style="flex:1"><label>Methode</label><select id="jf-engine" style="width:100%">
+        <div class="form-row" style="flex:1"><label>Method</label><select id="jf-engine" style="width:100%">
           <option value="agent" ${j.engine === "agent" ? "selected" : ""}>BYTERA-Agent</option>
           <option value="pve" ${j.engine === "pve" ? "selected" : ""}>Proxmox vzdump</option></select></div></div>
-      <label style="font-size:13px"><input type="checkbox" id="jf-on" ${j.enabled !== false ? "checked" : ""}> Aktiv</label>
+      <label style="font-size:13px"><input type="checkbox" id="jf-on" ${j.enabled !== false ? "checked" : ""}> Active</label>
 
       <h4 style="margin:12px 0 4px">Clients</h4>
       <input id="jf-filter" placeholder="Filter …" style="width:100%;margin-bottom:4px">
       <div id="jf-clients" style="max-height:140px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:4px 8px">
         ${clients.map((c) => `<label style="display:block;font-size:13px" data-cname="${esc(displayName(c).toLowerCase())}">
           <input type="checkbox" value="${esc(c.id)}" ${(j.clients || []).includes(c.id) ? "checked" : ""}> ${osIcon(c)} ${esc(displayName(c))}</label>`).join("")}</div>
-      <div class="form-row"><label>…und alle Clients mit diesen Tags (kommagetrennt)</label><input id="jf-tags" style="width:100%" value="${esc((j.tags || []).join(", "))}"></div>
+      <div class="form-row"><label>…and all clients with these tags (comma-separated)</label><input id="jf-tags" style="width:100%" value="${esc((j.tags || []).join(", "))}"></div>
 
       <div data-agent>
-        <div style="display:flex;gap:8px"><div class="form-row" style="flex:1"><label>Speicher</label><select id="jf-storage" style="width:100%">${storageOptions(j.storage)}</select></div>
-          <div class="form-row" style="flex:1"><label>Weg</label><select id="jf-route" style="width:100%"></select></div></div>
-        <div style="display:flex;gap:8px"><div class="form-row" style="flex:1"><label>Modus</label><select id="jf-mode" style="width:100%">
-          <option value="files" ${j.mode === "files" ? "selected" : ""}>📁 Ordner/Dateien</option>
+        <div style="display:flex;gap:8px"><div class="form-row" style="flex:1"><label>Storage</label><select id="jf-storage" style="width:100%">${storageOptions(j.storage)}</select></div>
+          <div class="form-row" style="flex:1"><label>Way</label><select id="jf-route" style="width:100%"></select></div></div>
+        <div style="display:flex;gap:8px"><div class="form-row" style="flex:1"><label>Mode</label><select id="jf-mode" style="width:100%">
+          <option value="files" ${j.mode === "files" ? "selected" : ""}>📁 Folders/files</option>
           <option value="image" ${j.mode === "image" ? "selected" : ""}>💽 Image</option></select></div>
-          <div class="form-row" style="flex:1"><label>Komprimierung</label><select id="jf-comp" style="width:100%">${compOptions(j.compression)}</select></div></div>
-        <div class="form-row"><label>Ordner (eine Zeile je Ordner; leer = Standard)</label><textarea id="jf-paths" rows="2" style="width:100%">${esc((j.paths || []).join("\n"))}</textarea></div>
-        <div class="form-row"><label>Ausschlüsse</label><textarea id="jf-ex" rows="2" style="width:100%">${esc((j.excludes || []).join("\n"))}</textarea></div>
-        <div class="form-row"><label>Image-Datenträger (Linux, leer = Systemplatte)</label><input id="jf-dev" style="width:100%" value="${esc(j.image_device || "")}"></div>
+          <div class="form-row" style="flex:1"><label>Compression</label><select id="jf-comp" style="width:100%">${compOptions(j.compression)}</select></div></div>
+        <div class="form-row"><label>Folders (one line per folder; empty = default)</label><textarea id="jf-paths" rows="2" style="width:100%">${esc((j.paths || []).join("\n"))}</textarea></div>
+        <div class="form-row"><label>Exclusions</label><textarea id="jf-ex" rows="2" style="width:100%">${esc((j.excludes || []).join("\n"))}</textarea></div>
+        <div class="form-row"><label>Image disk (Linux, empty = system disk)</label><input id="jf-dev" style="width:100%" value="${esc(j.image_device || "")}"></div>
       </div>
       <div data-pve style="display:none">
-        <p style="font-size:12px;color:var(--subtext)">Nur Clients, die einer Proxmox-VM/-LXC zugeordnet sind. Ein im Proxmox eingebundener PBS kann als Storage angegeben werden.</p>
-        <div style="display:flex;gap:8px"><div class="form-row" style="flex:1"><label>Proxmox-Storage-ID</label><input id="jf-pvest" style="width:100%" value="${esc(j.pve_storage || "")}" placeholder="z.B. local oder pbs"></div>
-          <div class="form-row" style="flex:1"><label>Modus</label><select id="jf-pvemode" style="width:100%">
+        <p style="font-size:12px;color:var(--subtext)">Only clients assigned to a Proxmox VM/LXC. A PBS attached in Proxmox can be given as the storage.</p>
+        <div style="display:flex;gap:8px"><div class="form-row" style="flex:1"><label>Proxmox storage ID</label><input id="jf-pvest" style="width:100%" value="${esc(j.pve_storage || "")}" placeholder="e.g. local or pbs"></div>
+          <div class="form-row" style="flex:1"><label>Mode</label><select id="jf-pvemode" style="width:100%">
             ${["snapshot", "suspend", "stop"].map((x) => `<option ${j.pve_mode === x ? "selected" : ""}>${x}</option>`).join("")}</select></div>
-          <div class="form-row" style="flex:1"><label>Komprimierung</label><select id="jf-pvecomp" style="width:100%">${compOptions(j.compression)}</select></div></div>
+          <div class="form-row" style="flex:1"><label>Compression</label><select id="jf-pvecomp" style="width:100%">${compOptions(j.compression)}</select></div></div>
       </div>
 
-      <h4 style="margin:12px 0 4px">Zeitplan</h4>
+      <h4 style="margin:12px 0 4px">Schedule</h4>
       <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
-        <div class="form-row"><label>Art</label><select id="jf-stype">
-          ${[["daily", "Täglich"], ["weekly", "Wöchentlich"], ["hourly", "Alle N Stunden"], ["manual", "Nur manuell"]].map(([v, l]) => `<option value="${v}" ${sch.type === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-        <div class="form-row" data-stime><label>Uhrzeit</label><input id="jf-time" type="time" value="${esc(sch.time || "02:00")}"></div>
-        <div class="form-row" data-severy><label>Alle … Stunden</label><input id="jf-every" type="number" min="1" max="24" value="${esc(String(sch.every || 4))}" style="width:80px"></div>
+        <div class="form-row"><label>Kind</label><select id="jf-stype">
+          ${[["daily", "Daily"], ["weekly", "Weekly"], ["hourly", "Every N hours"], ["manual", "Manual only"]].map(([v, l]) => `<option value="${v}" ${sch.type === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+        <div class="form-row" data-stime><label>Time</label><input id="jf-time" type="time" value="${esc(sch.time || "02:00")}"></div>
+        <div class="form-row" data-severy><label>Every … hours</label><input id="jf-every" type="number" min="1" max="24" value="${esc(String(sch.every || 4))}" style="width:80px"></div>
         <div data-sdays style="display:flex;gap:6px;font-size:12px;padding-bottom:10px">${DAYS.map((dname, i) =>
           `<label><input type="checkbox" value="${i + 1}" ${(sch.days || []).includes(i + 1) ? "checked" : ""}>${dname}</label>`).join("")}</div>
       </div>
-      <label style="font-size:13px"><input type="checkbox" id="jf-missed" ${j.repeat_missed !== false ? "checked" : ""}> Verpasste nachholen (offline Clients sichern, sobald sie online kommen)</label>
+      <label style="font-size:13px"><input type="checkbox" id="jf-missed" ${j.repeat_missed !== false ? "checked" : ""}> Catch up missed runs (back up offline clients as soon as they come online)</label>
 
-      <h4 style="margin:12px 0 4px">Aufbewahrung (leer/0 = unbegrenzt)</h4>
+      <h4 style="margin:12px 0 4px">Retention (empty/0 = unlimited)</h4>
       <div style="display:flex;gap:6px;flex-wrap:wrap">${KEEP.map(([k, l]) => `<div class="form-row" style="width:96px"><label>${l}</label>
         <input type="number" min="0" data-keep="${k}" value="${esc(String((j.retention || {})[k] || ""))}" style="width:100%"></div>`).join("")}</div>
       <div class="form-row"><label>Namensvorlage ({{client}}, {{hostname}}, {{date}}, {{time}}, {{job}})</label><input id="jf-tpl" style="width:100%" value="${esc(j.name_template || "")}"></div>
       <div id="jf-err" class="form-error hidden"></div>
-      ${foot("jf-go", "Speichern")}`, { width: 680 });
+      ${foot("jf-go", "Save")}`, { width: 680 });
     const $ = (s) => m.el.querySelector(s);
     const syncRoute = () => { $("#jf-route").innerHTML = routeOptions($("#jf-storage").value, j.route); };
     const syncEngine = () => {
@@ -513,31 +513,31 @@ export function renderBackup(body, win) {
     });
   }
 
-  // ================================================================ SPEICHER
+  // ================================================================ STORAGE
   async function renderStorage() {
     await loadStorages();
     main.innerHTML = `
       <div style="margin-bottom:8px"><button class="btn-primary" id="st-new">＋ Speicherziel</button></div>
       <table style="width:100%;border-collapse:collapse;font-size:13px">
-        <thead><tr style="text-align:left;color:var(--subtext);font-size:12px"><th>ID</th><th>Bezeichnung</th><th>Typ</th><th>Ort</th><th>Wege</th><th></th></tr></thead>
+        <thead><tr style="text-align:left;color:var(--subtext);font-size:12px"><th>ID</th><th>Label</th><th>Type</th><th>Location</th><th>Ways</th><th></th></tr></thead>
         <tbody>${storages.map((s, i) => `<tr style="border-top:1px solid var(--border)">
-          <td style="padding:6px 4px"><code>${esc(s.id)}</code></td><td>${esc(s.label || "")}${s.enabled === false ? " (aus)" : ""}</td>
+          <td style="padding:6px 4px"><code>${esc(s.id)}</code></td><td>${esc(s.label || "")}${s.enabled === false ? " (off)" : ""}</td>
           <td>${esc(TYPE[s.type] || s.type)}</td>
           <td style="font-size:12px">${esc(s.type === "smb" ? `\\\\${s.server}\\${s.share}${s.path ? "\\" + s.path : ""}`
             : s.type === "pbs" ? `${s.server}:${s.port || 8007} / ${s.datastore}` : s.type === "backend" ? "storage/backup"
             : `${s.host}:${s.port || ""}${s.path || ""}`)}</td>
           <td style="font-size:12px">${(ROUTES_FOR[s.type] || []).map((r) => ROUTE[r]).join(", ")}</td>
-          <td style="text-align:right;white-space:nowrap"><button class="btn btn-sm" data-test="${i}">🔌 Testen</button>
+          <td style="text-align:right;white-space:nowrap"><button class="btn btn-sm" data-test="${i}">🔌 Test</button>
             ${s.type !== "backend" ? `<button class="btn btn-sm" data-sedit="${i}">✏️</button><button class="btn btn-sm btn-danger" data-sdel="${i}">✕</button>` : ""}</td></tr>`).join("")}</tbody></table>
       <p style="font-size:12px;color:var(--subtext);margin-top:10px;line-height:1.5">
-        <b>Wege:</b> <i>Direkt</i> - der Client schreibt selbst aufs NAS (SMB: Windows per UNC, Linux per CIFS-Mount; SFTP mit Schlüssel; PBS mit proxmox-backup-client, nur Linux).
-        <i>Aufs Backend</i> - Daten liegen am Backend. <i>Über das Backend</i> - der Client spricht nur mit dem Backend, das die Daten aufs NAS legt (auch FTP).
-        Die Daten werden immer schon auf dem Client verschlüsselt.</p>`;
+        <b>Ways:</b> <i>Direct</i> - the client writes to the NAS itself (SMB: Windows via UNC, Linux via a CIFS mount; SFTP with a key; PBS with proxmox-backup-client, Linux only).
+        <i>To the backend</i> - the data lies at the backend. <i>Via the backend</i> - the client only talks to the backend, which puts the data onto the NAS (FTP too).
+        The data is always encrypted on the client already.</p>`;
     main.querySelector("#st-new").addEventListener("click", () => storageDialog(null));
     main.querySelectorAll("[data-sedit]").forEach((b) => b.addEventListener("click", () => storageDialog(storages[+b.dataset.sedit])));
     main.querySelectorAll("[data-sdel]").forEach((b) => b.addEventListener("click", async () => {
       const s = storages[+b.dataset.sdel];
-      if (!(await uiConfirm(`Speicherziel „${s.label || s.id}“ entfernen? Die Daten auf dem Ziel bleiben unberührt.`, { danger: true }))) return;
+      if (!(await uiConfirm(`Remove storage target “${s.label || s.id}”? The data on the target stays untouched.`, { danger: true }))) return;
       try { await moduleRequest(`/api/backup/storages/${s.id}`, { method: "DELETE", noJob: true }); renderStorage(); }
       catch (e) { window.notify?.(e.message, "error"); }
     }));
@@ -546,9 +546,9 @@ export function renderBackup(body, win) {
       b.disabled = true; b.textContent = "…";
       try {
         const r = await moduleRequest(`/api/backup/storages/${s.id}/test`, { method: "POST", noJob: true });
-        window.notify?.(`✅ ${s.label || s.id}: Verbindung ok${r.free ? ` · ${fmtSize(r.free)} frei` : ""}${r.fingerprint ? ` · Fingerprint ${r.fingerprint}` : ""}`, "success", 9000);
+        window.notify?.(`✅ ${s.label || s.id}: connection ok${r.free ? ` · ${fmtSize(r.free)} free` : ""}${r.fingerprint ? ` · Fingerprint ${r.fingerprint}` : ""}`, "success", 9000);
       } catch (e) { window.notify?.(e.message, "error", 9000); }
-      b.disabled = false; b.textContent = "🔌 Testen";
+      b.disabled = false; b.textContent = "🔌 Test";
     }));
   }
 
@@ -560,25 +560,25 @@ export function renderBackup(body, win) {
     const m = modal(isNew ? "＋ Speicherziel" : `✏️ ${esc(s.label || s.id)}`, `
       <div style="display:flex;gap:8px">
         <div class="form-row" style="flex:1"><label>ID</label><input id="sf-id" style="width:100%" value="${esc(s.id || "")}" ${isNew ? "" : "disabled"} placeholder="nas1"></div>
-        <div class="form-row" style="flex:1"><label>Typ</label><select id="sf-type" style="width:100%" ${isNew ? "" : "disabled"}>
+        <div class="form-row" style="flex:1"><label>Type</label><select id="sf-type" style="width:100%" ${isNew ? "" : "disabled"}>
           ${["smb", "sftp", "ftp", "pbs"].map((t) => `<option value="${t}" ${s.type === t ? "selected" : ""}>${TYPE[t]}</option>`).join("")}</select></div></div>
-      ${f("label", "Bezeichnung", "NAS im Keller")}
-      <div data-t="smb">${f("server", "Server", "nas.local oder 192.168.1.10")}${f("share", "Freigabe", "backup")}${f("domain", "Domäne (optional)")}</div>
+      ${f("label", "Label", "NAS in the basement")}
+      <div data-t="smb">${f("server", "Server", "nas.local or 192.168.1.10")}${f("share", "Share", "backup")}${f("domain", "Domain (optional)")}</div>
       <div data-t="sftp ftp">${f("host", "Host")}${f("port", "Port", "22 / 21", "number")}</div>
       <div data-t="ftp"><label style="font-size:13px"><input type="checkbox" id="sf-tls" ${s.tls ? "checked" : ""}> FTPS (TLS)</label></div>
       <div data-t="pbs">${f("server", "PBS-Server", "pbs.local")}${f("port", "Port", "8007", "number")}${f("datastore", "Datastore")}${f("namespace", "Namespace (optional)")}
-        ${f("fingerprint", "Zertifikats-Fingerprint (SHA-256)", "aa:bb:…")}</div>
+        ${f("fingerprint", "Certificate fingerprint (SHA-256)", "aa:bb:…")}</div>
       <div data-t="smb sftp ftp">${f("path", "Unterordner (optional)", "bytera")}</div>
-      ${f("user", "Benutzer", "PBS: root@pam oder user@pbs!token")}
-      <div data-t="smb sftp ftp">${f("password", "Passwort", "", "password")}</div>
-      <div data-t="pbs">${f("secret", "Passwort / Token-Secret", "", "password")}</div>
+      ${f("user", "User", "PBS: root@pam or user@pbs!token")}
+      <div data-t="smb sftp ftp">${f("password", "Password", "", "password")}</div>
+      <div data-t="pbs">${f("secret", "Password / token secret", "", "password")}</div>
       <div data-t="sftp" style="font-size:12px;color:var(--subtext)">
-        ${s.public_key ? `Öffentlicher Schlüssel (in ~/.ssh/authorized_keys auf dem NAS eintragen):<textarea readonly rows="3" style="width:100%;font-family:monospace">${esc(s.public_key)}</textarea>` : ""}
-        ${isNew ? "Nach dem Anlegen einen SSH-Schlüssel erzeugen - der direkte Weg (restic) braucht Schlüssel-Login." :
-          `<button class="btn btn-sm" id="sf-key">🔑 ${s.public_key ? "Neuen " : ""}SSH-Schlüssel erzeugen</button>`}</div>
-      <label style="font-size:13px"><input type="checkbox" id="sf-on" ${s.enabled !== false ? "checked" : ""}> Aktiv</label>
+        ${s.public_key ? `Public key (enter it into ~/.ssh/authorized_keys on the NAS):<textarea readonly rows="3" style="width:100%;font-family:monospace">${esc(s.public_key)}</textarea>` : ""}
+        ${isNew ? "Generate an SSH key after creating - the direct way (restic) needs key login." :
+          `<button class="btn btn-sm" id="sf-key">🔑 ${s.public_key ? "new " : ""}Generate SSH key</button>`}</div>
+      <label style="font-size:13px"><input type="checkbox" id="sf-on" ${s.enabled !== false ? "checked" : ""}> Active</label>
       <div id="sf-err" class="form-error hidden"></div>
-      ${foot("sf-go", "Speichern")}`);
+      ${foot("sf-go", "Save")}`);
     const $ = (q) => m.el.querySelector(q);
     const sync = () => {
       const t = $("#sf-type").value;
@@ -588,13 +588,13 @@ export function renderBackup(body, win) {
     $("#sf-key")?.addEventListener("click", async () => {
       try {
         const r = await moduleRequest(`/api/backup/storages/${s.id}/sftp-key`, { method: "POST", noJob: true });
-        m.close(); window.notify?.("SSH-Schlüssel erzeugt", "success");
+        m.close(); window.notify?.("SSH key generated", "success");
         await loadStorages(); storageDialog({ ...s, public_key: r.public_key });
       } catch (e) { window.notify?.(e.message, "error"); }
     });
     $("#sf-go").addEventListener("click", async () => {
       const t = $("#sf-type").value;
-      // Bei doppelt vorhandenen Feldern (server/port je Typ) das sichtbare nehmen.
+      // With duplicate fields (server/port per type) take the visible one.
       const val = (k) => { const all = [...m.el.querySelectorAll(`[data-f="${k}"]`)].filter((e) => e.offsetParent !== null); return (all[0]?.querySelector("input") || {}).value ?? ""; };
       const payload = { id: $("#sf-id").value.trim(), type: t, label: val("label"), enabled: $("#sf-on").checked,
         server: val("server"), share: val("share"), domain: val("domain"), host: val("host"),

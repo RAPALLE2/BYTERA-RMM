@@ -1,12 +1,12 @@
 // apps/dashboard.js
 // -----------------
-// Das "echte" Dashboard: drei Donut-Diagramme (hohl in der Mitte) über alle
-// verwalteten Clients:
-//   1. Agenten online / offline
-//   2. Betriebssystem-Verteilung
-//   3. Agent-Versionen auf den Clients
-// Beim Hovern über ein Segment (oder einen Legendeneintrag) erscheint ein
-// Tooltip mit der genauen Anzahl und den betroffenen Clients.
+// The "real" dashboard: three donut charts (hollow in the middle) over all
+// managed clients:
+//   1. agents online / offline
+//   2. operating system distribution
+//   3. agent versions on the clients
+// When hovering over a segment (or a legend entry) a
+// tooltip with the exact count and the affected clients appears.
 
 import { state } from "../app/state.js";
 import { esc } from "../app/utils.js";
@@ -14,19 +14,19 @@ import { favClientIds, favWebsiteList, favStarHtml, selectClientExternal,
          favPinList, openPin, pinIcon, removePin } from "../app/sidebar.js";
 import { renderFleetWidgets, refreshFleetWidgets } from "../app/fleetdash.js";
 
-// (Die Donut-/Tooltip-/groupBy-Logik der Flotten-Übersicht lebt jetzt in
-//  fleetcharts.js und wird über die Widgets [kind "fleetdonut"] gerendert.)
+// (The donut/tooltip/groupBy logic of the fleet overview now lives in
+//  fleetcharts.js and is rendered via the widgets [kind "fleetdonut"].)
 
 export function renderDashboard(target) {
-  // ALLE verwalteten Clients zählen - auch VMs/LXCs, die einem Host
-  // untergeordnet sind (parent_client_id). Vorher fehlten diese in der Zahl.
+  // Count ALL managed clients - also VMs/LXCs that are subordinate to a host
+  // (parent_client_id). Previously these were missing in the count.
   const clients = state.clients || [];
 
   target.innerHTML = `
     <div class="dash-wrap">
       <div class="dash-head">
         <h2 style="margin:0">Dashboard</h2>
-        <span style="color:var(--subtext);font-size:13px">${clients.length} verwaltete Clients</span>
+        <span style="color:var(--subtext);font-size:13px">${clients.length} managed clients</span>
         <span style="flex:1"></span>
         <span id="fleet-widgets-toolbar"></span>
       </div>
@@ -34,24 +34,24 @@ export function renderDashboard(target) {
       <div id="fleet-widgets" style="margin-bottom:18px"></div>
     </div>
   `;
-  // Die frühere FESTE "Flotten-Übersicht" (drei Donuts) ist jetzt Teil der
-  // Widgets oben (fleetdash.js migriert sie einmalig) - dort frei verschieb-,
-  // editier-, lösch- und wieder einfügbar ("+ Widget" -> Gruppe
-  // "Flotten-Übersicht"). Die Donut-Darstellung selbst lebt in fleetcharts.js.
+  // The former FIXED "fleet overview" (three donuts) is now part of the
+  // widgets above (fleetdash.js migrates them once) - freely movable,
+  // editable, deletable and insertable again there ("+ Widget" -> group
+  // "Fleet overview"). The donut display itself lives in fleetcharts.js.
 
-  // Benutzerdefinierte, modulare Widgets (editierbar, verschiebbar, herauslösbar).
+  // User-defined, modular widgets (editable, movable, detachable).
   const widgetHost = target.querySelector("#fleet-widgets");
   renderFleetWidgets(widgetHost, target.querySelector("#fleet-widgets-toolbar"));
 
-  // Live-Refresh der Widget-Werte bei neuen Metriken.
+  // Live refresh of the widget values on new metrics.
   if (!target._widgetListener) {
     target._widgetListener = () => {
       if (document.body.contains(target)) refreshFleetWidgets(target.querySelector("#fleet-widgets"));
     };
     window.addEventListener("metrics-updated", target._widgetListener);
   }
-  // Edit-Umschalter aus den Einstellungen -> Widget-Bereich komplett neu
-  // aufbauen (Werkzeugleiste + Griffe erscheinen/verschwinden).
+  // Edit switch from the settings -> rebuild the widget area completely
+  // (toolbar + grips appear/disappear).
   if (!target._dasheditListener) {
     target._dasheditListener = () => {
       if (document.body.contains(target))
@@ -60,8 +60,8 @@ export function renderDashboard(target) {
     window.addEventListener("dashedit-changed", target._dasheditListener);
   }
 
-  // Dashboard-Favoriten: Clients UND Websites, die (per Stern) für das Dashboard
-  // markiert sind. Reagiert live auf Änderungen am Favoriten-Zustand.
+  // Dashboard favourites: clients AND websites marked for the dashboard
+  // (via star). Reacts live to changes of the favourite state.
   function renderDashFavorites() {
     const box = target.querySelector("#dash-favorites");
     if (!box) return;
@@ -92,18 +92,18 @@ export function renderDashboard(target) {
       </div>`;
     }).join("");
 
-    // Selbst angeheftete Eintraege (Apps, App-Unterseiten, Client-Sitzungen, Links)
+    // Self-pinned entries (apps, app sub-pages, client sessions, links)
     const pinCards = pins.map((p) => `
       <div class="panel fav-pin" data-dash-pin="${esc(p.id)}"
            title="${esc(p.sub || p.label || "")}"
            style="display:flex;align-items:center;gap:8px;padding:8px 12px;cursor:pointer">
         <span class="fav-pin-ico">${esc(pinIcon(p))}</span>
-        <span style="font-weight:600">${esc(p.label || "Favorit")}</span>
-        <span class="fav-star both fav-pin-del" data-pin-del="${esc(p.id)}" title="Favorit entfernen">\u2605</span>
+        <span style="font-weight:600">${esc(p.label || "Favourite")}</span>
+        <span class="fav-star both fav-pin-del" data-pin-del="${esc(p.id)}" title="Remove favourite">★</span>
       </div>`).join("");
 
     box.innerHTML = `
-      <h3 style="margin:0 0 8px;font-size:14px;color:var(--subtext)">\u2605 Angeheftet</h3>
+      <h3 style="margin:0 0 8px;font-size:14px;color:var(--subtext)">★ Pinned</h3>
       <div style="display:flex;flex-wrap:wrap;gap:8px">${pinCards}${clientCards}${siteCards}</div>`;
 
     box.querySelectorAll("[data-dash-pin]").forEach((el) =>
@@ -113,7 +113,7 @@ export function renderDashboard(target) {
         openPin(pins.find((x) => x.id === el.dataset.dashPin));
       })
     );
-    // Website-Favoriten nach open_mode öffnen (intern/extern).
+    // Open website favourites according to open_mode (internal/external).
     box.querySelectorAll("[data-dash-web]").forEach((a) =>
       a.addEventListener("click", (e) => {
         e.preventDefault();
@@ -130,7 +130,7 @@ export function renderDashboard(target) {
       }));
   }
   renderDashFavorites();
-  // Bei Favoriten-Änderungen (Stern woanders geklickt) neu aufbauen.
+  // Rebuild on favourite changes (star clicked elsewhere).
   if (!target._favListener) {
     target._favListener = () => { if (document.body.contains(target)) renderDashFavorites(); };
     window.addEventListener("favorites-changed", target._favListener);

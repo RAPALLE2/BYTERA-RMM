@@ -1,4 +1,4 @@
-// init.js (Modul "backup") - Panel-Aktion "Backup" am Client.
+// init.js (module "backup") - panel action "Backup" on the client.
 import { registerClientAction } from "/js/app/modules.js";
 import { openWindow } from "/js/app/windowmanager.js";
 

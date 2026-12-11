@@ -1,29 +1,29 @@
 import { t } from "./i18n.js";
 // paneltiling.js
 // --------------
-// Geteilte, komplett modulare Resize-Engine für Kachel-Layouts (Dashboard-
-// Widgets UND anpassbare Client-Ansicht). Sie arbeitet rein über die
-// gerenderte Geometrie und ist daher unabhängig vom konkreten Grid.
+// Shared, completely modular resize engine for tile layouts (dashboard
+// widgets AND the customizable client view). It works purely on the
+// rendered geometry and is therefore independent of the concrete grid.
 //
-// Verhalten wie ein Windows-Fenstermanager:
-//   • LINKSKLICK auf einen Rand-Griff  -> alle Kacheln, die diese Grenze
-//     berühren, werden gemeinsam angepasst (die einen wachsen, die anderen
-//     schrumpfen).
-//   • RECHTSKLICK auf einen Rand-Griff -> NUR die beiden direkt an der Grenze
-//     liegenden Kacheln (die dem Cursor am nächsten sind) werden angepasst.
+// Behaviour like a Windows window manager:
+//   • LEFT CLICK on an edge grip  -> all tiles that touch this border
+//     are adjusted together (some grow, the others
+//     shrink).
+//   • RIGHT CLICK on an edge grip -> ONLY the two tiles lying directly at the border
+//     (closest to the cursor) are adjusted.
 //
-// Breite wird in Grid-Spalten gemessen (1..cols), Höhe frei in Pixeln.
+// Width is measured in grid columns (1..cols), height freely in pixels.
 //
-// Integration: pro Kachel-Element attachEdgeResizers(card, host, opts) aufrufen.
+// Integration: call attachEdgeResizers(card, host, opts) per tile element.
 //   opts = {
-//     cols,                 Anzahl Grid-Spalten (Standard 12)
-//     minW,                 Mindestbreite in Spalten (Standard 2)
-//     panelOf(cardEl)       -> Datensatz mit {w, h}; wird direkt mutiert
-//     commit()              nach Abschluss speichern
+//     cols,                 number of grid columns (default 12)
+//     minW,                 minimum width in columns (default 2)
+//     panelOf(cardEl)       -> record with {w, h}; mutated directly
+//     commit()              save when finished
 //   }
-// Jede Kachel MUSS das Attribut data-tile tragen, damit Nachbarn gefunden werden.
+// Every tile MUST carry the attribute data-tile so that neighbours can be found.
 
-const TOL = 10;   // Pixel-Toleranz, um "an derselben Grenze" zu erkennen
+const TOL = 10;   // pixel tolerance to recognize "the same border"
 const midY = (r) => r.top + r.height / 2;
 const midX = (r) => r.left + r.width / 2;
 
@@ -33,7 +33,7 @@ export function attachEdgeResizers(card, host, opts = {}) {
   const panelOf = opts.panelOf || ((c) => c._panel);
   const commit = opts.commit || (() => {});
 
-  // Gespeicherte Höhe wiederherstellen.
+  // Restore the stored height.
   const p0 = panelOf(card);
   if (p0 && p0.h) card.style.height = `${p0.h}px`;
 
@@ -53,7 +53,7 @@ export function attachEdgeResizers(card, host, opts = {}) {
 
   function siblings() { return [...host.querySelectorAll("[data-tile]")]; }
 
-  // ---------------- Breite (vertikale Grenze) ----------------
+  // ---------------- width (vertical border) ----------------
   function startWidth(e) {
     e.preventDefault(); e.stopPropagation();
     const rightClick = e.button === 2;
@@ -61,13 +61,13 @@ export function attachEdgeResizers(card, host, opts = {}) {
     const rects = new Map(all.map((c) => [c, c.getBoundingClientRect()]));
     const X = rects.get(card).right;
 
-    // Alle, deren RECHTE Kante an dieser Grenze liegt (wachsen/schrumpfen mit +d),
-    // und alle, deren LINKE Kante dort liegt (gegenläufig).
+    // All whose RIGHT edge lies on this border (grow/shrink with +d),
+    // and all whose LEFT edge lies there (opposite).
     let leftSet = all.filter((c) => Math.abs(rects.get(c).right - X) < TOL);
     let rightSet = all.filter((c) => Math.abs(rects.get(c).left - X) < TOL);
 
     if (rightClick) {
-      // Nur das gegriffene Panel + der vertikal nächste rechte Nachbar.
+      // Only the grabbed panel + the vertically nearest right neighbour.
       leftSet = [card];
       rightSet = rightSet
         .sort((a, b) => Math.abs(midY(rects.get(a)) - e.clientY) - Math.abs(midY(rects.get(b)) - e.clientY))
@@ -83,7 +83,7 @@ export function attachEdgeResizers(card, host, opts = {}) {
 
     function move(ev) {
       let d = Math.round((ev.clientX - startCX) / colW);
-      // d so begrenzen, dass keine betroffene Kachel unter minW / über cols fällt.
+      // Limit d so that no affected tile falls below minW / above cols.
       for (const c of leftSet) {
         d = Math.max(d, minW - startW.get(c));
         d = Math.min(d, cols - startW.get(c));
@@ -112,7 +112,7 @@ export function attachEdgeResizers(card, host, opts = {}) {
     document.addEventListener("mouseup", up);
   }
 
-  // ---------------- Höhe (horizontale Grenze) ----------------
+  // ---------------- height (horizontal border) ----------------
   function startHeight(e) {
     e.preventDefault(); e.stopPropagation();
     const rightClick = e.button === 2;
@@ -129,7 +129,7 @@ export function attachEdgeResizers(card, host, opts = {}) {
         .sort((a, b) => Math.abs(midX(rects.get(a)) - e.clientX) - Math.abs(midX(rects.get(b)) - e.clientX))
         .slice(0, 1);
     }
-    // Fällt keine Kachel darunter, wenigstens diese eine anpassen.
+    // If no tile lies below, at least adjust this one.
     if (!topSet.length) topSet = [card];
 
     const startCY = e.clientY;

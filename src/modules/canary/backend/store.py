@@ -1,14 +1,14 @@
-# store.py (Modul "canary") - Ablage fuer IP-Tracker-Links und Canary-Tokens
+# store.py (module "canary") - storage for IP tracker links and canary tokens
 # --------------------------------------------------------------------------
 # data/modules/canary/data.json:
 #   {"trackers": {id: {...}}, "tokens": {id: {...}}, "hits": [ {...}, ... ]}
-# Treffer (hits) werden zusammen gehalten (einfaches, abfragbares Protokoll);
-# die Liste ist gedeckelt (MAX_HITS, aelteste fliegen raus).
+# Hits are kept together (simple, queryable log);
+# the list is capped (MAX_HITS, the oldest are dropped).
 #
-# Tracker (IP-Tracker): oeffentlicher Link -> sammelt Server-Infos -> leitet weiter.
-#   {id, name, slug, redirect (Ziel-URL), created, created_by, enabled, count, last}
+# Tracker (IP tracker): public link -> collects server info -> redirects.
+#   {id, name, slug, redirect (target URL), created, created_by, enabled, count, last}
 # Token (Canary): id, name, kind (web|dns|qr|email|file), slug/host/address,
-#   note, created, created_by, enabled, count, last, (file_kind/file_name bei Dateien)
+#   note, created, created_by, enabled, count, last, (file_kind/file_name for files)
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from app.paths import MODULES_DATA_DIR
 
 DIR = MODULES_DATA_DIR / "canary"
 FILE = DIR / "data.json"
-FILES_DIR = DIR / "files"           # erzeugte Datei-Tokens (zum Download)
+FILES_DIR = DIR / "files"           # created file tokens (for download)
 MAX_HITS = 2000
 _lock = threading.RLock()
 
@@ -54,7 +54,7 @@ def new_id() -> str:
 
 
 def new_slug() -> str:
-    # URL-freundlich, schwer zu raten
+    # URL friendly, hard to guess
     return secrets.token_urlsafe(9).replace("-", "").replace("_", "")[:12]
 
 
@@ -103,9 +103,9 @@ def get_token(tid: str) -> dict | None:
     return _load()["tokens"].get(tid)
 
 
-# ------------------------------------------------------------------ Treffer
+# ------------------------------------------------------------------ hits
 def record_hit(kind: str, ref_id: str, name: str, info: dict) -> dict:
-    """Treffer anfuegen + Zaehler/last am Objekt aktualisieren. -> hit."""
+    """Append a hit + update the counter/last at the object. -> hit."""
     hit = {"id": secrets.token_hex(8), "kind": kind, "ref": ref_id, "name": name,
            "at": int(time.time() * 1000), **info}
     with _lock:

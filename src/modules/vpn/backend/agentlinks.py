@@ -1,24 +1,24 @@
-# agentlinks.py (Modul "vpn") - Netz-Zugang Backend <-> Agent
+# agentlinks.py (module "vpn") - network access backend <-> agent
 # ------------------------------------------------------------
-# Ein "Agent-Link" macht das Netz HINTER einem Agenten fuer Dienste des
-# Backends erreichbar - vor allem fuer den Server-Browser (Modul "browser"):
-# interne Seiten (Router, NAS, Drucker, Intranet) laden direkt im Browser des
-# Dashboards, als stuende der Server im Kunden-LAN.
+# An "agent link" makes the network BEHIND an agent reachable for services of the
+# backend - above all for the server browser (module "browser"):
+# internal pages (router, NAS, printer, intranet) load directly in the browser of the
+# dashboard, as if the server stood in the customer LAN.
 #
-# Technik: KEIN Kernel-WireGuard noetig. Jede Verbindung wird ueber die
-# bestehende Agenten-Verbindung aufgebaut (app/agent_streams.py -> Agent
-# "vpn-open"). Funktioniert damit auch im Docker-Container ohne NET_ADMIN und
-# auf Agenten ohne Adminrechte. Hostnamen loest der Agent auf.
+# Technique: NO kernel WireGuard needed. Every connection is set up over the
+# existing agent connection (app/agent_streams.py -> agent
+# "vpn-open"). That way it works in a Docker container without NET_ADMIN too and
+# on agents without admin rights. The agent resolves host names.
 #
-# Gespeichert in data/modules/vpn/agentlinks.json:
+# Stored in data/modules/vpn/agentlinks.json:
 #   {"links": {lid: {id, name, client_id, networks: ["192.168.1.0/24", ...],
-#                    domains: [".local", "nas.firma.lan", ...], mode: "split" | "all",
-#                    created, created_by, expires (0 = unbegrenzt), shared (bool)}}}
+#                    domains: [".local", "nas.company.lan", ...], mode: "split" | "all",
+#                    created, created_by, expires (0 = unlimited), shared (bool)}}}
 #
-#   mode "split": nur interne Ziele gehen ueber den Agenten (Netze aus
-#                 "networks", Namen ohne Punkt und Endungen aus "domains"),
-#                 alles andere direkt vom Server.
-#   mode "all":   ALLES geht ueber den Agenten (auch Internet).
+#   mode "split": only internal targets go through the agent (networks from
+#                 "networks", names without a dot and suffixes from "domains"),
+#                 everything else directly from the server.
+#   mode "all":   EVERYTHING goes through the agent (internet too).
 from __future__ import annotations
 
 import ipaddress
@@ -132,10 +132,10 @@ def delete(lid: str) -> bool:
     return bool(gone)
 
 
-# ------------------------------------------------------------------ Rechte
+# ------------------------------------------------------------------ rights
 def may_use(user: dict, link: dict) -> bool:
-    """Darf dieser Benutzer den Link benutzen? Admins immer; sonst Zugriff auf
-    den Client + Client-Recht c_vpn, und der Link ist eigener oder geteilt."""
+    """May this user use the link? Admins always; otherwise access to
+    the client + client right c_vpn, and the link is their own or shared."""
     from app.auth import is_super_admin, user_has_permission, can_access_client
     if is_super_admin(user):
         return True
@@ -156,7 +156,7 @@ def for_user(user: dict) -> list[dict]:
 
 # ------------------------------------------------------------------ Routing (Split-Tunnel)
 def via_agent(link: dict, host: str) -> bool:
-    """Soll eine Verbindung zu host ueber den Agenten laufen?"""
+    """Should a connection to host run through the agent?"""
     if link.get("mode") == "all":
         return True
     h = (host or "").strip().lower().rstrip(".")
@@ -165,7 +165,7 @@ def via_agent(link: dict, host: str) -> bool:
         return any(ip in ipaddress.ip_network(n, strict=False) for n in link.get("networks") or [])
     except ValueError:
         pass
-    if "." not in h:                             # "nas", "intranet" -> nur intern aufloesbar
+    if "." not in h:                             # "nas", "intranet" -> only resolvable internally
         return True
     for d in (link.get("domains") or []):
         if d.startswith("."):
@@ -177,13 +177,13 @@ def via_agent(link: dict, host: str) -> bool:
 
 
 def suggest_networks(client_id: str) -> list[str]:
-    """Netze aus den Schnittstellen des Agenten (Live-Werte) vorschlagen."""
+    """Suggest networks from the agent's interfaces (live values)."""
     out = []
     try:
         from app.sockets import state
         m = state.live_metrics.get(client_id) or {}
         for itf in m.get("interfaces") or []:
-            # Agent meldet je Schnittstelle {"name", "mac", "ipv4"} (ohne Maske) -> /24 annehmen
+            # The agent reports per interface {"name", "mac", "ipv4"} (without mask) -> assume /24
             addr = str(itf.get("ipv4") or "").split("/")[0]
             try:
                 ip = ipaddress.ip_address(addr)
@@ -193,7 +193,7 @@ def suggest_networks(client_id: str) -> list[str]:
                 continue
             name = str(itf.get("name") or "").lower()
             if name.startswith(("docker", "br-", "veth", "virbr", "wg", "tun", "tap", "zt")):
-                continue                              # virtuelle Netze nicht vorschlagen
+                continue                              # do not suggest virtual networks
             out.append(str(ipaddress.ip_network(f"{ip}/24", strict=False)))
     except Exception:
         pass

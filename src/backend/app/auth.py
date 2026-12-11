@@ -74,7 +74,7 @@ def authenticate_local(username: str, password: str) -> dict | None:
     return user
 
 
-# Directory login (LDAP/AD): module "sso" (src/modules/backend/sso/ldap_auth.py).
+# Directory login (LDAP/AD): module "sso" (src/modules/sso/backend/ldap_auth.py).
 
 def sso_enabled() -> bool:
     """Is the module "sso" active? (lazy import - modules.py itself imports app.*)"""

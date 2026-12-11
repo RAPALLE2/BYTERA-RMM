@@ -30,25 +30,25 @@
     {
       "id": "scripts",
       "label": "Skripte",
-      "description": "Skript-Bibliothek zum Ausfuehren auf Clients.",
+      "description": "Script library to run on clients.",
       "default": true
     },
     {
       "id": "bulk",
-      "label": "Bulk-Aktionen",
-      "description": "Befehle/Skripte auf vielen Clients gleichzeitig.",
+      "label": "Bulk actions",
+      "description": "Commands/scripts on many clients at the same time.",
       "default": true
     },
     {
       "id": "automation",
       "label": "Automation",
-      "description": "Geplante, wiederkehrende Befehle.",
+      "description": "Scheduled, recurring commands.",
       "default": true
     },
     {
       "id": "provision",
-      "label": "Client-Einrichtung",
-      "description": "Presets zum schnellen Einrichten vieler Clients: Windows entschlacken, Effizienz, Standard-Apps (winget/Chocolatey/Ninite), Updates, Win11Debloat & Optimizer; Linux: Updates, Grundpakete, Absicherung.",
+      "label": "Client provisioning",
+      "description": "Presets to quickly set up many clients: debloat Windows, efficiency, standard apps (winget/Chocolatey/Ninite), updates, Win11Debloat & Optimizer; Linux: updates, base packages, hardening.",
       "default": true
     }
   ],

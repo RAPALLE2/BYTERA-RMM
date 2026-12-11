@@ -1,24 +1,24 @@
-# BYTERA RMM - Agent Abhängigkeiten
-# Installieren mit: pip install -r requirements.txt
+# BYTERA RMM - agent dependencies
+# Install with: pip install -r requirements.txt
 #
-# Hinweis: python-socketio und aiohttp müssen zueinander passen. Wir geben
-# untere Grenzen an (>=) statt fester Versionen, damit pip automatisch eine
-# stimmige, aktuelle Kombination wählt und es keinen Versionskonflikt gibt.
+# Note: python-socketio and aiohttp have to fit together. We give
+# lower bounds (>=) instead of fixed versions so that pip automatically picks a
+# consistent, current combination and there is no version conflict.
 
-python-socketio[asyncio_client]>=5.11.0  # Verbindung zum Backend
-aiohttp>=3.10.0                          # Transport für python-socketio (muss zu socketio passen)
-psutil>=6.0.0                            # CPU/RAM/Disk/Uptime/Netzwerk/Prozesse
+python-socketio[asyncio_client]>=5.11.0  # connection to the backend
+aiohttp>=3.10.0                          # transport for python-socketio (must fit socketio)
+psutil>=6.0.0                            # CPU/RAM/disk/uptime/network/processes
 python-dotenv>=1.0.0                     # liest die .env Konfigurationsdatei
 cryptography>=41.0.0                     # end-to-end encryption to the backend (AES-GCM, P-256)
 mss>=9.0.0                               # schnelle Bildschirm-Screenshots (Remote Screen)
-Pillow>=10.0.0                           # Bildbearbeitung/JPEG-Kodierung der Screenshots
-pynput>=1.7.0                            # Maus-/Tastatur-Simulation (Fernsteuerung)
-pyperclip>=1.8.0                         # Zwischenablage-Synchronisierung (Remote Screen)
+Pillow>=10.0.0                           # image processing/JPEG encoding of the screenshots
+pynput>=1.7.0                            # mouse/keyboard simulation (remote control)
+pyperclip>=1.8.0                         # clipboard sync (remote screen)
 
-# Interaktives Terminal auf Windows (ConPTY); nur dort benoetigt.
+# Interactive terminal on Windows (ConPTY); only needed there.
 pywinpty>=2.0.0; sys_platform == "win32"
 
-# Ton-Uebertragung im Remote Screen (Loopback-Aufnahme der Lautsprecher, wie AnyDesk).
-# Nur Windows; fehlt es, ist die Funktion im Dashboard einfach "nicht verfuegbar".
+# Audio transfer in remote screen (loopback capture of the speakers, like AnyDesk).
+# Windows only; if it is missing, the function in the dashboard is simply "not available".
 numpy>=1.24.0; sys_platform == "win32"
 soundcard>=0.4.3; sys_platform == "win32"

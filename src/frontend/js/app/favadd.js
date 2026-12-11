@@ -1,18 +1,18 @@
 // favadd.js
 // ---------
-// Dialog hinter dem ★-Knopf in der Favoriten-Leiste.
+// Dialog behind the ★ button in the favourites bar.
 //
-// Damit kann man sich ALLES anheften, was das RMM öffnen kann - nicht nur die
-// Dinge, die schon einen eigenen Stern haben:
-//   - App               (z.B. "Terminal-Übersicht", "Tickets", "Browser")
-//   - App mit Unterseite (z.B. "Einstellungen" direkt auf dem Reiter "Source")
-//   - Client-Sitzung     (Terminal / Explorer / Bildschirm / Guacamole /
-//                         Task-Manager für einen bestimmten Client)
-//   - Website / URL      (intern im Browser-Fenster oder extern)
-//   - Client / Tenant    (springt in der Seitenleiste dorthin)
+// With it you can pin EVERYTHING the RMM can open - not only the
+// things that already have an own star:
+//   - app               (e.g. "Terminal overview", "Tickets", "Browser")
+//   - app with sub-page (e.g. "Settings" directly on the tab "Source")
+//   - client session     (terminal / explorer / screen / Guacamole /
+//                         task manager for a specific client)
+//   - website / URL      (internally in the browser window or externally)
+//   - client / tenant    (jumps there in the sidebar)
 //
-// Gespeichert wird das Ergebnis als "Pin" in sidebar.js (siehe addPin()) und
-// damit - wie alle UI-Einstellungen - serverseitig in der Datenbank.
+// The result is stored as a "pin" in sidebar.js (see addPin()) and
+// with that - like all UI settings - in the database on the server.
 
 import { esc } from "./utils.js";
 import { state } from "./state.js";
@@ -20,22 +20,22 @@ import { addPin } from "./sidebar.js";
 import { t } from "./i18n.js";
 import { getModules, isModuleOn } from "./modules.js";
 
-// Apps, die eine sinnvolle Unterseite kennen. Der Schlüssel ist die appId, der
-// Wert die Liste möglicher props.tab-Werte mit Anzeigename.
-// Nur Schluessel, keine fertigen Texte: Diese Tabelle wird beim Laden des
-// Moduls ausgewertet, da steht die Sprache noch nicht fest. `label` ist ein
-// Getter, damit t() erst beim Zugriff laeuft.
+// Apps that know a sensible sub-page. The key is the appId, the
+// value the list of possible props.tab values with a display name.
+// Keys only, no finished texts: this table is evaluated when the
+// module loads, the language is not fixed yet then. `label` is a
+// getter so that t() only runs on access.
 const APP_SUBPAGES = {
   settings: [
     { value: "general", get label() { return t("tab_general"); } },
     { value: "users", get label() { return t("tab_users"); } },
-    // SSO und Benachrichtigungen sind jetzt eigene Module/Apps
+    // SSO and notifications are own modules/apps now
     { value: "branding", label: "Branding" },
     { value: "source", label: "Source" },
   ],
 };
 
-// Fenstergrößen für "App mit Unterseite" (sonst öffnet der normale Opener).
+// Window sizes for "app with sub-page" (otherwise the normal opener opens).
 const APP_SIZE = {
   settings: { w: 560, h: 620 },
 };
@@ -48,8 +48,8 @@ const SESSION_ACTIONS = [
   { value: "taskmanager", get label() { return t("fa_taskmanager"); }, icon: "📈" },
 ];
 
-// App-Katalog aus den (versteckten) Startmenü-Knöpfen in index.html lesen -
-// so bleibt der Dialog automatisch aktuell, wenn Apps dazukommen.
+// Read the app catalogue from the (hidden) start menu buttons in index.html -
+// so the dialog stays up to date automatically when apps are added.
 function readAppCatalog() {
   const out = [];
   document.querySelectorAll("#start-menu [data-app]").forEach((btn) => {
@@ -63,7 +63,7 @@ function readAppCatalog() {
       label: labelEl ? labelEl.textContent.trim() : id,
     });
   });
-  // Apps aktiver MODULE (stehen nicht mehr als Buttons in index.html)
+  // Apps of active MODULES (no longer present as buttons in index.html)
   for (const m of getModules()) {
     for (const a of m.apps || []) {
       if (a.startmenu === false || out.some((x) => x.id === a.id)) continue;
@@ -73,7 +73,7 @@ function readAppCatalog() {
   return out.sort((a, b) => a.label.localeCompare(b.label));
 }
 
-// Aussehen kommt aus ui.css - hier nur noch das Layout.
+// The look comes from ui.css - only the layout here.
 const FIELD_CSS = `width:100%`;
 
 export function openAddFavoriteDialog() {
@@ -142,7 +142,7 @@ export function openAddFavoriteDialog() {
           ${apps.map((a) => opt(a.id, `${a.icon} ${a.label}`)).join("")}
         </select>
         <div id="fa-sub-wrap" style="display:none;margin-top:10px">
-          <label style="display:block;font-size:12px;color:var(--subtext);margin-bottom:4px">Unterseite</label>
+          <label style="display:block;font-size:12px;color:var(--subtext);margin-bottom:4px">Sub-page</label>
           <select id="fa-sub" style="${FIELD_CSS}"></select>
         </div>`;
       const appSel = fields.querySelector("#fa-app");
@@ -168,7 +168,7 @@ export function openAddFavoriteDialog() {
         <select id="fa-client" style="${FIELD_CSS}">
           ${clients.map((c) => opt(c.id, c.hostname)).join("")}
         </select>
-        <label style="display:block;font-size:12px;color:var(--subtext);margin:10px 0 4px">Sitzung</label>
+        <label style="display:block;font-size:12px;color:var(--subtext);margin:10px 0 4px">Session</label>
         <select id="fa-action" style="${FIELD_CSS}">
           ${SESSION_ACTIONS.filter((a) => a.value !== "guacamole" || isModuleOn("guacamole")).map((a) => opt(a.value, `${a.icon} ${a.label}`)).join("")}
         </select>`;
@@ -180,8 +180,8 @@ export function openAddFavoriteDialog() {
         <input id="fa-url" type="text" placeholder="https://…" style="${FIELD_CSS}" />
         <label style="display:block;font-size:12px;color:var(--subtext);margin:10px 0 4px">${t("fa_open_in")}</label>
         <select id="fa-mode" style="${FIELD_CSS}">
-          ${opt("internal", "🪟 internem Browser-Fenster")}
-          ${opt("external", "🔗 neuem Browser-Tab")}
+          ${opt("internal", "🪟 internal browser window")}
+          ${opt("external", "🔗 new browser tab")}
         </select>`;
       fields.querySelector("#fa-url").addEventListener("input", suggestLabel);
     } else if (kind === "client") {
@@ -203,15 +203,15 @@ export function openAddFavoriteDialog() {
     suggestLabel();
   }
 
-  // Anzeigename automatisch vorschlagen, solange der Benutzer nichts Eigenes
-  // eingetippt hat.
+  // Suggest the display name automatically as long as the user has not typed
+  // anything own.
   function suggestLabel() {
     if (labelInput.dataset.auto !== "1") return;
     labelInput.value = buildMeta().label || "";
   }
   labelInput.addEventListener("input", () => { labelInput.dataset.auto = "0"; });
 
-  // Aus den Formularfeldern die zu speichernden Pin-Daten bauen.
+  // Build the pin data to be stored from the form fields.
   function buildMeta() {
     const kind = kindSel.value;
     if (kind === "app") {

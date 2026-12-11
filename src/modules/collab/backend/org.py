@@ -1,18 +1,18 @@
 """
 org.py
 ------
-Organisations-Hierarchie: Wer ist wem unterstellt?
+Organisation hierarchy: who reports to whom?
 
-Ein Knoten ist entweder ein BENUTZER oder eine GRUPPE und hat höchstens
-einen Vorgesetzten (ebenfalls Benutzer oder Gruppe). Daraus entsteht ein
-Baum, den die Organigramm-App darstellt.
+A node is either a USER or a GROUP and has at most
+one manager (also a user or group). This makes a
+tree that the org chart app shows.
 
-Wozu das Ganze: Vorgesetzte dürfen die Kalender ihrer Untergebenen einsehen
-und dort Termine eintragen (siehe routers/calendar_routes.py).
+Why all this: managers may view the calendars of their reports
+and enter appointments there (see routers/calendar_routes.py).
 
-Wichtig: "unterstellt" wird transitiv ausgewertet - der Chef vom Chef sieht
-also auch die Ebene darunter. Zusätzlich zählt die Gruppenmitgliedschaft:
-Ist eine GRUPPE jemandem unterstellt, gilt das auch für ihre Mitglieder.
+Important: "reports to" is evaluated transitively - the boss of the boss sees
+the level below too. Group membership counts as well:
+if a GROUP reports to someone, that also applies to its members.
 """
 
 import time
@@ -31,7 +31,7 @@ def key(ntype: str, nid: str) -> str:
 
 
 # ------------------------------------------------------------------
-# Lesen
+# Reading
 # ------------------------------------------------------------------
 
 def all_links() -> list[dict]:
@@ -60,22 +60,22 @@ def children_of(ntype: str | None, nid: str | None) -> list[tuple[str, str]]:
 
 def set_parent(child_type: str, child_id: str,
                parent_type: str | None, parent_id: str | None) -> None:
-    """Setzt den Vorgesetzten. parent=None -> oberste Ebene.
-    Verhindert Zyklen (ein Knoten darf nicht sein eigener Vorgesetzter werden)."""
+    """Sets the manager. parent=None -> top level.
+    Prevents cycles (a node must not become its own manager)."""
     if child_type not in NODE_TYPES:
-        raise ValueError("child_type muss 'user' oder 'group' sein")
+        raise ValueError("child_type must be 'user' or 'group'")
     if parent_type and parent_type not in NODE_TYPES:
-        raise ValueError("parent_type muss 'user' oder 'group' sein")
+        raise ValueError("parent_type must be 'user' or 'group'")
     if parent_id and (parent_type, parent_id) == (child_type, child_id):
-        raise ValueError("Ein Knoten kann sich nicht selbst unterstellt sein")
+        raise ValueError("A node cannot report to itself")
     if parent_id:
-        # Wäre der neue Vorgesetzte bereits ein Untergebener? -> Zyklus
+        # Would the new manager already be a report? -> cycle
         cur = (parent_type, parent_id)
         seen = set()
         while cur:
             if cur == (child_type, child_id):
-                raise ValueError("Das würde einen Kreis erzeugen "
-                                 "(der neue Vorgesetzte ist bereits untergeordnet)")
+                raise ValueError("That would create a cycle "
+                                 "(the new manager already reports to this node)")
             if key(*cur) in seen:
                 break
             seen.add(key(*cur))
@@ -91,8 +91,8 @@ def set_parent(child_type: str, child_id: str,
 
 
 def remove_node(ntype: str, nid: str) -> None:
-    """Beim Löschen eines Benutzers/einer Gruppe aufräumen: eigene Zeile weg,
-    Untergebene rutschen eine Ebene nach oben."""
+    """Clean up when a user/group is deleted: own row gone,
+    reports move up one level."""
     parent = parent_of(ntype, nid)
     db._conn.execute("DELETE FROM org_hierarchy WHERE child_type = ? AND child_id = ?",
                      (ntype, nid))
@@ -104,11 +104,11 @@ def remove_node(ntype: str, nid: str) -> None:
 
 
 # ------------------------------------------------------------------
-# Untergebene ermitteln (transitiv)
+# Determine reports (transitively)
 # ------------------------------------------------------------------
 
 def descendants(ntype: str, nid: str) -> set[str]:
-    """Alle (transitiv) untergeordneten Knoten als {"user:id", "group:id", …}."""
+    """All (transitively) subordinate nodes as {"user:id", "group:id", …}."""
     out: set[str] = set()
     stack = [(ntype, nid)]
     while stack:
@@ -124,10 +124,10 @@ def descendants(ntype: str, nid: str) -> set[str]:
 
 def subordinate_user_ids(user: dict) -> set[str]:
     """
-    Alle Benutzer, die diesem Benutzer unterstellt sind - direkt, über
-    Zwischenebenen oder weil sie in einer unterstellten GRUPPE sind.
-    Zusätzlich zählen die Gruppen des Benutzers selbst als Ausgangspunkt:
-    Ist eine Gruppe Vorgesetzte, gilt das für alle ihre Mitglieder.
+    All users who report to this user - directly, via
+    intermediate levels or because they are in a reporting GROUP.
+    In addition the user's own groups count as a starting point:
+    if a group is a manager, that applies to all its members.
     """
     roots = [("user", user["id"])]
     for gid in db.get_user_group_ids(user["id"]):
@@ -143,7 +143,7 @@ def subordinate_user_ids(user: dict) -> set[str]:
         if t == "user":
             users.add(i)
         elif t == "group":
-            # Alle Mitglieder einer unterstellten Gruppe gelten als unterstellt
+            # All members of a reporting group count as reporting
             rows = db._conn.execute(
                 "SELECT user_id FROM user_groups WHERE group_id = ?", (i,)).fetchall()
             users.update(r["user_id"] for r in rows)
@@ -156,14 +156,14 @@ def is_supervisor_of(user: dict, target_user_id: str) -> bool:
 
 
 # ------------------------------------------------------------------
-# Baum fürs Frontend
+# Tree for the frontend
 # ------------------------------------------------------------------
 
 def build_tree() -> dict:
     """
-    Liefert Knoten + Kanten für die Organigramm-App:
+    Returns nodes + edges for the org chart app:
       {"nodes": [{type,id,name,workspace,role,is_ad_group}], "links": {childKey: parentKey}}
-    Knoten ohne Eintrag in org_hierarchy gelten als oberste Ebene.
+    Nodes without an entry in org_hierarchy count as top level.
     """
     users = db.list_users()
     groups = db.list_groups()

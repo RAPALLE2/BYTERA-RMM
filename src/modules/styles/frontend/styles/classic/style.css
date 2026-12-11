@@ -1,12 +1,12 @@
 /* ==========================================================================
-   styles/classic/style.css (Modul "styles") - AUSSEHEN von "Classic"
+   styles/classic/style.css (module "styles") - LOOK of "Classic"
    --------------------------------------------------------------------------
-   Flach, kompakt, neutrale Farben, kaum Rundungen, keine Glas-/Leucht-/
-   Bewegungseffekte (wie Proxmox / Tactical RMM / NinjaOne). Symbole und
-   Emojis bleiben farbig.
-   Greift nur mit body.design-standard (bodyClass in style.json). Wird auch
-   von "Classic Hard" mitbenutzt (style.json -> "css": ["../classic/style.css"]).
-   Die Bedienung (Tabs, Navigation) kommt aus engine/layout.css.
+   Flat, compact, neutral colors, hardly any rounding, no glass/glow/
+   motion effects (like Proxmox / Tactical RMM / NinjaOne). Icons and
+   emoji stay colored.
+   Applies only with body.design-standard (bodyClass in style.json). Also
+   used by "Classic Hard" (style.json -> "css": ["../classic/style.css"]).
+   The operation (tabs, navigation) comes from engine/layout.css.
    ========================================================================== */
 body.design-standard {
   --bg: #1b1d21;
@@ -26,7 +26,7 @@ body.design-standard {
   font-size: 13px;
 }
 body.design-standard.theme-light {
-  /* Hell wie die Proxmox-Oberflaeche */
+  /* Light like the Proxmox UI */
   --bg: #f1f1f1;
   --panel: #ffffff;
   --panel-2: #f6f6f6;
@@ -35,7 +35,7 @@ body.design-standard.theme-light {
   --subtext: #5f6b77;
 }
 
-/* ------------------------------------------------------------- Aussehen: flach */
+/* ------------------------------------------------------------- look: flat */
 body.design-standard *,
 body.design-standard *::before,
 body.design-standard *::after {
@@ -52,8 +52,8 @@ body.design-standard .rmm-window {
 }
 body.design-standard .rmm-window-titlebar { padding: 5px 8px; font-size: 12.5px; }
 
-/* Groessen der Leisten nur auf breiten Bildschirmen - die mobile Ansicht
-   (mobile.css) behaelt ihre eigenen Masse. */
+/* Bar sizes only on wide screens - the mobile view
+   (mobile.css) keeps its own dimensions. */
 @media (min-width: 901px) {
   body.design-standard .topbar { height: 40px; padding: 0 10px; }
   body.design-standard .topbar-logo { height: 24px; }
@@ -90,12 +90,12 @@ body.design-standard .taskbar-window-btn.active {
   color: var(--text);
 }
 
-/* Schlichte, eckige Scrollbalken */
+/* Plain, square scroll bars */
 body.design-standard ::-webkit-scrollbar-thumb {
   border-radius: 2px;
   border-width: 2px;
 }
 
-/* Akzent sparsamer: Ueberschriften/Titel neutral, Akzent nur fuer Auswahl/Aktion */
+/* Accent used sparingly: headings/titles neutral, accent only for selection/action */
 body.design-standard .topbar-title .accent { color: var(--text); opacity: .65; }
 

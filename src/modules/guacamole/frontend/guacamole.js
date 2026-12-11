@@ -1,14 +1,14 @@
 // apps/guacamole.js
 // -----------------
-// Voller Apache-Guacamole-Client im Browser (RDP / VNC / SSH / Telnet).
-// Nutzt guacamole-common-js (per CDN in index.html eingebunden -> globales
-// "Guacamole"-Objekt) und verbindet sich über den WebSocket-Tunnel des Backends
-// (/guac/tunnel) mit guacd, der wiederum RDP/VNC/SSH zum Zielrechner spricht.
+// Full Apache Guacamole client in the browser (RDP / VNC / SSH / Telnet).
+// Uses guacamole-common-js (included via CDN in index.html -> global
+// "Guacamole" object) and connects through the backend's WebSocket tunnel
+// (/guac/tunnel) to guacd, which in turn speaks RDP/VNC/SSH to the target machine.
 //
-// Ablauf:
-//   1. Kleiner Verbindungsdialog (Protokoll, Host, Port, Zugangsdaten).
-//   2. Backend-Token holen (Zugangsdaten bleiben serverseitig).
-//   3. Guacamole.Client mit WebSocketTunnel verbinden, Anzeige + Maus/Tastatur.
+// Flow:
+//   1. Small connection dialog (protocol, host, port, credentials).
+//   2. Get a backend token (credentials stay on the server).
+//   3. Connect Guacamole.Client with the WebSocketTunnel, display + mouse/keyboard.
 
 import { api } from "/js/app/api.js";
 import { attachLongPress, attachPinchZoom } from "/js/app/touchgestures.js";
@@ -26,24 +26,24 @@ export function renderGuacamole(body, win) {
   body.innerHTML = `
     <div style="display:flex;flex-direction:column;height:100%;background:#000">
       <div id="guac-bar-${win.key}" style="display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--panel-2);font-size:12px;flex-wrap:wrap">
-        <button class="btn bar-opts-toggle" title="Optionen ein-/ausklappen">⚙️</button>
-        <span id="guac-status-${win.key}" style="color:var(--subtext)">Nicht verbunden</span>
-        <button class="btn" id="guac-fs-${win.key}" title="Browser-Vollbild an/aus (Esc beendet ebenfalls)">Vollbild</button>
+        <button class="btn bar-opts-toggle" title="Show/hide options">⚙️</button>
+        <span id="guac-status-${win.key}" style="color:var(--subtext)">Not connected</span>
+        <button class="btn" id="guac-fs-${win.key}" title="Browser full screen on/off (Esc ends it too)">Full screen</button>
         <span style="flex:1"></span>
         <span class="bar-opts">
         <span class="guac-tools-${win.key}" style="display:none;align-items:center;gap:6px;flex-wrap:wrap">
           <button class="btn" id="guac-mod-ctrl-${win.key}" title="${t("guac_ctrl")}">Strg</button>
           <button class="btn" id="guac-mod-alt-${win.key}" title="${t("guac_alt")}">Alt</button>
           <button class="btn" id="guac-mod-win-${win.key}" title="${t("guac_win")}">Win</button>
-          <button class="btn" id="guac-key-tab-${win.key}" title="Tab senden">Tab</button>
-          <button class="btn" id="guac-key-esc-${win.key}" title="Esc senden">Esc</button>
+          <button class="btn" id="guac-key-tab-${win.key}" title="Send Tab">Tab</button>
+          <button class="btn" id="guac-key-esc-${win.key}" title="Send Esc">Esc</button>
         </span>
         <button class="btn" id="guac-cad-${win.key}" style="display:none">Strg+Alt+Entf</button>
         <span class="guac-tools-${win.key}" style="display:none;align-items:center;gap:6px;flex-wrap:wrap">
           <button class="btn" id="guac-clip-send-${win.key}" title="${t("guac_clip_send")}">📋→</button>
           <button class="btn" id="guac-clip-get-${win.key}" title="${t("guac_clip_take")}">→📋</button>
         </span>
-        <button class="btn" id="guac-disc-${win.key}" style="display:none">Trennen</button>
+        <button class="btn" id="guac-disc-${win.key}" style="display:none">Disconnect</button>
         </span>
       </div>
 
@@ -54,11 +54,11 @@ export function renderGuacamole(body, win) {
           <div style="display:flex;gap:6px">
             <select id="gf-profile-${win.key}" title="${t("guac_login_pick")}"
               style="flex:1">
-              <option value="">— Login auswählen —</option>
+              <option value="">— Choose a login —</option>
             </select>
             <button class="btn btn-danger" id="gf-profile-del-${win.key}" title="${t("guac_login_del")}">🗑️</button>
           </div>` : ""}
-          <label style="align-self:center;color:var(--subtext)">Protokoll</label>
+          <label style="align-self:center;color:var(--subtext)">Protocol</label>
           <select id="gf-proto-${win.key}">
             <option value="rdp">RDP (Windows-Desktop)</option>
             <option value="vnc">VNC</option>
@@ -97,7 +97,7 @@ export function renderGuacamole(body, win) {
         </div>
         <div id="guac-form-msg-${win.key}" style="margin-top:10px;font-size:12px;color:var(--subtext)"></div>
         <div style="display:flex;gap:8px;margin-top:12px">
-          <button class="btn-primary" id="gf-connect-${win.key}">🔌 Verbinden</button>
+          <button class="btn-primary" id="gf-connect-${win.key}">🔌 Connect</button>
           ${clientId ? `<button class="action-btn" id="gf-save-${win.key}" title="${t("guac_login_save")}">${t("guac_login_save_btn")}</button>` : ""}
         </div>
       </div>
@@ -106,10 +106,10 @@ export function renderGuacamole(body, win) {
         style="flex:1;display:none;align-items:center;justify-content:center;overflow:hidden;position:relative;outline:none"></div>
 
       <div id="guac-sendbar-${win.key}" class="bar-optrow" style="flex:none;display:none;align-items:center;gap:6px;padding:6px 10px;background:var(--panel-2);font-size:12px;border-top:1px solid var(--border);flex-wrap:wrap">
-        <span style="color:var(--subtext)">Text senden:</span>
+        <span style="color:var(--subtext)">Send text:</span>
         <select id="guac-layout-${win.key}" title="${t("guac_layout_full")}"
 >
-          <option value="raw">1:1 (empfohlen)</option>
+          <option value="raw">1:1 (recommended)</option>
           <option value="us">US-Layout</option>
           <option value="de">DE-Layout</option>
         </select>
@@ -118,17 +118,17 @@ export function renderGuacamole(body, win) {
         <label style="color:var(--subtext);display:flex;align-items:center;gap:4px" title="${t("guac_send_enter")}">
           <input type="checkbox" id="guac-enter-${win.key}" /> +Enter
         </label>
-        <button class="btn" id="guac-send-${win.key}">Senden</button>
+        <button class="btn" id="guac-send-${win.key}">Send</button>
       </div>
     </div>
   `;
 
 
-  // ---- Browser-Vollbild (Desktop + Handy): Button toggelt, Esc beendet ----
+  // ---- browser full screen (desktop + phone): button toggles, Esc ends ----
   const fsBtnG = body.querySelector(`#guac-fs-${win.key}`);
   if (fsBtnG) {
     const fsRoot = () => body.closest(".rmm-window") || body;
-    const fsLabel = () => { fsBtnG.textContent = document.fullscreenElement ? "✕ Vollbild beenden" : "Vollbild"; };
+    const fsLabel = () => { fsBtnG.textContent = document.fullscreenElement ? "✕ Exit full screen" : "Full screen"; };
     fsBtnG.addEventListener("click", () => {
       if (document.fullscreenElement) { document.exitFullscreen?.(); return; }
       const el = fsRoot();
@@ -146,19 +146,19 @@ export function renderGuacamole(body, win) {
   const formMsg = body.querySelector(`#guac-form-msg-${win.key}`);
   const displayEl = body.querySelector(`#guac-display-${win.key}`);
 
-  // ---- Touch: Zoomen/Schieben und Halten = Rechtsklick -------------------
-  // Gilt fuer alle Guacamole-Verbindungen, also RDP und VNC ebenso wie SSH und
-  // Telnet. Der Zoom veraendert nur die Darstellung; Guacamole rechnet seine
-  // Koordinaten selbst aus der Groesse des Anzeigebereichs.
-  let guacZoom = null;   // von den Maus-/Touch-Handlern zum Umrechnen genutzt
+  // ---- touch: zoom/pan and hold = right click -------------------
+  // Applies to all Guacamole connections, i.e. RDP and VNC as well as SSH and
+  // Telnet. The zoom only changes the display; Guacamole computes its
+  // coordinates itself from the size of the display area.
+  let guacZoom = null;   // used by the mouse/touch handlers for converting
   setTimeout(() => {
     const inner = displayEl.querySelector("canvas, div") || displayEl;
     guacZoom = attachPinchZoom(displayEl, inner, { min: 1, max: 6 });
-  }, 600);   // erst wenn Guacamole seinen Anzeigebereich gebaut hat
+  }, 600);   // only once Guacamole has built its display area
 
-  // Kein eigener Langdruck mehr: Guacamole bringt dafür eine eigene
-  // Touch-Anbindung mit (siehe weiter unten, Guacamole.Mouse.Touchscreen).
-  // Nachgestellte Mausereignisse hätten sich damit doppelt ausgelöst.
+  // No own long press anymore: Guacamole brings its own
+  // touch binding for that (see further below, Guacamole.Mouse.Touchscreen).
+  // Emulated mouse events would have fired twice with it.
   const protoSel = body.querySelector(`#gf-proto-${win.key}`);
   const portInput = body.querySelector(`#gf-port-${win.key}`);
   const connectBtn = body.querySelector(`#gf-connect-${win.key}`);
@@ -181,9 +181,9 @@ export function renderGuacamole(body, win) {
     const showDomain = proto === "rdp";
     domLabel.style.display = showDomain ? "" : "none";
     domainInput.style.display = showDomain ? "" : "none";
-    // Qualität und Auflösung sind nur für Bild-Protokolle (RDP/VNC) relevant.
-    // Bei SSH/Telnet rendert guacd ein Terminal - beides ausblenden (die
-    // Terminalgröße wird automatisch aus der Fenstergröße bestimmt).
+    // Quality and resolution are only relevant for image protocols (RDP/VNC).
+    // With SSH/Telnet guacd renders a terminal - hide both (the
+    // terminal size is determined automatically from the window size).
     const gfx = proto === "rdp" || proto === "vnc";
     if (qualLabel) qualLabel.style.display = gfx ? "" : "none";
     qualSel.style.display = gfx ? "" : "none";
@@ -194,8 +194,8 @@ export function renderGuacamole(body, win) {
   syncProtoUI();
 
   // ---------------------------------------------------------------
-  // Zusatz-Werkzeuge (wie beim Remote Screen): Sticky-Modifier, Tab/Esc,
-  // Clipboard-Sync, Text-Sendeleiste. Sichtbar erst ab Verbindung.
+  // Additional tools (as in the remote screen): sticky modifiers, Tab/Esc,
+  // clipboard sync, text send bar. Visible only once connected.
   // ---------------------------------------------------------------
   const KEYSYM = { Control: 0xFFE3, Alt: 0xFFE9, Meta: 0xFFEB,
                    Tab: 0xFF09, Escape: 0xFF1B, Delete: 0xFFFF, Enter: 0xFF0D };
@@ -209,7 +209,7 @@ export function renderGuacamole(body, win) {
     Alt: body.querySelector(`#guac-mod-alt-${win.key}`),
     Meta: body.querySelector(`#guac-mod-win-${win.key}`),
   };
-  let remoteClipboard = "";     // zuletzt vom Remote-PC empfangene Zwischenablage
+  let remoteClipboard = "";     // clipboard last received from the remote PC
 
   function showTools(show) {
     toolSpans.forEach((el) => { el.style.display = show ? "inline-flex" : "none"; });
@@ -221,8 +221,8 @@ export function renderGuacamole(body, win) {
     b.style.background = guacModState[name] ? "var(--accent)" : "";
     b.style.color = guacModState[name] ? "#0b0f14" : "";
   }
-  // Alle gehaltenen Modifier loslassen (bei Trennen/Fensterschluss wichtig,
-  // damit auf dem Remote-PC keine Taste "hängen" bleibt).
+  // Release all held modifiers (important on disconnect/window close,
+  // so no key "sticks" on the remote PC).
   function releaseGuacMods(sendUp = true) {
     Object.keys(guacModState).forEach((name) => {
       if (guacModState[name] && sendUp) {
@@ -240,9 +240,9 @@ export function renderGuacamole(body, win) {
       updateGuacModBtn(name);
       displayEl.focus();
     });
-    // Doppelklick: Taste sofort einmal tippen (z.B. Win -> Startmenü). Die
-    // beiden Einzelklicks davor haben gedrückt+losgelassen - Zustand ist
-    // danach sauber "aus", hier nur noch der Tipp.
+    // Double click: tap the key once right away (e.g. Win -> start menu). The
+    // two single clicks before pressed+released it - the state is cleanly "off"
+    // afterwards, here only the tap remains.
     guacModBtns[name]?.addEventListener("dblclick", (e) => {
       e.preventDefault();
       if (!client) return;
@@ -259,8 +259,8 @@ export function renderGuacamole(body, win) {
   body.querySelector(`#guac-key-tab-${win.key}`)?.addEventListener("click", () => guacTapKey(KEYSYM.Tab));
   body.querySelector(`#guac-key-esc-${win.key}`)?.addEventListener("click", () => guacTapKey(KEYSYM.Escape));
 
-  // Zeichen -> X11-Keysym (layout-unabhängig): ASCII/Latin-1 direkt,
-  // alle anderen Unicode-Zeichen über den 0x01000000-Bereich.
+  // Character -> X11 keysym (layout independent): ASCII/Latin-1 directly,
+  // all other Unicode characters via the 0x01000000 range.
   function keysymFromChar(ch) {
     const cp = ch.codePointAt(0);
     if (cp === 10 || cp === 13) return KEYSYM.Enter;
@@ -271,9 +271,9 @@ export function renderGuacamole(body, win) {
     if (!client || !guacTextInput) return;
     const text = guacTextInput.value;
     if (!text) return;
-    // Layout-Kompensation (andersrum, auf Nutzerwunsch): bei Auswahl "us"
-    // werden die Zeichen vor dem Senden ueber die Positions-Tabelle ersetzt
-    // (Reverse-Effekt); "de"/"raw" = 1:1 (Keysyms unveraendert).
+    // Layout compensation (reversed, by user request): with "us" selected
+    // the characters are replaced via the position table before sending
+    // (reverse effect); "de"/"raw" = 1:1 (keysyms unchanged).
     const layoutSel = body.querySelector(`#guac-layout-${win.key}`);
     const mapped = mapKeyboardText(text, layoutSel?.value || "raw");
     for (const ch of mapped) guacTapKey(keysymFromChar(ch));
@@ -286,9 +286,9 @@ export function renderGuacamole(body, win) {
     if (e.key === "Enter") { e.preventDefault(); guacSendText(); }
   });
 
-  // --- Zwischenablage synchronisieren ---
-  // Senden: lokale Zwischenablage lesen und als Guacamole-Clipboard-Stream
-  // an den Remote-PC schicken (guacd setzt sie dort in der Session).
+  // --- synchronize the clipboard ---
+  // Send: read the local clipboard and send it as a Guacamole clipboard stream
+  // to the remote PC (guacd sets it there in the session).
   body.querySelector(`#guac-clip-send-${win.key}`)?.addEventListener("click", async () => {
     if (!client) return;
     let text = "";
@@ -304,23 +304,23 @@ export function renderGuacamole(body, win) {
       writer.sendEnd();
       window.notify?.(t("guac_clip_sent"), "success");
     } catch (e) {
-      window.notify?.("Senden fehlgeschlagen: " + e.message, "error");
+      window.notify?.("Sending failed: " + e.message, "error");
     }
     displayEl.focus();
   });
-  // Holen: guacd pusht Clipboard-Änderungen der Remote-Session automatisch
-  // (client.onclipboard, siehe connect()). Der Button übernimmt den zuletzt
-  // empfangenen Stand in die lokale Zwischenablage.
+  // Get: guacd pushes clipboard changes of the remote session automatically
+  // (client.onclipboard, see connect()). The button takes over the last
+  // received state into the local clipboard.
   body.querySelector(`#guac-clip-get-${win.key}`)?.addEventListener("click", async () => {
     if (!remoteClipboard) {
-      window.notify?.("Noch nichts vom Remote-PC empfangen - dort erst etwas kopieren.", "warn");
+      window.notify?.("Nothing received from the remote PC yet - copy something there first.", "warn");
       return;
     }
     try {
       await navigator.clipboard.writeText(remoteClipboard);
       window.notify?.(t("guac_clip_taken", { n: remoteClipboard.length }), "success");
     } catch {
-      // Kein natives prompt(): eigener Dialog mit Inputfeld zum Kopieren.
+      // No native prompt(): own dialog with an input field for copying.
       uiPrompt(t("guac_clip_title"), {
         description: t("guac_copy_manual"),
         value: remoteClipboard, okText: t("guac_close") });
@@ -337,7 +337,7 @@ export function renderGuacamole(body, win) {
   let lastBeat = Date.now();
   let lastScale = 0;
   let rescalePending = false;
-  // 1:1-Bildschirmaufzeichnung (genau das, was der Nutzer sieht) via MediaRecorder
+  // 1:1 screen recording (exactly what the user sees) via MediaRecorder
   let mediaRecorder = null;
   let recChunks = [];
   let recStartedAt = 0;
@@ -351,25 +351,25 @@ export function renderGuacamole(body, win) {
     statusEl.style.color = color || "var(--subtext)";
   }
 
-  // Zeigt das Formular wieder an, damit man per Klick neu verbinden kann
-  // (statt das Fenster tot dastehen zu lassen).
+  // Shows the form again, so you can reconnect with a click
+  // (instead of leaving the window dead).
   function showReconnect(reason) {
     try {
       formEl.style.display = "";
       displayEl.style.display = "none";
       connectBtn.disabled = false;
-      connectBtn.textContent = "🔄 Neu verbinden";
+      connectBtn.textContent = "🔄 Reconnect";
       discBtn.style.display = "none";
       cadBtn.style.display = "none";
-      formMsg.innerHTML = `<span style="color:var(--warn)">${esc(reason || "Getrennt.")} — Du kannst neu verbinden.</span>`;
+      formMsg.innerHTML = `<span style="color:var(--warn)">${esc(reason || "Disconnected.")} — You can reconnect.</span>`;
     } catch {}
   }
 
-  // Watchdog gegen Einfrieren: misst, wie pünktlich ein 1s-Timer feuert. Ein
-  // kurzzeitig durch hohe Render-Last blockierter Hauptthread darf die laufende
-  // RDP-Session NICHT mehr automatisch schließen (das war ein Hauptgrund für
-  // "schließt nach kurzer Zeit"). Er warnt nur noch dezent; echte Abbrüche
-  // behandeln onerror / onstatechange(state 5).
+  // Watchdog against freezing: measures how punctually a 1 s timer fires. A
+  // main thread briefly blocked by high render load must NOT close the running
+  // RDP session automatically anymore (that was a main reason for
+  // "closes after a short time"). It only warns discreetly; real aborts are
+  // handled by onerror / onstatechange(state 5).
   let _visHandler = null;
   let _stallStrikes = 0;
   function startWatchdog() {
@@ -382,13 +382,13 @@ export function renderGuacamole(body, win) {
       const now = Date.now();
       const gap = now - lastBeat;
       lastBeat = now;
-      if (document.hidden) { _stallStrikes = 0; return; }  // Hintergrund-Tab ignorieren
+      if (document.hidden) { _stallStrikes = 0; return; }  // ignore background tabs
       if (gap > 10000) {
         _stallStrikes++;
         if (_stallStrikes >= 2) {
-          console.warn("[guac] Hauptthread mehrfach kurz blockiert (hohe Render-Last) – Session bleibt bestehen.");
-          try { setStatus("Hohe Last – Bild kann kurz ruckeln", "var(--warn)"); } catch {}
-          _stallStrikes = 0;   // nur warnen, NICHT schließen
+          console.warn("[guac] main thread briefly blocked several times (high render load) – the session stays.");
+          try { setStatus("High load – the image may stutter briefly", "var(--warn)"); } catch {}
+          _stallStrikes = 0;   // only warn, do NOT close
         }
       } else {
         _stallStrikes = 0;
@@ -400,8 +400,8 @@ export function renderGuacamole(body, win) {
     if (_visHandler) { document.removeEventListener("visibilitychange", _visHandler); _visHandler = null; }
   }
 
-  // Sauberes Trennen + Fenster schließen. Nur noch manuell/als Notausgang
-  // verfügbar - der Watchdog ruft das bewusst NICHT mehr automatisch auf.
+  // Clean disconnect + close the window. Only available manually/as an emergency exit
+  // - the watchdog deliberately does NOT call it automatically anymore.
   function forceClose(reason) {
     try { setStatus(reason, "var(--danger)"); } catch {}
     cleanupClient();
@@ -419,7 +419,7 @@ export function renderGuacamole(body, win) {
       password: body.querySelector(`#gf-pass-${win.key}`).value,
     };
 
-    // Auflösung (feste Größe -> sauberer Bildaufbau, im Browser skaliert)
+    // Resolution (fixed size -> clean image build-up, scaled in the browser)
     const [rw, rh] = (resSel.value || "1280x720").split("x").map((n) => parseInt(n, 10) || 0);
     const width = rw || 1280, height = rh || 720;
 
@@ -431,7 +431,7 @@ export function renderGuacamole(body, win) {
       params.height = String(height);
       params.dpi = "96";
 
-      // Qualität: bestimmt Farbtiefe, Effekte und (nur "hoch") verlustfreie Bilder.
+      // Quality: determines color depth, effects and (only "high") lossless images.
       const q = qualSel.value;
       if (q === "high") {
         params["color-depth"] = "32";
@@ -441,10 +441,10 @@ export function renderGuacamole(body, win) {
         params["enable-wallpaper"] = "false";
         params["enable-desktop-composition"] = "false";
       } else {
-        // low / flüssig: möglichst wenig Grafiklast.
-        // color-depth 24 statt 16: 16bpp erzeugt auf modernen Windows-RDP-Servern
-        // sichtbares Banding/Geisterbilder; 24bpp ist mit abgeschalteten Effekten
-        // kaum teurer, aber deutlich sauberer.
+        // low / smooth: as little graphics load as possible.
+        // color-depth 24 instead of 16: 16bpp produces visible banding/ghosting on modern
+        // Windows RDP servers; 24bpp with effects switched off is
+        // hardly more expensive but much cleaner.
         params["color-depth"] = "24";
         params["enable-wallpaper"] = "false";
         params["enable-theming"] = "false";
@@ -454,53 +454,53 @@ export function renderGuacamole(body, win) {
       }
       params["enable-font-smoothing"] = "true";
 
-      // GEGEN FRAME-LAYERING / GEISTERBILDER ("alte Frames bleiben stehen"):
-      // guacd wiederverwendet sonst gecachte Bitmaps, Glyphen und Offscreen-
-      // Surfaces. Wenn dieser Cache und der tatsächliche Bildschirminhalt
-      // auseinanderlaufen, werden geänderte Bereiche NICHT sauber neu gezeichnet
-      // -> alte Inhalte "kleben" unter/neben dem neuen Bild. Das Abschalten der
-      // drei RDP-Caches zwingt guacd, geänderte Regionen immer frisch zu senden.
-      // Kostet etwas mehr Bandbreite, liefert aber ein vollständig aktualisiertes,
-      // artefaktfreies Bild.
+      // AGAINST FRAME LAYERING / GHOST IMAGES ("old frames stay"):
+      // guacd otherwise reuses cached bitmaps, glyphs and offscreen
+      // surfaces. If this cache and the actual screen content
+      // drift apart, changed areas are NOT redrawn cleanly
+      // -> old content "sticks" under/next to the new image. Switching off the
+      // three RDP caches forces guacd to always send changed regions fresh.
+      // Costs somewhat more bandwidth, but gives a fully updated,
+      // artifact-free image.
       params["disable-bitmap-caching"] = "true";
       params["disable-offscreen-caching"] = "true";
       params["disable-glyph-caching"] = "true";
 
-      // GEGEN DIE BLOCK-/LAYERING-ARTEFAKTE (blaue Blöcke, stehengebliebene
-      // Regionen, Cursor-Reste) auf modernen Windows-Servern:
-      // guacd 1.6.0 aktiviert die RDP Graphics Pipeline Extension (GFX/RDPGFX)
-      // STANDARDMÄSSIG. Auf Windows Server (2019/2022) erzeugt GFX aber genau
-      // diese Grafikfehler - offiziell dokumentiert ("if you find it causing
-      // problems, disable it") und im Apache-Bugtracker (GUACAMOLE-1863) sowie
-      // in aktuellen Setups (guacd 1.6.0 + Windows Server) bestätigt: GFX aus ->
-      // guacd fällt auf den stabilen Basis-Grafikpfad zurück, Artefakte weg.
-      // Der Parameter wurde in guacd von "enable-gfx" auf "disable-gfx" umbenannt;
-      // wir setzen beide Schreibweisen - der Handshake sendet nur die, die die
-      // installierte guacd-Version tatsächlich anfordert, die andere wird ignoriert.
+      // AGAINST THE BLOCK/LAYERING ARTIFACTS (blue blocks, stuck
+      // regions, cursor leftovers) on modern Windows servers:
+      // guacd 1.6.0 enables the RDP Graphics Pipeline Extension (GFX/RDPGFX)
+      // BY DEFAULT. On Windows Server (2019/2022) however GFX produces exactly
+      // these graphics errors - officially documented ("if you find it causing
+      // problems, disable it") and in the Apache bug tracker (GUACAMOLE-1863) and
+      // confirmed in current setups (guacd 1.6.0 + Windows Server): GFX off ->
+      // guacd falls back to the stable basic graphics path, artifacts gone.
+      // The parameter was renamed in guacd from "enable-gfx" to "disable-gfx";
+      // we set both spellings - the handshake only sends the one the
+      // installed guacd version actually requests, the other is ignored.
       params["disable-gfx"] = "true";        // ab GFX-Default (1.6.0)
-      params["enable-gfx"] = "false";        // ältere/alternative Schreibweise
-      params["enable-gfx-h264"] = "false";   // H.264/AVC-Variante ebenfalls aus
+      params["enable-gfx"] = "false";        // older/alternative spelling
+      params["enable-gfx-h264"] = "false";   // H.264/AVC variant off as well
     } else if (proto === "vnc") {
       params.width = String(width);
       params.height = String(height);
-      // Qualität -> Farbtiefe (guacd-VNC): weniger Farben = weniger Bandbreite.
+      // Quality -> color depth (guacd VNC): fewer colors = less bandwidth.
       const q = qualSel.value;
       params["color-depth"] = q === "high" ? "32" : q === "balanced" ? "24" : "16";
-      // Cursor lokal rendern lassen (flüssiger); Server, die das nicht können,
-      // ignorieren den Parameter.
+      // Let the cursor render locally (smoother); servers that cannot do that
+      // ignore the parameter.
       params.cursor = "local";
     }
     return { proto, params, width, height };
   }
 
-  // Lädt guacamole-common-js bei Bedarf nach. WICHTIG: Das npm-Paket 1.5.0
-  // enthält KEIN klassisches Browser-Bundle mehr - nur noch:
-  //   dist/esm/guacamole-common(.min).js  -> ES-Modul (braucht import())
-  //   dist/cjs/guacamole-common(.min).js  -> CommonJS (braucht module-Shim,
-  //                                          als <script> geladen: "module is
+  // Loads guacamole-common-js when needed. IMPORTANT: the npm package 1.5.0
+  // contains NO classic browser bundle anymore - only:
+  //   dist/esm/guacamole-common(.min).js  -> ES module (needs import())
+  //   dist/cjs/guacamole-common(.min).js  -> CommonJS (needs a module shim,
+  //                                          loaded as <script>: "module is
   //                                          not defined")
-  // Reihenfolge: lokal (offline) zuerst, dann CDN. Sobald window.Guacamole
-  // existiert, sind wir fertig.
+  // Order: local (offline) first, then CDN. As soon as window.Guacamole
+  // exists, we are done.
   function loadScript(src) {
     return new Promise((resolve, reject) => {
       const s = document.createElement("script");
@@ -511,21 +511,21 @@ export function renderGuacamole(body, win) {
     });
   }
 
-  // Prüft, ob ein Kandidat wie das Guacamole-API aussieht, und macht ihn global.
+  // Checks whether a candidate looks like the Guacamole API and makes it global.
   function adoptGuacamole(candidate) {
     const G = candidate?.default ?? candidate?.Guacamole ?? candidate;
     if (G && G.Client && G.WebSocketTunnel) { window.Guacamole = G; return true; }
     return !!(window.Guacamole && window.Guacamole.Client);
   }
 
-  // ESM-Build per dynamischem import() laden.
+  // Load the ESM build via dynamic import().
   async function loadEsm(src) {
     const mod = await import(/* @vite-ignore */ src);
     return adoptGuacamole(mod);
   }
 
-  // CJS-Build laden: Quelltext holen und mit module/exports-Shim ausführen
-  // (direkt als <script> eingebunden wirft er "module is not defined").
+  // Load the CJS build: fetch the source and run it with a module/exports shim
+  // (included directly as <script> it throws "module is not defined").
   async function loadCjs(src) {
     const res = await fetch(src);
     if (!res.ok) throw new Error("HTTP " + res.status);
@@ -538,22 +538,22 @@ export function renderGuacamole(body, win) {
   async function ensureGuacamoleLoaded() {
     if (window.Guacamole) return true;
     const attempts = [
-      // 1) Selbst gehostet (offline-fähig, empfohlen):
-      //    UMD/klassisches Script ODER ESM - beide Varianten werden probiert.
+      // 1) Self-hosted (works offline, recommended):
+      //    UMD/classic script OR ESM - both variants are tried.
       () => loadScript("/js/vendor/guacamole-common.min.js").then(() => adoptGuacamole(window.Guacamole)),
       () => loadEsm("/js/vendor/guacamole-common.min.js"),
       () => loadCjs("/js/vendor/guacamole-common.min.js"),
-      // 2) CDN, ESM-Build (existiert in 1.5.0 wirklich - dist/guacamole-common.min.js gibt es NICHT mehr!)
+      // 2) CDN, ESM build (really exists in 1.5.0 - dist/guacamole-common.min.js does NOT exist anymore!)
       () => loadEsm("https://cdn.jsdelivr.net/npm/guacamole-common-js@1.5.0/dist/esm/guacamole-common.min.js"),
       () => loadEsm("https://unpkg.com/guacamole-common-js@1.5.0/dist/esm/guacamole-common.min.js"),
-      // 3) CDN, CJS-Build mit Shim (letzter Fallback)
+      // 3) CDN, CJS build with shim (last fallback)
       () => loadCjs("https://cdn.jsdelivr.net/npm/guacamole-common-js@1.5.0/dist/cjs/guacamole-common.min.js"),
       () => loadCjs("https://unpkg.com/guacamole-common-js@1.5.0/dist/cjs/guacamole-common.min.js"),
     ];
     for (const attempt of attempts) {
       try {
         if (await attempt()) return true;
-      } catch { /* nächste Quelle versuchen */ }
+      } catch { /* try the next source */ }
       if (window.Guacamole && window.Guacamole.Client) return true;
     }
     return !!window.Guacamole;
@@ -562,16 +562,16 @@ export function renderGuacamole(body, win) {
   async function connect() {
     const { proto, params, width, height } = buildParams();
     if (!params.hostname) { formMsg.textContent = t("guac_need_host"); return; }
-    // Alten Client/Keyboard/Mouse IMMER zuerst aufräumen (auch bei Reconnect
-    // nach normalem Trennen): sonst bleibt der alte Guacamole.Keyboard auf
-    // displayEl registriert und feuert (Closure über "client") zusätzlich an
-    // den neuen Client -> jede Taste wird doppelt gesendet, und die alte
-    // Session/der alte Tunnel bleiben unbemerkt offen.
+    // ALWAYS clean up the old client/keyboard/mouse first (also on a reconnect
+    // after a normal disconnect): otherwise the old Guacamole.Keyboard stays registered on
+    // displayEl and fires (closure over "client") additionally at
+    // the new client -> every key is sent twice, and the old
+    // session/the old tunnel stay open unnoticed.
     cleanupClient();
-    // Zustand für (Neu-)Verbindung zurücksetzen
+    // Reset the state for (re)connecting
     disconnected = false;
     lastScale = 0;
-    connectBtn.textContent = "🔌 Verbinden";
+    connectBtn.textContent = "🔌 Connect";
 
     formMsg.textContent = t("gc_loading_lib");
     if (!(await ensureGuacamoleLoaded())) {
@@ -595,30 +595,30 @@ export function renderGuacamole(body, win) {
       return;
     }
 
-    // Anzeige vorbereiten
+    // Prepare the display
     formEl.style.display = "none";
     displayEl.style.display = "flex";
-    cadBtn.style.display = "";     // Strg+Alt+Entf für alle Protokolle verfügbar
+    cadBtn.style.display = "";     // Ctrl+Alt+Del available for all protocols
     discBtn.style.display = "";
-    setStatus("Verbinde...", "var(--subtext)");
+    setStatus("Connecting...", "var(--subtext)");
 
     const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
     const tunnelUrl = `${wsProto}//${location.host}/guac/tunnel`;
     const tunnel = new Guacamole.WebSocketTunnel(tunnelUrl);
-    // guacamole-common-js schließt den Tunnel per Default schon nach 15 s ohne
-    // empfangene Daten (receiveTimeout) und meldet nach 1,5 s "instabil". Bei
-    // kurzen Puffer-/Netzwerk-Hängern (Reverse-Proxy, WLAN) trennt das sonst
-    // vorschnell -> großzügiger einstellen. guacd sendet regelmäßig sync-Pings,
-    // solange der Weg frei ist, also ist ein längeres Fenster unkritisch.
+    // guacamole-common-js closes the tunnel by default after only 15 s without
+    // received data (receiveTimeout) and reports "unstable" after 1.5 s. With
+    // short buffer/network hangs (reverse proxy, Wi-Fi) that disconnects
+    // too early -> set it more generously. guacd sends sync pings regularly
+    // as long as the path is free, so a longer window is uncritical.
     try {
       tunnel.receiveTimeout = 30000;
       tunnel.unstableThreshold = 6000;
     } catch {}
     client = new Guacamole.Client(tunnel);
 
-    // Clipboard-Änderungen der Remote-Session empfangen und zwischenspeichern
-    // (Übernahme in die lokale Zwischenablage per →📋-Button, da Browser
-    // Schreibzugriffe nur nach Nutzeraktion erlauben).
+    // Receive and cache clipboard changes of the remote session
+    // (taken into the local clipboard with the →📋 button, because browsers
+    // only allow writing after a user action).
     client.onclipboard = (stream, mimetype) => {
       if (!/^text\//.test(mimetype)) { try { stream.sendAck("OK", 0); } catch {} return; }
       try {
@@ -635,10 +635,10 @@ export function renderGuacamole(body, win) {
 
     const display = client.getDisplay();
 
-    // Skalierung fit-to-window. Wichtig: gegen Rückkopplungsschleifen absichern
-    // (display.scale löst sonst ggf. wieder ein Resize aus -> Endlosschleife ->
-    //  eingefrorenes GUI). Deshalb per requestAnimationFrame entkoppeln und nur
-    //  bei echter Änderung skalieren.
+    // Fit-to-window scaling. Important: guard against feedback loops
+    // (display.scale may otherwise trigger a resize again -> endless loop ->
+    //  frozen GUI). Therefore decouple via requestAnimationFrame and only
+    //  scale on a real change.
     function rescale() {
       if (rescalePending) return;
       rescalePending = true;
@@ -650,15 +650,15 @@ export function renderGuacamole(body, win) {
         const cw = displayEl.clientWidth, ch = displayEl.clientHeight;
         if (!cw || !ch) return;
         const scale = Math.min(cw / rw, ch / rh) || 1;
-        if (Math.abs(scale - lastScale) < 0.005) return;   // keine echte Änderung
+        if (Math.abs(scale - lastScale) < 0.005) return;   // no real change
         lastScale = scale;
         try { display.scale(scale); } catch {}
       });
     }
     display.onresize = rescale;
-    // KEIN ResizeObserver (kann sich mit dem Fenster-Layout aufschaukeln ->
-    // eingefrorenes GUI). Stattdessen ein leichtes Polling: nur wenn sich die
-    // Containergröße wirklich ändert, wird neu skaliert (rückkopplungsfrei).
+    // NO ResizeObserver (can build up with the window layout ->
+    // frozen GUI). Instead light polling: only when the container
+    // size really changes, it is rescaled (free of feedback).
     function startSizePoll() {
       stopSizePoll();
       lastCW = displayEl.clientWidth; lastCH = displayEl.clientHeight;
@@ -672,15 +672,15 @@ export function renderGuacamole(body, win) {
     client.onstatechange = (st) => {
       // 0 IDLE,1 CONNECTING,2 WAITING,3 CONNECTED,4 DISCONNECTING,5 DISCONNECTED
       if (st === 3) {
-        setStatus(`Verbunden (${proto.toUpperCase()})`, "var(--accent)");
+        setStatus(`Connected (${proto.toUpperCase()})`, "var(--accent)");
         showTools(true);
-        startWatchdog();   // erst ab hier auf Einfrieren achten (nicht während des Aufbaus)
-        // 1:1-Aufzeichnung starten (nur wenn an einen Client gebunden, da die
-        // Aufzeichnung diesem zugeordnet und rechtegeprüft gespeichert wird).
-        // Gilt für ALLE Protokolle: RDP, VNC und auch SSH/Telnet - guacd
-        // rendert das Terminal als Bild auf die Canvas, die hier mitgeschnitten
-        // wird. SSH/Telnet-Sitzungen werden damit als Video-Replay geloggt
-        // statt als einzelne Befehle/Ausgaben.
+        startWatchdog();   // only from here watch for freezing (not during setup)
+        // Start the 1:1 recording (only if bound to a client, since the
+        // recording is assigned to it and stored permission-checked).
+        // Applies to ALL protocols: RDP, VNC and SSH/Telnet too - guacd
+        // renders the terminal as an image on the canvas that is recorded
+        // here. SSH/Telnet sessions are thus logged as a video replay
+        // instead of individual commands/outputs.
         if (clientId) setTimeout(() => startScreenRecording(display), 600);
       } else if (st === 5 && !disconnected) {
         cleanupClient();
@@ -690,13 +690,13 @@ export function renderGuacamole(body, win) {
     };
     client.onerror = (err) => {
       stopWatchdog();
-      const msg = err && err.message ? err.message : "unbekannt";
+      const msg = err && err.message ? err.message : "unknown";
       setStatus(t("guac_error", { err: msg }), "var(--danger)");
       cleanupClient();
       showReconnect(t("guac_error", { err: msg }));
     };
 
-    // Gewählte Auflösung an den Tunnel (guacd-Handshake).
+    // Pass the chosen resolution to the tunnel (guacd handshake).
     const connectData = `token=${encodeURIComponent(token)}&GUAC_WIDTH=${width}&GUAC_HEIGHT=${height}&GUAC_DPI=96`;
     try {
       client.connect(connectData);
@@ -706,21 +706,21 @@ export function renderGuacamole(body, win) {
       return;
     }
 
-    // --- Maus (mit Skalierung auf die echte Auflösung) ---
+    // --- mouse (with scaling to the real resolution) ---
     mouse = new Guacamole.Mouse(displayElement);
     const sendMouse = (mouseState) => {
       try {
-        // WICHTIG: mouseState NIEMALS mutieren! Guacamole.Mouse verwendet
-        // intern EIN wiederverwendetes State-Objekt für alle Events. Wird
-        // hier direkt durch die Skalierung geteilt, teilt jedes weitere
-        // Event (z.B. mouseup direkt nach mousedown, ohne Move dazwischen)
-        // DENSELBEN Wert erneut -> Koordinaten schrumpfen pro Klick Richtung
-        // (0,0): "Cursor wandert bei jedem Klick in die Ecke, springt beim
-        // Bewegen zurück". Deshalb: skalierte KOPIE senden.
-        // Zwei Skalierungen: die von Guacamole selbst UND unser Touch-Zoom.
-        // Letzteren kennt Guacamole nicht - er sitzt als CSS-Transformation
-        // darüber. Ohne die Division landeten Klicks im gezoomten Zustand an
-        // der falschen Stelle (immer weiter daneben, je stärker gezoomt).
+        // IMPORTANT: NEVER mutate mouseState! Guacamole.Mouse uses
+        // internally ONE reused state object for all events. If it is
+        // divided by the scaling directly here, every further
+        // event (e.g. mouseup right after mousedown, without a move in between)
+        // divides THE SAME value again -> coordinates shrink per click towards
+        // (0,0): "the cursor wanders into the corner with every click, jumps back when
+        // moving". Therefore: send a scaled COPY.
+        // Two scalings: Guacamole's own AND our touch zoom.
+        // Guacamole does not know the latter - it sits on top as a CSS transform.
+        // Without the division, clicks in the zoomed state landed at
+        // the wrong place (further off the stronger the zoom).
         const uiScale = (guacZoom && guacZoom.state().scale) || 1;
         const scale = (display.getScale() || 1) * uiScale;
         const scaled = new Guacamole.Mouse.State(
@@ -733,33 +733,33 @@ export function renderGuacamole(body, win) {
           mouseState.down
         );
         client.sendMouseState(scaled);
-      } catch { /* Maus-Event ignorieren, niemals das GUI blockieren */ }
+      } catch { /* ignore the mouse event, never block the GUI */ }
     };
     mouse.onmousedown = mouse.onmouseup = mouse.onmousemove = sendMouse;
 
     // --- Touch (Handy/Tablet) ---
-    // Guacamole.Mouse hört NUR auf Mausereignisse - auf einem Touchgerät kam
-    // deshalb gar nichts an. Die mitgelieferte Touch-Klasse wäre eine Option,
-    // ihr Verhalten unterscheidet sich aber je nach Guacamole-Version. Damit
-    // sich RDP und VNC hier GENAUSO anfühlen wie der Remote-Screen, wird es
-    // bewusst selbst gemacht:
+    // Guacamole.Mouse ONLY listens to mouse events - on a touch device
+    // nothing arrived at all. The bundled touch class would be an option,
+    // but its behaviour differs by Guacamole version. So that
+    // RDP and VNC feel EXACTLY like the remote screen here, it is
+    // deliberately done ourselves:
     //
-    //   kurz tippen           -> Linksklick
-    //   bewegen               -> ziehen mit gedrückter linker Taste
-    //                            (damit lassen sich Fenster verschieben)
-    //   halten ohne Bewegung  -> Rechtsklick
+    //   short tap             -> left click
+    //   move                  -> drag with the left button held
+    //                            (this lets you move windows)
+    //   hold without moving   -> right click
     //
-    // Ein Finger gehört also der Gegenstelle; gezoomt und geschoben wird die
-    // Ansicht mit zwei Fingern.
+    // So one finger belongs to the remote side; the view is zoomed and panned
+    // with two fingers.
     const T_HOLD_MS = 500;
     const T_MOVE_PX = 10;
     let tStart = null, tDrag = false, tHold = null;
 
-    /** Bildschirmpunkt -> Koordinate auf der Gegenstelle. */
+    /** Screen point -> coordinate on the remote side. */
     const toRemote = (cx, cy) => {
       let px, py;
       if (guacZoom) {
-        // Rechnet den eigenen Zoom (CSS-Transformation) heraus.
+        // Removes our own zoom (CSS transform).
         const p = guacZoom.toContent(cx, cy);
         px = p.x; py = p.y;
       } else {
@@ -775,7 +775,7 @@ export function renderGuacamole(body, win) {
         const { x, y } = toRemote(cx, cy);
         client.sendMouseState(
           new Guacamole.Mouse.State(x, y, !!left, false, !!right, false, false));
-      } catch { /* niemals die Oberfläche blockieren */ }
+      } catch { /* never block the UI */ }
     };
 
     displayEl.addEventListener("pointerdown", (e) => {
@@ -788,8 +788,8 @@ export function renderGuacamole(body, win) {
         if (!tStart || tDrag) return;
         try { navigator.vibrate?.(18); } catch {}
         const { cx, cy } = tStart;
-        sendTouch(cx, cy, false, true);          // rechte Taste drücken
-        setTimeout(() => sendTouch(cx, cy, false, false), 60);   // loslassen
+        sendTouch(cx, cy, false, true);          // press the right button
+        setTimeout(() => sendTouch(cx, cy, false, false), 60);   // release
         tStart = null;
       }, T_HOLD_MS);
     }, { passive: true });
@@ -798,14 +798,14 @@ export function renderGuacamole(body, win) {
       if (e.pointerType === "mouse" || !tStart) return;
       const moved = Math.abs(e.clientX - tStart.cx) + Math.abs(e.clientY - tStart.cy);
       if (!tDrag && moved > T_MOVE_PX) {
-        // Taste am AUFSETZPUNKT drücken - sonst greift die Gegenstelle den
-        // Fenstertitel nicht dort, wo der Finger startete.
+        // Press the button at the TOUCH-DOWN POINT - otherwise the remote side does not
+        // grab the window title where the finger started.
         clearTimeout(tHold);
         tDrag = true;
         sendTouch(tStart.cx, tStart.cy, true, false);
       }
       if (tDrag) {
-        sendTouch(e.clientX, e.clientY, true, false);   // Taste bleibt gedrückt
+        sendTouch(e.clientX, e.clientY, true, false);   // button stays pressed
         e.preventDefault();
       }
     }, { passive: false });
@@ -814,7 +814,7 @@ export function renderGuacamole(body, win) {
       if (e.pointerType === "mouse" || !tStart) return;
       clearTimeout(tHold);
       if (tDrag) {
-        sendTouch(e.clientX, e.clientY, false, false);  // loslassen
+        sendTouch(e.clientX, e.clientY, false, false);  // release
       } else {
         const { cx, cy } = tStart;
         sendTouch(cx, cy, true, false);
@@ -831,7 +831,7 @@ export function renderGuacamole(body, win) {
       tDrag = false;
     }, { passive: true });
 
-    // --- Tastatur (nur wenn der Anzeigebereich fokussiert ist) ---
+    // --- keyboard (only when the display area has the focus) ---
     keyboard = new Guacamole.Keyboard(displayEl);
     keyboard.onkeydown = (sym) => { try { client.sendKeyEvent(1, sym); } catch {} };
     keyboard.onkeyup = (sym) => { try { client.sendKeyEvent(0, sym); } catch {} };
@@ -840,9 +840,9 @@ export function renderGuacamole(body, win) {
   }
 
   // -----------------------------------------------------------------
-  // 1:1-Bildschirmaufzeichnung: greift die tatsächlich gerenderte Guacamole-
-  // Canvas (das, was der Nutzer sieht) per captureStream ab und nimmt sie mit
-  // MediaRecorder als WebM auf. Beim Trennen wird das Video hochgeladen.
+  // 1:1 screen recording: grabs the actually rendered Guacamole
+  // canvas (what the user sees) with captureStream and records it with
+  // MediaRecorder as WebM. On disconnect the video is uploaded.
   // -----------------------------------------------------------------
   function startScreenRecording(display) {
     if (mediaRecorder) return;
@@ -851,7 +851,7 @@ export function renderGuacamole(body, win) {
       const layer = display.getDefaultLayer && display.getDefaultLayer();
       const canvas = layer && layer.getCanvas && layer.getCanvas();
       if (!canvas || !canvas.captureStream) return;
-      const stream = canvas.captureStream(12);   // 12 Bilder/s
+      const stream = canvas.captureStream(12);   // 12 frames/s
       let mime = "video/webm;codecs=vp9";
       if (!MediaRecorder.isTypeSupported(mime)) mime = "video/webm;codecs=vp8";
       if (!MediaRecorder.isTypeSupported(mime)) mime = "video/webm";
@@ -859,7 +859,7 @@ export function renderGuacamole(body, win) {
       mediaRecorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 2500000 });
       mediaRecorder.ondataavailable = (e) => { if (e.data && e.data.size) recChunks.push(e.data); };
       recStartedAt = Date.now();
-      mediaRecorder.start(2000);   // alle 2 s ein Datenblock (robust bei langen Sessions)
+      mediaRecorder.start(2000);   // a data block every 2 s (robust for long sessions)
     } catch (e) {
       mediaRecorder = null;
       console.warn("[guac] recording could not start:", e);
@@ -879,17 +879,17 @@ export function renderGuacamole(body, win) {
       recChunks = [];
       const hostname = (body.querySelector(`#gf-host-${win.key}`)?.value || p.clientName || "").trim();
       await api.uploadRecordingVideo(clientId || "guac", hostname, recStartedAt, Date.now(), blob);
-      window.notify?.("Aufzeichnung gespeichert", "success");
+      window.notify?.("Recording saved", "success");
     } catch (e) {
-      console.warn("[guac] Aufzeichnung-Upload fehlgeschlagen:", e);
+      console.warn("[guac] recording upload failed:", e);
     }
   }
 
   function cleanupClient() {
-    releaseGuacMods();       // gehaltene Strg/Alt/Win-Tasten sauber loslassen
+    releaseGuacMods();       // cleanly release held Ctrl/Alt/Win keys
     showTools(false);
     disconnected = true;
-    stopScreenRecording();   // Aufnahme flushen + hochladen (fire-and-forget)
+    stopScreenRecording();   // flush + upload the recording (fire-and-forget)
     stopWatchdog();
     stopSizePoll();
     try { if (keyboard) { keyboard.onkeydown = null; keyboard.onkeyup = null; } } catch {}
@@ -899,11 +899,11 @@ export function renderGuacamole(body, win) {
   }
 
   connectBtn.addEventListener("click", connect);
-  discBtn.addEventListener("click", () => { cleanupClient(); setStatus("Getrennt", "var(--subtext)"); });
+  discBtn.addEventListener("click", () => { cleanupClient(); setStatus("Disconnected", "var(--subtext)"); });
 
-  // --- Gespeicherte Logins (MEHRERE pro Client, MIT Passwort) ---
-  // Auswahl-Dropdown neben dem Speichern-Button: Logins werden getrennt je
-  // Protokoll benannt (z.B. eigenes Login für SSH/Telnet und eines für RDP).
+  // --- saved logins (SEVERAL per client, WITH password) ---
+  // Selection drop-down next to the save button: logins are named separately per
+  // protocol (e.g. an own login for SSH/Telnet and one for RDP).
   const userInput = body.querySelector(`#gf-user-${win.key}`);
   const passInput = body.querySelector(`#gf-pass-${win.key}`);
   const hostInput = body.querySelector(`#gf-host-${win.key}`);
@@ -945,16 +945,16 @@ export function renderGuacamole(body, win) {
         applyProfile(savedProfiles.find((pr) => pr.id === preselectId));
         return;
       }
-      // Passendes Login zum voreingestellten Protokoll automatisch anwenden.
+      // Apply the matching login for the preset protocol automatically.
       const match = savedProfiles.find((pr) => pr.protocol === protoSel.value) || null;
       if (match) { profileSel.value = match.id; applyProfile(match); }
       else if (!savedProfiles.length) {
-        // Rückwärtskompatibilität: altes Einzel-Profil (ohne Passwort) laden.
+        // Backwards compatibility: load the old single profile (without password).
         api.getGuacProfile(clientId).then((r) => {
-          if (r && r.profile) applyProfile({ ...r.profile, name: "Alt-Profil" });
+          if (r && r.profile) applyProfile({ ...r.profile, name: "Old profile" });
         }).catch(() => {});
       }
-    } catch { /* Liste optional */ }
+    } catch { /* list optional */ }
   }
 
   profileSel?.addEventListener("change", () => {
@@ -989,7 +989,7 @@ export function renderGuacamole(body, win) {
         host: hostInput.value.trim(),
         port: portInput.value.trim(),
         username: userInput.value,
-        password: passInput.value,          // wird MIT gespeichert
+        password: passInput.value,          // saved WITH it
         domain: domainInput.value.trim(),
         resolution: resSel.value,
         quality: qualSel.value,
@@ -1011,12 +1011,12 @@ export function renderGuacamole(body, win) {
     [0xFFFF, 0xFFE9, 0xFFE3].forEach((k) => client.sendKeyEvent(0, k));
   });
 
-  // Aufräumen, wenn das Fenster geschlossen wird
+  // Clean up when the window is closed
   import("/js/app/windowmanager.js").then(({ registerCleanup }) => {
     registerCleanup(win.key, cleanupClient);
   });
 
-  // guacd-Verfügbarkeit prüfen und ggf. Hinweis anzeigen
+  // Check guacd availability and show a hint if needed
   api.guacStatus().then((s) => {
     if (!s.available) {
       formMsg.innerHTML = `<span style="color:var(--warn)">${t("gc_guacd_down")}</span>`;

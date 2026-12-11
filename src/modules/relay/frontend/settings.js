@@ -2,12 +2,12 @@ import { api } from "/js/app/api.js";
 import { esc } from "/js/app/utils.js";
 import { t } from "/js/app/i18n.js";
 
-// Einstellungsmenue des Moduls "Explorer-Relay": FTP/SFTP/WebDAV-Zugang
-// (die Deployment-Seite hat jetzt ein eigenes Modul "deployment")
-// (frueher in Einstellungen -> Allgemein).
+// Settings menu of the module "Explorer relay": FTP/SFTP/WebDAV access
+// (the deployment page now has its own module "deployment")
+// (previously in Settings -> General).
 export async function renderSettings(root, ctx) {
   const s = await api.getSettings();
-  const draw = () => renderSettings(root, ctx);       // Menue neu zeichnen
+  const draw = () => renderSettings(root, ctx);       // redraw the menu
   root.innerHTML = `<div>
         <div data-adminsec>
         <h3 style="margin-top:24px">Relay</h3>
@@ -17,7 +17,7 @@ export async function renderSettings(root, ctx) {
         <div id="ge-relay" style="font-size:13px;color:var(--subtext)">${t("loading")}</div>
         </div>
   </div>`;
-    // ---------------- Relay: FTP-Zugang -----------------------------------
+    // ---------------- Relay: FTP access -----------------------------------
     (async () => {
       const box = root.querySelector("#ge-relay");
       if (!box) return;
@@ -29,10 +29,10 @@ export async function renderSettings(root, ctx) {
         return;
       }
       const draw = () => {
-        // WebDAV ist ein eigener Schalter (HTTP, client-first) und laesst sich
-        // frei mit FTP/SFTP kombinieren. FTP und SFTP dagegen schliessen sich
-        // gegenseitig aus, weil bei beiden der Server zuerst spricht - deshalb
-        // eine Auswahl mit drei Moeglichkeiten statt zweier Haekchen.
+        // WebDAV is an own switch (HTTP, client-first) and can be combined
+        // freely with FTP/SFTP. FTP and SFTP however exclude each other,
+        // because with both the server speaks first - therefore
+        // a choice with three options instead of two checkboxes.
         const opt = (val, label, hint, disabled = false) => `
           <label style="display:flex;gap:9px;align-items:flex-start;padding:7px 8px;
                         border-radius:8px;cursor:${disabled ? "not-allowed" : "pointer"};
@@ -81,8 +81,8 @@ export async function renderSettings(root, ctx) {
             </div>` : ""}
           <div style="margin-top:4px">${t("set_login_dashboard_creds")}</div>`;
 
-        // Nach dem Speichern: Neustart gleich oder später? FTP/SFTP wirken erst
-        // danach, weil dabei die Weiche vor dem Port auf-/abgebaut wird.
+        // After saving: restart now or later? FTP/SFTP only take effect
+        // afterwards, because the switch in front of the port is built up/torn down then.
         const askRestart = async (res) => {
           if (!res || !res.needs_restart) {
             window.notify?.(res?.note || t("saved"), "success", 4000);
@@ -136,7 +136,7 @@ export async function renderSettings(root, ctx) {
             const res = await api.relayFtpMode(cfg.mode, on);
             cfg.webdav = res.webdav;
             draw();
-            // Reine WebDAV-Änderung braucht keinen Neustart -> nur Bestätigung.
+        // A pure WebDAV change needs no restart -> only a confirmation.
             await askRestart(res);
           } catch (err) {
             cfg.webdav = before;
@@ -147,5 +147,5 @@ export async function renderSettings(root, ctx) {
       };
       draw();
     })();
-    // Deployment-Seite: Modul "deployment" (src/modules/frontend/deployment/settings.js)
+    // Deployment page: module "deployment" (src/modules/deployment/frontend/settings.js)
 }

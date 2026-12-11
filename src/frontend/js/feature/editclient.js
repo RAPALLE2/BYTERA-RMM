@@ -1,19 +1,19 @@
 // apps/editclient.js
 // ------------------
-// Inhalt des "Client bearbeiten"-Fensters (öffnet sich über den Bearbeiten-
-// Button im Status-Panel). Erlaubt: Name, Tenant, Location, Ordner, Farbe,
-// Wartungsmodus, Aktiv/Deaktiviert - sowie das Löschen des Clients.
+// Content of the "Edit client" window (opens via the edit
+// button in the status panel). Allows: name, tenant, location, folder, colour,
+// maintenance mode, active/disabled - as well as deleting the client.
 
 import { state, findClient } from "../app/state.js";
 import { api } from "../app/api.js";
 import { moduleRequest } from "../app/modules.js";
 import { esc, uiConfirm } from "../app/utils.js";
 import { closeWindow, openWindow } from "../app/windowmanager.js";
-// t() unter Alias: "t" ist hier bereits als lokaler Variablenname belegt.
+// t() under an alias: "t" is already used as a local variable name here.
 import { t as tr } from "../app/i18n.js";
 import { CLIENT_TYPES, TYPE_LABELS, clientIconType, deviceIconSvg } from "../app/deviceicons.js";
 
-// Wird von app.js gesetzt, um nach Änderungen alles neu zu laden
+// Set by app.js to reload everything after changes
 let onChanged = null;
 export function setEditOnChanged(fn) { onChanged = fn; }
 
@@ -24,12 +24,12 @@ export function renderEditClient(body, win) {
     return;
   }
 
-  // Auswahlmöglichkeiten für Tenant/Location/Ordner aus der Hierarchie
+// Options for tenant/location/folder from the hierarchy
   const tenantOptions = state.hierarchy.tenants
     .map((t) => `<option value="${t.id}" ${client.tenant_id === t.id ? "selected" : ""}>${esc(t.name)}</option>`)
     .join("");
 
-  // Locations werden nach gewähltem Tenant gefiltert (hier initial alle des aktuellen Tenants)
+  // Locations are filtered by the chosen tenant (initially all of the current tenant here)
   function locationOptionsFor(tenantId) {
     return state.hierarchy.locations
       .filter((l) => l.tenant_id === tenantId)
@@ -37,8 +37,8 @@ export function renderEditClient(body, win) {
       .join("");
   }
 
-  // Ordner einer Location als (verschachtelte) Optionsliste. Unterordner werden
-  // mit Einrückung dargestellt. selectedId wird vorausgewählt.
+  // Folders of a location as a (nested) option list. Sub folders are
+  // shown indented. selectedId is preselected.
   function folderOptionsFor(locationId, selectedId) {
     if (!locationId) return "";
     const all = state.hierarchy.folders.filter((f) => f.location_id === locationId);
@@ -94,20 +94,20 @@ export function renderEditClient(body, win) {
       </div>
 
       <div class="form-row">
-        <label title="Essentielle Geräte werden in der Sidebar ROT angezeigt, sobald sie offline gehen (normale Geräte nur grau).">
+        <label title="Essential devices are shown RED in the sidebar as soon as they go offline (normal devices only grey).">
           <input type="checkbox" id="ec-essential" ${client.essential ? "checked" : ""} />
-          ⭐ Essentiell (bei Offline rot markieren)
+          ⭐ Essential (mark red when offline)
         </label>
       </div>
 
       <div style="display:flex;gap:10px">
         <div class="form-row" style="flex:1">
-          <label>Kurzname (Anzeige; leer = Hostname)</label>
-          <input id="ec-shortname" value="${esc(client.short_name || "")}" placeholder="z.B. Kasse 1" maxlength="40" />
+          <label>Short name (display; empty = hostname)</label>
+          <input id="ec-shortname" value="${esc(client.short_name || "")}" placeholder="e.g. Till 1" maxlength="40" />
         </div>
         <div class="form-row" style="flex:1">
           <label>Tags (kommagetrennt)</label>
-          <input id="ec-tags" value="${esc(client.tags || "")}" placeholder="produktion, halle2, drucker" maxlength="300" />
+          <input id="ec-tags" value="${esc(client.tags || "")}" placeholder="production, hall2, printer" maxlength="300" />
         </div>
       </div>
 
@@ -164,49 +164,49 @@ export function renderEditClient(body, win) {
       </p>
       <button class="action-btn" id="ec-ws-goto">🔗 ${tr("ec_websites_open")}</button>
 
-      <h3 style="margin-top:22px">🧰 Werkzeuge</h3>
+      <h3 style="margin-top:22px">🧰 Tools</h3>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="action-btn" id="ec-blackbox" title="Letzter gemeldeter Stand (Screenshot, Metriken, Logs) - nützlich, wenn der Client offline ist">🛟 Blackbox</button>
-        <button class="action-btn" id="ec-tempuser" title="Temporären Benutzer auf dem Gerät anlegen (Einmal-Passwort, Verfall wählbar)">👤 Temp-Benutzer</button>
+        <button class="action-btn" id="ec-blackbox" title="Last reported state (screenshot, metrics, logs) - useful when the client is offline">🛟 Blackbox</button>
+        <button class="action-btn" id="ec-tempuser" title="Create a temporary user on the device (one-time password, selectable expiry)">👤 Temp user</button>
       </div>
 
       <h3 style="margin-top:22px">🛠️ Wartungsmodus</h3>
       <p style="color:var(--subtext);font-size:12px;margin:4px 0 8px">
-        Während der Wartung schweigen alle Alarme für dieses Gerät, und Schutzmechanismen sind
-        ausgesetzt: USB-Geräte werden immer zugelassen, Updates sind außerhalb des Patch-Zeitfensters
-        freigegeben. Endet automatisch nach der gewählten Dauer.
+        During maintenance all alarms for this device are silent, and protection mechanisms are
+        suspended: USB devices are always allowed, updates are released outside the patch
+        window. Ends automatically after the chosen duration.
       </p>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <span id="ec-maint-state" style="font-size:12px"></span>
         <select id="ec-maint-dur">
-          <option value="30m">30 Minuten</option><option value="1h" selected>1 Stunde</option>
-          <option value="2h">2 Stunden</option><option value="4h">4 Stunden</option>
-          <option value="8h">8 Stunden</option><option value="24h">24 Stunden</option>
-          <option value="manual">Bis ich es selbst beende</option>
+          <option value="30m">30 minutes</option><option value="1h" selected>1 hour</option>
+          <option value="2h">2 hours</option><option value="4h">4 hours</option>
+          <option value="8h">8 hours</option><option value="24h">24 hours</option>
+          <option value="manual">Until I end it myself</option>
         </select>
-        <button class="action-btn" id="ec-maint-on">🛠️ Starten</button>
-        <button class="action-btn btn-danger" id="ec-maint-off">Beenden</button>
+        <button class="action-btn" id="ec-maint-on">🛠️ Start</button>
+        <button class="action-btn btn-danger" id="ec-maint-off">End</button>
       </div>
 
-      <h3 style="margin-top:22px">⏳ Warteschlange (wenn online)</h3>
+      <h3 style="margin-top:22px">⏳ Queue (when online)</h3>
       <p style="color:var(--subtext);font-size:12px;margin:4px 0 8px">
-        Vorgemerkte Aktionen laufen automatisch, sobald der Agent (wieder) online ist -
-        ist er gerade online, sofort. Software-Rollouts legen hier ebenfalls Einträge an.
+        Queued actions run automatically as soon as the agent is online (again) -
+        if it is online right now, at once. Software rollouts also create entries here.
       </p>
       <div id="ec-queue" style="font-size:12px"></div>
       <div style="display:flex;gap:6px;margin-top:6px">
-        <input id="ec-q-cmd" placeholder="Shell-Befehl bei nächstem Online ausführen…" style="flex:1">
+        <input id="ec-q-cmd" placeholder="Run shell command on next online…" style="flex:1">
         <label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--subtext)">
           <input type="checkbox" id="ec-q-admin" checked>als Admin</label>
-        <button class="btn" id="ec-q-add">＋ Vormerken</button>
+        <button class="btn" id="ec-q-add">＋ Queue</button>
       </div>
 
     </div>
   `;
 
-  // Websites: komplette Verwaltung liegt im Websites-Widget (panel.js).
-  // Hier nur noch ein Sprung dorthin - als eigenes Fenster, damit man den
-  // Bearbeiten-Dialog nicht verliert.
+  // Websites: the complete management lives in the websites widget (panel.js).
+  // Here only a jump there - as an own window so that the
+  // edit dialog is not lost.
   body.querySelector("#ec-ws-goto")?.addEventListener("click", () => {
     openWindow({
       singleton: true,
@@ -225,8 +225,8 @@ export function renderEditClient(body, win) {
       && (!client.maintenance_until || client.maintenance_until > Date.now()));
     const until = m ? m.until : client.maintenance_until;
     el.innerHTML = active
-      ? `<b style="color:var(--accent)">● aktiv</b> ${until ? `bis ${esc(new Date(until).toLocaleString())}` : "(bis manuell beendet)"}`
-      : `<span style="color:var(--subtext)">○ aus</span>`;
+      ? `<b style="color:var(--accent)">● active</b> ${until ? `until ${esc(new Date(until).toLocaleString())}` : "(until ended manually)"}`
+      : `<span style="color:var(--subtext)">○ off</span>`;
   }
   drawMaint(null);
   async function setMaint(duration) {
@@ -236,14 +236,14 @@ export function renderEditClient(body, win) {
       client.status_override = m.active ? "maintenance" : null;
       client.maintenance_until = m.until;
       drawMaint(m);
-      window.notify?.(m.active ? "Wartungsmodus aktiv" : "Wartungsmodus beendet", "success");
+      window.notify?.(m.active ? "Maintenance mode active" : "Maintenance mode ended", "success");
     } catch (e) { window.notify?.(e.message, "error"); }
   }
   body.querySelector("#ec-maint-on")?.addEventListener("click", () =>
     setMaint(body.querySelector("#ec-maint-dur").value));
   body.querySelector("#ec-maint-off")?.addEventListener("click", () => setMaint("off"));
 
-  // ---- Blackbox: letzter gemeldeter Stand ----
+  // ---- Blackbox: last reported state ----
   body.querySelector("#ec-blackbox")?.addEventListener("click", async () => {
     let d;
     try { d = await moduleRequest(`/api/clients/${client.id}/blackbox`); }
@@ -259,14 +259,14 @@ export function renderEditClient(body, win) {
           <h3 style="margin:0;flex:1">🛟 Blackbox - ${esc(client.hostname)}</h3>
           <button class="btn" data-close>✕</button>
         </div>
-        ${!d.ts ? `<p style="color:var(--subtext)">Noch kein Stand gemeldet. Blackbox in den Einstellungen (Allgemein) aktivieren;
-          der Agent meldet dann im eingestellten Intervall.</p>` : `
-        <p style="font-size:12px;color:var(--subtext)">Letzter Stand: <b>${esc(when)}</b>
+        ${!d.ts ? `<p style="color:var(--subtext)">No state reported yet. Enable Blackbox in the settings (General);
+          the agent then reports in the configured interval.</p>` : `
+        <p style="font-size:12px;color:var(--subtext)">Last state: <b>${esc(when)}</b>
           ${m.cpuLoad != null ? ` · CPU ${esc(String(m.cpuLoad))} %` : ""}${ramPct != null ? ` · RAM ${ramPct} %` : ""}</p>
         ${d.has_shot ? `<img id="bb-shot" style="max-width:100%;border:1px solid var(--border);border-radius:8px" alt="Screenshot">` : ""}
-        ${d.deltas?.length ? `<h4 style="margin:12px 0 4px">Metrik-Deltas</h4>
+        ${d.deltas?.length ? `<h4 style="margin:12px 0 4px">Metric deltas</h4>
           <pre style="max-height:160px;overflow:auto;font-size:11px;background:var(--panel-2);padding:8px;border-radius:8px">${esc(d.deltas.join("\n"))}</pre>` : ""}
-        ${d.log ? `<h4 style="margin:12px 0 4px">Agent-Log (Schwanz)</h4>
+        ${d.log ? `<h4 style="margin:12px 0 4px">Agent log (tail)</h4>
           <pre style="max-height:200px;overflow:auto;font-size:11px;background:var(--panel-2);padding:8px;border-radius:8px">${esc(d.log)}</pre>` : ""}`}
       </div>`;
     document.body.appendChild(ov);
@@ -281,36 +281,36 @@ export function renderEditClient(body, win) {
     }
   });
 
-  // ---- Temporärer Benutzer mit Einmal-Passwort ----
+  // ---- temporary user with a one-time password ----
   body.querySelector("#ec-tempuser")?.addEventListener("click", async () => {
     const ov = document.createElement("div");
     ov.style.cssText = "position:fixed;inset:0;z-index:11000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center";
     ov.innerHTML = `
       <div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;width:420px;padding:16px">
-        <h3 style="margin:0 0 8px">👤 Temp-Benutzer auf ${esc(client.hostname)}</h3>
-        <p style="font-size:12px;color:var(--subtext)">Legt ein lokales Konto mit zufälligem Einmal-Passwort an
-          (Linux und Windows). Das Passwort wird nur EINMAL angezeigt und nirgends gespeichert.
-          Der Agent löscht das Konto automatisch gemäß Verfall.</p>
-        <div class="form-row"><label>Verfall</label>
+        <h3 style="margin:0 0 8px">👤 Temp user on ${esc(client.hostname)}</h3>
+        <p style="font-size:12px;color:var(--subtext)">Creates a local account with a random one-time password
+          (Linux and Windows). The password is shown only ONCE and stored nowhere.
+          The agent deletes the account automatically according to the expiry.</p>
+        <div class="form-row"><label>Expiry</label>
           <select id="tu-exp" style="width:100%">
-            <option value="1h">Nach 1 Stunde</option>
-            <option value="2h">Nach 2 Stunden</option>
-            <option value="4h">Nach 4 Stunden</option>
-            <option value="24h">Nach 24 Stunden</option>
-            <option value="logoff">Bei Ende der Benutzung (nach Abmeldung)</option>
-            <option value="never">Nie (manuell löschen)</option>
+            <option value="1h">After 1 hour</option>
+            <option value="2h">After 2 hours</option>
+            <option value="4h">After 4 hours</option>
+            <option value="24h">After 24 hours</option>
+            <option value="logoff">At the end of use (after logoff)</option>
+            <option value="never">Never (delete manually)</option>
           </select></div>
         <div id="tu-out" style="margin:10px 0"></div>
         <div style="display:flex;gap:8px;justify-content:flex-end">
-          <button class="btn" data-close>Schließen</button>
-          <button class="btn-primary" id="tu-create">Anlegen</button>
+          <button class="btn" data-close>Close</button>
+          <button class="btn-primary" id="tu-create">Create</button>
         </div>
       </div>`;
     document.body.appendChild(ov);
     ov.querySelector("[data-close]").addEventListener("click", () => ov.remove());
     ov.querySelector("#tu-create").addEventListener("click", async () => {
       const out = ov.querySelector("#tu-out");
-      out.innerHTML = `<span style="color:var(--subtext);font-size:12px">Lege Benutzer an …</span>`;
+      out.innerHTML = `<span style="color:var(--subtext);font-size:12px">Creating user …</span>`;
       ov.querySelector("#tu-create").disabled = true;
       try {
         const r = await moduleRequest(`/api/clients/${client.id}/tempuser`, {
@@ -319,13 +319,13 @@ export function renderEditClient(body, win) {
         });
         out.innerHTML = `
           <div class="panel" style="padding:10px;border:1px solid var(--online,#34d399)">
-            <div style="font-size:12px;color:var(--subtext)">Einmalige Anzeige - jetzt kopieren:</div>
-            <div style="font-family:monospace;font-size:14px;margin-top:4px">Benutzer: <b>${esc(r.username)}</b><br>Passwort: <b>${esc(r.password)}</b></div>
-            <button class="btn btn-sm" style="margin-top:6px" id="tu-copy">📋 Kopieren</button>
+            <div style="font-size:12px;color:var(--subtext)">Shown only once - copy it now:</div>
+            <div style="font-family:monospace;font-size:14px;margin-top:4px">User: <b>${esc(r.username)}</b><br>Password: <b>${esc(r.password)}</b></div>
+            <button class="btn btn-sm" style="margin-top:6px" id="tu-copy">📋 Copy</button>
             <div style="font-size:11px;color:var(--subtext);margin-top:4px">${esc(r.note || "")}</div>
           </div>`;
         out.querySelector("#tu-copy").addEventListener("click", () =>
-          navigator.clipboard?.writeText(`Benutzer: ${r.username}\nPasswort: ${r.password}`));
+          navigator.clipboard?.writeText(`User: ${r.username}\nPassword: ${r.password}`));
       } catch (e) {
         out.innerHTML = `<div style="color:var(--danger);font-size:12px">${esc(e.message)}</div>`;
         ov.querySelector("#tu-create").disabled = false;
@@ -333,8 +333,8 @@ export function renderEditClient(body, win) {
     });
   });
 
-  // ---- Offline-Warteschlange ----
-  const Q_STATUS = { pending: "⏳ wartet", running: "▶ läuft", done: "✅ fertig", failed: "❌ fehlgeschlagen" };
+  // ---- offline queue ----
+  const Q_STATUS = { pending: "⏳ waiting", running: "▶ running", done: "✅ done", failed: "❌ failed" };
   async function loadQueue() {
     const box = body.querySelector("#ec-queue");
     if (!box) return;
@@ -345,9 +345,9 @@ export function renderEditClient(body, win) {
           <span style="flex:none">${Q_STATUS[q.status] || q.status}</span>
           <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis" title="${esc(q.result || "")}">${esc(q.label)}</span>
           <span style="color:var(--subtext)">${esc(q.created_by || "")}</span>
-          <button class="action-btn btn-danger" data-qdel="${esc(q.id)}" title="Entfernen">✕</button>
+          <button class="action-btn btn-danger" data-qdel="${esc(q.id)}" title="Remove">✕</button>
         </div>`).join("")
-        : `<div style="color:var(--subtext)">Keine vorgemerkten Aktionen.</div>`;
+        : `<div style="color:var(--subtext)">No queued actions.</div>`;
       box.querySelectorAll("[data-qdel]").forEach((b) => b.addEventListener("click", async () => {
         await moduleRequest(`/api/clients/${client.id}/queue/${b.dataset.qdel}`, { method: "DELETE", noJob: true });
         loadQueue();
@@ -370,7 +370,7 @@ export function renderEditClient(body, win) {
   loadQueue();
 
   const tenantSel = body.querySelector("#ec-tenant");
-  // Live-Refresh der Tenant-Liste bei Hierarchie-Änderungen (Auswahl bleibt).
+  // Live refresh of the tenant list on hierarchy changes (the selection stays).
   const onHierarchyChanged = () => {
     if (!document.body.contains(body)) {
       window.removeEventListener("rmm:hierarchy-changed", onHierarchyChanged);
@@ -389,43 +389,43 @@ export function renderEditClient(body, win) {
   body.querySelector("#ec-icon").addEventListener("change", (e) => {
     body.querySelector("#ec-icon-prev").innerHTML = deviceIconSvg(clientIconType({ ...client, icon_type: e.target.value }), 26);
   });
-  // Gerätetyp IMMER frisch: state.clients kann veraltet sein (z.B. wenn der
-  // Agent den Typ per Auto-Erkennung gerade erst gemeldet hat). Deshalb wird
-  // der Client beim Öffnen direkt vom Backend geholt und der Typ übernommen -
-  // solange der Nutzer die Auswahl noch nicht selbst angefasst hat. Damit
-  // steht bei einer VM/LXC nie mehr fälschlich "Physisches Gerät", auch nach
-  // Fenster-/Seiten-Reload.
+  // Device type ALWAYS fresh: state.clients may be outdated (e.g. when the
+  // agent has only just reported the type via auto detection). Therefore
+  // the client is fetched directly from the backend when opening and the type is taken over -
+  // as long as the user has not touched the selection themselves. So
+  // a VM/LXC never wrongly shows "Physical device" any more, even after a
+  // window/page reload.
   let devTypeTouched = false;
   devTypeSel.addEventListener("change", () => { devTypeTouched = true; });
   (async () => {
     try {
       const fresh = await api.getClient(client.id);
       if (!fresh || !document.body.contains(body)) return;
-      // Frische Felder in die state-Referenz übernehmen (gleiche Objekt-Ref).
+      // Take the fresh fields into the state reference (same object ref).
       Object.assign(client, fresh);
       if (!devTypeTouched && fresh.device_type && devTypeSel.value !== fresh.device_type) {
         devTypeSel.value = fresh.device_type;
-        devTypeSel.dispatchEvent(new Event("change"));   // Host-Zeile ein-/ausblenden
-        devTypeTouched = false;                          // programmatisch, nicht vom Nutzer
+        devTypeSel.dispatchEvent(new Event("change"));   // show/hide the host row
+        devTypeTouched = false;                          // programmatic, not by the user
       }
-    } catch { /* offline o.ä. - Auswahl aus state bleibt */ }
+    } catch { /* offline or similar - the selection from state stays */ }
   })();
   const hostRow = body.querySelector("#ec-host-row");
 
-  // Ordner-Auswahl passend zur aktuell gewählten Location neu aufbauen.
+  // Rebuild the folder selection matching the currently chosen location.
   function refreshFolders() {
     folderSel.innerHTML = `<option value="">${tr("ac_none")}</option>` +
       folderOptionsFor(locationSel.value, null);
   }
 
-  // Host-Auswahl nur zeigen, wenn VM oder LXC gewählt ist
+  // Show the host selection only when VM or LXC is chosen
   devTypeSel.addEventListener("change", () => {
     const isVirtual = devTypeSel.value === "vm" || devTypeSel.value === "lxc";
     hostRow.style.display = isVirtual ? "" : "none";
   });
 
-  // Wenn der Tenant gewechselt wird, die Standort-Auswahl passend neu befüllen
-  // (und danach die Ordner-Auswahl zurücksetzen, da sie an der Location hängt).
+  // When the tenant changes, refill the location selection accordingly
+  // (and then reset the folder selection, since it depends on the location).
   tenantSel.addEventListener("change", () => {
     locationSel.innerHTML = `<option value="">${tr("ac_none")}</option>` +
       state.hierarchy.locations
@@ -435,7 +435,7 @@ export function renderEditClient(body, win) {
     refreshFolders();
   });
 
-  // Standortwechsel -> Ordner-Auswahl neu aufbauen.
+  // Location change -> rebuild the folder selection.
   locationSel.addEventListener("change", refreshFolders);
 
   body.querySelector("#ec-save").addEventListener("click", async () => {
@@ -454,7 +454,7 @@ export function renderEditClient(body, win) {
         device_type: devTypeSel.value,
         auto_update: body.querySelector("#ec-autoupdate").value,
         icon_type: body.querySelector("#ec-icon").value,
-        // Host nur setzen, wenn VM/LXC — sonst kein Parent
+        // Only set the host for VM/LXC — otherwise no parent
         parent_client_id: (devTypeSel.value === "vm" || devTypeSel.value === "lxc")
           ? (body.querySelector("#ec-host").value || null)
           : null,

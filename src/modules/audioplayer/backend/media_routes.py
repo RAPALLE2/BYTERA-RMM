@@ -1,21 +1,21 @@
 """
 routers/media_routes.py
 -----------------------
-Medien-Bibliothek des Audio-Players (Media-Hub).
+Media library of the audio player (media hub).
 
-  GET    /api/media                 -> eigene + geteilte Einträge
-  POST   /api/media                 -> Link merken (youtube | spotify | radio)
-  POST   /api/media/upload          -> MP3/MP4 hochladen (roher Body, wie bei
-                                       Ticket-Anhängen; Dateiname als Query)
-  GET    /api/media/{id}/file       -> Datei ausliefern, MIT Range-Support
-                                       (nötig zum Spulen in Audio/Video)
-  PATCH  /api/media/{id}            -> Titel ändern / Freigabe umschalten
-  DELETE /api/media/{id}            -> Eintrag (und Datei) löschen
+  GET    /api/media                 -> own + shared entries
+  POST   /api/media                 -> save a link (youtube | spotify | radio)
+  POST   /api/media/upload          -> upload MP3/MP4 (raw body, as with
+                                       ticket attachments; file name as query)
+  GET    /api/media/{id}/file       -> deliver the file, WITH range support
+                                       (needed for seeking in audio/video)
+  PATCH  /api/media/{id}            -> change the title / toggle sharing
+  DELETE /api/media/{id}            -> delete the entry (and file)
 
-Rechte: 'use_media' - wer den Audio-Player benutzen darf, darf auch seine
-eigene Bibliothek pflegen. Fremde Einträge sieht man nur, wenn sie als
-"für alle" freigegeben sind; ändern/löschen darf sie nur der Besitzer
-(Admins zum Aufräumen ebenfalls).
+Rights: 'use_media' - whoever may use the audio player may also maintain their
+own library. Others' entries are only seen if they are shared
+"for everyone"; only the owner may change/delete them
+(admins as well, for cleaning up).
 """
 
 import pathlib
@@ -34,7 +34,7 @@ from app.auth import (get_current_user, is_super_admin, require_perm,
 router = APIRouter(prefix="/api/media", tags=["media"])
 
 from app.paths import AUDIO_DIR as FILES_DIR
-MAX_BYTES = 300 * 1024 * 1024        # 300 MB pro Datei
+MAX_BYTES = 300 * 1024 * 1024        # 300 MB per file
 VALID_KINDS = ("local", "youtube", "spotify", "radio")
 
 MIME_BY_EXT = {
@@ -57,7 +57,7 @@ def _now() -> int:
 def _row_or_404(item_id: str) -> dict:
     row = _conn().execute("SELECT * FROM media_items WHERE id = ?", (item_id,)).fetchone()
     if not row:
-        raise HTTPException(404, "Eintrag nicht gefunden")
+        raise HTTPException(404, "Entry not found")
     return dict(row)
 
 
@@ -71,21 +71,21 @@ def _may_edit(user: dict, item: dict) -> bool:
 
 def _check_share(user: dict, shared: bool) -> int:
     """
-    Etwas "für alle" bereitstellen ist ein eigenes Recht ('share_media').
-    Wer es nicht hat, darf trotzdem seine eigene Bibliothek pflegen - der
-    Eintrag bleibt dann eben privat, statt die Aktion ganz abzulehnen wäre
-    das aber irreführend. Deshalb: klare Fehlermeldung.
+    Providing something "for everyone" is a right of its own ('share_media').
+    Whoever does not have it may still maintain their own library - silently keeping the
+    entry private instead of rejecting the action entirely would be
+    misleading though. Therefore: a clear error message.
     """
     if not shared:
         return 0
     if not (is_super_admin(user) or user_has_permission(user, "share_media")):
-        raise HTTPException(403, "Fehlendes Recht: share_media "
-                                 "(Medien für alle bereitstellen)")
+        raise HTTPException(403, "Missing right: share_media "
+                                 "(provide media for everyone)")
     return 1
 
 
 # ------------------------------------------------------------------
-# Lesen
+# Reading
 # ------------------------------------------------------------------
 
 @router.get("")
@@ -109,7 +109,7 @@ def list_media(kind: str | None = None, favorite: bool = False,
 
 
 # ------------------------------------------------------------------
-# Link merken
+# Save a link
 # ------------------------------------------------------------------
 
 class MediaBody(BaseModel):
@@ -124,11 +124,11 @@ class MediaBody(BaseModel):
 def create_media(body: MediaBody, user: dict = Depends(get_current_user)):
     require_perm(user, "use_media")
     if body.kind not in ("youtube", "spotify", "radio"):
-        raise HTTPException(400, "Ungültige Art (youtube|spotify|radio)")
+        raise HTTPException(400, "Invalid kind (youtube|spotify|radio)")
     title = (body.title or "").strip()
     url = (body.url or "").strip()
     if not title or not url:
-        raise HTTPException(400, "Titel und URL erforderlich")
+        raise HTTPException(400, "Title and URL required")
     mid = uuid.uuid4().hex
     _conn().execute(
         "INSERT INTO media_items (id, owner_id, owner_name, kind, title, subtitle,"
@@ -140,24 +140,24 @@ def create_media(body: MediaBody, user: dict = Depends(get_current_user)):
 
 
 # ------------------------------------------------------------------
-# Upload (roher Body)
+# Upload (raw body)
 # ------------------------------------------------------------------
 
 @router.post("/upload")
-async def upload_media(request: Request, filename: str = "datei.mp3",
+async def upload_media(request: Request, filename: str = "file.mp3",
                        shared: bool = False, user: dict = Depends(get_current_user)):
     require_perm(user, "use_media")
     data = await request.body()
     if not data:
-        raise HTTPException(400, "Leere Datei")
+        raise HTTPException(400, "Empty file")
     if len(data) > MAX_BYTES:
-        raise HTTPException(413, f"Datei zu groß (max. {MAX_BYTES // (1024*1024)} MB)")
+        raise HTTPException(413, f"File too big (max. {MAX_BYTES // (1024*1024)} MB)")
 
-    safe_name = re.sub(r"[^\w.\- ()\[\]äöüÄÖÜß]", "_", filename)[:180] or "datei"
+    safe_name = re.sub(r"[^\w.\- ()\[\]äöüÄÖÜß]", "_", filename)[:180] or "file"
     ext = pathlib.Path(safe_name).suffix.lower()
     if ext not in MIME_BY_EXT:
-        raise HTTPException(400, "Nicht unterstütztes Format "
-                                 f"(erlaubt: {', '.join(sorted(MIME_BY_EXT))})")
+        raise HTTPException(400, "Unsupported format "
+                                 f"(allowed: {', '.join(sorted(MIME_BY_EXT))})")
 
     mid = uuid.uuid4().hex
     user_dir = FILES_DIR / user["id"]
@@ -175,23 +175,23 @@ async def upload_media(request: Request, filename: str = "datei.mp3",
 
 
 # ------------------------------------------------------------------
-# Datei ausliefern - mit Range-Support (Spulen in Audio/Video)
+# Deliver the file - with range support (seeking in audio/video)
 # ------------------------------------------------------------------
 
 def _user_from_token(request: Request, token: str | None) -> dict:
-    """<audio>/<video> können KEINE Authorization-Header setzen. Deshalb wird
-    das Token bei dieser Route auch als Query-Parameter akzeptiert."""
+    """<audio>/<video> can NOT set Authorization headers. Therefore
+    this route also accepts the token as a query parameter."""
     raw = token
     if not raw:
         auth = request.headers.get("authorization") or ""
         if auth.startswith("Bearer "):
             raw = auth.removeprefix("Bearer ").strip()
     if not raw:
-        raise HTTPException(401, "Nicht angemeldet")
+        raise HTTPException(401, "Not signed in")
     payload = decode_access_token(raw)
     user = db.get_user_by_id(payload["sub"])
     if not user:
-        raise HTTPException(401, "Benutzer existiert nicht mehr")
+        raise HTTPException(401, "The user no longer exists")
     return user
 
 
@@ -199,27 +199,27 @@ def _user_from_token(request: Request, token: str | None) -> dict:
 async def get_media_file(item_id: str, request: Request, token: str | None = None):
     user = _user_from_token(request, token)
     if not user_has_permission(user, "use_media"):
-        raise HTTPException(403, "Fehlendes Recht: use_media")
+        raise HTTPException(403, "Missing right: use_media")
     item = _row_or_404(item_id)
     if not _may_see(user, item):
-        raise HTTPException(403, "Kein Zugriff auf diesen Eintrag")
+        raise HTTPException(403, "No access to this entry")
     if item["kind"] != "local":
-        raise HTTPException(400, "Dieser Eintrag ist keine Datei")
+        raise HTTPException(400, "This entry is not a file")
     path = FILES_DIR / (item["owner_id"] or "") / item_id
     if not path.exists():
-        raise HTTPException(404, "Datei fehlt auf der Platte")
+        raise HTTPException(404, "File missing on the disk")
 
     size = path.stat().st_size
     mime = item["mime"] or "application/octet-stream"
     range_header = request.headers.get("range") or request.headers.get("Range")
     if not range_header:
-        return FileResponse(path, media_type=mime, filename=item["filename"] or "datei",
+        return FileResponse(path, media_type=mime, filename=item["filename"] or "file",
                             headers={"Accept-Ranges": "bytes"})
 
-    # "bytes=START-[END]" auswerten; der Browser nutzt das zum Spulen.
+    # Evaluate "bytes=START-[END]"; the browser uses that for seeking.
     m = re.match(r"bytes=(\d*)-(\d*)", range_header.strip())
     if not m:
-        raise HTTPException(416, "Ungültiger Range-Header")
+        raise HTTPException(416, "Invalid range header")
     start = int(m.group(1)) if m.group(1) else 0
     end = int(m.group(2)) if m.group(2) else size - 1
     start = max(0, min(start, size - 1))
@@ -245,7 +245,7 @@ async def get_media_file(item_id: str, request: Request, token: str | None = Non
 
 
 # ------------------------------------------------------------------
-# Ändern / Löschen
+# Change / delete
 # ------------------------------------------------------------------
 
 class MediaPatch(BaseModel):
@@ -261,7 +261,7 @@ def update_media(item_id: str, body: MediaPatch,
     require_perm(user, "use_media")
     item = _row_or_404(item_id)
     if not _may_edit(user, item):
-        raise HTTPException(403, "Nur der Besitzer darf diesen Eintrag ändern")
+        raise HTTPException(403, "Only the owner may change this entry")
     fields = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
     if "shared" in fields:
         fields["shared"] = _check_share(user, bool(fields["shared"]))
@@ -278,13 +278,13 @@ def update_media(item_id: str, body: MediaPatch,
 @router.post("/{item_id}/favorite")
 def toggle_favorite(item_id: str, user: dict = Depends(get_current_user)):
     """
-    Stern an/aus. Anders als das Bearbeiten darf das JEDER, der den Eintrag
-    sehen darf - auch bei fremden, freigegebenen Einträgen.
+    Star on/off. Unlike editing, EVERYONE who may see the entry may do that
+    - also for others' shared entries.
     """
     require_perm(user, "use_media")
     item = _row_or_404(item_id)
     if not _may_see(user, item):
-        raise HTTPException(403, "Kein Zugriff auf diesen Eintrag")
+        raise HTTPException(403, "No access to this entry")
     new_value = 0 if item.get("favorite") else 1
     _conn().execute("UPDATE media_items SET favorite = ? WHERE id = ?", (new_value, item_id))
     _conn().commit()
@@ -296,7 +296,7 @@ def delete_media(item_id: str, user: dict = Depends(get_current_user)):
     require_perm(user, "use_media")
     item = _row_or_404(item_id)
     if not _may_edit(user, item):
-        raise HTTPException(403, "Nur der Besitzer darf diesen Eintrag löschen")
+        raise HTTPException(403, "Only the owner may delete this entry")
     _conn().execute("DELETE FROM media_items WHERE id = ?", (item_id,))
     _conn().commit()
     if item["kind"] == "local":
@@ -310,16 +310,16 @@ def delete_media(item_id: str, user: dict = Depends(get_current_user)):
 # ==================================================================
 # WIEDERGABELISTEN
 # ------------------------------------------------------------------
-# Eine Liste bündelt beliebige Einträge der Bibliothek: Radiosender,
-# hochgeladene Dateien, YouTube- und Spotify-Links - auch gemischt.
-# Der Player spielt sie der Reihe nach ab.
+# A list bundles any entries of the library: radio stations,
+# uploaded files, YouTube and Spotify links - mixed as well.
+# The player plays them in order.
 #
-#   GET    /api/media/playlists              -> eigene + freigegebene Listen
-#   POST   /api/media/playlists              -> Liste anlegen
-#   GET    /api/media/playlists/{id}         -> Liste samt Einträgen
-#   PATCH  /api/media/playlists/{id}         -> Name/Freigabe/Favorit
-#   POST   /api/media/playlists/{id}/items   -> Einträge setzen (ganze Reihenfolge)
-#   DELETE /api/media/playlists/{id}         -> Liste löschen (Einträge bleiben)
+#   GET    /api/media/playlists              -> own + shared lists
+#   POST   /api/media/playlists              -> create a list
+#   GET    /api/media/playlists/{id}         -> list with its entries
+#   PATCH  /api/media/playlists/{id}         -> name/sharing/favorite
+#   POST   /api/media/playlists/{id}/items   -> set entries (complete order)
+#   DELETE /api/media/playlists/{id}         -> delete the list (entries stay)
 # ==================================================================
 
 class PlaylistBody(BaseModel):
@@ -343,12 +343,12 @@ class PlaylistItems(BaseModel):
 def _playlist_or_404(pid: str) -> dict:
     row = _conn().execute("SELECT * FROM media_playlists WHERE id = ?", (pid,)).fetchone()
     if not row:
-        raise HTTPException(404, "Wiedergabeliste nicht gefunden")
+        raise HTTPException(404, "Playlist not found")
     return dict(row)
 
 
 def _playlist_items(pid: str, user: dict) -> list[dict]:
-    """Einträge der Liste in der gespeicherten Reihenfolge - nur sichtbare."""
+    """Entries of the list in the stored order - only visible ones."""
     rows = _conn().execute(
         "SELECT m.* FROM media_playlist_items p"
         " JOIN media_items m ON m.id = p.item_id"
@@ -388,7 +388,7 @@ def create_playlist(body: PlaylistBody, user: dict = Depends(get_current_user)):
     require_perm(user, "use_media")
     name = (body.name or "").strip()
     if not name:
-        raise HTTPException(400, "Name erforderlich")
+        raise HTTPException(400, "Name required")
     pid = uuid.uuid4().hex
     _conn().execute(
         "INSERT INTO media_playlists (id, owner_id, owner_name, name, description,"
@@ -410,7 +410,7 @@ def get_playlist(pid: str, user: dict = Depends(get_current_user)):
     require_perm(user, "use_media")
     pl = _playlist_or_404(pid)
     if not (pl["shared"] or pl["owner_id"] == user["id"] or is_super_admin(user)):
-        raise HTTPException(403, "Kein Zugriff auf diese Wiedergabeliste")
+        raise HTTPException(403, "No access to this playlist")
     pl["items"] = _playlist_items(pid, user)
     pl["count"] = len(pl["items"])
     pl["can_edit"] = pl["owner_id"] == user["id"] or is_super_admin(user)
@@ -424,13 +424,13 @@ def update_playlist(pid: str, body: PlaylistPatch,
     pl = _playlist_or_404(pid)
     own = pl["owner_id"] == user["id"] or is_super_admin(user)
     fields = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
-    # Den Stern darf jeder setzen, der die Liste sieht; alles andere nur der
-    # Besitzer.
+    # Everyone who sees the list may set the star; everything else only the
+    # owner.
     if set(fields) - {"favorite"} and not own:
-        raise HTTPException(403, "Nur der Besitzer darf diese Liste ändern")
+        raise HTTPException(403, "Only the owner may change this list")
     if "favorite" in fields:
         if not (pl["shared"] or own):
-            raise HTTPException(403, "Kein Zugriff auf diese Wiedergabeliste")
+            raise HTTPException(403, "No access to this playlist")
         fields["favorite"] = int(bool(fields["favorite"]))
     if "shared" in fields:
         fields["shared"] = _check_share(user, bool(fields["shared"]))
@@ -439,7 +439,7 @@ def update_playlist(pid: str, body: PlaylistPatch,
         _conn().execute(f"UPDATE media_playlists SET {clause} WHERE id = ?",
                         (*fields.values(), pid))
         _conn().commit()
-    # get_playlist() ist jetzt synchron - kein 'await' mehr.
+    # get_playlist() is synchronous now - no 'await' anymore.
     return get_playlist(pid, user)
 
 
@@ -449,15 +449,15 @@ def set_playlist_items(pid: str, body: PlaylistItems,
     require_perm(user, "use_media")
     pl = _playlist_or_404(pid)
     if not (pl["owner_id"] == user["id"] or is_super_admin(user)):
-        raise HTTPException(403, "Nur der Besitzer darf diese Liste ändern")
-    # Nur Einträge aufnehmen, die dieser Benutzer auch sehen darf.
+        raise HTTPException(403, "Only the owner may change this list")
+    # Only take over entries this user may see as well.
     valid = []
     for iid in body.item_ids:
         row = _conn().execute("SELECT * FROM media_items WHERE id = ?", (iid,)).fetchone()
         if row and _may_see(user, dict(row)):
             valid.append(iid)
     _set_items(pid, valid)
-    # get_playlist() ist jetzt synchron - kein 'await' mehr.
+    # get_playlist() is synchronous now - no 'await' anymore.
     return get_playlist(pid, user)
 
 
@@ -466,7 +466,7 @@ def delete_playlist(pid: str, user: dict = Depends(get_current_user)):
     require_perm(user, "use_media")
     pl = _playlist_or_404(pid)
     if not (pl["owner_id"] == user["id"] or is_super_admin(user)):
-        raise HTTPException(403, "Nur der Besitzer darf diese Liste löschen")
+        raise HTTPException(403, "Only the owner may delete this list")
     _conn().execute("DELETE FROM media_playlist_items WHERE playlist_id = ?", (pid,))
     _conn().execute("DELETE FROM media_playlists WHERE id = ?", (pid,))
     _conn().commit()

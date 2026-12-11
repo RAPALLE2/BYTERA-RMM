@@ -1,25 +1,25 @@
-// mobilefiles.js - Downloads in der BYTERA-Android-App
+// mobilefiles.js - downloads in the BYTERA Android app
 // ==========================================================================
-// Problem: Im Android-WebView passiert bei <a download href="blob:…"> und
-// a.click() NICHTS - ein WebView kennt keinen eigenen Download-Dialog, und
-// blob:/data:-URLs kann der System-Downloadmanager nicht laden. Dateien aus
-// Dateimanager, Exporte, Rekordings, RDP-Dateien … liessen sich am Handy
-// darum nicht speichern.
+// Problem: in the Android WebView NOTHING happens with <a download href="blob:…"> and
+// a.click() - a WebView has no own download dialog, and
+// the system download manager cannot load blob:/data: URLs. Files from the
+// file manager, exports, recordings, RDP files … therefore could not be saved
+// on the phone.
 //
-// Loesung (nur aktiv, wenn die Seite in der App laeuft = window.RMM.fileBegin):
-//   * URL.createObjectURL wird mitgeschnitten (blob-URL -> Blob), damit ein
-//     sofortiges revokeObjectURL nach dem Klick nichts kaputt macht.
-//   * a.click() auf Download-Links, echte Klicks auf solche Links und
-//     window.open(blob:…) werden abgefangen.
-//   * Die Datei geht in Base64-Stuecken an die App (RMM.fileBegin/fileChunk/
-//     fileEnd); die App zeigt den System-Dialog "Speichern unter".
-//   * Normale http(s)-Downloads (Content-Disposition) uebernimmt die App selbst
-//     ueber den Android-Downloadmanager.
-// Im normalen Browser tut diese Datei nichts.
+// Solution (only active when the page runs in the app = window.RMM.fileBegin):
+//   * URL.createObjectURL is recorded (blob URL -> Blob) so that an
+//     immediate revokeObjectURL after the click breaks nothing.
+//   * a.click() on download links, real clicks on such links and
+//     window.open(blob:…) are intercepted.
+//   * The file goes to the app in base64 chunks (RMM.fileBegin/fileChunk/
+//     fileEnd); the app shows the system dialog "Save as".
+//   * Normal http(s) downloads (Content-Disposition) are handled by the app itself
+//     via the Android download manager.
+// In a normal browser this file does nothing.
 
 const BRIDGE = (typeof window !== "undefined" && window.RMM && typeof window.RMM.fileBegin === "function") ? window.RMM : null;
 
-const CHUNK = 384 * 1024;            // Rohbytes pro Stueck (Base64 ~512 KB)
+const CHUNK = 384 * 1024;            // raw bytes per chunk (base64 ~512 KB)
 const blobs = new Map();             // blob-URL -> Blob
 
 function toast(text) {
@@ -31,7 +31,7 @@ function toast(text) {
       "padding:10px 16px;border-radius:10px;font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.4);max-width:90vw";
     document.body.appendChild(d);
     setTimeout(() => d.remove(), 3500);
-  } catch { /* egal */ }
+  } catch { /* never mind */ }
 }
 
 function readChunk(blob) {
@@ -50,7 +50,7 @@ async function resolveBlob(url) {
     const same = new URL(url, location.href).origin === location.origin;
     const tok = localStorage.getItem("rmm_token");
     if (same && tok && !url.startsWith("blob:") && !url.startsWith("data:")) headers.Authorization = `Bearer ${tok}`;
-  } catch { /* egal */ }
+  } catch { /* never mind */ }
   const res = await fetch(url, { headers });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.blob();
@@ -62,21 +62,21 @@ function nameFrom(url, fallback) {
     const u = new URL(url, location.href);
     const last = decodeURIComponent(u.pathname.split("/").pop() || "");
     if (last && !url.startsWith("blob:")) return last;
-  } catch { /* egal */ }
+  } catch { /* never mind */ }
   return "download";
 }
 
-/** Datei an die App uebergeben -> "Speichern unter". */
+/** Hand a file to the app -> "Save as". */
 export async function saveToDevice(blob, filename) {
   if (!BRIDGE) return false;
   const mime = blob.type || "application/octet-stream";
   const id = BRIDGE.fileBegin(filename || "download", mime);
-  if (!id) throw new Error("App konnte die Datei nicht anlegen");
+  if (!id) throw new Error("The app could not create the file");
   const big = blob.size > 4 * 1024 * 1024;
-  if (big) toast(`Bereite ${filename} vor …`);
+  if (big) toast(`Preparing ${filename} …`);
   for (let off = 0; off < blob.size; off += CHUNK) {
     const b64 = await readChunk(blob.slice(off, off + CHUNK));
-    if (!BRIDGE.fileChunk(id, b64)) throw new Error("Schreiben fehlgeschlagen");
+    if (!BRIDGE.fileChunk(id, b64)) throw new Error("Writing failed");
   }
   BRIDGE.fileEnd(id, mime);
   return true;
@@ -87,7 +87,7 @@ async function handle(url, filename) {
     const blob = await resolveBlob(url);
     await saveToDevice(blob, nameFrom(url, filename));
   } catch (e) {
-    toast(`Download fehlgeschlagen: ${e.message || e}`);
+    toast(`Download failed: ${e.message || e}`);
   }
 }
 
@@ -112,7 +112,7 @@ if (BRIDGE && !window.__rmmMobileFiles) {
     return url;
   };
   URL.revokeObjectURL = function (url) {
-    // Erst spaeter freigeben: die Uebergabe an die App laeuft asynchron
+    // Release only later: the handover to the app runs asynchronously
     setTimeout(() => { blobs.delete(url); origRevoke(url); }, 120000);
   };
 
@@ -139,7 +139,7 @@ if (BRIDGE && !window.__rmmMobileFiles) {
     return origOpen.call(window, url, ...rest);
   };
 
-  // Rueckruf der App (DownloadListener) fuer blob:/data:-Navigationen
+  // Callback of the app (DownloadListener) for blob:/data: navigations
   window.__rmmSaveUrl = (url, name) => handle(url, name);
 }
 

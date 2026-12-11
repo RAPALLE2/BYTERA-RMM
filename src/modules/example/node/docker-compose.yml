@@ -1,5 +1,5 @@
-# Beispiel-Node-Modul: ein winziger Webserver, der zeigt, was bei ihm ankommt.
-# Der Parameter "port" aus der module.json landet als PORT in der .env neben dieser Datei.
+# Example node module: a tiny web server that shows what reaches it.
+# The parameter "port" from module.json ends up as PORT in the .env next to this file.
 services:
   whoami:
     image: traefik/whoami:latest

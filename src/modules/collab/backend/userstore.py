@@ -1,9 +1,9 @@
 # userstore.py (Modul "collab")
 # -----------------------------
-# Kleiner JSON-Speicher pro Benutzer fuer Notizheft und Wecker:
-#   backend/data/modules/collab/<bereich>/<user_id>.json
-# Atomar geschrieben (tmp + replace), damit ein Absturz nichts zerstoert.
-# Liegt im Daten-Ordner -> bleibt bei Neustart und Update erhalten.
+# Small JSON store per user for notebook and alarms:
+#   backend/data/modules/collab/<area>/<user_id>.json
+# Written atomically (tmp + replace) so a crash destroys nothing.
+# Lives in the data folder -> survives restart and update.
 
 import json
 import threading
@@ -33,7 +33,7 @@ def load(area: str, user_id: str, default: dict) -> dict:
         except FileNotFoundError:
             pass
         except Exception as exc:
-            print(f"[collab] {f.name} unlesbar ({exc}) - starte leer")
+            print(f"[collab] {f.name} unreadable ({exc}) - starting empty")
         return json.loads(json.dumps(default))
 
 

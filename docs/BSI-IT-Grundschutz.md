@@ -1,170 +1,171 @@
-# IT-Grundschutz (BSI) — Einordnung und Umsetzungsstand
+# IT-Grundschutz (BSI) — classification and implementation status
 
-## Das Wichtigste zuerst
+## The most important thing first
 
-**Eine Software kann nicht „BSI-konform" sein.** Konformität nach IT-Grundschutz
-bezieht sich immer auf einen *Informationsverbund* — also eine Organisation mit
-ihren Prozessen, Menschen, Räumen und Systemen. Zertifiziert wird nach
-*ISO 27001 auf Basis von IT-Grundschutz*, geprüft durch beim BSI zertifizierte
-Auditoren. Gegenstand der Prüfung ist nie ein einzelnes Programm.
+**A piece of software cannot be “BSI compliant”.** Compliance with IT-Grundschutz
+always refers to an *information domain* — an organization with
+its processes, people, rooms and systems. Certification is done according to
+*ISO 27001 on the basis of IT-Grundschutz*, audited by auditors certified by
+the BSI. The subject of the audit is never a single program.
 
-Für Produkte gibt es andere Verfahren (Common Criteria, BSZ) — die sind
-aufwendig, teuer und für ein selbst gehostetes RMM in aller Regel nicht der
-richtige Weg.
+For products there are other procedures (Common Criteria, BSZ) — they are
+elaborate, expensive and usually not the right way for a self-hosted RMM.
 
-Was diese Software leisten kann und soll: **die technischen Anforderungen
-erfüllbar machen**, damit sie in einem nach IT-Grundschutz abgesicherten
-Verbund betrieben werden darf. Genau das dokumentiert diese Datei.
+What this software can and should do: **make the technical requirements
+achievable**, so it may be run in an information domain secured according to
+IT-Grundschutz. That is exactly what this file documents.
 
-## Grundlagen und aktueller Stand
+## Basics and current status
 
-- BSI-Standards 200-1 (ISMS), 200-2 (Methodik: Basis-, Kern-, Standard-Absicherung),
-  200-3 (Risikoanalyse), 200-4 (Business Continuity)
-- IT-Grundschutz-Kompendium, rund 100 Bausteine in zehn Schichten
-- Seit Januar 2026 löst **IT-Grundschutz++** das bisherige Kompendium ab:
-  maschinenlesbares Regelwerk, deutlich gestraffte Anforderungen, mehrjährige
-  Übergangsfrist. Bestehende Modellierungen nach Edition 2023/2024/2025 bleiben
-  in der Übergangszeit gültig.
-- Quelle: <https://www.bsi.bund.de/DE/Themen/Unternehmen-und-Organisationen/Standards-und-Zertifizierung/IT-Grundschutz/it-grundschutz_node.html>
+- BSI standards 200-1 (ISMS), 200-2 (methodology: basic, core, standard protection),
+  200-3 (risk analysis), 200-4 (business continuity)
+- IT-Grundschutz Compendium, around 100 modules in ten layers
+- Since January 2026 **IT-Grundschutz++** replaces the previous compendium:
+  machine-readable rule set, clearly streamlined requirements, a transition
+  period of several years. Existing models according to edition 2023/2024/2025 stay
+  valid during the transition period.
+- Source: <https://www.bsi.bund.de/DE/Themen/Unternehmen-und-Organisationen/Standards-und-Zertifizierung/IT-Grundschutz/it-grundschutz_node.html>
 
-Prüfe vor einem Audit den tagesaktuellen Stand — die Reform läuft.
+Check the current state before an audit — the reform is ongoing.
 
-## Welche Bausteine sind für dieses RMM einschlägig?
+## Which modules are relevant for this RMM?
 
-Ein RMM ist eine **Administrationsanwendung mit sehr hohem Schutzbedarf**: Wer
-es kontrolliert, kontrolliert alle verwalteten Clients. Für die Modellierung
-ist das der entscheidende Punkt — der Schutzbedarf vererbt sich nach dem
-Maximumprinzip von den verwalteten Systemen auf das RMM, nicht umgekehrt.
+An RMM is an **administration application with a very high protection need**: whoever
+controls it controls all managed clients. For the modeling
+this is the decisive point — the protection need is inherited by the
+maximum principle from the managed systems to the RMM, not the other way round.
 
-| Baustein | Thema | Relevanz |
+| Module | Topic | Relevance |
 | --- | --- | --- |
-| APP.3.1 | Webanwendungen | Dashboard und API |
-| OPS.1.1.2 | Ordnungsgemäße IT-Administration | Kernthema: Fernwartung |
-| OPS.1.1.5 | Protokollierung | Audit-Log |
-| OPS.1.1.3 | Patch- und Änderungsmanagement | Update-Funktion, Agent-Updates |
-| ORP.4 | Identitäts- und Berechtigungsmanagement | Benutzer, Gruppen, Rechte |
-| CON.1 | Kryptokonzept | TLS, Passwort-Hashing, gespeicherte Geheimnisse |
-| CON.3 | Datensicherung | Datenbank, Aufzeichnungen |
-| SYS.1.6 | Containerisierung | Docker-Betrieb |
-| DER.1 / DER.2.1 | Erkennung und Behandlung von Sicherheitsvorfällen | Alarme, Audit |
-| NET.1.1 | Netzarchitektur | Erreichbarkeit des Servers, Agent-Verbindungen |
+| APP.3.1 | Web applications | Dashboard and API |
+| OPS.1.1.2 | Proper IT administration | Core topic: remote maintenance |
+| OPS.1.1.5 | Logging | Audit log |
+| OPS.1.1.3 | Patch and change management | Update function, agent updates |
+| ORP.4 | Identity and access management | Users, groups, rights |
+| CON.1 | Crypto concept | TLS, password hashing, stored secrets |
+| CON.3 | Data backup | Database, recordings |
+| SYS.1.6 | Containerization | Docker operation |
+| DER.1 / DER.2.1 | Detection and handling of security incidents | Alarms, audit |
+| NET.1.1 | Network architecture | Reachability of the server, agent connections |
 
-## Umsetzungsstand
+## Implementation status
 
-Legende: **[S]** von der Software geleistet · **[T]** teilweise, Konfiguration
-nötig · **[O]** rein organisatorisch, außerhalb der Software
+Legend: **[S]** provided by the software · **[T]** partly, configuration
+needed · **[O]** purely organizational, outside the software
 
-### ORP.4 — Identitäten und Berechtigungen
+### ORP.4 — identities and permissions
 
-- **[S]** Rollen- und Rechtekonzept mit feingranularen Rechten je Benutzer,
-  Gruppe und Client-Bereich; Trennung globaler und clientbezogener Rechte
-- **[S]** Passwort-Hashing mit bcrypt (kein reversibles Verfahren)
-- **[S]** Passwort-Richtlinie, serverseitig erzwungen —
-  `app/security_policy.py`, einstellbar über die Einstellungen
-  (Standard: 12 Zeichen, 3 Zeichenarten, keine Trivialpasswörter,
-  Benutzername darf nicht enthalten sein)
-- **[S]** Sperre nach mehreren Fehlversuchen, je Konto **und** je Quell-IP
-  (Standard: 5 Versuche in 15 Minuten → 15 Minuten Sperre), Audit-Eintrag
-- **[S]** Einmalpasswort mit erzwungenem Wechsel beim ersten Login
-- **[S]** Anbindung an Active Directory / LDAP (zentrale Identitäten)
-- **[S]** **Zwei-Faktor-Anmeldung (TOTP, RFC 6238)** — jeder Benutzer richtet
-  sie im Profil per QR-Code ein; Wiederherstellungscodes für den Verlustfall,
-  jeder Code nur einmal verwendbar. Erfüllt die Forderung nach starker
-  Authentisierung für administrative Zugänge.
-- **[O]** **Pflicht zur 2FA** für Administratoren ist organisatorisch
-  festzulegen — technisch erzwingt das RMM sie noch nicht.
-- **[O]** Regelmäßige Rechteüberprüfung, Vier-Augen-Prinzip bei Adminrechten,
-  Aus- und Eintrittsprozesse
+- **[S]** Role and rights concept with fine-grained rights per user,
+  group and client area; separation of global and client-related rights
+- **[S]** Password hashing with bcrypt (no reversible procedure)
+- **[S]** Password policy, enforced server-side —
+  `app/security_policy.py`, adjustable in the settings
+  (default: 12 characters, 3 character classes, no trivial passwords,
+  the user name must not be contained)
+- **[S]** Lock after several failed attempts, per account **and** per source IP
+  (default: 5 attempts in 15 minutes → 15 minutes lock), audit entry
+- **[S]** One-time password with an enforced change on the first login
+- **[S]** Connection to Active Directory / LDAP (central identities)
+- **[S]** **Two-factor login (TOTP, RFC 6238)** — every user sets it up
+  in the profile via QR code; recovery codes in case of loss,
+  every code usable only once. Fulfils the requirement for strong
+  authentication for administrative access.
+- **[O]** **Mandatory 2FA** for administrators has to be defined
+  organizationally — the RMM does not enforce it technically yet.
+- **[O]** Regular review of rights, four-eyes principle for admin rights,
+  joiner and leaver processes
 
-### OPS.1.1.5 — Protokollierung
+### OPS.1.1.5 — logging
 
-- **[S]** Audit-Log für Anmeldungen (erfolgreich, fehlgeschlagen, gesperrt),
-  Rechteänderungen, Skriptausführung, Datei- und Datenbankzugriffe,
-  Migration, Update
-- **[S]** Aufzeichnung von Fernsitzungen (Replays)
-- **[T]** Aufbewahrungsfristen und Auswertung sind zu konfigurieren
-- **[T]** **Weiterleitung an ein zentrales Protokollierungssystem (SIEM) fehlt.**
-  Bei hohem Schutzbedarf verlangt der Grundschutz, dass Protokolle nicht nur
-  dort liegen, wo ein Angreifer sie ändern könnte. Bis dahin: Syslog-Export des
-  Hosts nutzen oder das Audit-Log regelmäßig exportieren.
-- **[O]** Festlegung, wer Protokolle auswertet, und Beteiligung des
-  Personalrats / Datenschutzes (Mitarbeiterüberwachung!)
+- **[S]** Audit log for logins (successful, failed, locked),
+  rights changes, script execution, file and database access,
+  migration, update
+- **[S]** Recording of remote sessions (replays)
+- **[T]** Retention periods and evaluation have to be configured
+- **[T]** **Forwarding to a central logging system (SIEM) is missing.**
+  With a high protection need, Grundschutz requires that logs do not only
+  lie where an attacker could change them. Until then: use the syslog export of the
+  host or export the audit log regularly.
+- **[O]** Define who evaluates logs, and involve the
+  works council / data protection (employee monitoring!)
 
-### OPS.1.1.2 — Ordnungsgemäße IT-Administration
+### OPS.1.1.2 — proper IT administration
 
-- **[S]** Alle administrativen Aktionen laufen über nachvollziehbare,
-  protokollierte Wege; Fernsitzungen können aufgezeichnet werden
-- **[S]** Zustimmungsdialog auf dem Client vor dem Zugriff
-- **[O]** Getrennte Administrationskonten, dokumentierte Vertretungsregelung,
-  Schulung der Administratoren
+- **[S]** All administrative actions run via traceable,
+  logged ways; remote sessions can be recorded
+- **[S]** Consent dialog on the client before access
+- **[O]** Separate administration accounts, documented deputy rules,
+  training of the administrators
 
-### APP.3.1 — Webanwendungen
+### APP.3.1 — web applications
 
-- **[S]** Authentisierung an jeder API-Schnittstelle, serverseitige
-  Rechteprüfung (nicht nur in der Oberfläche)
-- **[S]** Schutz gegen Pfad-Ausbruch bei Datei- und Archivfunktionen
-- **[T]** **TLS wird nicht erzwungen.** Das Backend spricht HTTP; die
-  Verschlüsselung muss ein vorgeschalteter Reverse Proxy leisten
-  (nginx, Caddy, Traefik) — inklusive HSTS und aktueller Cipher-Suiten nach
-  BSI TR-02102-2.
-- **[O]** Regelmäßige Prüfung auf Schwachstellen, Penetrationstest vor
-  Produktivbetrieb
+- **[S]** Authentication at every API interface, server-side
+  rights check (not only in the UI)
+- **[S]** Protection against path traversal in file and archive functions
+- **[T]** **TLS for the dashboard is not enforced.** The dashboard port speaks HTTP; the
+  encryption has to be provided by a reverse proxy in front
+  (nginx, Caddy, Traefik) — including HSTS and current cipher suites according to
+  BSI TR-02102-2. (Agents, nodes and clients can use the own encrypted
+  endpoint on port 4443 with certificate pinning.)
+- **[O]** Regular vulnerability checks, penetration test before
+  productive operation
 
-### CON.1 — Kryptokonzept
+### CON.1 — crypto concept
 
-- **[S]** bcrypt für Passwörter, Verschlüsselung gespeicherter Relay-Zugangsdaten
-- **[T]** `AGENT_TOKEN` und `JWT_SECRET` liegen in der `.env` — Dateirechte
-  einschränken, Datei nicht in Sicherungen im Klartext ablegen
-- **[O]** Schlüsselwechsel-Konzept, Festlegung der zugelassenen Verfahren
-  (Orientierung: BSI TR-02102)
+- **[S]** bcrypt for passwords, encryption of stored relay credentials
+- **[T]** `AGENT_TOKEN` and `JWT_SECRET` are in the `.env` — restrict the file
+  rights, do not store the file in backups in plain text
+- **[O]** Key change concept, definition of the permitted procedures
+  (orientation: BSI TR-02102)
 
-### CON.3 — Datensicherung
+### CON.3 — data backup
 
-- **[S]** Migrations-/Sicherungsfunktion (Settings → Source → Migration):
-  vollständiger Stand inklusive Datenbank, Aufzeichnungen, Medien
-- **[S]** Konsistenter Datenbankabzug im laufenden Betrieb
-- **[O]** **Regelmäßigkeit, Auslagerung und Rücksicherungstest sind
-  organisatorisch festzulegen.** Eine Sicherung, die nie zurückgespielt wurde,
-  ist keine Sicherung.
+- **[S]** Migration/backup function (Settings → Source → Migration):
+  complete state including database, recordings, media
+- **[S]** Consistent database dump during operation
+- **[O]** **Regularity, off-site storage and restore tests have to be
+  defined organizationally.** A backup that was never restored
+  is no backup.
 
-### SYS.1.6 — Containerisierung
+### SYS.1.6 — containerization
 
-- **[S]** Image ohne unnötige Dienste, Betrieb unter eigener UID möglich
-- **[T]** Der Docker-Socket ist **absichtlich nicht** eingehängt. Wer die
-  Zusatzdienste im Dashboard nutzt, hebt damit faktisch die Trennung zum Host
-  auf — das ist eine bewusste Risikoentscheidung und gehört dokumentiert.
-- **[O]** Image-Herkunft, Signaturprüfung, regelmäßiges Neubauen
+- **[S]** Image without unnecessary services, operation under an own UID possible
+- **[T]** The supplied `docker-compose.yml` mounts the Docker socket so that the
+  additional services can be switched on in the dashboard. That effectively
+  removes the separation from the host — a deliberate risk decision that has to be
+  documented. Whoever does not want that comments the line out.
+- **[O]** Image origin, signature check, regular rebuilds
 
-### DER.1 / DER.2.1 — Vorfälle erkennen und behandeln
+### DER.1 / DER.2.1 — detecting and handling incidents
 
-- **[S]** Benachrichtigungen bei fehlgeschlagenen Anmeldungen und weiteren
-  Ereignissen (Webhook, E-Mail)
-- **[O]** Meldewege, Zuständigkeiten, Wiederanlaufpläne
+- **[S]** Notifications on failed logins and other
+  events (webhook, e-mail)
+- **[O]** Reporting channels, responsibilities, recovery plans
 
-## Was für eine Zertifizierung zusätzlich nötig ist
+## What else is needed for a certification
 
-Rein organisatorisch — keine Zeile Code hilft hier:
+Purely organizational — no line of code helps here:
 
-1. Sicherheitsleitlinie und benannte Verantwortliche (ISB)
-2. Strukturanalyse: Was gehört zum Informationsverbund?
-3. Schutzbedarfsfeststellung für Vertraulichkeit, Integrität, Verfügbarkeit
-4. Modellierung: passende Bausteine zuordnen
-5. IT-Grundschutz-Check: Soll-Ist-Vergleich je Anforderung
-6. Risikoanalyse nach BSI 200-3 für alles über „normal" hinaus
-7. Realisierungsplan, Umsetzung, interne Audits
-8. Zertifizierungsaudit durch einen zertifizierten Auditor
+1. Security policy and named responsible persons (ISO)
+2. Structure analysis: what belongs to the information domain?
+3. Determination of the protection need for confidentiality, integrity, availability
+4. Modeling: assign the matching modules
+5. IT-Grundschutz check: target/actual comparison per requirement
+6. Risk analysis according to BSI 200-3 for everything beyond “normal”
+7. Implementation plan, implementation, internal audits
+8. Certification audit by a certified auditor
 
-## Offene technische Punkte
+## Open technical points
 
-Priorisiert nach Nutzen für einen Grundschutz-konformen Betrieb:
+Prioritized by benefit for a Grundschutz-compliant operation:
 
-1. **Erzwingbare 2FA-Pflicht** je Rolle (die Funktion selbst ist umgesetzt)
-2. **Protokollweiterleitung** an ein SIEM (Syslog/CEF)
-3. **Sitzungslaufzeit** und automatische Abmeldung konfigurierbar machen
-   (aktuell fest: 12 Stunden Token-Laufzeit)
-4. **Erzwungenes HTTPS** inkl. HSTS, wenn kein Proxy davor steht
-5. **Signierte Agent-Pakete** (Lieferketten-Sicherheit)
+1. **Enforceable mandatory 2FA** per role (the function itself is implemented)
+2. **Log forwarding** to a SIEM (syslog/CEF)
+3. Make the **session lifetime** and automatic logout configurable
+   (currently fixed: 12 hours token lifetime)
+4. **Enforced HTTPS** incl. HSTS when there is no proxy in front
+5. **Signed agent packages** (supply chain security)
 
-Diese Punkte sind bewusst offen dokumentiert statt stillschweigend übergangen —
-ein Audit findet sie ohnehin, und eine ehrliche Lückenliste ist Teil eines
-funktionierenden ISMS.
+These points are deliberately documented openly instead of passed over silently —
+an audit finds them anyway, and an honest gap list is part of a
+working ISMS.

@@ -338,7 +338,7 @@ export function renderTickets(body, win) {
       </div>
     `;
 
-    // ---- Aktionen ----
+    // ---- actions ----
     detailEl.querySelectorAll("[data-status]").forEach((b) =>
       b.addEventListener("click", async () => {
         try { drawDetail(await api.setTicketStatus(t.id, b.dataset.status)); await load(false); }
@@ -370,7 +370,7 @@ export function renderTickets(body, win) {
       for (const f of imgs) {
         try {
           const a = await sp.uploadAttachment(f, "tickets");
-          const name = (a.name || "Bild").replace(/[\]|]/g, "_");
+          const name = (a.name || "image").replace(/[\]|]/g, "_");
           commentTa.value = (commentTa.value ? commentTa.value.replace(/\s*$/, "\n") : "") + `[[space-img:${a.token}|${name}]]\n`;
         } catch (e) { window.notify?.(tr("tk_image_not_attached") + ": " + e.message, "error"); }
       }
@@ -454,7 +454,7 @@ export function renderTickets(body, win) {
             ${may("ticket_edit") ? `<button class="btn btn-sm btn-danger" data-rm>${icon("trash", 14)}</button>` : ""}
           </div>`;
         filesEl.appendChild(card);
-        // Bild-Vorschau mit Auth-Header (Blob-URL).
+        // Image preview with auth header (blob URL).
         if (isImg) {
           api.fetchTicketFile(t.id, f.id).then((url) => {
             const pv = card.querySelector("[data-preview]");

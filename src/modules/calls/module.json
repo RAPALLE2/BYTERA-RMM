@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "id": "calls",
-  "name": "Anrufe",
+  "name": "Calls",
   "version": "1.0.0",
-  "description": "Teams-ähnliche Audio-/Video-Anrufe zwischen Dashboard-Benutzern: Einzel- und Gruppenanrufe mit Kamera, Mikrofon und Bildschirmfreigabe. Läuft im Browser UND in der installierten Client-App (deren Dashboard-Fenster ist ein Chromium-App-Fenster). Medien laufen per WebRTC direkt zwischen den Teilnehmern und sind Ende-zu-Ende verschlüsselt (DTLS-SRTP); das Backend vermittelt nur die Signalisierung, prüft dabei jeden Absender über die Anmeldung und signiert jede Vermittlungsnachricht (HMAC), sodass Einladungen und Verbindungsdaten nicht gefälscht werden können. Eingehende Anrufe klingeln überall im Dashboard.",
+  "description": "Teams-like audio/video calls between dashboard users: one-to-one and group calls with camera, microphone and screen sharing. Runs in the browser AND in the installed client app (its dashboard window is a Chromium app window). Media runs via WebRTC directly between the participants and is end-to-end encrypted (DTLS-SRTP); the backend only relays the signaling, checks every sender via the login and signs every relay message (HMAC), so invitations and connection data cannot be forged. Incoming calls ring everywhere in the dashboard.",
   "author": "BYTERA",
   "category": "Zusammenarbeit",
   "icon": "📞",
@@ -23,9 +23,9 @@
   "apps": [
     {
       "id": "calls",
-      "label": "Anrufe",
+      "label": "Calls",
       "icon": "📞",
-      "title": "Anrufe",
+      "title": "Calls",
       "entry": "calls.js",
       "export": "renderCalls",
       "w": 900,

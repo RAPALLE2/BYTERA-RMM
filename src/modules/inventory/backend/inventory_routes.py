@@ -1,45 +1,45 @@
 """
 inventory_routes.py (Modul "inventory")
 ---------------------------------------
-Inventar: Geraete (Laptops, Handys, Monitore, Moebel ... alles) mit Notizen,
-Kosten, Garantie und Besitzer - oder eingelagert in einem Lager/Regal.
+Inventory: devices (laptops, phones, monitors, furniture ... everything) with notes,
+costs, warranty and owner - or stored in a warehouse/shelf.
 
-Rechte:
-  see_inventory     -> Inventar ansehen
-  manage_inventory  -> Geraete/Lager anlegen, aendern, loeschen, Besitzer wechseln
+Rights:
+  see_inventory     -> view the inventory
+  manage_inventory  -> create, change, delete devices/warehouses, change owners
 
-Tabellen (werden beim Start angelegt, bleiben beim Deaktivieren erhalten):
+Tables (created at start, kept when disabled):
   inv_warehouses  Lager        (id, name, notes, created_at)
   inv_shelves     Regale       (id, warehouse_id, name, notes, sort)
-  inv_items       Geraete      (Stammdaten + Status + Besitzer ODER Lagerort)
-  inv_history     Verlauf      (wer hat wann was geaendert)
-  inv_places      Bueros + Abteilungen (kind 'office' | 'department') fuer
-                  Geraete "im Einsatz" (inv_items.office_id / department_id)
+  inv_items       devices      (master data + status + owner OR storage location)
+  inv_history     history      (who changed what when)
+  inv_places      offices + departments (kind 'office' | 'department') for
+                  devices "in use" (inv_items.office_id / department_id)
 
-Status eines Geraets:
-  in_use   im Einsatz  -> hat einen Besitzer, kein Lagerort; optional Buero
-                         und Abteilung
-  storage  im Lager    -> hat Lager (+ optional Regal), keinen Besitzer
-  repair   in Reparatur
-  retired  ausgemustert
+Status of a device:
+  in_use   in use      -> has an owner, no storage location; optionally office
+                         and department
+  storage  in storage  -> has a warehouse (+ optionally a shelf), no owner
+  repair   in repair
+  retired  retired
 
-Endpunkte:
-  GET    /api/inventory/overview                 alles fuer die App (Lager, Regale, Geraete, Benutzer)
-  POST   /api/inventory/items                    Geraet anlegen
-  PUT    /api/inventory/items/{id}               Geraet bearbeiten
-  DELETE /api/inventory/items/{id}               Geraet loeschen
-  POST   /api/inventory/items/{id}/assign        Besitzer setzen/aendern (-> im Einsatz)
-  POST   /api/inventory/items/{id}/store         ins Lager stellen (-> im Lager)
-  GET    /api/inventory/items/{id}/history       Verlauf
-  POST   /api/inventory/warehouses               Lager anlegen
-  PUT    /api/inventory/warehouses/{id}          Lager umbenennen/Notiz
-  DELETE /api/inventory/warehouses/{id}          Lager loeschen (nur wenn leer)
-  POST   /api/inventory/warehouses/{id}/shelves  Regal anlegen
-  PUT    /api/inventory/shelves/{id}             Regal umbenennen
-  DELETE /api/inventory/shelves/{id}             Regal loeschen (nur wenn leer)
-  POST   /api/inventory/places                   Buero/Abteilung anlegen {kind, name, notes}
-  PUT    /api/inventory/places/{id}              umbenennen/Notiz
-  DELETE /api/inventory/places/{id}              loeschen (nur wenn kein Geraet zugeordnet)
+Endpoints:
+  GET    /api/inventory/overview                 everything for the app (warehouses, shelves, devices, users)
+  POST   /api/inventory/items                    create a device
+  PUT    /api/inventory/items/{id}               edit a device
+  DELETE /api/inventory/items/{id}               delete a device
+  POST   /api/inventory/items/{id}/assign        set/change the owner (-> in use)
+  POST   /api/inventory/items/{id}/store         put into storage (-> in storage)
+  GET    /api/inventory/items/{id}/history       history
+  POST   /api/inventory/warehouses               create a warehouse
+  PUT    /api/inventory/warehouses/{id}          rename a warehouse/note
+  DELETE /api/inventory/warehouses/{id}          delete a warehouse (only when empty)
+  POST   /api/inventory/warehouses/{id}/shelves  create a shelf
+  PUT    /api/inventory/shelves/{id}             rename a shelf
+  DELETE /api/inventory/shelves/{id}             delete a shelf (only when empty)
+  POST   /api/inventory/places                   create an office/department {kind, name, notes}
+  PUT    /api/inventory/places/{id}              rename/note
+  DELETE /api/inventory/places/{id}              delete (only when no device is assigned)
 """
 
 import re
@@ -62,7 +62,7 @@ _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 # ------------------------------------------------------------------
-# Hilfen
+# Helpers
 # ------------------------------------------------------------------
 def _c():
     return db._conn
@@ -135,7 +135,7 @@ def ensure_tables() -> None:
             notes TEXT NOT NULL DEFAULT '',
             created_at INTEGER NOT NULL
         )""")
-    # Bestehende Installationen: neue Spalten nachruesten
+    # Existing installations: add new columns
     cols = {r["name"] for r in c.execute("PRAGMA table_info(inv_items)")}
     for col in ("office_id", "department_id"):
         if col not in cols:
@@ -146,7 +146,7 @@ def ensure_tables() -> None:
 def _can_see(user: dict) -> None:
     if not (user_has_permission(user, "see_inventory")
             or user_has_permission(user, "manage_inventory")):
-        raise HTTPException(403, "Fehlendes Recht: see_inventory")
+        raise HTTPException(403, "Missing right: see_inventory")
 
 
 def _can_manage(user: dict) -> None:
@@ -162,34 +162,34 @@ def _history(item_id: str, user: dict, action: str, details: str = "") -> None:
 def _item(item_id: str) -> dict:
     r = _c().execute("SELECT * FROM inv_items WHERE id = ?", (item_id,)).fetchone()
     if not r:
-        raise HTTPException(404, "Gerät nicht gefunden")
+        raise HTTPException(404, "Device not found")
     return dict(r)
 
 
 def _warehouse(wid: str) -> dict:
     r = _c().execute("SELECT * FROM inv_warehouses WHERE id = ?", (wid,)).fetchone()
     if not r:
-        raise HTTPException(404, "Lager nicht gefunden")
+        raise HTTPException(404, "Warehouse not found")
     return dict(r)
 
 
 def _shelf(sid: str) -> dict:
     r = _c().execute("SELECT * FROM inv_shelves WHERE id = ?", (sid,)).fetchone()
     if not r:
-        raise HTTPException(404, "Regal nicht gefunden")
+        raise HTTPException(404, "Shelf not found")
     return dict(r)
 
 
 def _date(v: str | None, field: str) -> str:
     v = (v or "").strip()
     if v and not _DATE_RE.match(v):
-        raise HTTPException(400, f"{field}: Datum bitte als JJJJ-MM-TT")
+        raise HTTPException(400, f"{field}: please give the date as YYYY-MM-DD")
     return v
 
 
 def _location_text(wid: str, sid: str) -> str:
     if not wid:
-        return "ohne Lagerort"
+        return "no storage location"
     w = _c().execute("SELECT name FROM inv_warehouses WHERE id = ?", (wid,)).fetchone()
     s = _c().execute("SELECT name FROM inv_shelves WHERE id = ?", (sid,)).fetchone() if sid else None
     return (w["name"] if w else "?") + (f" / {s['name']}" if s else "")
@@ -202,24 +202,24 @@ def _check_location(wid: str, sid: str) -> tuple[str, str]:
     if wid:
         _warehouse(wid)
     if sid and _shelf(sid)["warehouse_id"] != wid:
-        raise HTTPException(400, "Regal gehört nicht zu diesem Lager")
+        raise HTTPException(400, "The shelf does not belong to this warehouse")
     return wid, sid
 
 
-PLACE_KINDS = {"office": "Büro", "department": "Abteilung"}
+PLACE_KINDS = {"office": "Office", "department": "Department"}
 
 
 def _place(pid: str) -> dict:
     r = _c().execute("SELECT * FROM inv_places WHERE id = ?", (pid,)).fetchone()
     if not r:
-        raise HTTPException(404, "Büro/Abteilung nicht gefunden")
+        raise HTTPException(404, "Office/department not found")
     return dict(r)
 
 
 def _check_place(pid: str, kind: str) -> str:
     pid = (pid or "").strip()
     if pid and _place(pid)["kind"] != kind:
-        raise HTTPException(400, f"Ungültige Auswahl für {PLACE_KINDS[kind]}")
+        raise HTTPException(400, f"Invalid selection for {PLACE_KINDS[kind]}")
     return pid
 
 
@@ -230,16 +230,16 @@ def _place_name(pid: str) -> str:
     return r["name"] if r else "?"
 
 
-def _n_geraete(n: int) -> str:
-    return "liegt noch 1 Gerät" if n == 1 else f"liegen noch {n} Geräte"
+def _n_devices(n: int) -> str:
+    return "1 device is still stored" if n == 1 else f"{n} devices are still stored"
 
 
 def _owner_text(name: str) -> str:
-    return name or "niemand"
+    return name or "nobody"
 
 
 # ------------------------------------------------------------------
-# Uebersicht
+# Overview
 # ------------------------------------------------------------------
 @router.get("/overview")
 def overview(user: dict = Depends(get_current_user)):
@@ -266,7 +266,7 @@ def overview(user: dict = Depends(get_current_user)):
 
 
 # ------------------------------------------------------------------
-# Geraete
+# Devices
 # ------------------------------------------------------------------
 class ItemBody(BaseModel):
     name: str
@@ -294,10 +294,10 @@ _TEXT_LIMITS = {"name": 160, "manufacturer": 120, "model": 120, "serial": 120,
                 "asset_tag": 80, "owner_name": 160, "supplier": 160, "notes": 5000}
 
 _FIELD_LABELS = {
-    "name": "Name", "category": "Typ", "manufacturer": "Hersteller", "model": "Modell",
-    "serial": "Seriennummer", "asset_tag": "Inventarnummer", "purchase_date": "Kaufdatum",
-    "cost": "Kosten", "warranty_until": "Garantie bis", "supplier": "Lieferant",
-    "client_id": "Agent", "notes": "Notizen",
+    "name": "Name", "category": "Type", "manufacturer": "Manufacturer", "model": "Model",
+    "serial": "Serial number", "asset_tag": "Asset tag", "purchase_date": "Purchase date",
+    "cost": "Cost", "warranty_until": "Warranty until", "supplier": "Supplier",
+    "client_id": "Agent", "notes": "Notes",
 }
 
 
@@ -305,25 +305,25 @@ def _clean_item(body: ItemBody) -> dict:
     d = body.model_dump() if hasattr(body, "model_dump") else body.dict()
     d["name"] = (d["name"] or "").strip()
     if not d["name"]:
-        raise HTTPException(400, "Name fehlt")
+        raise HTTPException(400, "Name missing")
     for k, lim in _TEXT_LIMITS.items():
         d[k] = (d.get(k) or "").strip()[:lim]
     if d["category"] not in VALID_CATEGORIES:
         d["category"] = "other"
     if d["status"] not in VALID_STATUS:
-        raise HTTPException(400, "Ungültiger Status")
+        raise HTTPException(400, "Invalid status")
     d["purchase_date"] = _date(d["purchase_date"], "Kaufdatum")
-    d["warranty_until"] = _date(d["warranty_until"], "Garantie bis")
+    d["warranty_until"] = _date(d["warranty_until"], "Warranty until")
     if d["cost"] is not None:
         if d["cost"] < 0 or d["cost"] > 1e9:
-            raise HTTPException(400, "Kosten ungültig")
+            raise HTTPException(400, "Invalid cost")
         d["cost"] = round(float(d["cost"]), 2)
     d["client_id"] = (d.get("client_id") or "").strip()[:80]
     d["owner_user_id"] = (d.get("owner_user_id") or "").strip()[:80]
-    # Besitzer und Lagerort schliessen sich aus
+    # Owner and storage location exclude each other
     if d["status"] == "in_use":
         if not d["owner_name"]:
-            raise HTTPException(400, "Für „im Einsatz“ bitte einen Besitzer angeben")
+            raise HTTPException(400, "For “in use” please give an owner")
         d["warehouse_id"] = d["shelf_id"] = ""
         d["office_id"] = _check_place(d.get("office_id"), "office")
         d["department_id"] = _check_place(d.get("department_id"), "department")
@@ -332,7 +332,7 @@ def _clean_item(body: ItemBody) -> dict:
         d["owner_name"] = d["owner_user_id"] = ""
     else:
         d["warehouse_id"], d["shelf_id"] = _check_location(d["warehouse_id"], d["shelf_id"])
-    # Buero/Abteilung gibt es nur fuer Geraete im Einsatz
+    # Office/department only exist for devices in use
     if d["status"] != "in_use":
         d["office_id"] = d["department_id"] = ""
     return d
@@ -349,8 +349,8 @@ def create_item(body: ItemBody, user: dict = Depends(get_current_user)):
     cols = list(d.keys())
     _c().execute(f"INSERT INTO inv_items ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
                  [d[k] for k in cols])
-    where = (f"Besitzer: {d['owner_name']}" + _place_suffix(d) if d["status"] == "in_use"
-             else f"Lager: {_location_text(d['warehouse_id'], d['shelf_id'])}")
+    where = (f"Owner:{d['owner_name']}" + _place_suffix(d) if d["status"] == "in_use"
+             else f"Warehouse:{_location_text(d['warehouse_id'], d['shelf_id'])}")
     _history(d["id"], user, "created", where)
     _c().commit()
     db.add_audit_entry(user["username"], "inventory.create", target=d["name"])
@@ -369,13 +369,13 @@ def update_item(item_id: str, body: ItemBody, user: dict = Depends(get_current_u
     if old["status"] != d["status"]:
         changes.append(f"Status → {d['status']}")
     if (old["owner_name"], old["owner_user_id"]) != (d["owner_name"], d["owner_user_id"]):
-        changes.append(f"Besitzer: {_owner_text(old['owner_name'])} → {_owner_text(d['owner_name'])}")
+        changes.append(f"Owner:{_owner_text(old['owner_name'])} → {_owner_text(d['owner_name'])}")
     if (old.get("office_id") or "") != d["office_id"]:
-        changes.append(f"Büro: {_place_name(old.get('office_id'))} → {_place_name(d['office_id'])}")
+        changes.append(f"Office:{_place_name(old.get('office_id'))} → {_place_name(d['office_id'])}")
     if (old.get("department_id") or "") != d["department_id"]:
-        changes.append(f"Abteilung: {_place_name(old.get('department_id'))} → {_place_name(d['department_id'])}")
+        changes.append(f"Department:{_place_name(old.get('department_id'))} → {_place_name(d['department_id'])}")
     if (old["warehouse_id"], old["shelf_id"]) != (d["warehouse_id"], d["shelf_id"]):
-        changes.append(f"Lagerort → {_location_text(d['warehouse_id'], d['shelf_id'])}")
+        changes.append(f"Storage location →{_location_text(d['warehouse_id'], d['shelf_id'])}")
     d["updated_at"] = _now()
     sets = ", ".join(f"{k} = ?" for k in d)
     _c().execute(f"UPDATE inv_items SET {sets} WHERE id = ?", [*d.values(), item_id])
@@ -413,12 +413,12 @@ class AssignBody(BaseModel):
 
 @router.post("/items/{item_id}/assign")
 def assign_item(item_id: str, body: AssignBody, user: dict = Depends(get_current_user)):
-    """Besitzer setzen/wechseln -> Geraet ist 'im Einsatz', Lagerort wird geleert."""
+    """Set/change the owner -> the device is 'in use', the storage location is cleared."""
     _can_manage(user)
     it = _item(item_id)
     name = (body.owner_name or "").strip()[:160]
     if not name:
-        raise HTTPException(400, "Besitzer fehlt")
+        raise HTTPException(400, "Owner missing")
     office = _check_place(body.office_id, "office")
     dept = _check_place(body.department_id, "department")
     _c().execute(
@@ -426,7 +426,7 @@ def assign_item(item_id: str, body: AssignBody, user: dict = Depends(get_current
         "office_id=?, department_id=?, warehouse_id='', shelf_id='', updated_at=? WHERE id=?",
         (name, (body.owner_user_id or "").strip()[:80], office, dept, _now(), item_id))
     prev = (_owner_text(it["owner_name"]) if it["status"] == "in_use"
-            else f"Lager {_location_text(it['warehouse_id'], it['shelf_id'])}")
+            else f"warehouse {_location_text(it['warehouse_id'], it['shelf_id'])}")
     note = (body.note or "").strip()
     _history(item_id, user, "assigned", f"{prev} → {name}"
              + _place_suffix({"office_id": office, "department_id": dept}) + (f" · {note}" if note else ""))
@@ -442,18 +442,18 @@ class StoreBody(BaseModel):
 
 @router.post("/items/{item_id}/store")
 def store_item(item_id: str, body: StoreBody, user: dict = Depends(get_current_user)):
-    """Ins Lager stellen -> Besitzer wird entfernt, Status 'im Lager'."""
+    """Put into storage -> the owner is removed, status 'in storage'."""
     _can_manage(user)
     it = _item(item_id)
     if not (body.warehouse_id or "").strip():
-        raise HTTPException(400, "Bitte ein Lager wählen")
+        raise HTTPException(400, "Please choose a warehouse")
     wid, sid = _check_location(body.warehouse_id, body.shelf_id)
     _c().execute(
         "UPDATE inv_items SET status='storage', owner_name='', owner_user_id='', "
         "office_id='', department_id='', warehouse_id=?, shelf_id=?, updated_at=? WHERE id=?",
         (wid, sid, _now(), item_id))
-    prev = (f"von {it['owner_name']}" if it["status"] == "in_use" and it["owner_name"]
-            else f"aus {_location_text(it['warehouse_id'], it['shelf_id'])}")
+    prev = (f"from {it['owner_name']}" if it["status"] == "in_use" and it["owner_name"]
+            else f"from {_location_text(it['warehouse_id'], it['shelf_id'])}")
     note = (body.note or "").strip()
     _history(item_id, user, "stored",
              f"{prev} → {_location_text(wid, sid)}" + (f" · {note}" if note else ""))
@@ -471,7 +471,7 @@ def item_history(item_id: str, user: dict = Depends(get_current_user)):
 
 
 # ------------------------------------------------------------------
-# Lager + Regale
+# Warehouses + shelves
 # ------------------------------------------------------------------
 class NamedBody(BaseModel):
     name: str
@@ -481,7 +481,7 @@ class NamedBody(BaseModel):
 def _name(v: str) -> str:
     v = (v or "").strip()[:120]
     if not v:
-        raise HTTPException(400, "Name fehlt")
+        raise HTTPException(400, "Name missing")
     return v
 
 
@@ -512,7 +512,7 @@ def delete_warehouse(wid: str, user: dict = Depends(get_current_user)):
     w = _warehouse(wid)
     n = _c().execute("SELECT COUNT(*) AS n FROM inv_items WHERE warehouse_id = ?", (wid,)).fetchone()["n"]
     if n:
-        raise HTTPException(409, f"Im Lager „{w['name']}“ {_n_geraete(n)} – bitte erst umlagern oder ausgeben.")
+        raise HTTPException(409, f"In the warehouse “{w['name']}” {_n_devices(n)} – please move or hand them out first.")
     _c().execute("DELETE FROM inv_shelves WHERE warehouse_id = ?", (wid,))
     _c().execute("DELETE FROM inv_warehouses WHERE id = ?", (wid,))
     _c().commit()
@@ -548,14 +548,14 @@ def delete_shelf(sid: str, user: dict = Depends(get_current_user)):
     s = _shelf(sid)
     n = _c().execute("SELECT COUNT(*) AS n FROM inv_items WHERE shelf_id = ?", (sid,)).fetchone()["n"]
     if n:
-        raise HTTPException(409, f"Im Regal „{s['name']}“ {_n_geraete(n)} – bitte erst umlagern.")
+        raise HTTPException(409, f"In the shelf “{s['name']}” {_n_devices(n)} – please move them first.")
     _c().execute("DELETE FROM inv_shelves WHERE id = ?", (sid,))
     _c().commit()
     return {"ok": True}
 
 
 # ------------------------------------------------------------------
-# Bueros + Abteilungen (fuer Geraete "im Einsatz")
+# Offices + departments (for devices "in use")
 # ------------------------------------------------------------------
 class PlaceBody(BaseModel):
     kind: str = "office"
@@ -568,12 +568,12 @@ def create_place(body: PlaceBody, user: dict = Depends(get_current_user)):
     _can_manage(user)
     ensure_tables()
     if body.kind not in PLACE_KINDS:
-        raise HTTPException(400, "Art muss office oder department sein")
+        raise HTTPException(400, "The kind must be office or department")
     name = _name(body.name)
     dup = _c().execute("SELECT 1 FROM inv_places WHERE kind = ? AND name = ? COLLATE NOCASE",
                        (body.kind, name)).fetchone()
     if dup:
-        raise HTTPException(409, f"{PLACE_KINDS[body.kind]} „{name}“ gibt es schon")
+        raise HTTPException(409, f"{PLACE_KINDS[body.kind]} “{name}” already exists")
     pid = _id()
     _c().execute("INSERT INTO inv_places (id, kind, name, notes, created_at) VALUES (?,?,?,?,?)",
                  (pid, body.kind, name, (body.notes or "")[:1000], _now()))
@@ -598,8 +598,8 @@ def delete_place(pid: str, user: dict = Depends(get_current_user)):
     col = "office_id" if p["kind"] == "office" else "department_id"
     n = _c().execute(f"SELECT COUNT(*) AS n FROM inv_items WHERE {col} = ?", (pid,)).fetchone()["n"]
     if n:
-        word = "ist noch 1 Gerät" if n == 1 else f"sind noch {n} Geräte"
-        raise HTTPException(409, f"{PLACE_KINDS[p['kind']]} „{p['name']}“: Hier {word} zugeordnet – bitte erst ändern.")
+        word = "1 device is" if n == 1 else f"{n} devices are"
+        raise HTTPException(409, f"{PLACE_KINDS[p['kind']]} “{p['name']}”: {word} still assigned here – please change that first.")
     _c().execute("DELETE FROM inv_places WHERE id = ?", (pid,))
     _c().commit()
     return {"ok": True}

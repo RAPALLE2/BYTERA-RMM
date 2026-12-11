@@ -1,7 +1,7 @@
 // apps/profile.js
 // ---------------
-// Persönliche Einstellungen des eingeloggten Benutzers: Anzeigename, Sprache
-// (DE/EN), Theme (Dark/Light) und Passwortänderung.
+// Personal settings of the logged-in user: display name, language
+// (DE/EN), theme (dark/light) and password change.
 
 import { state } from "../app/state.js";
 import { hasGlobalPerm } from "../app/state.js";
@@ -19,10 +19,10 @@ import { getModuleApi } from "../app/modules.js";
 import { getBarPrefs, setBarPrefs } from "../app/bars.js";
 
 export function renderProfile(body, win) {
-  // Modul "client": Download der App + "Meine Geräte" (null, wenn das Modul aus ist)
+  // Module "client": download of the app + "My devices" (null if the module is off)
   const clientApi = getModuleApi("client");
-  // Erklaertexte dieser Seite in "?"-Symbole umwandeln - einmal direkt nach
-  // dem Zeichnen und einmal verzoegert fuer nachgeladene Bereiche.
+  // Turn the explanation texts of this page into "?" symbols - once right after
+  // drawing and once delayed for areas loaded later.
   setTimeout(() => condenseHints(body), 0);
   setTimeout(() => condenseHints(body), 400);
 
@@ -39,38 +39,38 @@ export function renderProfile(body, win) {
   const mayEditName = hasGlobalPerm("edit_profile_name");
   const mayCustomizeDash = hasGlobalPerm("customize_dashboard");
   const mayRestore = hasGlobalPerm("restore_session");
-  // Silent-Modus (Remote-Bildschirm ohne Anfrage): Abschnitt nur anzeigen,
-  // wenn das Recht global, auf mindestens einem Client oder als Admin vorliegt.
+  // Silent mode (remote screen without request): show the section only
+  // if the permission exists globally, on at least one client or as admin.
   const maySilent = state.perms?.admin === true
     || hasGlobalPerm("screen_silent")
     || Object.values(state.perms?.clients || {}).some((m) => m && m.c_screen_silent);
   body.innerHTML = `
     <div class="settings-section">
-      <h3>Profil</h3>
+      <h3>Profile</h3>
       <div class="form-row">
         <label>Anzeigename</label>
-        <input type="text" id="pr-name" value="${esc(u.display_name)}" ${mayEditName ? "" : "disabled title=\"Keine Berechtigung\""} />
+        <input type="text" id="pr-name" value="${esc(u.display_name)}" ${mayEditName ? "" : "disabled title=\"No permission\""} />
       </div>
       <div class="form-row">
         <label>E-Mail</label>
-        <input type="email" id="pr-email" value="${esc(u.email || "")}" placeholder="name@firma.de" />
+        <input type="email" id="pr-email" value="${esc(u.email || "")}" placeholder="name@company.com" />
       </div>
       <div class="form-row">
-        <label>Sprache</label>
+        <label>Language</label>
         <select id="pr-lang" data-lang-select></select>
       </div>
       <div class="form-row">
-        <label>Oberfläche</label>
+        <label>User interface</label>
         <select id="pr-design"><option value="${esc(u.design_choice || "")}">…</option></select>
         <div style="font-size:11px;color:var(--subtext);margin-top:3px">
-          Futuristisch ist der Standard. Weitere Styles (Classic, Classic Hard, eigene) kommen
-          aus dem Modul „Styles“. Ein Wechsel lädt die Oberfläche neu.
+          Futuristic is the default. Further styles (Classic, Classic Hard, own ones) come
+          from the module “Styles”. A change reloads the user interface.
         </div>
       </div>
       <div class="form-row">
-        <label>Hell / Dunkel</label>
+        <label>Light / dark</label>
         <select id="pr-theme">
-          <option value="dark" ${u.theme === "dark" ? "selected" : ""}>Dunkel</option>
+          <option value="dark" ${u.theme === "dark" ? "selected" : ""}>Dark</option>
           <option value="light" ${u.theme === "light" ? "selected" : ""}>Hell</option>
         </select>
       </div>
@@ -85,7 +85,7 @@ export function renderProfile(body, win) {
         </div>
       </div>
       <div class="form-row">
-        <label>Symbole</label>
+        <label>Symbols</label>
         <select id="pr-icons">
           <option value="svg">${t("pr_icons_svg")}</option>
           <option value="emoji">${t("pr_icons_emoji")}</option>
@@ -144,7 +144,7 @@ export function renderProfile(body, win) {
 
       <h3 style="margin-top:26px" ${maySilent ? "" : "hidden"}>${t("remote_screen")}</h3>
       <style>
-        /* Toggle-Schalter für den Silent-Modus */
+        /* Toggle switch for the silent mode */
         .pr-toggle { position:relative;display:inline-block;width:46px;height:24px;flex:none }
         .pr-toggle input { opacity:0;width:0;height:0 }
         .pr-toggle .knob { position:absolute;inset:0;background:#33405a;border-radius:24px;
@@ -156,7 +156,7 @@ export function renderProfile(body, win) {
         .pr-toggle input:disabled + .knob { opacity:.45;cursor:not-allowed }
       </style>
       <div class="form-row" style="align-items:center" ${maySilent ? "" : "hidden"}>
-        <label>Silent-Modus</label>
+        <label>Silent mode</label>
         <label class="pr-toggle" title="${t("u_nachste_remote_sitzung_ohne_anfrag")}">
           <input type="checkbox" id="pr-silent" disabled />
           <span class="knob"></span>
@@ -187,18 +187,18 @@ export function renderProfile(body, win) {
       </p>
       ` : `
       <div class="form-row">
-        <label>Aktuelles Passwort</label>
+        <label>Current password</label>
         <input type="password" id="pr-cur" />
       </div>
       <div class="form-row">
-        <label>Neues Passwort</label>
+        <label>New password</label>
         <input type="password" id="pr-new" />
       </div>
       <div id="pr-msg" style="margin:8px 0;font-size:13px"></div>
       <button class="btn-primary" id="pr-changepw" style="margin-top:6px">${t("pr_change_pw")}</button>
       `}
 
-      ${clientApi ? `<h3 style="margin-top:26px">💻 Client-App &amp; Geräte</h3>
+      ${clientApi ? `<h3 style="margin-top:26px">💻 Client app &amp; devices</h3>
       <div id="pr-client"></div>` : ""}
 
       <h3 style="margin-top:26px">${t("pr_2fa")}</h3>
@@ -214,7 +214,7 @@ export function renderProfile(body, win) {
   render2fa(body.querySelector("#pr-2fa"));
   if (clientApi) clientApi.renderProfileSection(body.querySelector("#pr-client")).catch?.(() => {});
 
-  // ---- Terminal: Rechtsklick-Verhalten (sofort wirksam, serverseitig gesynct) ----
+  // ---- Terminal: right-click behaviour (takes effect at once, synced to the server) ----
   const termRc = body.querySelector("#pr-term-rc");
   if (termRc) {
     termRc.value = localStorage.getItem("rmm_term_rightclick") || "direct";
@@ -227,19 +227,19 @@ export function renderProfile(body, win) {
     });
   }
 
-  // Dashboard-Bearbeitung an/aus (sofort wirksam; pro Benutzer gespeichert)
+  // Dashboard editing on/off (takes effect at once; stored per user)
   body.querySelector("#pr-dashedit")?.addEventListener("change", (e) => {
     setDashEdit(e.target.checked);
     scheduleSave(state);
-    renderMainContent();   // Client-Ansicht mit/ohne Edit-Werkzeuge neu zeichnen
-    // Offene Dashboard-Fenster über den Umschalter informieren.
+    renderMainContent();   // redraw the client view with/without edit tools
+    // Inform open dashboard windows about the switch.
     try { window.dispatchEvent(new CustomEvent("dashedit-changed")); } catch {}
   });
 
-  // ---- Silent-Modus (Remote-Bildschirm ohne Anfrage) ----
-  // Aktuellen Stand vom Server laden, dann Checkbox freischalten. Beim
-  // Umschalten sofort speichern - der Modus gilt nur für die NÄCHSTE Sitzung
-  // und schaltet sich danach serverseitig selbst wieder aus.
+  // ---- Silent mode (remote screen without request) ----
+  // Load the current state from the server, then unlock the checkbox. When
+  // switching save at once - the mode only applies to the NEXT session
+  // and switches itself off again on the server afterwards.
   if (maySilent) {
     const silentCb = body.querySelector("#pr-silent");
     const silentMsg = body.querySelector("#pr-silent-msg");
@@ -255,11 +255,11 @@ export function renderProfile(body, win) {
         if (!document.body.contains(body)) return;
         silentCb.checked = !!st.enabled;
         setStateText(silentCb.checked);
-        // Server-Antwort ist die Wahrheit: Nur freischalten, wenn das Recht
-        // auch serverseitig vorliegt (deckt veralteten Rechte-Cache ab).
+        // The server answer is the truth: only unlock if the permission
+        // also exists on the server (covers an outdated permission cache).
         silentCb.disabled = st.allowed === false;
         if (st.allowed === false && silentMsg) {
-          silentMsg.textContent = "Dir fehlt das Recht 'Remote-Bildschirm ohne Anfrage'.";
+          silentMsg.textContent = "You lack the permission 'Remote screen without request'.";
         }
       } catch (e) {
         if (silentMsg) silentMsg.textContent =
@@ -268,8 +268,8 @@ export function renderProfile(body, win) {
     };
     refresh();
 
-    // Wird der Silent-Modus durch den Start einer Remote-Sitzung VERBRAUCHT,
-    // meldet das Backend das live -> Toggle geht sichtbar wieder AUS.
+    // If the silent mode is USED UP by starting a remote session,
+    // the backend reports it live -> the toggle visibly goes OFF again.
     const onConsumed = (e) => {
       if (!document.body.contains(body)) {
         window.removeEventListener("silent-screen-consumed", onConsumed);
@@ -283,11 +283,11 @@ export function renderProfile(body, win) {
     };
     window.addEventListener("silent-screen-consumed", onConsumed);
 
-    // Zusätzlich LOKAL: Sobald DIESER Browser eine Remote-Session startet
-    // (vnc.js feuert "screen-session-started"), geht der Toggle sofort aus -
-    // ohne auf das Backend-Event warten zu müssen. Kurz danach wird der echte
-    // Stand vom Server nachgeladen (falls der Modus z.B. mangels Recht gar
-    // nicht verbraucht wurde, springt der Toggle korrekt wieder an).
+    // Additionally LOCAL: as soon as THIS browser starts a remote session
+    // (vnc.js fires "screen-session-started"), the toggle goes off at once -
+    // without having to wait for the backend event. Shortly after the real
+    // state is reloaded from the server (if the mode was not used up at all,
+    // e.g. for lack of permission, the toggle correctly switches back on).
     const onSessionStart = () => {
       if (!document.body.contains(body)) {
         window.removeEventListener("screen-session-started", onSessionStart);
@@ -297,13 +297,13 @@ export function renderProfile(body, win) {
         silentCb.checked = false;
         setStateText(false);
         if (silentMsg) silentMsg.textContent =
-          "Remote-Sitzung gestartet - Silent-Modus ist wieder AUS.";
+          "Remote session started - silent mode is OFF again.";
       }
-      setTimeout(refresh, 1200);   // Server-Wahrheit nachziehen
+      setTimeout(refresh, 1200);   // pull in the server truth
     };
     window.addEventListener("screen-session-started", onSessionStart);
 
-    // Fallback ohne Live-Verbindung: Beim Zurückkehren ins Fenster neu laden.
+    // Fallback without a live connection: reload when returning to the window.
     window.addEventListener("focus", () => {
       if (document.body.contains(body)) refresh();
     });
@@ -315,11 +315,11 @@ export function renderProfile(body, win) {
         setStateText(on);
         if (silentMsg) silentMsg.textContent = on
           ? t("u_aktiv_die_nachste_remote_sitzung_s")
-          : "Silent-Modus deaktiviert.";
-        window.notify?.(on ? "Silent-Modus aktiviert (einmalig)" : "Silent-Modus deaktiviert",
+          : "Silent mode disabled.";
+        window.notify?.(on ? "Silent mode enabled (once)" : "Silent mode disabled",
                         on ? "success" : "info");
       } catch (err) {
-        e.target.checked = !on;   // zurückrollen
+        e.target.checked = !on;   // roll back
         setStateText(!on);
         if (silentMsg) silentMsg.textContent = `${t("error")}: ${err.message}`;
       } finally {
@@ -327,8 +327,8 @@ export function renderProfile(body, win) {
       }
     });
   }
-  // Umgekehrte Richtung: Wird die Bearbeitung anderswo beendet (z.B. Button
-  // "✓ Bearbeiten beenden" in der Client-Toolbar), Haken hier mitziehen.
+  // Opposite direction: if editing is ended elsewhere (e.g. button
+  // "✓ Stop editing" in the client toolbar), update the checkbox here too.
   const _syncEditCheckbox = () => {
     const cb = body.querySelector("#pr-dashedit");
     if (!document.body.contains(body)) {
@@ -339,9 +339,9 @@ export function renderProfile(body, win) {
   };
   window.addEventListener("dashedit-changed", _syncEditCheckbox);
 
-  // Sprach-Dropdown aus allen gefundenen lang-Ordnern füllen (eine neue Datei
-  // wie zb_ZB.json taucht hier automatisch auf). Danach wirkt die Wahl als
-  // Live-Vorschau: gewählte Sprache nachladen und Oberfläche neu zeichnen.
+  // Fill the language dropdown from all lang folders found (a new file
+  // like zb_ZB.json appears here automatically). After that the choice works as a
+  // live preview: load the chosen language and redraw the user interface.
   const langSel = body.querySelector("#pr-lang");
   const fillLangs = () => {
     let langs = availableLanguages();
@@ -353,7 +353,7 @@ export function renderProfile(body, win) {
     }).join("");
   };
   fillLangs();
-  loadAvailableLanguages().then(fillLangs);    // nachladen, falls noch nicht da
+  loadAvailableLanguages().then(fillLangs);    // load if not there yet
   langSel.addEventListener("change", async () => {
     const { setLanguage } = await import("../app/i18n_apply.js");
     await loadLocale(langSel.value);
@@ -363,10 +363,10 @@ export function renderProfile(body, win) {
     renderMainContent();
   });
 
-  // Live-Vorschau: Theme sofort umschalten, wenn im Dropdown geändert
+  // Live preview: switch the theme at once when changed in the dropdown
   body.querySelector("#pr-theme").addEventListener("change", (e) => applyTheme(e.target.value));
 
-  // Symbole: SVG-Icons vs. System-Emojis — wirkt sofort, pro Gerät gespeichert
+  // Symbols: SVG icons vs. system emoji — takes effect at once, stored per device
   import("../app/icons.js").then(({ getIconMode, setIconMode }) => {
     const sel = body.querySelector("#pr-icons");
     if (!sel) return;
@@ -374,18 +374,18 @@ export function renderProfile(body, win) {
     sel.addEventListener("change", () => setIconMode(sel.value));
   });
 
-  // Farbpalette wählen: markiert die Auswahl und zeigt sie sofort als Vorschau
+  // Choose the colour palette: marks the selection and shows it at once as preview
   let selectedAccent = u.accent || "teal";
   body.querySelectorAll(".accent-swatch").forEach((sw) =>
     sw.addEventListener("click", () => {
       selectedAccent = sw.dataset.accent;
       body.querySelectorAll(".accent-swatch").forEach((s) => s.classList.remove("selected"));
       sw.classList.add("selected");
-      applyAccent(selectedAccent);  // Live-Vorschau
+      applyAccent(selectedAccent);  // live preview
     })
   );
 
-  // Wiederherstellungs-Einstellungen: sofort speichern (pro Benutzer, lokal).
+  // Restore settings: save at once (per user, local).
   const _wireRestore = (id, keyName) => {
     body.querySelector(id)?.addEventListener("change", (e) => {
       setRestorePrefs({ [keyName]: e.target.checked });
@@ -396,7 +396,7 @@ export function renderProfile(body, win) {
   _wireRestore("#pr-restore-folder", "folder");
   _wireRestore("#pr-restore-apps", "apps");
 
-  // Leisten automatisch ausblenden: sofort anwenden + speichern (pro Benutzer, Server-Sync)
+  // Auto-hide bars: apply at once + save (per user, server sync)
   const _wireBar = (id, mode, bar) => {
     body.querySelector(id)?.addEventListener("change", (e) => {
       setBarPrefs({ [mode]: { [bar]: e.target.checked } });
@@ -413,26 +413,26 @@ export function renderProfile(body, win) {
       updated = await api.updateProfile({
         display_name: body.querySelector("#pr-name").value,
         email: body.querySelector("#pr-email").value.trim(),
-        language: body.querySelector("#pr-lang").value,  // volle Locale, z.B. de_DE
+        language: body.querySelector("#pr-lang").value,  // full locale, e.g. de_DE
         theme: body.querySelector("#pr-theme").value,
         accent: selectedAccent,
         design: body.querySelector("#pr-design").value,
       });
-    } catch (e) { window.notify?.(e.message || "Speichern fehlgeschlagen", "error", 6000); return; }
+    } catch (e) { window.notify?.(e.message || "Saving failed", "error", 6000); return; }
     const designChanged = (state.user?.design || "futuristic") !== (updated.design || "futuristic");
     state.user = updated;
     if (designChanged) {
-      // Die Bedienung (Fenster vs. Tabs) wird beim Start aufgebaut -> neu laden
-      window.notify?.("Oberfläche wird umgestellt …", "info", 3000);
+      // The operation (windows vs. tabs) is built on start -> reload
+      window.notify?.("Switching the user interface …", "info", 3000);
       setTimeout(() => location.reload(), 400);
       return;
     }
     applyTheme(updated.theme);
     applyAccent(updated.accent || "teal");
     setLanguage(updated.language);
-    applyStaticTranslations();       // statische HTML-Texte übersetzen
-    renderSidebar();                 // Sidebar in neuer Sprache
-    renderMainContent();             // Hauptbereich in neuer Sprache
+    applyStaticTranslations();       // translate static HTML texts
+    renderSidebar();                 // sidebar in the new language
+    renderMainContent();             // main area in the new language
     document.getElementById("user-menu-name").textContent = updated.display_name;
     const okMsg = body.querySelector("#pr-msg");
     if (okMsg) okMsg.innerHTML = `<span style="color:var(--accent)">✓</span>`;
@@ -456,12 +456,12 @@ export function renderProfile(body, win) {
 
 
 // ---------------------------------------------------------------
-// Zwei-Faktor-Anmeldung (TOTP)
+// Two-factor login (TOTP)
 //
-// Ablauf bewusst dreistufig: Geheimnis erzeugen -> QR scannen -> mit einem
-// echten Code aus der App bestaetigen. Erst der letzte Schritt schaltet die
-// Anmeldung um. Ohne diese Bestaetigung koennte sich jemand aussperren,
-// dessen App den QR-Code gar nicht aufgenommen hat.
+// The flow is deliberately three-step: create the secret -> scan the QR -> confirm with a
+// real code from the app. Only the last step switches the login
+// over. Without this confirmation somebody could lock themselves out
+// whose app did not pick up the QR code at all.
 // ---------------------------------------------------------------
 async function render2fa(host) {
   if (!host) return;
@@ -487,24 +487,24 @@ async function render2fa(host) {
         </div>
       </div>
       <div style="display:flex;gap:8px;margin-top:10px">
-        <button class="action-btn" id="pr-2fa-new">Neue Wiederherstellungscodes</button>
-        <button class="action-btn" id="pr-2fa-off">Abschalten</button>
+        <button class="action-btn" id="pr-2fa-new">New recovery codes</button>
+        <button class="action-btn" id="pr-2fa-off">Switch off</button>
       </div>
       <div id="pr-2fa-out" style="margin-top:10px"></div>`;
 
     host.querySelector("#pr-2fa-off").addEventListener("click", async () => {
       const answer = await askConfirmation(status,
-        "Zwei-Faktor-Anmeldung abschalten");
+        "Switch off two-factor login");
       if (!answer) return;
       try {
         await api.totpDisable(answer.password, answer.code);
-        window.notify?.("Zwei-Faktor-Anmeldung abgeschaltet", "success");
+        window.notify?.("Two-factor login switched off", "success");
         render2fa(host);
       } catch (e) { window.notify?.(e.message, "error"); }
     });
     host.querySelector("#pr-2fa-new").addEventListener("click", async () => {
       const answer = await askConfirmation(status,
-        "Neue Wiederherstellungscodes erzeugen");
+        "Create new recovery codes");
       if (!answer) return;
       try {
         const r = await api.totpNewBackupCodes(answer.password, answer.code);
@@ -516,12 +516,12 @@ async function render2fa(host) {
 
   host.innerHTML = `
     <button class="btn-primary" id="pr-2fa-start">
-      🔐 Jetzt einrichten</button>
+      🔐 Set up now</button>
     <div id="pr-2fa-setup" style="margin-top:12px"></div>`;
 
   host.querySelector("#pr-2fa-start").addEventListener("click", async () => {
     const box = host.querySelector("#pr-2fa-setup");
-    box.innerHTML = `<div style="font-size:13px;color:var(--subtext)">Erzeuge Geheimnis…</div>`;
+    box.innerHTML = `<div style="font-size:13px;color:var(--subtext)">Creating secret…</div>`;
     let setup;
     try {
       setup = await api.totpSetup();
@@ -535,19 +535,19 @@ async function render2fa(host) {
           ? `<img src="${setup.qr}" alt="QR-Code" width="190" height="190"
                   style="background:#fff;padding:8px;border-radius:8px" />`
           : `<div style="font-size:12px;color:var(--warn,#f5a524);max-width:220px">
-               Der QR-Code konnte nicht erzeugt werden (Paket <code>qrcode</code> fehlt).
-               Das Geheimnis rechts lässt sich in der App auch von Hand eintragen.
+               The QR code could not be created (package <code>qrcode</code> missing).
+               The secret on the right can also be entered in the app by hand.
              </div>`}
         <div style="flex:1;min-width:240px">
           <ol style="margin:0 0 10px;padding-left:18px;font-size:13px;line-height:1.6">
-            <li>QR-Code in der Authenticator-App scannen</li>
-            <li>Den angezeigten 6-stelligen Code hier eintragen</li>
+            <li>Scan the QR code in the authenticator app</li>
+            <li>Enter the 6-digit code shown here</li>
           </ol>
           <div style="font-size:12px;color:var(--subtext);margin-bottom:8px">
-            Zum Abtippen: <code style="user-select:all">${esc(setup.secret)}</code>
+            To type in: <code style="user-select:all">${esc(setup.secret)}</code>
           </div>
           <div class="form-row" style="max-width:200px">
-            <label>Code aus der App</label>
+            <label>Code from the app</label>
             <input type="text" id="pr-2fa-code" inputmode="numeric" maxlength="6"
                    placeholder="123456" />
           </div>
@@ -567,7 +567,7 @@ async function render2fa(host) {
         const r = await api.totpActivate(code);
         host.innerHTML = "";
         showBackupCodes(host, r.backup_codes, true);
-        window.notify?.("Zwei-Faktor-Anmeldung ist aktiv", "success");
+        window.notify?.("Two-factor login is active", "success");
       } catch (e) {
         err.textContent = e.message;
         confirm.disabled = false;
@@ -576,7 +576,7 @@ async function render2fa(host) {
   });
 }
 
-/** Wiederherstellungscodes anzeigen - sie erscheinen genau einmal. */
+/** Show recovery codes - they appear exactly once. */
 function showBackupCodes(host, codes, activated = false) {
   if (!host) return;
   host.innerHTML = `
@@ -600,12 +600,12 @@ function showBackupCodes(host, codes, activated = false) {
 
 
 /**
- * Fragt nach der Bestätigung für sicherheitsrelevante Änderungen - im eigenen
- * Dialog, nicht über das Browser-Fenster.
+ * Asks for confirmation of security-relevant changes - in an own
+ * dialog, not via the browser window.
  *
- * Konten aus einem Verzeichnis (AD/LDAP/SSO) haben lokal kein Passwort. Für
- * sie ist der Code aus der Authenticator-App der einfachere Weg, deshalb wird
- * er dort zuerst angeboten.
+ * Accounts from a directory (AD/LDAP/SSO) have no local password. For
+ * them the code from the authenticator app is the easier way, therefore it is
+ * offered first there.
  */
 async function askConfirmation(status, title) {
   const isRealm = !!status.realm;
@@ -616,9 +616,9 @@ async function askConfirmation(status, title) {
     okText: t("pr_confirm_ok"),
   });
   if (!value) return null;
-  // Reine Ziffern in TOTP-Länge bzw. das Format der Wiederherstellungscodes
-  // gehen als Code durch, alles andere als Passwort. Das Backend prüft ohnehin
-  // beides, das hier spart nur einen unnötigen Fehlversuch.
+  // Pure digits in TOTP length or the format of the recovery codes
+  // go through as a code, everything else as a password. The backend checks
+  // both anyway, this only saves an unnecessary failed attempt.
   const looksLikeCode = /^\d{6}$/.test(value.trim())
     || /^[a-z0-9]{4}-[a-z0-9]{4}$/i.test(value.trim());
   return looksLikeCode

@@ -320,7 +320,7 @@ def put_grants(subject_type: str, subject_id: str, body: GrantsBody,
 
 # ==================================================================
 # Realms (directory connection / Active Directory): module "sso"
-# (src/modules/backend/sso/sso_routes.py) - URLs unchanged.
+# (src/modules/sso/backend/sso_routes.py) - URLs unchanged.
 # ==================================================================
 
 
@@ -489,7 +489,7 @@ def build_notification(
 
 
 # Sending to webhooks (Discord/custom) and the webhook management
-# (/api/admin/webhooks): module "notify" (src/modules/backend/notify).
+# (/api/admin/webhooks): module "notify" (src/modules/notify/backend).
 # build_notification() stays here in the core - so core AND modules assemble
 # their messages uniformly.
 

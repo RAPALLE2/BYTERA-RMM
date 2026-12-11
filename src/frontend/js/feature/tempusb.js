@@ -1,9 +1,9 @@
-// tempusb.js (Core) - Digitaler USB-Stick
+// tempusb.js (core) - digital USB stick
 // ---------------------------------------------------------------------------
-// Bereiche je Benutzer/Gruppe anlegen, Dateien ablegen und an ein Gerät
-// anhängen (Ordner-Sync, Standard C:\bytera bzw. /mnt/bytera). Der Benutzer am
-// Gerät kann dort z.B. ein Skript ablegen und per Remote-Screen/Shell starten;
-// was er ablegt, erscheint wieder hier.
+// Create areas per user/group, store files and attach them to a device
+// (folder sync, default C:\bytera or /mnt/bytera). The user at the
+// device can e.g. store a script there and start it via remote screen/shell;
+// what they store appears here again.
 import { api, getToken } from "/js/app/api.js";
 import { esc, uiConfirm, uiPrompt } from "/js/app/utils.js";
 import { state } from "/js/app/state.js";
@@ -73,7 +73,7 @@ export async function renderTempUsb(body) {
       rows.push(`<div class="tu-row" data-${e.dir ? "dir" : "file"}="${esc((path ? path + "/" : "") + e.name)}" style="padding:7px 10px;cursor:pointer;border-bottom:1px solid var(--border);display:flex;gap:8px">
         <span style="flex:1">${e.dir ? "📁" : "📄"} ${esc(e.name)}</span>
         ${e.dir ? "" : `<span style="color:var(--subtext)">${fmtSize(e.size)}</span>`}
-        ${canManage ? `<span class="tu-rm" data-rm="${esc((path ? path + "/" : "") + e.name)}" title="löschen" style="color:var(--danger)">✕</span>` : ""}</div>`);
+        ${canManage ? `<span class="tu-rm" data-rm="${esc((path ? path + "/" : "") + e.name)}" title="delete" style="color:var(--danger)">✕</span>` : ""}</div>`);
     }
     entriesEl.innerHTML = rows.join("") || `<div style="padding:10px;color:var(--subtext)">${t("tu_empty")}</div>`;
 
@@ -142,7 +142,7 @@ export async function renderTempUsb(body) {
       const label = await uiPrompt(t("tu_new_label"), { placeholder: t("tu_new_ph") });
       if (!label) return;
       const dir = await jreq("/api/temp-usb/directory").catch(() => ({ users: [], groups: [] }));
-      // einfache Auswahl: eigener Benutzer als Standard; Gruppen per Nummer
+      // simple selection: own user as default; groups by number
       let owner_type = "user", owner_id = state.user?.id || "";
       if (dir.groups?.length) {
         const g = await uiPrompt(t("tu_owner"), {
@@ -157,12 +157,12 @@ export async function renderTempUsb(body) {
     });
   }
 
-  // Status-Updates vom Agenten (angehängt/gelöst) -> Liste auffrischen
+  // Status updates from the agent (attached/detached) -> refresh the list
   try {
     const { dashboardSocket } = await import("/js/app/socket.js");
     const onStatus = () => load();
     dashboardSocket.on("temp-usb-status", onStatus);
-  } catch { /* egal */ }
+  } catch { /* never mind */ }
 
   await load();
 }

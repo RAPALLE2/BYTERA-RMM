@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "id": "agent-gateway",
-  "name": "Agent-Gateway (über Node)",
+  "name": "Agent gateway (via node)",
   "version": "1.0.0",
-  "description": "Agents in internen Netzen ohne direkten Weg zum RMM verbinden sich mit einer Node; die Node reicht ihre Verbindung gebündelt an das Backend weiter, verarbeitet wird alles im Backend. Node-Modul je Node einzeln installieren und aktivieren (Port einstellbar, Standard 8765). Agent-Installation in diesem Netz dann mit der Adresse http://<IP-der-Node>:<Port> statt der Backend-Adresse.",
+  "description": "Agents in internal networks without a direct way to the RMM connect to a node; the node passes their connection on bundled to the backend, everything is processed in the backend. Install and enable the node module per node separately (port configurable, default 8765). Agent installation in this network then uses the address http://<node-IP>:<port> instead of the backend address.",
   "author": "BYTERA",
   "category": "Netzwerk",
   "icon": "🔀",
@@ -26,7 +26,7 @@
     "params": [
       {
         "key": "listen_port",
-        "label": "Port für Agents",
+        "label": "Port for agents",
         "type": "number",
         "default": 8765
       }

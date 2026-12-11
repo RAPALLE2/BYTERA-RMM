@@ -5,13 +5,13 @@ ZERO-KNOWLEDGE: the backend stores ciphertext only. It never sees the master
 password, the derived key, the private key, vault keys or plaintext. All crypto
 happens in the browser (frontend/crypto.js).
 
-Tabellen (SQLite, db._conn):
+Tables (SQLite, db._conn):
   pm_accounts  per user: salt/iters, public_key (plaintext), enc_private_key
                (encrypted with the master password = the "encrypted master
                Key"), verifier.
   pm_vaults    vaults (name_enc encrypted with the vault key).
   pm_members   membership: wrapped_key = vault key, wrapped with the member's RSA
-               Key des Mitglieds verpackt. So bleibt Teilen Ende-zu-Ende.
+               key of the member. That way sharing stays end-to-end.
   pm_groups    folders (KeePass-like), name_enc.
   pm_entries   entries: blob = fully encrypted entry; only the
                client_id/service link is kept as plaintext metadata
@@ -93,7 +93,7 @@ def directory() -> list[dict]:
     return out
 
 
-# ------------------------------------------------ Tresore / Mitgliedschaft
+# ------------------------------------------------ vaults / membership
 def member(vault_id, user_id) -> dict | None:
     r = _c().execute("SELECT * FROM pm_members WHERE vault_id=? AND user_id=?", (vault_id, user_id)).fetchone()
     return dict(r) if r else None

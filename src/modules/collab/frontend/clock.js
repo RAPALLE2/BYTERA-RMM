@@ -1,17 +1,17 @@
 // clock.js (Modul "collab", Teilfunktion "clock")
 // -----------------------------------------------
-// Uhr mit vier Registern: Uhr, Stoppuhr, Timer, Wecker.
-// Die Logik (Klingeln, Speichern) steckt in clockcore.js und läuft auch
-// bei geschlossenem Fenster weiter; dieses Fenster zeigt nur an und bedient.
+// Clock with four tabs: clock, stopwatch, timer, alarm.
+// The logic (ringing, saving) lives in clockcore.js and keeps running
+// with the window closed; this window only shows and operates it.
 
 import { esc, uiConfirm } from "/js/app/utils.js";
 import { registerCleanup } from "/js/app/windowmanager.js";
 import * as core from "./clockcore.js";
 
-const DAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const ZONES = [
   ["UTC", "UTC"], ["London", "Europe/London"], ["New York", "America/New_York"],
-  ["Los Angeles", "America/Los_Angeles"], ["Dubai", "Asia/Dubai"], ["Tokio", "Asia/Tokyo"], ["Sydney", "Australia/Sydney"],
+  ["Los Angeles", "America/Los_Angeles"], ["Dubai", "Asia/Dubai"], ["Tokyo", "Asia/Tokyo"], ["Sydney", "Australia/Sydney"],
 ];
 const pad = (n) => String(n).padStart(2, "0");
 
@@ -25,9 +25,9 @@ export function renderClock(body, win) {
     <div style="display:flex;flex-direction:column;height:100%;padding:12px;box-sizing:border-box;gap:12px">
       <div class="tab-bar" id="ck-tabs">
         <button class="tab-btn active" data-tab="clock">🕒 Uhr</button>
-        <button class="tab-btn" data-tab="sw">⏱️ Stoppuhr</button>
+        <button class="tab-btn" data-tab="sw">⏱️ Stopwatch</button>
         <button class="tab-btn" data-tab="timer">⏳ Timer</button>
-        <button class="tab-btn" data-tab="alarm">⏰ Wecker</button>
+        <button class="tab-btn" data-tab="alarm">⏰ Alarm</button>
       </div>
       <div id="ck-body" style="flex:1;overflow:auto;min-height:0"></div>
     </div>`;
@@ -71,26 +71,26 @@ export function renderClock(body, win) {
     set("#ck-h", (d.getHours() % 12) * 30 + d.getMinutes() * 0.5);
     set("#ck-m", d.getMinutes() * 6 + d.getSeconds() * 0.1);
     set("#ck-s", d.getSeconds() * 6);
-    const dg = $("#ck-digital"); if (dg) dg.textContent = d.toLocaleTimeString("de-DE");
-    const dt = $("#ck-date"); if (dt) dt.textContent = d.toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    const dg = $("#ck-digital"); if (dg) dg.textContent = d.toLocaleTimeString(undefined);
+    const dt = $("#ck-date"); if (dt) dt.textContent = d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     const w = $("#ck-world");
     if (w) w.innerHTML = ZONES.map(([n, z]) => {
       let t = "–";
-      try { t = d.toLocaleTimeString("de-DE", { timeZone: z, hour: "2-digit", minute: "2-digit" }); } catch { /* Zone unbekannt */ }
+      try { t = d.toLocaleTimeString(undefined, { timeZone: z, hour: "2-digit", minute: "2-digit" }); } catch { /* unknown zone */ }
       return `<div style="border:1px solid var(--border);border-radius:6px;padding:6px 8px;font-size:12px;display:flex;justify-content:space-between">
         <span style="color:var(--subtext)">${esc(n)}</span><b style="font-variant-numeric:tabular-nums">${t}</b></div>`;
     }).join("");
   }
 
-  // ------------------------------------------------------------ Stoppuhr
+  // ------------------------------------------------------------ stopwatch
   function drawStopwatch() {
     const sw = core.getStopwatch();
     $("#ck-body").innerHTML = `
       ${big("ck-sw", "margin:20px 0 14px")}
       <div style="display:flex;gap:8px;justify-content:center">
-        <button class="${sw.running ? "btn btn-warn" : "btn-primary"}" id="ck-sw-go" style="min-width:110px">${sw.running ? "⏸ Stopp" : "▶ Start"}</button>
-        <button class="btn" id="ck-sw-lap" ${sw.running ? "" : "disabled"}>🏁 Runde</button>
-        <button class="btn" id="ck-sw-reset" ${sw.running || !core.stopwatchElapsed(sw) ? "disabled" : ""}>↺ Zurücksetzen</button>
+        <button class="${sw.running ? "btn btn-warn" : "btn-primary"}" id="ck-sw-go" style="min-width:110px">${sw.running ? "⏸ Stop" : "▶ Start"}</button>
+        <button class="btn" id="ck-sw-lap" ${sw.running ? "" : "disabled"}>🏁 Lap</button>
+        <button class="btn" id="ck-sw-reset" ${sw.running || !core.stopwatchElapsed(sw) ? "disabled" : ""}>↺ Reset</button>
       </div>
       <div id="ck-laps" style="margin-top:16px;font-size:13px;font-variant-numeric:tabular-nums"></div>`;
     $("#ck-sw-go").addEventListener("click", () => { core.stopwatchToggle(); drawStopwatch(); });
@@ -104,7 +104,7 @@ export function renderClock(body, win) {
     box.innerHTML = laps.map((t, i) => {
       const prev = laps[i + 1] || 0;
       return `<div style="display:flex;justify-content:space-between;padding:5px 4px;border-bottom:1px solid var(--border)">
-        <span style="color:var(--subtext)">Runde ${laps.length - i}</span><span>+${core.fmtDuration(t - prev, true)}</span><b>${core.fmtDuration(t, true)}</b></div>`;
+        <span style="color:var(--subtext)">Lap ${laps.length - i}</span><span>+${core.fmtDuration(t - prev, true)}</span><b>${core.fmtDuration(t, true)}</b></div>`;
     }).join("");
   }
 
@@ -116,14 +116,14 @@ export function renderClock(body, win) {
         <div class="form-row" style="margin:0;width:70px"><label>Std.</label><input type="number" id="ck-th" min="0" max="99" value="0"></div>
         <div class="form-row" style="margin:0;width:70px"><label>Min.</label><input type="number" id="ck-tm" min="0" max="59" value="5"></div>
         <div class="form-row" style="margin:0;width:70px"><label>Sek.</label><input type="number" id="ck-ts" min="0" max="59" value="0"></div>
-        <div class="form-row" style="margin:0;flex:1;min-width:120px"><label>Bezeichnung</label><input type="text" id="ck-tl" placeholder="z. B. Tee"></div>
-        <button class="btn-primary" id="ck-tadd">▶ Starten</button>
+        <div class="form-row" style="margin:0;flex:1;min-width:120px"><label>Label</label><input type="text" id="ck-tl" placeholder="e.g. tea"></div>
+        <button class="btn-primary" id="ck-tadd">▶ Start</button>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
         ${[1, 3, 5, 10, 15, 30, 60].map((m) => `<button class="btn btn-sm" data-quick="${m}">${m < 60 ? m + " min" : "1 h"}</button>`).join("")}
       </div>
       <div id="ck-tlist" style="display:flex;flex-direction:column;gap:8px">
-        ${timers.length ? "" : `<div style="color:var(--subtext);font-size:13px">Kein Timer aktiv. Timer laufen auch weiter, wenn das Fenster zu ist.</div>`}
+        ${timers.length ? "" : `<div style="color:var(--subtext);font-size:13px">No timer running. Timers keep running when the window is closed.</div>`}
         ${timers.map((t) => `
           <div style="display:flex;align-items:center;gap:10px;border:1px solid var(--border);border-radius:8px;padding:8px 10px">
             <div style="flex:1;min-width:0">
@@ -132,9 +132,9 @@ export function renderClock(body, win) {
               <div style="height:4px;background:var(--panel-2);border-radius:3px;margin-top:4px;overflow:hidden">
                 <div data-tbar="${t.id}" style="height:100%;background:var(--accent);width:0%"></div></div>
             </div>
-            <button class="btn btn-icon" data-tgo="${t.id}" title="${t.running ? "Pause" : "Weiter"}">${t.running ? "⏸" : "▶"}</button>
-            <button class="btn btn-icon" data-treset="${t.id}" title="Zurücksetzen">↺</button>
-            <button class="btn btn-icon btn-danger" data-tdel="${t.id}" title="Entfernen">✕</button>
+            <button class="btn btn-icon" data-tgo="${t.id}" title="${t.running ? "Pause" : "Resume"}">${t.running ? "⏸" : "▶"}</button>
+            <button class="btn btn-icon" data-treset="${t.id}" title="Reset">↺</button>
+            <button class="btn btn-icon btn-danger" data-tdel="${t.id}" title="Remove">✕</button>
           </div>`).join("")}
       </div>`;
     const start = (ms, label) => { if (ms <= 0) return; core.requestDesktopNotifications(); core.addTimer(ms, label); drawTimers(); };
@@ -158,27 +158,27 @@ export function renderClock(body, win) {
     }
   }
 
-  // ------------------------------------------------------------ Wecker
+  // ------------------------------------------------------------ alarm
   function drawAlarms() {
     const alarms = core.getAlarms();
     if (editAlarm) return drawAlarmEdit();
     $("#ck-body").innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-        <span style="font-size:12px;color:var(--subtext)">Wecker klingeln, solange das Dashboard in einem Browser-Tab offen ist.</span>
-        <button class="btn-primary" id="ck-anew">＋ Wecker</button>
+        <span style="font-size:12px;color:var(--subtext)">Alarms ring as long as the dashboard is open in a browser tab.</span>
+        <button class="btn-primary" id="ck-anew">＋ Alarm</button>
       </div>
       <div style="display:flex;flex-direction:column;gap:8px">
         ${alarms.length ? alarms.map((a) => `
           <div style="display:flex;align-items:center;gap:12px;border:1px solid var(--border);border-radius:8px;padding:8px 12px;${a.enabled ? "" : "opacity:.55"}">
             <div style="font-size:28px;font-variant-numeric:tabular-nums">${esc(a.time)}</div>
             <div style="flex:1;min-width:0">
-              <div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.label || "Wecker")}</div>
-              <div style="font-size:11.5px;color:var(--subtext)">${a.days?.length ? (a.days.length === 7 ? "täglich" : a.days.map((d) => DAYS[d]).join(", ")) : "einmalig"}</div>
+              <div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.label || "Alarm")}</div>
+              <div style="font-size:11.5px;color:var(--subtext)">${a.days?.length ? (a.days.length === 7 ? "daily" : a.days.map((d) => DAYS[d]).join(", ")) : "once"}</div>
             </div>
             <label title="An/Aus"><input type="checkbox" data-aon="${esc(a.id)}" ${a.enabled ? "checked" : ""}></label>
-            <button class="btn btn-icon btn-sm" data-aedit="${esc(a.id)}" title="Bearbeiten">✏️</button>
-            <button class="btn btn-icon btn-sm btn-danger" data-adel="${esc(a.id)}" title="Löschen">✕</button>
-          </div>`).join("") : `<div style="color:var(--subtext);font-size:13px">Noch kein Wecker gestellt.</div>`}
+            <button class="btn btn-icon btn-sm" data-aedit="${esc(a.id)}" title="Edit">✏️</button>
+            <button class="btn btn-icon btn-sm btn-danger" data-adel="${esc(a.id)}" title="Delete">✕</button>
+          </div>`).join("") : `<div style="color:var(--subtext);font-size:13px">No alarm set yet.</div>`}
       </div>`;
     $("#ck-anew").addEventListener("click", () => { editAlarm = {}; drawAlarms(); });
     const save = async (list) => { try { await core.saveAlarms(list); drawAlarms(); } catch (e) { window.notify?.(e.message, "error"); } };
@@ -188,7 +188,7 @@ export function renderClock(body, win) {
       editAlarm = alarms.find((a) => a.id === b.dataset.aedit); drawAlarms();
     }));
     body.querySelectorAll("[data-adel]").forEach((b) => b.addEventListener("click", async () => {
-      if (!(await uiConfirm("Wecker löschen?", { okText: "Löschen", danger: true }))) return;
+      if (!(await uiConfirm("Delete this alarm?", { okText: "Delete", danger: true }))) return;
       save(alarms.filter((a) => a.id !== b.dataset.adel));
     }));
   }
@@ -197,16 +197,16 @@ export function renderClock(body, win) {
     const d = new Date(Date.now() + 3600000);
     const days = new Set(a.days || []);
     $("#ck-body").innerHTML = `
-      <h3 style="margin-top:0">${a.id ? "Wecker bearbeiten" : "Neuer Wecker"}</h3>
-      <div class="form-row"><label>Uhrzeit</label><input type="time" id="ck-at" value="${esc(a.time || `${pad(d.getHours())}:00`)}" style="width:140px"></div>
-      <div class="form-row"><label>Bezeichnung</label><input type="text" id="ck-al" value="${esc(a.label || "")}" placeholder="z. B. Meeting"></div>
-      <div class="form-row"><label>Wiederholen (keine Auswahl = einmalig)</label>
+      <h3 style="margin-top:0">${a.id ? "Edit alarm" : "New alarm"}</h3>
+      <div class="form-row"><label>Time</label><input type="time" id="ck-at" value="${esc(a.time || `${pad(d.getHours())}:00`)}" style="width:140px"></div>
+      <div class="form-row"><label>Label</label><input type="text" id="ck-al" value="${esc(a.label || "")}" placeholder="e.g. meeting"></div>
+      <div class="form-row"><label>Repeat (nothing selected = once)</label>
         <div style="display:flex;gap:4px;flex-wrap:wrap" id="ck-days">
           ${DAYS.map((n, i) => `<button class="btn btn-sm${days.has(i) ? " active" : ""}" data-day="${i}" style="min-width:40px">${n}</button>`).join("")}
         </div></div>
       <div style="display:flex;gap:8px;margin-top:10px">
-        <button class="btn-primary" id="ck-asave">Speichern</button>
-        <button class="btn" id="ck-acancel">Abbrechen</button>
+        <button class="btn-primary" id="ck-asave">Save</button>
+        <button class="btn" id="ck-acancel">Cancel</button>
       </div>`;
     body.querySelectorAll("[data-day]").forEach((b) => b.addEventListener("click", () => {
       const i = +b.dataset.day;
@@ -216,7 +216,7 @@ export function renderClock(body, win) {
     $("#ck-acancel").addEventListener("click", () => { editAlarm = null; drawAlarms(); });
     $("#ck-asave").addEventListener("click", async () => {
       const time = $("#ck-at").value;
-      if (!/^\d{2}:\d{2}$/.test(time)) { window.notify?.("Bitte eine Uhrzeit wählen.", "warn"); return; }
+      if (!/^\d{2}:\d{2}$/.test(time)) { window.notify?.("Please choose a time.", "warn"); return; }
       const item = { id: a.id || core.uid(), time, label: $("#ck-al").value.trim(), days: [...days].sort(), enabled: true };
       const list = a.id ? core.getAlarms().map((x) => (x.id === a.id ? item : x)) : [...core.getAlarms(), item];
       core.requestDesktopNotifications();
@@ -225,7 +225,7 @@ export function renderClock(body, win) {
     });
   }
 
-  // ------------------------------------------------------------ Takt & Umschalten
+  // ------------------------------------------------------------ tick & switching
   function draw() {
     if (tab === "clock") drawClock();
     else if (tab === "sw") drawStopwatch();
@@ -244,7 +244,7 @@ export function renderClock(body, win) {
     };
     step();
   }
-  // Änderungen aus dem Hintergrund (Timer abgelaufen, Wecker gespeichert) übernehmen.
+  // Take over changes from the background (timer expired, alarm saved).
   const off = core.onClockChange(() => {
     if (tab === "timer") drawTimers();
     else if (tab === "alarm" && !editAlarm) drawAlarms();

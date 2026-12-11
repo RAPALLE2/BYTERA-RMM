@@ -1,12 +1,12 @@
 # deploy_store.py (Modul "deployment")
 # ------------------------------------
-# Der Deployment-Ordner (backend/storage/deployment) und seine Einstellungen.
-# Was hier liegt, ist bei eingeschalteter Freigabe OHNE Anmeldung unter
-# /web/deploy/<datei> abrufbar - genau dafuer ist der Ordner gedacht
-# (Installer, Skripte, Logos per Link weitergeben).
+# The deployment folder (backend/storage/deployment) and its settings.
+# What lies here can be fetched WITHOUT login under /web/deploy/<file> when
+# sharing is switched on - that is exactly what the folder is meant for
+# (share installers, scripts, logos by link).
 #
-# Die Einstellungen liegen wie frueher in der DB (deployment_html/_public/_title),
-# dadurch bleibt eine bestehende Konfiguration beim Umzug ins Modul erhalten.
+# The settings are in the DB as before (deployment_html/_public/_title),
+# so an existing configuration is kept when moving into the module.
 
 from __future__ import annotations
 
@@ -37,9 +37,9 @@ def settings() -> dict:
             "public": is_public()}
 
 
-# ------------------------------------------------------------------ Dateien
-# Die eigentliche Datei-Logik liegt im Hosting-Kern des Moduls "webserver"
-# (webhost.py) - der Deployment-Server benutzt sie nur mit seinem Ordner.
+# ------------------------------------------------------------------ files
+# The actual file logic lives in the hosting core of the module "webserver"
+# (webhost.py) - the deployment server only uses it with its folder.
 def _wh():
     from app import modules
     return modules.use("webserver", "webhost")

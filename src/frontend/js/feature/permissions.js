@@ -1,23 +1,23 @@
 // apps/permissions.js
 // -------------------
-// Zentrale Rechte-Verwaltung. Man wählt links ein Subjekt (Benutzer ODER
-// Gruppe, jeweils lokal oder aus dem AD) und vergibt rechts feingranulare
-// Rechte als TRI-STATE:
+// Central permission management. On the left you choose a subject (user OR
+// group, each local or from AD) and on the right you grant fine-grained
+// permissions as TRI-STATE:
 //
-//   Verbieten (deny)  /  — (keine Einstellung)  /  Erlauben (allow)
+//   Deny  /  — (no setting)  /  Allow
 //
-// Auflösung im Backend (auth.py): 'deny' gewinnt immer, 'admin' ist ein
-// Wildcard, client-Rechte sind zusätzlich durch 'access_clients' gegated.
-// Beispiele:
-//   - nur 'login' allow  -> darf sich anmelden, sieht aber keine Clients/Apps
-//   - admin auf Client X + global deny 'use_terminal' -> alles auf X außer Terminal
-//   - global admin + 'access_clients' deny auf Client Y -> Y ist versteckt
+// Resolution in the backend (auth.py): 'deny' always wins, 'admin' is a
+// wildcard, client permissions are additionally gated by 'access_clients'.
+// Examples:
+//   - only 'login' allow  -> may sign in but sees no clients/apps
+//   - admin on client X + global deny 'use_terminal' -> everything on X except terminal
+//   - global admin + 'access_clients' deny on client Y -> Y is hidden
 //
-// Es gibt zwei Tabs: "Allgemein" (globale Rechte) und "Clients" (pro Client,
-// mit Suchleiste). Im Clients-Tab steht ganz oben der STANDARD-CLIENT
-// (Scope "*"): Rechte, die dort erlaubt sind, gelten automatisch auf JEDEM
-// Client - auch auf neu hinzugekommenen. Ein 'deny' bei einem konkreten
-// Client sticht diese Erlaubnis (deny gewinnt immer).
+// There are two tabs: "General" (global permissions) and "Clients" (per client,
+// with a search bar). At the very top of the clients tab is the DEFAULT CLIENT
+// (scope "*"): permissions allowed there apply automatically on EVERY
+// client - also on newly added ones. A 'deny' on a specific
+// client beats this allowance (deny always wins).
 
 import { api } from "../app/api.js";
 import { state } from "../app/state.js";
@@ -26,15 +26,15 @@ import { t } from "../app/i18n.js";
 import { condenseHints } from "../app/help.js";
 
 export function renderPermissions(body, win) {
-  // Erklaertexte dieser Seite in "?"-Symbole umwandeln - einmal direkt nach
-  // dem Zeichnen und einmal verzoegert fuer nachgeladene Bereiche.
+  // Turn the explanation texts of this page into "?" symbols - once right after
+  // drawing and once delayed for areas loaded later.
   setTimeout(() => condenseHints(body), 0);
   setTimeout(() => condenseHints(body), 400);
 
-  // ---- lokaler Zustand des Fensters ----
+  // ---- local state of the window ----
   let subjectKind = "user";      // "user" | "group"
   let subjects = { user: [], group: [] };
-  let realms = [];               // AD/LDAP-Realms (für AD-Gruppen-Import)
+  let realms = [];               // AD/LDAP realms (for AD group import)
   let catalog = { labels: {}, general: [], client: [], implies: {}, default_client_scope: "*",
                   default_pve_scope: "pve:*", pve: [], pve_clients: [] };
   let selected = null;           // {type, id, name}
@@ -42,8 +42,8 @@ export function renderPermissions(body, win) {
   let clientSearch = "";
   let subjSearch = "";
 
-  // Grant-Modell: Map "scope|perm" -> "allow" | "deny". Fehlt der Eintrag =
-  // keine Einstellung. dirty = ungespeicherte Änderungen vorhanden.
+  // Grant model: map "scope|perm" -> "allow" | "deny". Missing entry =
+  // no setting. dirty = unsaved changes exist.
   let grants = new Map();
   let dirty = false;
 
@@ -57,11 +57,11 @@ export function renderPermissions(body, win) {
     updateSaveBar();
   }
 
-  // Implikationen (aus dem Backend-Katalog): Baut ein Recht auf anderen auf
-  // (z.B. edit_source -> see_source, admin_settings -> manage_settings ->
-  // see_settings), werden die Basis-Rechte beim ERLAUBEN automatisch mit auf
-  // "Erlauben" gesetzt (rekursiv). Rückgabe: alle zusätzlich gesetzten Rechte,
-  // damit die betroffenen Tri-State-Controls gezielt neu gezeichnet werden.
+  // Implications (from the backend catalogue): if a permission builds on others
+  // (e.g. edit_source -> see_source, admin_settings -> manage_settings ->
+  // see_settings), the base permissions are automatically set to "Allow" too when
+  // ALLOWING (recursively). Returns: all additionally set permissions,
+  // so that the affected tri-state controls are redrawn specifically.
   function allowWithImplied(scope, perm) {
     const changed = [];
     const walk = (p) => {
@@ -78,7 +78,7 @@ export function renderPermissions(body, win) {
   }
 
   // ---------------------------------------------------------------
-  // Grundgerüst
+  // Skeleton
   // ---------------------------------------------------------------
   body.innerHTML = `
     <div style="display:flex;height:100%;min-height:0">
@@ -96,7 +96,7 @@ export function renderPermissions(body, win) {
         <div id="pm-subj-list" style="flex:1;overflow:auto;padding:0 6px 8px"></div>
       </div>
 
-      <!-- RECHTS: Rechte-Editor -->
+      <!-- RIGHT: permission editor -->
       <div style="flex:1;display:flex;flex-direction:column;min-height:0">
         <div id="pm-head" style="padding:10px 14px;border-bottom:1px solid var(--border)">
           <div style="color:var(--subtext);font-size:13px">${t("pm_pick_subject")}</div>
@@ -125,11 +125,11 @@ export function renderPermissions(body, win) {
 
   function updateSaveBar() {
     saveBar.style.display = selected ? "flex" : "none";
-    dirtyEl.textContent = dirty ? t("u_ungespeicherte_anderungen") : "Gespeichert";
+    dirtyEl.textContent = dirty ? t("u_ungespeicherte_anderungen") : "Saved";
     dirtyEl.style.color = dirty ? "var(--warn)" : "var(--subtext)";
   }
 
-  // Segmented Tri-State-Control. Gibt HTML zurück; Klicks werden delegiert.
+  // Segmented tri-state control. Returns HTML; clicks are delegated.
   function triState(scope, perm) {
     const cur = getEffect(scope, perm);
     const opt = (val, label, color) => {
@@ -140,30 +140,30 @@ export function renderPermissions(body, win) {
         padding:2px 8px;font-size:11px;cursor:pointer;min-width:34px">${label}</button>`;
     };
     return `<span style="display:inline-flex;border-radius:6px;overflow:hidden">
-      ${opt("deny", "Verbieten", "var(--danger)")}
+      ${opt("deny", "Deny", "var(--danger)")}
       ${opt("", "—", "var(--subtext)")}
-      ${opt("allow", "Erlauben", "var(--online)")}
+      ${opt("allow", "Allow", "var(--online)")}
     </span>`;
   }
 
-  // Klick-Delegation für alle Tri-State-Buttons.
+  // Click delegation for all tri-state buttons.
   contentEl.addEventListener("click", (e) => {
     const btn = e.target.closest(".pm-tri");
     if (!btn) return;
     const scope = btn.dataset.scope;
     const perm = btn.dataset.perm;
     setEffect(scope, perm, btn.dataset.val);
-    // Beim Erlauben werden Basis-Rechte (Implikationen) automatisch mit auf
-    // "Erlauben" gesetzt, z.B. Source bearbeiten -> Source ansehen.
+    // When allowing, base permissions (implications) are automatically set to
+    // "Allow" too, e.g. edit source -> view source.
     const extra = btn.dataset.val === "allow" ? allowWithImplied(scope, perm) : [];
-    // NUR das geklickte Tri-State-Control neu zeichnen. Ein vollständiges
-    // drawContent() würde die aufgeklappten Client-Accordions (<details>)
-    // wieder zuklappen – daher hier gezielt in-place ersetzen.
+    // Redraw ONLY the clicked tri-state control. A complete
+    // drawContent() would collapse the expanded client accordions (<details>)
+    // again – therefore replace specifically in place here.
     const wrap = btn.closest("span");
     if (wrap) wrap.outerHTML = triState(scope, perm);
     else drawContent();
-    // ...und ebenso die durch Implikationen mitgesetzten Controls (falls
-    // sichtbar) gezielt aktualisieren.
+    // ...and likewise update the controls set via implications (if
+    // visible) specifically.
     for (const dep of extra) {
       const depBtn = contentEl.querySelector(
         `.pm-tri[data-scope="${CSS.escape(scope)}"][data-perm="${CSS.escape(dep)}"]`);
@@ -171,7 +171,7 @@ export function renderPermissions(body, win) {
       if (depWrap) depWrap.outerHTML = triState(scope, dep);
     }
     if (extra.length) {
-      window.notify?.(`${extra.length} Basis-Recht(e) automatisch mit erlaubt`, "info", 3500);
+      window.notify?.(`${extra.length} base permission(s) allowed automatically too`, "info", 3500);
     }
   });
 
@@ -181,13 +181,13 @@ export function renderPermissions(body, win) {
   function subjLabel(s) {
     if (subjectKind === "user") {
       const ad = s.auth_realm ? ' <span style="color:var(--accent);font-size:10px">AD</span>' : "";
-      // ADMIN-Tag bei Rolle 'admin' UND beim Recht 'super_admin' (gleichwertig).
-      // is_admin kommt vom Server; bei Rechte-Vergabe steht dort admin_via
-      // = "permission", damit man die Herkunft erkennt.
+      // ADMIN tag for role 'admin' AND for the permission 'super_admin' (equivalent).
+      // is_admin comes from the server; for a permission grant admin_via
+      // = "permission" there so that the origin can be recognized.
       const isAdm = s.is_admin ?? (s.role === "admin");
       const role = isAdm
         ? ` <span style="color:var(--warn);font-size:10px"
-             title="${s.admin_via === "permission" ? t("u_vollzugriff_uber_das_recht_super_a") : "Rolle admin"}"
+             title="${s.admin_via === "permission" ? t("u_vollzugriff_uber_das_recht_super_a") : "Role admin"}"
              >ADMIN${s.admin_via === "permission" ? "*" : ""}</span>`
         : "";
       return `${esc(s.display_name || s.username)} <span style="color:var(--subtext);font-size:11px">@${esc(s.username)}</span>${ad}${role}`;
@@ -200,7 +200,7 @@ export function renderPermissions(body, win) {
     body.querySelector("#pm-kind-user").classList.toggle("active", subjectKind === "user");
     body.querySelector("#pm-kind-group").classList.toggle("active", subjectKind === "group");
 
-    // AD-Gruppen-Import nur im Gruppen-Modus und wenn Realms konfiguriert sind.
+    // AD group import only in group mode and when realms are configured.
     const adRow = body.querySelector("#pm-ad-row");
     if (subjectKind === "group" && realms.length) {
       adRow.style.display = "";
@@ -209,19 +209,19 @@ export function renderPermissions(body, win) {
           <select id="pm-ad-realm" style="flex:1;min-width:0">
             ${realms.map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join("")}
           </select>
-          <button class="action-btn" id="pm-ad-load" title="AD-Gruppen aus diesem Realm importieren, um ihnen Rechte zu geben">AD laden</button>
+          <button class="action-btn" id="pm-ad-load" title="Import AD groups from this realm to grant them permissions">Load AD</button>
         </div>`;
       adRow.querySelector("#pm-ad-load").addEventListener("click", async () => {
         const realmId = adRow.querySelector("#pm-ad-realm").value;
         const btn = adRow.querySelector("#pm-ad-load");
         btn.disabled = true; const orig = btn.textContent; btn.textContent = "…";
         try {
-          const res = await api.importRealmAdGroups(realmId, []); // [] = alle
+          const res = await api.importRealmAdGroups(realmId, []); // [] = all
           subjects.group = await api.getGroups();
-          window.notify?.(`${res.count} AD-Gruppe(n) importiert. Du kannst ihnen jetzt Rechte geben.`, "success");
+          window.notify?.(`${res.count} AD group(s) imported. You can grant them permissions now.`, "success");
           drawSubjects();
         } catch (e) {
-          window.notify?.("AD-Gruppen laden fehlgeschlagen: " + e.message, "error");
+          window.notify?.("Loading AD groups failed: " + e.message, "error");
         } finally {
           btn.disabled = false; btn.textContent = orig;
         }
@@ -250,21 +250,21 @@ export function renderPermissions(body, win) {
     };
 
     if (subjectKind === "group") {
-      // Verwaltete Gruppen normal; unverwaltete (AD-)Gruppen in einen
-      // standardmäßig eingeklappten Ordner.
+      // Managed groups normally; unmanaged (AD) groups into a
+      // folder collapsed by default.
       const managed = filtered.filter((s) => !s.unmanaged);
       const unmanaged = filtered.filter((s) => s.unmanaged);
       subjListEl.innerHTML = `
-        <button class="action-btn" id="pm-new-group" style="width:100%;margin-bottom:8px">➕ Neue Gruppe</button>
+        <button class="action-btn" id="pm-new-group" style="width:100%;margin-bottom:8px">➕ New group</button>
         ${managed.length ? managed.map(rowHtml).join("")
-          : '<div style="color:var(--subtext);font-size:12px;padding:4px 8px">Keine verwalteten Gruppen.</div>'}
+          : '<div style="color:var(--subtext);font-size:12px;padding:4px 8px">No managed groups.</div>'}
         ${unmanaged.length ? `
           <details style="margin-top:8px">
             <summary style="cursor:pointer;font-size:12px;color:var(--subtext);padding:4px 8px">📁 AD – unverwaltet (${unmanaged.length})</summary>
             <div style="margin-top:4px">${unmanaged.map(rowHtml).join("")}</div>
           </details>` : ""}`;
       subjListEl.querySelector("#pm-new-group")?.addEventListener("click", async () => {
-        const name = await uiPrompt("Neue Gruppe", { placeholder: "z.B. Auditor", okText: "Anlegen" });
+        const name = await uiPrompt("New group", { placeholder: "e.g. Auditor", okText: "Create" });
         if (!name || !name.trim()) return;
         try {
           const g = await api.createGroup({ name: name.trim(), permissions: [] });
@@ -272,7 +272,7 @@ export function renderPermissions(body, win) {
           drawSubjects();
           selectSubject("group", g.id, g.name);
         } catch (e) {
-          window.notify?.("Anlegen fehlgeschlagen: " + e.message, "error");
+          window.notify?.("Creating failed: " + e.message, "error");
         }
       });
     } else {
@@ -288,8 +288,8 @@ export function renderPermissions(body, win) {
   }
 
   async function selectSubject(type, id, name) {
-    if (dirty && !(await uiConfirm(t("u_ungespeicherte_anderungen_verwerfe"), { okText: "Verwerfen", danger: true }))) return;
-    // Rolle mitführen, damit der Hinweis "hat bereits Rolle admin" greifen kann.
+    if (dirty && !(await uiConfirm(t("u_ungespeicherte_anderungen_verwerfe"), { okText: "Discard", danger: true }))) return;
+    // Carry the role along so that the hint "already has role admin" can apply.
     const subj = (subjects[type] || []).find((x) => x.id === id) || {};
     selected = { type, id, name, role: subj.role, is_admin: subj.is_admin };
     grants = new Map();
@@ -297,7 +297,7 @@ export function renderPermissions(body, win) {
     activeTab = "general";
     tabsEl.style.display = "flex";
     tabsEl.querySelectorAll("[data-pt]").forEach((b) => b.classList.toggle("active", b.dataset.pt === "general"));
-    // Kopf: bei Gruppen zusätzlich AD-Kennzeichnung + „Unverwaltet"-Schalter.
+    // Header: for groups additionally the AD marker + "unmanaged" switch.
     let headExtra = "";
     if (type === "group") {
       const g = (subjects.group || []).find((x) => x.id === id) || {};
@@ -339,7 +339,7 @@ export function renderPermissions(body, win) {
         } catch (e) { window.notify?.(t("u_loschen_fehlgeschlagen") + e.message, "error"); }
       });
     }
-    contentEl.innerHTML = `<div style="color:var(--subtext)">Lade Rechte…</div>`;
+    contentEl.innerHTML = `<div style="color:var(--subtext)">Loading permissions…</div>`;
     try {
       const res = await api.getGrants(type, id);
       for (const g of res.grants || []) grants.set(gk(g.scope, g.perm), g.effect);
@@ -353,7 +353,7 @@ export function renderPermissions(body, win) {
   }
 
   // ---------------------------------------------------------------
-  // Rechte-Editor (Tabs)
+  // Permission editor (tabs)
   // ---------------------------------------------------------------
   function drawContent() {
     if (!selected) return;
@@ -361,8 +361,8 @@ export function renderPermissions(body, win) {
     else drawClients();
   }
 
-  // Rechte, die faktisch Vollzugriff bedeuten - deutlich hervorheben, damit
-  // sie nicht versehentlich vergeben werden.
+  // Permissions that effectively mean full access - highlight them clearly so that
+  // they are not granted by accident.
   const CRITICAL_PERMS = new Set(["super_admin", "admin"]);
 
   function permRow(scope, perm) {
@@ -372,23 +372,23 @@ export function renderPermissions(body, win) {
       <div style="flex:1;font-size:13px">${esc(catalog.labels[perm] || perm)}
         <span style="color:var(--subtext);font-size:11px">(${esc(perm)})</span>
         ${critical ? `<div style="color:#f5a524;font-size:11px;margin-top:1px">
-          Achtung: schaltet ALLE Rechte frei – auch auf jedem Client.</div>` : ""}</div>
+          Attention: unlocks ALL permissions – also on every client.</div>` : ""}</div>
       ${triState(scope, perm)}
     </div>`;
   }
 
-  // Presets: setzen mehrere globale Grants auf einmal.
+  // Presets: set several global grants at once.
   const VIEW_ONLY_ALLOW = [
     "login", "see_dashboard", "restore_session", "edit_profile_name",
     "access_clients", "see_replay", "see_audit", "see_source", "see_permissions",
   ];
   function applyPreset(kind) {
     if (kind === "admin") {
-      // Voller Zugriff: Admin-Wildcard global erlauben.
+      // Full access: allow the admin wildcard globally.
       setEffect("global", "admin", "allow");
     } else if (kind === "view") {
-      // Nur sehen: Lese-Rechte global erlauben, alle übrigen globalen Rechte
-      // (inkl. Admin) entfernen. Client-Rechte bleiben unberührt.
+      // View only: allow read permissions globally, remove all other global permissions
+      // (incl. admin). Client permissions stay untouched.
       for (const p of catalog.general) {
         setEffect("global", p, VIEW_ONLY_ALLOW.includes(p) ? "allow" : "");
       }
@@ -425,8 +425,8 @@ export function renderPermissions(body, win) {
       !q || `${c.hostname} ${c.ip || ""}`.toLowerCase().includes(q));
 
     const DEF = catalog.default_client_scope || "*";
-    // Proxmox-Rechte (Modul "proxmox") nur dort zeigen, wo sie wirken:
-    // im Block "Standard-Proxmox" und bei Agenten MIT verbundenem Proxmox.
+    // Show Proxmox permissions (module "proxmox") only where they take effect:
+    // in the block "Default Proxmox" and for agents WITH a connected Proxmox.
     const PVE = new Set(catalog.pve || []);
     const PVE_SCOPE = catalog.default_pve_scope || "pve:*";
     const pveClients = new Set(catalog.pve_clients || []);
@@ -462,11 +462,11 @@ export function renderPermissions(body, win) {
         ${PVE.size ? `<details class="panel" style="margin-bottom:12px;padding:8px 12px;border-color:var(--accent)">
           <summary style="cursor:pointer;font-size:13px;font-weight:700;list-style:none">
             🖧 Standard-Proxmox <span style="color:var(--subtext);font-weight:400;font-size:11px">
-              — alle Agenten mit verbundenem Proxmox (${pveClients.size})</span>
+              — all agents with a connected Proxmox (${pveClients.size})</span>
           </summary>
           <p style="color:var(--subtext);font-size:12px;margin:6px 0 8px">
-            Gilt für jeden Agenten, für den eine Proxmox-Verbindung eingerichtet ist. „Verbieten“ beim einzelnen
-            Agenten sticht. Einzelne VMs/LXCs gibst du im Proxmox-Dashboard unter „Freigaben“ frei.
+            Applies to every agent for which a Proxmox connection is set up. "Deny" on a single
+            agent beats it. You share single VMs/LXCs in the Proxmox dashboard under "Shares".
           </p>
           <div>${pveRows}</div>
         </details>` : ""}
@@ -480,7 +480,7 @@ export function renderPermissions(body, win) {
     const search = contentEl.querySelector("#pm-client-search");
     search.addEventListener("input", () => {
       clientSearch = search.value;
-      // nur Liste neu rendern, Fokus behalten
+      // only re-render the list, keep the focus
       renderClientList();
     });
 
@@ -490,7 +490,7 @@ export function renderPermissions(body, win) {
         !q2 || `${c.hostname} ${c.ip || ""}`.toLowerCase().includes(q2));
       const listEl = contentEl.querySelector("#pm-client-list");
       if (!list.length) {
-        listEl.innerHTML = `<div style="color:var(--subtext);font-size:12px">Keine Clients gefunden.</div>`;
+        listEl.innerHTML = `<div style="color:var(--subtext);font-size:12px">No clients found.</div>`;
         return;
       }
       listEl.innerHTML = list.map((c) => {
@@ -512,7 +512,7 @@ export function renderPermissions(body, win) {
     renderClientList();
   }
 
-  // Tab-Umschalter
+  // Tab switcher
   tabsEl.querySelectorAll("[data-pt]").forEach((b) =>
     b.addEventListener("click", () => {
       activeTab = b.dataset.pt;
@@ -521,7 +521,7 @@ export function renderPermissions(body, win) {
     })
   );
 
-  // Speichern / Verwerfen
+  // Save / discard
   body.querySelector("#pm-save").addEventListener("click", async () => {
     if (!selected) return;
     const payload = [];
@@ -533,14 +533,14 @@ export function renderPermissions(body, win) {
       await api.setGrants(selected.type, selected.id, payload);
       dirty = false;
       updateSaveBar();
-      window.notify?.("Rechte gespeichert", "success");
+      window.notify?.("Permissions saved", "success");
 
-      // Sofort nachziehen, statt auf einen Neuladen (Strg+F5) zu warten:
-      // 1) Subjektliste neu holen - dort steckt der effektive ADMIN-Status
-      //    (is_admin / admin_via), der sich durch 'super_admin' ändern kann.
+      // Update at once instead of waiting for a reload (Ctrl+F5):
+      // 1) Fetch the subject list again - it contains the effective ADMIN status
+      //    (is_admin / admin_via), which can change through 'super_admin'.
       try {
-        // Je nach Art die passende Liste neu holen (Gruppen-Rechte können den
-        // Admin-Status der MITGLIEDER ändern, deshalb dort beides).
+        // Fetch the matching list depending on the kind (group permissions can change the
+        // admin status of the MEMBERS, therefore both there).
         if (selected.type === "group") {
           [subjects.group, subjects.user] = await Promise.all([api.getGroups(), api.getUsers()]);
         } else {
@@ -551,10 +551,10 @@ export function renderPermissions(body, win) {
         drawSubjects();
         drawContent();
       } catch {}
-      // 2) Hat sich das eigene Konto geändert (direkt oder über eine Gruppe),
-      //    auch Benutzermenü, Startmenü und Sidebar aktualisieren.
-      //    Dynamischer Import: app.js lädt diese Datei bereits - ein statischer
-      //    Import wäre ein Zirkelbezug.
+      // 2) If the own account changed (directly or via a group),
+      //    also update the user menu, start menu and sidebar.
+      //    Dynamic import: app.js already loads this file - a static
+      //    import would be a circular reference.
       try {
         const { refreshPermissionsUi } = await import("../app/app.js");
         await refreshPermissionsUi();
@@ -567,7 +567,7 @@ export function renderPermissions(body, win) {
     if (selected) selectSubject(selected.type, selected.id, selected.name);
   });
 
-  // Subjekt-Art umschalten + Suche
+  // Switch the subject kind + search
   body.querySelector("#pm-kind-user").addEventListener("click", () => { subjectKind = "user"; drawSubjects(); });
   body.querySelector("#pm-kind-group").addEventListener("click", () => { subjectKind = "group"; drawSubjects(); });
   body.querySelector("#pm-subj-search").addEventListener("input", (e) => { subjSearch = e.target.value; drawSubjects(); });

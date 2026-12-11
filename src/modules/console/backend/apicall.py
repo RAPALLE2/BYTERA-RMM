@@ -1,8 +1,8 @@
-# apicall.py (Modul "console") - Dashboard-Schnittstellen aus der Konsole aufrufen
+# apicall.py (module "console") - call dashboard interfaces from the console
 # -------------------------------------------------------------------------------
-# Wie "pvesh" bei Proxmox: Die Konsole ruft die ECHTEN Dashboard-Routen intern auf
-# (ASGI, ohne Netzwerk) - als der angemeldete Benutzer (eigenes Sitzungs-Token).
-# Damit gelten exakt dieselben Rechte, Pruefungen und Audit-Eintraege wie im Dashboard.
+# Like "pvesh" with Proxmox: the console calls the REAL dashboard routes internally
+# (ASGI, without network) - as the signed-in user (own session token).
+# So exactly the same rights, checks and audit entries apply as in the dashboard.
 
 from __future__ import annotations
 
@@ -18,14 +18,14 @@ class ApiError(Exception):
 
 
 async def call(user: dict, method: str, path: str, query: dict | None = None, body=None, ip: str = "") -> object:
-    """-> JSON-Antwort (oder Text). Fehler (>= 400) als ApiError mit der Meldung der Route."""
+    """-> JSON answer (or text). Errors (>= 400) as ApiError with the message of the route."""
     from app import modules
     from app.auth import create_access_token
     app = modules._api
     if not path.startswith("/"):
         path = "/" + path
     if not path.startswith("/api/") or path.startswith(("/api/v1/", "/api/apimod")):
-        raise ApiError(400, "Nur Dashboard-Pfade unter /api/… (ohne /api/v1 und /api/apimod)")
+        raise ApiError(400, "Only dashboard paths under /api/… (without /api/v1 and /api/apimod)")
     data = b"" if body is None else json.dumps(body).encode()
     headers = [(b"authorization", f"Bearer {create_access_token(user)}".encode()), (b"host", b"localhost"),
                (b"accept", b"application/json"), (b"user-agent", b"rmm-console"), (b"x-rmm-console", b"1")]
@@ -60,12 +60,12 @@ async def call(user: dict, method: str, path: str, query: dict | None = None, bo
         detail = out.get("detail") if isinstance(out, dict) else out
         if not isinstance(detail, str):
             detail = json.dumps(detail, ensure_ascii=False)
-        raise ApiError(status, detail or f"Fehler {status}")
+        raise ApiError(status, detail or f"Error {status}")
     return out
 
 
 def route_paths() -> list[tuple[str, list[str]]]:
-    """Alle Dashboard-Routen (fuer "api ls" und die Tab-Vervollstaendigung)."""
+    """All dashboard routes (for "api ls" and tab completion)."""
     from app import modules
     out = {}
     for r in modules._api.router.routes:

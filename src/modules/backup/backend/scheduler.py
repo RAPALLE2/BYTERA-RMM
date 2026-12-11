@@ -1,16 +1,16 @@
 """
-scheduler.py (Modul "backup") - Zeitplan wie bei Proxmox-Backup-Jobs.
+scheduler.py (module "backup") - schedule like Proxmox backup jobs.
 
-Zeitplan eines Jobs:
+Schedule of a job:
   {"type": "daily",  "time": "02:00"}
-  {"type": "weekly", "time": "21:00", "days": [1, 3, 5]}     (1 = Montag)
-  {"type": "hourly", "every": 4}                             (alle 4 Stunden)
-  {"type": "manual"}                                         (nur per Hand)
+  {"type": "weekly", "time": "21:00", "days": [1, 3, 5]}     (1 = Monday)
+  {"type": "hourly", "every": 4}                             (every 4 hours)
+  {"type": "manual"}                                         (by hand only)
 
-Je Client merkt sich der Job den zuletzt bedienten Termin ("runs"). Ist ein
-Client beim Termin offline, wird das Backup - wie "Verpasste wiederholen"
-bei Proxmox - nachgeholt, sobald er online kommt (repeat_missed). Ohne
-diese Option wird der Termin nach 15 Minuten als "verpasst" vermerkt.
+Per client the job remembers the last served date ("runs"). If a
+client is offline at the date, the backup is - like "repeat missed"
+with Proxmox - caught up as soon as it comes online (repeat_missed). Without
+this option the date is marked "missed" after 15 minutes.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from rmm_mod_backup import engine, store
 
 
 def last_slot(schedule: dict, now: float | None = None) -> float | None:
-    """Zeitpunkt (Unix-s) des zuletzt faelligen Termins - None = nie faellig."""
+    """Time (Unix s) of the last due date - None = never due."""
     now = now or time.time()
     typ = (schedule or {}).get("type", "manual")
     if typ == "hourly":
@@ -69,7 +69,7 @@ async def tick(log) -> None:
                 if not job.get("repeat_missed", True) and now - slot > 900:
                     runs[cid] = slot
                     changed = True
-                    log(f"Job „{job.get('name')}“: {cid} offline - Termin verpasst")
+                    log(f"Job “{job.get('name')}”: {cid} offline - date missed")
                 continue
             runs[cid] = slot
             changed = True
@@ -80,8 +80,8 @@ async def tick(log) -> None:
 
 
 async def _run(jid: str, job: dict, cid: str, log) -> None:
-    """Startet den Lauf als Hintergrund-Job (sichtbar in der Aufgaben-Anzeige).
-    Status und Sperre werden IM Job gepflegt - background=True kehrt sofort zurueck."""
+    """Starts the run as a background job (visible in the task view).
+    State and lock are maintained IN the job - background=True returns right away."""
     from app import bgjobs, db
     client = db.get_client(cid) or {}
     host = client.get("short_name") or client.get("hostname") or cid
@@ -95,14 +95,14 @@ async def _run(jid: str, job: dict, cid: str, log) -> None:
             store.update_job_state(jid, last_run=int(time.time() * 1000), last_status="ok")
             return res
         except Exception as exc:
-            store.update_job_state(jid, last_run=int(time.time() * 1000), last_status=f"Fehler: {exc}")
+            store.update_job_state(jid, last_run=int(time.time() * 1000), last_status=f"Error: {exc}")
             raise
         finally:
             _running.discard((jid, cid))
 
     try:
         await bgjobs.run("backup", f"{jid}:{cid}", title=f"Backup „{job.get('name')}“: {host}",
-                         user={"username": "Zeitplan", "role": "admin"}, work=work,
+                         user={"username": "schedule", "role": "admin"}, work=work,
                          background=True, client_id=cid)
     except Exception as exc:
         _running.discard((jid, cid))
@@ -115,4 +115,4 @@ async def loop(log) -> None:
         try:
             await tick(log)
         except Exception as exc:
-            log(f"Zeitplan-Fehler: {exc}")
+            log(f"Schedule error: {exc}")

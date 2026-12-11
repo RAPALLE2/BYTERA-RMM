@@ -16,8 +16,8 @@ def on_startup(ctx):
             cur = json.dumps(guard._cfg(), sort_keys=True)
             if last is not None and cur != last:
                 await guard.broadcast_config()
-                ctx.log("Einstellungen geaendert - an alle Agents verteilt")
+                ctx.log("settings changed - distributed to all agents")
             last = cur
 
     ctx.spawn("usbguard-settings", settings_watch)
-    ctx.log("USB-Steuerung bereit")
+    ctx.log("USB control ready")

@@ -1,11 +1,11 @@
-# hosting.py (Modul "vpn") - Konfiguration an Host und Teilnehmer bringen
+# hosting.py (module "vpn") - bring the configuration to host and participants
 # ----------------------------------------------------------------------
-# Host:        "backend" -> WireGuard direkt auf dem RMM-Server (wgsys.py lokal)
-#              Node-ID   -> Node-Modul "vpn" (Befehle vpn-up/-down/-status)
-# Teilnehmer:  agent     -> Agent-Ereignis "wg-join"/"wg-leave" (Antwort "wg-result")
-#              backend   -> lokal (wenn der Host eine Node ist)
-#              user      -> laedt seine Datei selbst bzw. die Client-App richtet sie ein
-# Alles wird hier gebuendelt erzeugt; Host/Agent wenden nur an und melden zurueck.
+# Host:          "backend" -> WireGuard directly on the RMM server (wgsys.py locally)
+#                node ID   -> node module "vpn" (commands vpn-up/-down/-status)
+# Participants:  agent     -> agent event "wg-join"/"wg-leave" (answer "wg-result")
+#                backend   -> locally (if the host is a node)
+#                user      -> downloads their file themselves or the client app sets it up
+# Everything is created here in one place; host/agent only apply it and report back.
 from __future__ import annotations
 
 import asyncio
@@ -18,23 +18,23 @@ from app.paths import MODULES_DIR
 from . import store, wgconf
 
 _wg = None
-peer_state: dict[str, dict] = {}        # "<tid>:<pid>" -> {ok, error, ts}  (Rueckmeldung der Agents)
+peer_state: dict[str, dict] = {}        # "<tid>:<pid>" -> {ok, error, ts}  (feedback of the agents)
 
 
 def wgsys():
-    """Gemeinsame WireGuard-Systemfunktionen (Node-Teil dieses Moduls: wgsys.py) fuer das Backend."""
+    """Shared WireGuard system functions (node part of this module: wgsys.py) for the backend."""
     global _wg
     if _wg is None:
-        # Der Node-Teil liegt IM Modul (modules/vpn/node/). Frueher zeigte der
-        # Pfad auf modules/node/vpn/ - den Ordner gibt es nicht mehr, dadurch
-        # stuerzte die VPN-App beim Oeffnen ab und das Modul wurde abgeschaltet.
+        # The node part lies IN the module (modules/vpn/node/). Previously the
+        # path pointed to modules/node/vpn/ - that folder no longer exists, so
+        # the VPN app crashed on opening and the module was switched off.
         from pathlib import Path as _P
         cands = [_P(__file__).resolve().parent.parent / "node" / "wgsys.py",
                  MODULES_DIR / "vpn" / "node" / "wgsys.py",
                  MODULES_DIR / "node" / "vpn" / "wgsys.py"]
         path = next((c for c in cands if c.is_file()), None)
         if path is None:
-            raise FileNotFoundError("wgsys.py (Node-Teil des VPN-Moduls) nicht gefunden: "
+            raise FileNotFoundError("wgsys.py (node part of the VPN module) not found: "
                                     + ", ".join(str(c) for c in cands))
         spec = importlib.util.spec_from_file_location("rmm_backend_wgsys", path)
         mod = importlib.util.module_from_spec(spec)
@@ -64,8 +64,8 @@ async def host_down(t: dict) -> None:
             await asyncio.get_running_loop().run_in_executor(None, wgsys().down, name)
         else:
             await _node_call(t["host"], "vpn-down", {"name": name}, timeout=60)
-    except Exception as e:  # noqa: BLE001 - Host weg/offline: Tunnel trotzdem als beendet fuehren
-        print(f"[vpn] Host-Abbau {name}: {e}")
+    except Exception as e:  # noqa: BLE001 - host gone/offline: list the tunnel as ended anyway
+        print(f"[vpn] host teardown {name}: {e}")
 
 
 async def host_status(t: dict) -> dict:
@@ -79,13 +79,13 @@ async def host_status(t: dict) -> dict:
 
 
 async def peer_join(t: dict, p: dict) -> None:
-    """Agent/Backend in den Tunnel holen (Benutzer machen das selbst/ueber die Client-App)."""
+    """Bring agent/backend into the tunnel (users do that themselves/via the client app)."""
     key = f"{t['id']}:{p['id']}"
     conf = wgconf.peer_conf(t, p)
     name = wgconf.peer_iface(t, p)
     if p["kind"] == "agent":
         from app.sockets import send_to_agent
-        if p.get("iface_v") != 2:                          # alten, je Tunnel gleichen Namen einmal abraeumen
+        if p.get("iface_v") != 2:                          # clean up the old, per-tunnel name once
             await send_to_agent(p["ref"], "wg-leave", {"tunnel": t["id"], "name": wgconf.legacy_peer_iface(t)})
 
             def _mark(d, tid=t["id"], pid=p["id"]):
@@ -93,11 +93,11 @@ async def peer_join(t: dict, p: dict) -> None:
                 if x is not None:
                     x["iface_v"] = 2
             store.update(_mark)
-        # allow_from: Netz(e) des Tunnels - der Agent oeffnet dafuer seine Firewall (Windows blockt
-        # z.B. Ping und Freigaben auf neuen Netzwerkadaptern), damit andere Teilnehmer ihn erreichen.
+        # allow_from: network(s) of the tunnel - the agent opens its firewall for them (Windows blocks
+        # e.g. ping and shares on new network adapters), so other participants reach it.
         ok = await send_to_agent(p["ref"], "wg-join", {"tunnel": t["id"], "peer": p["id"], "name": name, "conf": conf,
                                                        "allow_from": wgconf.peer_allowed(t)})
-        peer_state[key] = {"ok": None if ok else False, "error": "" if ok else "Agent offline – wird beim nächsten Verbinden nachgeholt",
+        peer_state[key] = {"ok": None if ok else False, "error": "" if ok else "Agent offline – done at the next connect",
                            "ts": int(time.time())}
     elif p["kind"] == "backend":
         try:
@@ -121,7 +121,7 @@ async def peer_leave(t: dict, p: dict) -> None:
 
 
 async def apply(tid: str, joined: list[dict] | None = None, left: list[dict] | None = None) -> dict:
-    """Host-Konfiguration neu anwenden, neue Teilnehmer holen, entfernte rauswerfen."""
+    """Apply the host configuration again, bring in new participants, throw out removed ones."""
     t = store.get(tid)
     if not t:
         raise KeyError(tid)
@@ -148,7 +148,7 @@ async def apply(tid: str, joined: list[dict] | None = None, left: list[dict] | N
     return {"ok": True, "warnings": warn}
 
 
-async def end_tunnel(tid: str, reason: str = "abgelaufen") -> None:
+async def end_tunnel(tid: str, reason: str = "expired") -> None:
     t = store.get(tid)
     if not t:
         return
@@ -165,7 +165,7 @@ async def end_tunnel(tid: str, reason: str = "abgelaufen") -> None:
 
 
 async def rejoin_agent(client_id: str) -> None:
-    """Agent ist (wieder) online -> in alle aktiven Tunnel holen, in denen er Teilnehmer ist."""
+    """Agent is online (again) -> bring it into all active tunnels it takes part in."""
     for t in store.load()["tunnels"].values():
         if t.get("state") != "active":
             continue
@@ -175,14 +175,14 @@ async def rejoin_agent(client_id: str) -> None:
 
 
 async def expiry_loop():
-    """Abgelaufene Tunnel beenden, abgelaufene Teilnehmer entfernen. Alle 30 s."""
+    """End expired tunnels, remove expired participants. Every 30 s."""
     while True:
         await asyncio.sleep(30)
         now = time.time()
         d = store.load()
         for tid, t in list(d["tunnels"].items()):
             if t.get("state") == "expired":
-                if now - t.get("ended", now) > 7 * 86400:          # beendete Tunnel nach 7 Tagen wegraeumen
+                if now - t.get("ended", now) > 7 * 86400:          # clean away ended tunnels after 7 days
                     store.update(lambda dd: dd["tunnels"].pop(tid, None))
                 continue
             if t.get("expires") and now >= t["expires"]:
@@ -199,28 +199,28 @@ async def expiry_loop():
 
 
 # ---------------------------------------------------------------------------
-# Endpunkt-Test: echter WireGuard-Handshake von einem Tester (Agent/Node oder Backend)
+# Endpoint test: real WireGuard handshake from a tester (agent/node or backend)
 # ---------------------------------------------------------------------------
 def _clean(out: str) -> str:
-    """wg-quick-Ausgabe auf die eigentliche Fehlermeldung kuerzen (ohne die "[#] Befehl"-Zeilen)."""
+    """Shorten the wg-quick output to the actual error message (without the "[#] command" lines)."""
     lines = [ln.strip() for ln in (out or "").replace("[#]", "\n[#]").splitlines()]
     msg = [ln for ln in lines if ln and not ln.startswith("[#]") and not ln.startswith(("│", "┌", "└"))]
     return " · ".join(msg[-3:]) or (out or "").strip()[-200:]
 
 
 async def endpoint_test(tid: str, via: str, endpoint: str | None = None) -> dict:
-    """Legt einen kurzlebigen Test-Teilnehmer an, laesst den Tester (Agent/Backend) sich
-    damit verbinden und prueft am Host, ob ein Handshake ankommt. Danach wird alles wieder
-    entfernt. Nur so laesst sich zuverlaessig pruefen, ob Endpunkt-IP UND UDP-Port von dort
-    aus erreichbar sind (WireGuard antwortet auf fremde Pakete nicht)."""
+    """Creates a short-lived test participant, lets the tester (agent/backend) connect
+    with it and checks on the host whether a handshake arrives. Afterwards everything is
+    removed again. Only this way can you reliably check whether endpoint IP AND UDP port are
+    reachable from there (WireGuard does not answer foreign packets)."""
     t = store.get(tid)
     if not t or t.get("state") != "active":
-        return {"ok": False, "step": "host", "detail": "Der Tunnel läuft auf dem Host nicht (Zustand nicht „aktiv“)."}
+        return {"ok": False, "step": "host", "detail": "The tunnel is not running on the host (state not “active”)."}
     endpoint = endpoint or t["endpoint"]
     now = int(time.time())
     priv, pub = wgconf.keypair()
     pid = "test" + store.new_id()
-    p = {"id": pid, "kind": "test", "ref": via, "name": "Endpunkt-Test", "pub": pub, "priv_enc": store.enc(priv),
+    p = {"id": pid, "kind": "test", "ref": via, "name": "Endpoint test", "pub": pub, "priv_enc": store.enc(priv),
          "ip": wgconf.next_ip(t), "added": now, "added_by": "test", "expires": now + 180, "auto": False}
     store.update(lambda d: d["tunnels"][tid]["peers"].__setitem__(pid, p))
     name = f"rmt{tid}"[:15]
@@ -230,14 +230,14 @@ async def endpoint_test(tid: str, via: str, endpoint: str | None = None) -> dict
         try:
             await host_up(t)
         except Exception as e:  # noqa: BLE001
-            return {"ok": False, "step": "host", "detail": f"Host konnte den Test-Teilnehmer nicht übernehmen: {e}"}
+            return {"ok": False, "step": "host", "detail": f"The host could not take over the test participant: {e}"}
         st = await host_status(t)
         if not st.get("up"):
-            return {"ok": False, "step": "host", "detail": f"WireGuard-Schnittstelle auf dem Host läuft nicht. {st.get('error', '')}"}
-        steps.append(f"Host lauscht auf UDP {t['port']}")
-        # Table = off: wg-quick legt KEINE Routen an. Fuer den Handshake braucht es keine (der Keepalive
-        # loest ihn aus) - und so gibt es keinen Konflikt "RTNETLINK answers: File exists", wenn der Tester
-        # schon eine Route ins VPN-Netz hat (anderer Tunnel, Reste eines frueheren Tests, gleiche Maschine).
+            return {"ok": False, "step": "host", "detail": f"The WireGuard interface on the host is not running. {st.get('error', '')}"}
+        steps.append(f"Host listens on UDP {t['port']}")
+        # Table = off: wg-quick creates NO routes. The handshake needs none (the keepalive
+        # triggers it) - and so there is no conflict "RTNETLINK answers: File exists" if the tester
+        # already has a route into the VPN network (other tunnel, leftovers of an earlier test, same machine).
         conf = "\n".join(["[Interface]", f"PrivateKey = {priv}", f"Address = {p['ip']}/32", "Table = off", "",
                           "[Peer]", f"PublicKey = {t['host_pub']}", f"Endpoint = {endpoint}",
                           f"AllowedIPs = {t['host_ip']}/32", "PersistentKeepalive = 3"]) + "\n"
@@ -246,32 +246,32 @@ async def endpoint_test(tid: str, via: str, endpoint: str | None = None) -> dict
             try:
                 await asyncio.get_running_loop().run_in_executor(None, wgsys().up, name, conf)
             except Exception as e:  # noqa: BLE001
-                return {"ok": False, "step": "tester", "detail": f"Backend konnte den Test-Tunnel nicht starten: {_clean(str(e))}"}
+                return {"ok": False, "step": "tester", "detail": f"The backend could not start the test tunnel: {_clean(str(e))}"}
         else:
             from app.sockets import send_to_agent
             if not await send_to_agent(via, "wg-join", {"tunnel": tid, "peer": pid, "name": name, "conf": conf}):
-                return {"ok": False, "step": "tester", "detail": "Der Tester-Agent ist offline."}
-        steps.append(f"Tester verbindet sich mit {endpoint}")
+                return {"ok": False, "step": "tester", "detail": "The tester agent is offline."}
+        steps.append(f"Tester connects to {endpoint}")
         t0 = time.time()
         while time.time() - t0 < 25:
             await asyncio.sleep(2)
             ps = peer_state.get(key) or {}
             if ps.get("ok") is False:
                 return {"ok": False, "step": "tester", "steps": steps,
-                        "detail": f"Tester konnte WireGuard nicht starten: {_clean(ps.get('error', ''))}"}
+                        "detail": f"The tester could not start WireGuard: {_clean(ps.get('error', ''))}"}
             st = await host_status(store.get(tid) or t)
             hs = (st.get("peers", {}).get(pub) or {}).get("handshake") or 0
             if hs:
-                steps.append(f"Handshake nach {int(time.time() - t0)} s")
+                steps.append(f"Handshake after {int(time.time() - t0)} s")
                 return {"ok": True, "steps": steps, "seconds": int(time.time() - t0),
-                        "detail": f"Endpunkt {endpoint} ist vom Tester aus per UDP erreichbar – WireGuard-Handshake erfolgreich."}
+                        "detail": f"Endpoint {endpoint} is reachable from the tester via UDP – WireGuard handshake successful."}
         if via != "backend" and peer_state.get(key, {}).get("ok") is None:
             return {"ok": False, "step": "tester", "steps": steps,
-                    "detail": "Der Tester hat nicht geantwortet – Agent aktualisieren (kennt den VPN-Beitritt noch nicht)."}
+                    "detail": "The tester did not answer – update the agent (it does not know the VPN join yet)."}
         return {"ok": False, "step": "endpoint", "steps": steps,
-                "detail": f"Kein Handshake in 25 s: Beim Host kommt über {endpoint} nichts an. Endpunkt-IP prüfen und "
-                          f"UDP-Port {endpoint.rsplit(':', 1)[-1]} im Router/der Firewall zum Host weiterleiten "
-                          f"(Docker: Port-Freigabe /udp, Container neu erstellen)."}
+                "detail": f"No handshake within 25 s: nothing arrives at the host via {endpoint}. Check the endpoint IP and "
+                          f"forward UDP port {endpoint.rsplit(':', 1)[-1]} to the host in the router/firewall "
+                          f"(Docker: port mapping /udp, recreate the container)."}
     finally:
         try:
             if via == "backend":
@@ -292,7 +292,7 @@ async def endpoint_test(tid: str, via: str, endpoint: str | None = None) -> dict
 
 
 async def host_ping(t: dict, ip: str) -> dict:
-    """Ping vom VPN-Host zu einem Teilnehmer."""
+    """Ping from the VPN host to a participant."""
     if t["host"] == "backend":
         return await asyncio.get_running_loop().run_in_executor(None, wgsys().ping, ip)
     return await _node_call(t["host"], "vpn-ping", {"ip": ip}, timeout=30)

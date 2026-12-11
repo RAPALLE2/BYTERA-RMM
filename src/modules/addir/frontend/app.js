@@ -81,7 +81,7 @@ export function renderAd(body) {
     if (view === "dns") { if (!ensureConn()) return; return drawDns(pane, CONN); }
     if (view === "gpo") { if (!ensureConn()) return; return drawGpo(pane, CONN); }
     if (view === "overview") { if (!ensureConn()) return; return drawDashboard(pane, () => select("overview")); }
-    // computer/user/group/ou -> Browse mit fester Art
+    // computer/user/group/ou -> browse with a fixed kind
     if (!ensureConn()) return;
     KIND = view;
     const go = () => drawBrowse(pane);
@@ -426,7 +426,7 @@ function moreMenu(btn, dn, after) {
   showContextMenu(r.left, r.bottom + 4, items);
 }
 
-// ---- Dialoge
+// ---- dialogs
 function ouOptions(selected) {
   return TREE.map((t) => `<option value="${esc(t.dn)}" ${t.dn === selected ? "selected" : ""}>${esc(t.type === "base" ? t.name + " (root)" : t.name)}</option>`).join("");
 }
@@ -581,7 +581,7 @@ function drawBulk(pane) {
     <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
       <label style="font-size:12px;color:var(--subtext)">Default OU</label><select data-ou style="min-width:240px">${ouOptions()}</select>
       <label style="font-size:12.5px;display:flex;gap:5px;align-items:center"><input type="checkbox" data-en checked> create enabled</label></div>
-    <textarea data-csv rows="10" style="width:100%;box-sizing:border-box;font-family:var(--mono,monospace)" placeholder="sam,displayName,givenName,sn,mail,password&#10;mmuster,Max Muster,Max,Muster,max@firma.de,Start!2026&#10;eschmidt,Eva Schmidt,Eva,Schmidt,eva@firma.de,Start!2026"></textarea>
+    <textarea data-csv rows="10" style="width:100%;box-sizing:border-box;font-family:var(--mono,monospace)" placeholder="sam,displayName,givenName,sn,mail,password&#10;jdoe,John Doe,John,Doe,john@company.com,Start!2026&#10;asmith,Anna Smith,Anna,Smith,anna@company.com,Start!2026"></textarea>
     <div style="margin-top:10px"><button class="btn btn-primary btn-sm" data-go>Start import</button></div>
     <div data-res style="margin-top:10px;font-size:12.5px"></div></div>`;
   pane.querySelector("[data-go]").addEventListener("click", async () => {

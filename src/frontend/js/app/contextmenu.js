@@ -1,23 +1,23 @@
-// contextmenu.js - einheitliches Rechtsklick-/Kontextmenü für das ganze Dashboard.
+// contextmenu.js - uniform right-click/context menu for the whole dashboard.
 // -------------------------------------------------------------------------------
-// showContextMenu(x, y, items)  zeigt ein Menü an der Position (x,y).
-//   items: Array aus
-//     { label, icon?, onClick, disabled?, danger?, submenu?, preview? }  oder
-//     { separator: true }  oder
-//     { header: "Text" }   (nicht klickbare Überschrift)
-//   - submenu: Array weiterer items (klappt zur Seite auf)
-//   - preview: HTMLElement, das statt eines Labels als Vorschau eingebettet wird
-//             (z. B. eine kleine App-Vorschau im Taskleisten-Menü)
-// bindContextMenu(el, builder)  hängt an ein Element ein Rechtsklick-Menü; builder(ev)
-//   liefert die items (oder null, um nichts zu zeigen). Langes Antippen (Touch) öffnet
-//   es ebenfalls. Gibt eine Abmeldefunktion zurück.
+// showContextMenu(x, y, items)  shows a menu at the position (x,y).
+//   items: array of
+//     { label, icon?, onClick, disabled?, danger?, submenu?, preview? }  or
+//     { separator: true }  or
+//     { header: "Text" }   (non-clickable heading)
+//   - submenu: array of further items (opens to the side)
+//   - preview: HTMLElement embedded as a preview instead of a label
+//             (e.g. a small app preview in the taskbar menu)
+// bindContextMenu(el, builder)  attaches a right-click menu to an element; builder(ev)
+//   returns the items (or null to show nothing). A long tap (touch) opens
+//   it as well. Returns an unsubscribe function.
 //
-// Das Menü schließt bei Klick daneben, Escape, Scrollen oder Fensterwechsel. Es bleibt
-// immer im sichtbaren Bereich (wird bei Bedarf nach links/oben geklappt).
+// The menu closes on a click beside it, Escape, scrolling or a window change. It always
+// stays in the visible area (folds to the left/top if needed).
 
 import { esc } from "./utils.js";
 
-let _open = null;        // aktuell offenes Wurzelmenü (Element)
+let _open = null;        // currently open root menu (element)
 
 export function closeContextMenu() {
   if (_open) { _open.remove(); _open = null; }
@@ -70,7 +70,7 @@ function buildMenu(items, depth = 0) {
   return menu;
 }
 
-// Positioniert ein Menü möglichst bei (x,y), klappt aber bei Platzmangel um.
+// Positions a menu at (x,y) if possible, but folds over when there is not enough room.
 function place(menu, x, y, avoidRect = null) {
   menu.style.visibility = "hidden";
   menu.style.left = "0px"; menu.style.top = "0px";
@@ -92,7 +92,7 @@ export function showContextMenu(x, y, items) {
   document.body.appendChild(menu);
   place(menu, x, y);
   _open = menu;
-  // Erst im nächsten Tick lauschen, damit der auslösende Klick nicht sofort schließt.
+  // Only listen in the next tick so that the triggering click does not close it at once.
   setTimeout(() => {
     document.addEventListener("pointerdown", _outside, true);
     document.addEventListener("keydown", _onKey, true);
@@ -113,7 +113,7 @@ export function bindContextMenu(el, builder) {
   };
   el.addEventListener("contextmenu", onCtx);
 
-  // Touch: langes Drücken öffnet das Menü
+  // Touch: a long press opens the menu
   let touchTimer = null, startXY = null;
   const clearT = () => { if (touchTimer) { clearTimeout(touchTimer); touchTimer = null; } };
   const onStart = (e) => {
@@ -123,7 +123,7 @@ export function bindContextMenu(el, builder) {
     clearT();
     touchTimer = setTimeout(() => {
       const items = builder({ clientX: startXY.x, clientY: startXY.y, target: e.target, preventDefault() {}, stopPropagation() {} });
-      if (items) { if (navigator.vibrate) try { navigator.vibrate(12); } catch { /* egal */ } showContextMenu(startXY.x, startXY.y, items); }
+      if (items) { if (navigator.vibrate) try { navigator.vibrate(12); } catch { /* never mind */ } showContextMenu(startXY.x, startXY.y, items); }
     }, 480);
   };
   const onMove = (e) => { if (startXY && Math.hypot(e.clientX - startXY.x, e.clientY - startXY.y) > 10) clearT(); };
@@ -143,22 +143,22 @@ export function bindContextMenu(el, builder) {
 
 
 // ---------------------------------------------------------------------------
-// Globaler Rechtsklick-Schutz: ueberall das NATIVE Browsermenue unterdruecken.
-// Elemente mit eigenem Menue (bindContextMenu) rufen preventDefault()+stop und
-// sind damit ausgenommen. Ausnahmen, wo das native Menue sinnvoll ist:
-//   * Eingabefelder / editierbare Bereiche (Kopieren/Einfuegen/Rechtschreibung)
-//   * markierter Text (Kopieren)
-//   * Elemente mit [data-native-menu] (bewusste Opt-outs)
+// Global right-click guard: suppress the NATIVE browser menu everywhere.
+// Elements with an own menu (bindContextMenu) call preventDefault()+stop and
+// are excluded that way. Exceptions where the native menu makes sense:
+//   * input fields / editable areas (copy/paste/spelling)
+//   * selected text (copy)
+//   * elements with [data-native-menu] (deliberate opt-outs)
 let _guardOn = false;
 export function installGlobalContextGuard() {
   if (_guardOn) return;
   _guardOn = true;
   document.addEventListener("contextmenu", (e) => {
-    if (e.defaultPrevented) return;                 // ein eigenes Menue hat schon uebernommen
+    if (e.defaultPrevented) return;                 // an own menu has already taken over
     const el = e.target;
     if (el && el.closest && el.closest("input, textarea, [contenteditable=''], [contenteditable=true], [data-native-menu]")) return;
     const sel = window.getSelection && window.getSelection();
-    if (sel && !sel.isCollapsed && String(sel).trim()) return;   // Text markiert -> natives Menue erlauben
+    if (sel && !sel.isCollapsed && String(sel).trim()) return;   // text selected -> allow the native menu
     e.preventDefault();
-  }, false);   // NICHT capture: bindContextMenu-Handler (ebenfalls bubbling) laufen zuerst und setzen defaultPrevented
+  }, false);   // NOT capture: bindContextMenu handlers (bubbling too) run first and set defaultPrevented
 }

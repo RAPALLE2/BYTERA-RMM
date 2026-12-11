@@ -50,7 +50,7 @@ NONE, EDIT, ADMIN = 0, 1, 2
 _lock = threading.RLock()
 
 
-# ------------------------------------------------------------------ Verzeichnis
+# ------------------------------------------------------------------ directory
 def _load() -> dict:
     try:
         d = json.loads(REG.read_text(encoding="utf-8"))
@@ -81,7 +81,7 @@ def folder(name: str) -> Path:
     return p
 
 
-# ------------------------------------------------------------------ gesperrte Namen
+# ------------------------------------------------------------------ blocked names
 def reserved() -> set[str]:
     """All first path parts that are already taken (dashboard files, API, modules ...)."""
     out = set(RESERVED)
@@ -111,7 +111,7 @@ def check_name(name: str) -> str:
     return name
 
 
-# ------------------------------------------------------------------ Rechte
+# ------------------------------------------------------------------ rights
 def _groups(user) -> set[str]:
     try:
         return set(db.get_user_group_ids(user["id"]))
@@ -143,7 +143,7 @@ def visible(user) -> list[dict]:
     return sorted(out, key=lambda x: x["name"])
 
 
-# ------------------------------------------------------------------ Aendern
+# ------------------------------------------------------------------ changing
 def create(name: str, title: str, user: dict, kind: str = "static", upstream: dict | None = None,
            public: bool = False, ns: str = "web") -> dict:
     """kind "static" = serve a folder, "proxy" = forward to upstream (see proxy.py).
@@ -215,7 +215,7 @@ def remove(name: str) -> None:
     sync_routes()
 
 
-# ------------------------------------------------------------------ oeffentliche Routen
+# ------------------------------------------------------------------ public routes
 _site_routes: list = []
 
 
@@ -248,7 +248,7 @@ def _ws_handler(name: str):
 
 
 def sync_routes() -> None:
-    """Routen aller Websites (neu) einhaengen - VOR dem Dashboard."""
+    """Mount the routes of all websites (anew) - BEFORE the dashboard."""
     try:
         from app import modules
         api = modules._api

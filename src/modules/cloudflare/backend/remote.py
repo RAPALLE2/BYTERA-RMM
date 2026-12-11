@@ -92,10 +92,10 @@ def open_tunnel(user: dict, client_id: str, proto: str, port: int, target_host: 
     r = store.route(data, rid)
     err = (r.get("state") or {}).get("error")
     if err:
-        raise ValueError(f"Tunnel konnte nicht eingerichtet werden: {err}")
+        raise ValueError(f"The tunnel could not be set up: {err}")
     stk = r.get("service_token") or {}
     if not stk.get("id"):
-        raise ValueError("Service-Token fehlt – " + "; ".join(rep.get("errors") or []))
+        raise ValueError("Service token missing – " + "; ".join(rep.get("errors") or []))
     return {"hostname": r["hostname"], "lease": lease, "route_id": rid, "token_id": stk["client_id"],
             "token_secret": store.dec(stk["secret_enc"]), "lifetime": r["remote"]["lifetime"],
             "expires": r["remote"].get("expires") or 0, "service": r["state"].get("service")}

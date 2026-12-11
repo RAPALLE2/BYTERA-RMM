@@ -1,24 +1,24 @@
-# compose.py (Modul "docker") - docker-compose.yml einlesen und in Docker-API-Aufrufe uebersetzen
+# compose.py (module "docker") - read docker-compose.yml and translate it into Docker API calls
 # --------------------------------------------------------------------------------------------
-# Die Docker-Engine kennt kein Compose. Diese Datei versteht die gaengigen Angaben und baut daraus
-# Container/Netzwerke/Volumes - mit den offiziellen Compose-Labels, damit auch `docker compose`
-# auf dem Host die Container als Projekt erkennt.
+# The Docker engine knows no compose. This file understands the common entries and builds
+# containers/networks/volumes from them - with the official compose labels, so `docker compose`
+# on the host also recognizes the containers as a project.
 #
-# Unterstuetzt je Service: image, container_name, command, entrypoint, environment (Liste/Map),
-#   ports (kurz/lang, /udp, IP), volumes (benannt, absolute Bind-Mounts, :ro), restart, depends_on,
-#   networks (Liste/Map), labels, hostname, user, working_dir, privileged, cap_add, cap_drop,
-#   devices, extra_hosts, dns, mem_limit, cpus, shm_size, tty, stdin_open, expose, healthcheck(ignoriert)
-# Oberste Ebene: services, volumes, networks (version wird ignoriert).
-# NICHT unterstuetzt (verstaendliche Meldung): build, env_file, configs, secrets, deploy, extends.
+# Supported per service: image, container_name, command, entrypoint, environment (list/map),
+#   ports (short/long, /udp, IP), volumes (named, absolute bind mounts, :ro), restart, depends_on,
+#   networks (list/map), labels, hostname, user, working_dir, privileged, cap_add, cap_drop,
+#   devices, extra_hosts, dns, mem_limit, cpus, shm_size, tty, stdin_open, expose, healthcheck (ignored)
+# Top level: services, volumes, networks (version is ignored).
+# NOT supported (understandable message): build, env_file, configs, secrets, deploy, extends.
 
 from __future__ import annotations
 
 import re
 
-UNSUPPORTED = {"build": "Selbst bauen (build) geht hier nicht – bitte ein fertiges Image angeben",
-               "env_file": "env_file wird nicht unterstützt – Variablen bitte unter environment eintragen",
-               "configs": "configs werden nicht unterstützt", "secrets": "secrets werden nicht unterstützt",
-               "extends": "extends wird nicht unterstützt"}
+UNSUPPORTED = {"build": "Building yourself (build) is not possible here – please specify a ready image",
+               "env_file": "env_file is not supported – please enter variables under environment",
+               "configs": "configs are not supported", "secrets": "secrets are not supported",
+               "extends": "extends is not supported"}
 IGNORED = {"healthcheck", "deploy", "logging", "stop_grace_period", "profiles", "pull_policy", "platform"}
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 
@@ -30,40 +30,40 @@ class ComposeError(ValueError):
 def project_name(name: str) -> str:
     n = re.sub(r"[^a-z0-9_-]+", "-", (name or "").lower()).strip("-_")
     if not NAME_RE.match(n or ""):
-        raise ComposeError("Stack-Name: Buchstaben a–z, Ziffern, - und _ (max. 63 Zeichen)")
+        raise ComposeError("Stack name: letters a–z, digits, - and _ (max. 63 characters)")
     return n
 
 
 def parse(text: str) -> tuple[dict, list[str]]:
-    """-> (normalisierte Compose-Daten, Hinweise)"""
+    """-> (normalized compose data, notes)"""
     try:
         import yaml
     except ImportError:
-        raise ComposeError("PyYAML fehlt (wird beim Aktivieren des Moduls installiert)")
+        raise ComposeError("PyYAML missing (installed when the module is enabled)")
     try:
         data = yaml.safe_load(text or "") or {}
     except yaml.YAMLError as e:
-        raise ComposeError(f"YAML-Fehler: {e}")
+        raise ComposeError(f"YAML error: {e}")
     if not isinstance(data, dict) or not isinstance(data.get("services"), dict) or not data["services"]:
-        raise ComposeError("Die Datei braucht einen Abschnitt „services:“ mit mindestens einem Dienst")
+        raise ComposeError("The file needs a section “services:” with at least one service")
     notes = []
     for name, svc in data["services"].items():
         if not NAME_RE.match(str(name)):
-            raise ComposeError(f"Ungültiger Dienstname „{name}“")
+            raise ComposeError(f"Invalid service name “{name}”")
         if not isinstance(svc, dict):
-            raise ComposeError(f"Dienst „{name}“ ist leer")
+            raise ComposeError(f"Service “{name}” is empty")
         for k in svc:
             if k in UNSUPPORTED:
                 raise ComposeError(f"{name}: {UNSUPPORTED[k]}")
             if k in IGNORED:
-                notes.append(f"{name}: „{k}“ wird ignoriert")
+                notes.append(f"{name}: “{k}” is ignored")
         if not svc.get("image"):
-            raise ComposeError(f"Dienst „{name}“ braucht ein image")
+            raise ComposeError(f"Service “{name}” needs an image")
     return data, notes
 
 
 def order(services: dict) -> list[str]:
-    """Reihenfolge nach depends_on (Abhaengigkeiten zuerst)."""
+    """Order by depends_on (dependencies first)."""
     out, seen = [], set()
 
     def deps(s):
@@ -74,10 +74,10 @@ def order(services: dict) -> list[str]:
         if s in seen:
             return
         if s in stack:
-            raise ComposeError(f"Zirkuläre Abhängigkeit bei „{s}“")
+            raise ComposeError(f"Circular dependency at “{s}”")
         for d in deps(s):
             if d not in services:
-                raise ComposeError(f"„{s}“ hängt von unbekanntem Dienst „{d}“ ab")
+                raise ComposeError(f"“{s}” depends on the unknown service “{d}”")
             visit(d, stack | {s})
         seen.add(s)
         out.append(s)
@@ -105,7 +105,7 @@ def _ports(items) -> tuple[dict, dict]:
     """-> (ExposedPorts, PortBindings)"""
     exposed, bind = {}, {}
     for p in items or []:
-        if isinstance(p, dict):                      # lange Schreibweise
+        if isinstance(p, dict):                      # long notation
             proto = p.get("protocol", "tcp")
             key = f"{p['target']}/{proto}"
             exposed[key] = {}
@@ -128,12 +128,12 @@ def _ports(items) -> tuple[dict, dict]:
             exposed[key] = {}
             bind.setdefault(key, []).append({"HostIp": parts[0], "HostPort": parts[1]})
         else:
-            raise ComposeError(f"Port-Angabe nicht verstanden: {p}")
+            raise ComposeError(f"Port specification not understood: {p}")
     return exposed, bind
 
 
 def _volumes(items, project: str, declared: dict, project_root: str | None = None) -> tuple[list[str], list[str]]:
-    """-> (Binds fuer HostConfig, benannte Volumes die angelegt werden muessen)"""
+    """-> (binds for HostConfig, named volumes that must be created)"""
     binds, named = [], []
     for v in items or []:
         if isinstance(v, dict):
@@ -142,24 +142,24 @@ def _volumes(items, project: str, declared: dict, project_root: str | None = Non
                 continue
         else:
             parts = str(v).split(":")
-            if len(parts) == 1:                      # anonymes Volume (legt Docker selbst an)
+            if len(parts) == 1:                      # anonymous volume (Docker creates it itself)
                 src, dst, ro = "", parts[0], False
             else:
                 src, dst = parts[0], parts[1]
                 ro = len(parts) > 2 and "ro" in parts[2].split(",")
         if not dst:
-            raise ComposeError(f"Volume-Angabe nicht verstanden: {v}")
+            raise ComposeError(f"Volume specification not understood: {v}")
         if not src:
-            continue                                  # anonym: Docker legt es selbst an
+            continue                                  # anonymous: Docker creates it itself
         if src.startswith(("./", "../", "~")) or (project_root and not src.startswith("/") and ("/" in src or src in (".", ".."))):
-            # Relativ zum Projekt-Root (storage/docker/<projekt>) aufloesen.
+            # Resolve relative to the project root (storage/docker/<project>).
             if not project_root:
-                raise ComposeError(f"Relative Pfade brauchen einen Projekt-Root ({src})")
+                raise ComposeError(f"Relative paths need a project root ({src})")
             import os as _os
             base = _os.path.realpath(project_root)
             full = _os.path.realpath(_os.path.join(base, _os.path.expanduser(src)))
             if full != base and not full.startswith(base + _os.sep):
-                raise ComposeError(f"Pfad liegt außerhalb des Projektordners: {src}")
+                raise ComposeError(f"Path lies outside the project folder: {src}")
             _os.makedirs(full, exist_ok=True)
             binds.append(f"{full}:{dst}" + (":ro" if ro else ""))
         elif src.startswith("/"):
@@ -167,7 +167,7 @@ def _volumes(items, project: str, declared: dict, project_root: str | None = Non
         else:
             ext = (declared.get(src) or {}) if isinstance(declared.get(src), dict) else {}
             real = ext.get("name") or (src if ext.get("external") else f"{project}_{src}")
-            if not ext.get("external"):              # externe Volumes gibt es schon - nicht anlegen
+            if not ext.get("external"):              # external volumes exist already - do not create
                 named.append(real)
             binds.append(f"{real}:{dst}" + (":ro" if ro else ""))
     return binds, named
@@ -178,12 +178,12 @@ def _mem(v) -> int | None:
         return None
     m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([bkmg]?)b?", str(v).lower())
     if not m:
-        raise ComposeError(f"Speicherangabe nicht verstanden: {v}")
+        raise ComposeError(f"Memory specification not understood: {v}")
     return int(float(m.group(1)) * {"": 1, "b": 1, "k": 1024, "m": 1024 ** 2, "g": 1024 ** 3}[m.group(2)])
 
 
 def plan(data: dict, project: str, stack_id: str, project_root: str | None = None) -> dict:
-    """Uebersetzt Compose in Bauplan: {networks: [...], volumes: [...], containers: [{name, service, image, config}]}"""
+    """Translates compose into a blueprint: {networks: [...], volumes: [...], containers: [{name, service, image, config}]}"""
     services = data["services"]
     decl_vols = data.get("volumes") or {}
     decl_nets = data.get("networks") or {}
@@ -206,7 +206,7 @@ def plan(data: dict, project: str, stack_id: str, project_root: str | None = Non
                 ext = decl_nets.get(n) if isinstance(decl_nets.get(n), dict) else {}
                 real = (ext or {}).get("name") or (n if (ext or {}).get("external") else f"{project}_{n}")
                 real_nets.append(real)
-                if (ext or {}).get("external"):       # externe Netzwerke gibt es schon - nicht anlegen
+                if (ext or {}).get("external"):       # external networks exist already - do not create
                     external_nets.add(real)
         networks.update(real_nets)
         restart = str(s.get("restart") or "no")

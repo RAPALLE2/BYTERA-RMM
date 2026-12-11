@@ -28,7 +28,7 @@ from app.notifier import TRIGGERS, CHANNELS   # the catalog stays in the core (e
 
 
 # ------------------------------------------------------------------
-# Regeln (CRUD-Hilfen auf der notification_rules-Tabelle)
+# Rules (CRUD helpers on the notification_rules table)
 # ------------------------------------------------------------------
 
 def list_rules() -> list[dict]:
@@ -50,7 +50,7 @@ def create_rule(fields: dict) -> dict:
         "INSERT INTO notification_rules"
         " (id, name, enabled, trigger, client_ids, channel, target, params, created_at)"
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (rid, fields.get("name") or "Regel", int(fields.get("enabled", 1)),
+        (rid, fields.get("name") or "Rule", int(fields.get("enabled", 1)),
          fields["trigger"], fields.get("client_ids", ""),
          fields["channel"], fields.get("target", ""),
          json.dumps(fields.get("params") or {}), int(time.time() * 1000)))
@@ -169,23 +169,23 @@ def _dispatch_sync(rule: dict, notification: dict) -> None:
     """Blocking send (email/webhook) - run in a thread."""
     channel = rule["channel"]
     if channel == "email":
-        subject = notification.get("head") or "RMM Benachrichtigung"
+        subject = notification.get("head") or "RMM notification"
         body = (f"{notification.get('body') or notification.get('message') or ''}\n\n"
                 f"Client:   {notification.get('client')}\n"
                 f"Tenant:   {notification.get('tenant')}\n"
-                f"Standort: {notification.get('location')}\n"
+                f"Location: {notification.get('location')}\n"
                 f"Service:  {notification.get('service')}\n"
                 f"Level:    {notification.get('level')}\n"
-                f"Zeit:     {time.strftime('%d.%m.%Y %H:%M:%S')}\n\n"
+                f"Time:     {time.strftime('%Y-%m-%d %H:%M:%S')}\n\n"
                 f"— BYTERA RMM")
         send_email(rule.get("target") or "", subject, body)
     elif channel == "webhook":
         from .webhooks import send_webhook
         hook = db.get_webhook(rule.get("target") or "")
         if not hook:
-            raise RuntimeError("Webhook der Regel existiert nicht mehr.")
+            raise RuntimeError("The webhook of the rule no longer exists.")
         send_webhook(hook, notification)
-    # "dashboard" wird async direkt in _dispatch() erledigt.
+    # "dashboard" is handled async directly in _dispatch().
 
 
 async def _dispatch(rule: dict, notification: dict) -> None:
@@ -194,18 +194,18 @@ async def _dispatch(rule: dict, notification: dict) -> None:
             from app.sockets import sio
             await sio.emit("notify:push", notification, namespace="/dashboard")
         except Exception as e:
-            print(f"[notify] Dashboard-Push fehlgeschlagen: {e}")
+            print(f"[notify] dashboard push failed: {e}")
         return
     try:
         await asyncio.to_thread(_dispatch_sync, rule, notification)
     except Exception as e:
-        print(f"[notify] Regel '{rule.get('name')}' ({rule['channel']}) fehlgeschlagen: {e}")
+        print(f"[notify] rule '{rule.get('name')}' ({rule['channel']}) failed: {e}")
 
 
 def _rule_matches_client(rule: dict, client_id: str | None) -> bool:
     ids = [c for c in (rule.get("client_ids") or "").split(",") if c]
     if not ids:
-        return True          # '' = alle Clients (auch client-lose Events)
+        return True          # '' = all clients (also client-less events)
     return client_id in ids
 
 
@@ -213,11 +213,11 @@ async def handle_event(trigger: str, client_id: str | None = None,
                        notification: dict | None = None,
                        dedupe_key: str | None = None) -> None:
     """
-    Fuehrt alle passenden Regeln fuer ein Ereignis aus.
+    Runs all matching rules for an event.
       trigger      -> key from TRIGGERS
-      client_id    -> betroffener Client (None bei clientlosen Events)
-      notification -> Objekt aus build_notification() (head/body/Kontext)
-      dedupe_key   -> Cooldown-Schluessel (default: client_id bzw. trigger)
+      client_id    -> affected client (None for client-less events)
+      notification -> object from build_notification() (head/body/context)
+      dedupe_key   -> cooldown key (default: client_id or trigger)
     """
     if trigger not in TRIGGERS:
         return
@@ -240,7 +240,7 @@ async def handle_event(trigger: str, client_id: str | None = None,
 
 
 async def send_all_webhooks(notification: dict) -> None:
-    """Uptime-Monitor: Meldung an ALLE aktiven Webhooks (altes Verhalten, ohne Regel)."""
+    """Uptime monitor: message to ALL active webhooks (old behavior, without a rule)."""
     from .webhooks import send_webhook
     for hook in db.list_webhooks():
         if not hook.get("enabled", 1):
@@ -248,11 +248,11 @@ async def send_all_webhooks(notification: dict) -> None:
         try:
             await asyncio.to_thread(send_webhook, hook, notification)
         except Exception as e:
-            print(f"[notify] Webhook '{hook.get('name')}' fehlgeschlagen: {e}")
+            print(f"[notify] webhook '{hook.get('name')}' failed: {e}")
 
 
 # ------------------------------------------------------------------
-# Metrik-Schwellwerte (wird pro Heartbeat aus sockets.py aufgerufen)
+# Metric thresholds (called per heartbeat from sockets.py)
 # ------------------------------------------------------------------
 
 async def check_metric_thresholds(client: dict, metrics: dict) -> None:

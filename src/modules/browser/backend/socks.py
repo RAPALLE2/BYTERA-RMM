@@ -1,18 +1,18 @@
-# socks.py (Modul "browser") - lokaler SOCKS5-Zugang je Browser-Netzwerk
+# socks.py (module "browser") - local SOCKS5 access per browser network
 # ---------------------------------------------------------------------
-# Jeder Browser-Kontext (= ein "Netzwerk": direkt oder ueber einen Agenten)
-# bekommt einen eigenen SOCKS5-Server auf 127.0.0.1:<zufall>. Chromium schickt
-# ALLE Verbindungen dorthin (auch localhost - siehe --proxy-bypass-list=<-loopback>).
-# Hier wird je Verbindung entschieden:
+# Every browser context (= a "network": direct or via an agent)
+# gets its own SOCKS5 server on 127.0.0.1:<random>. Chromium sends
+# ALL connections there (also localhost - see --proxy-bypass-list=<-loopback>).
+# Here it is decided per connection:
 #
-#   direkt         asyncio.open_connection() vom Server aus
-#   ueber Agent    app/agent_streams.open_stream() -> der Agent verbindet in SEINEM
-#                  Netz (Hostnamen loest der Agent auf: nas.local, intranet ...)
+#   direct         asyncio.open_connection() from the server
+#   via agent      app/agent_streams.open_stream() -> the agent connects in ITS
+#                  network (the agent resolves host names: nas.local, intranet ...)
 #
-# Schutz: Direktverbindungen zu Loopback (127.0.0.0/8, ::1), Link-Local und
-# Cloud-Metadaten (169.254.0.0/16) sind gesperrt - sonst koennte jeder
-# Browser-Benutzer interne Dienste des RMM-Servers selbst aufrufen.
-# Chromium sendet bei SOCKS5 den HOSTNAMEN (DNS-Aufloesung beim Proxy).
+# Protection: direct connections to loopback (127.0.0.0/8, ::1), link-local and
+# cloud metadata (169.254.0.0/16) are blocked - otherwise every
+# browser user could call internal services of the RMM server themselves.
+# Chromium sends the HOST NAME with SOCKS5 (DNS resolution at the proxy).
 from __future__ import annotations
 
 import asyncio
@@ -21,7 +21,7 @@ import socket
 import struct
 from typing import Awaitable, Callable
 
-# route(host, port) -> ("direct", None) | ("agent", client_id) | ("block", grund)
+# route(host, port) -> ("direct", None) | ("agent", client_id) | ("block", reason)
 Router = Callable[[str, int], Awaitable[tuple[str, str | None]]]
 
 _BLOCK_NETS = [ipaddress.ip_network(n) for n in
@@ -84,14 +84,14 @@ class SocksServer:
                 pass
 
     async def _handle(self, reader, writer) -> None:
-        # --- Begruessung: nur "keine Authentifizierung" (Server lauscht nur lokal)
+        # --- greeting: only "no authentication" (the server only listens locally)
         ver, n = await reader.readexactly(2)
         if ver != 5:
             return
         await reader.readexactly(n)
         writer.write(b"\x05\x00")
         await writer.drain()
-        # --- Anfrage
+        # --- request
         ver, cmd, _rsv, atyp = await reader.readexactly(4)
         if atyp == 1:
             host = socket.inet_ntop(socket.AF_INET, await reader.readexactly(4))
@@ -103,7 +103,7 @@ class SocksServer:
         else:
             return await self._reply(writer, 8)
         port = struct.unpack("!H", await reader.readexactly(2))[0]
-        if cmd != 1:                                       # nur CONNECT
+        if cmd != 1:                                       # CONNECT only
             return await self._reply(writer, 7)
 
         kind, ref = await self.router(host, port)
@@ -121,7 +121,7 @@ class SocksServer:
         except Exception:
             pass
 
-    # ------------------------------------------------------------ direkt
+    # ------------------------------------------------------------ direct
     async def _direct(self, host, port, reader, writer) -> None:
         try:
             ips = await _resolve_direct(host, port)
@@ -161,7 +161,7 @@ class SocksServer:
                     pass
         await asyncio.gather(pump(reader, up_w), pump(up_r, writer))
 
-    # ------------------------------------------------------------ ueber Agent
+    # ------------------------------------------------------------ via agent
     async def _via_agent(self, client_id, host, port, reader, writer) -> None:
         from app import agent_streams
         try:

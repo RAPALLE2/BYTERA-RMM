@@ -2276,7 +2276,7 @@ def delete_user(user_id: str) -> None:
 
 
 # ------------------------------------------------------------------
-# TENANTS / LOCATIONS / FOLDERS  (Hierarchie)
+# TENANTS / LOCATIONS / FOLDERS  (hierarchy)
 # ------------------------------------------------------------------
 
 def list_tenants() -> list[dict]:

@@ -24,7 +24,7 @@ from pydantic import BaseModel
 from app import db
 from app import bgjobs
 
-from . import engine as notifier   # Regel-Motor des Moduls (gleiche Funktionsnamen wie frueher)
+from . import engine as notifier   # rule engine of the module (same function names as before)
 from app.auth import get_current_user, is_super_admin, user_has_permission
 from router.admin_routes import build_notification
 
@@ -34,7 +34,7 @@ router = APIRouter(prefix="/api/notify", tags=["notify"])
 def _require_manage(user: dict) -> None:
     if is_super_admin(user) or user_has_permission(user, "manage_settings"):
         return
-    raise HTTPException(403, "Fehlendes Recht: manage_settings")
+    raise HTTPException(403, "Missing right: manage_settings")
 
 
 @router.get("/catalog")
@@ -49,14 +49,14 @@ async def catalog(user: dict = Depends(get_current_user)):
 
 
 # ------------------------------------------------------------------
-# Regeln
+# Rules
 # ------------------------------------------------------------------
 
 class RuleBody(BaseModel):
     name: str | None = None
     enabled: bool | None = None
     trigger: str | None = None
-    client_ids: str | None = None      # kommagetrennt, '' = alle
+    client_ids: str | None = None      # comma-separated, '' = all
     channel: str | None = None
     target: str | None = None
     params: dict | None = None
@@ -64,9 +64,9 @@ class RuleBody(BaseModel):
 
 def _validate(fields: dict) -> None:
     if "trigger" in fields and fields["trigger"] not in notifier.TRIGGERS:
-        raise HTTPException(400, "Unbekannter Trigger")
+        raise HTTPException(400, "Unknown trigger")
     if "channel" in fields and fields["channel"] not in notifier.CHANNELS:
-        raise HTTPException(400, "Unbekannter Kanal (email|webhook|dashboard)")
+        raise HTTPException(400, "Unknown channel (email|webhook|dashboard)")
 
 
 @router.get("/rules")
@@ -80,10 +80,10 @@ async def create_rule(body: RuleBody, user: dict = Depends(get_current_user)):
     _require_manage(user)
     fields = body.model_dump(exclude_unset=True)
     if not fields.get("trigger") or not fields.get("channel"):
-        raise HTTPException(400, "trigger und channel sind erforderlich")
+        raise HTTPException(400, "trigger and channel are required")
     _validate(fields)
     if fields["channel"] in ("email", "webhook") and not (fields.get("target") or "").strip():
-        raise HTTPException(400, "Ziel (E-Mail-Adresse bzw. Webhook) erforderlich")
+        raise HTTPException(400, "Target (e-mail address or webhook) required")
     rule = notifier.create_rule(fields)
     db.add_audit_entry(user["username"], "notify.rule_created", target=rule["id"],
                        details=fields.get("name") or fields["trigger"])
@@ -111,13 +111,13 @@ async def delete_rule(rule_id: str, user: dict = Depends(get_current_user)):
 
 @router.post("/rules/{rule_id}/test")
 async def test_rule(rule_id: str, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     _require_manage(user)
     async def _work(job):
-        job.update(phase='notify.test', detail="Benachrichtigungsregel testen")
+        job.update(phase='notify.test', detail="Test notification rule")
         return await _test_rule_impl(rule_id=rule_id, user=user)
-    return await bgjobs.run('notify.test', None, title="Benachrichtigungsregel testen", user=user, work=_work,
+    return await bgjobs.run('notify.test', None, title="Test notification rule", user=user, work=_work,
                             background=background, private=True)
 
 
@@ -134,7 +134,7 @@ async def _test_rule_impl(rule_id: str, user: dict = Depends(get_current_user)):
     try:
         await notifier._dispatch(rule, n)   # deliberately without cooldown
     except Exception as e:
-        raise HTTPException(502, f"Versand fehlgeschlagen: {e}")
+        raise HTTPException(502, f"Sending failed: {e}")
     return {"ok": True}
 
 
@@ -182,8 +182,8 @@ class SmtpTestBody(BaseModel):
 
 @router.post("/smtp/test")
 async def test_smtp(body: SmtpTestBody, background: bool = False, user: dict = Depends(get_current_user)):
-    """Als BACKEND-JOB (app/bgjobs.py): Neuladen/Schliessen bricht nichts ab,
-    Fortschritt + Ergebnis in der Aufgaben-Anzeige. ?background=1 -> Job sofort."""
+    """As a BACKEND JOB (app/bgjobs.py): reloading/closing aborts nothing,
+    progress + result in the task view. ?background=1 -> job immediately."""
     _require_manage(user)
     async def _work(job):
         job.update(phase='notify.test', detail=f"Test-Mail an {body.to}")

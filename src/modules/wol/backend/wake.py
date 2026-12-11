@@ -19,7 +19,7 @@ from . import store
 
 
 def known_macs(cid: str) -> list[str]:
-    """Automatisch erkannte + manuell gepflegte MACs (eindeutig)."""
+    """Automatically detected + manually maintained MACs (unique)."""
     macs = set(store.get(cid)["macs"])
     m = state.live_metrics.get(cid) or {}
     macs.add(store.norm_mac(m.get("mac") or ""))
@@ -34,7 +34,7 @@ def _broadcasts(cid: str) -> list[str]:
     out = []
     if cfg["broadcast"]:
         out.append(cfg["broadcast"])
-    # aus bekannter IP ein /24-Broadcast ableiten
+    # derive a /24 broadcast from the known IP
     ip = (db.get_client(cid) or {}).get("ip") or ""
     m = state.live_metrics.get(cid) or {}
     ips = [ip] + [str(i.get("ipv4") or "") for i in (m.get("interfaces") or []) if isinstance(i, dict)]
@@ -66,7 +66,7 @@ def _backend_send(macs: list[str], broadcasts: list[str], port: int) -> dict:
 
 
 def _online_nodes() -> list[str]:
-    """Verbundene Nodes, auf denen das Node-Modul "wol" nachgeladen ist."""
+    """Connected nodes on which the node module "wol" is loaded."""
     try:
         from app.node_manager import _sid_by_client, node_has
         return [n for n in _sid_by_client.keys() if node_has(n, "wol")]
@@ -75,7 +75,7 @@ def _online_nodes() -> list[str]:
 
 
 def _pve():
-    """Proxmox-Modul (power.py) oder None, wenn das Modul aus ist."""
+    """Proxmox module (power.py) or None when the module is off."""
     try:
         from app import modules
         return modules.use("proxmox", "power")
@@ -84,7 +84,7 @@ def _pve():
 
 
 def proxmox_info(cid: str, user: dict | None) -> dict | None:
-    """Zuordnung zu einer Proxmox-VM/CT (fuer Status + Dialog) oder None."""
+    """Assignment to a Proxmox VM/CT (for status + dialog) or None."""
     pw = _pve()
     g = pw.guest_of(cid) if pw else None
     if not g:
@@ -95,7 +95,7 @@ def proxmox_info(cid: str, user: dict | None) -> dict | None:
 
 
 async def wake(cid: str, via: str | None = None, user: dict | None = None) -> dict:
-    """Weckt den PC. Rueckgabe: {ok, via, sent, errors, macs}."""
+    """Wakes the PC. Returns: {ok, via, sent, errors, macs}."""
     cfg = store.get(cid)
     via = via or cfg["via"] or "auto"
     # VM/CT in Proxmox: start directly via Proxmox (needs no WOL/no MAC)
@@ -113,8 +113,8 @@ async def wake(cid: str, via: str | None = None, user: dict | None = None) -> di
         raise ValueError("Wake-on-LAN is not enabled for this device.")
     macs = known_macs(cid)
     if not macs:
-        raise ValueError("Keine MAC-Adresse bekannt. Bitte eine MAC hinterlegen "
-                         "(der Agent meldet sie automatisch, sobald er einmal online war).")
+        raise ValueError("No MAC address known. Please store a MAC "
+                         "(the agent reports it automatically once it has been online).")
     broadcasts = _broadcasts(cid)
     port = cfg["port"]
 
@@ -128,17 +128,17 @@ async def wake(cid: str, via: str | None = None, user: dict | None = None) -> di
     if via == "backend":
         return {"ok": True, "via": "backend", "macs": macs, **_backend_send(macs, broadcasts, port)}
     if via not in ("auto", "backend"):
-        # bestimmte Node
+        # specific node
         if via not in nodes:
             from app.node_manager import require_module, NodeError
             try:
-                require_module(via, "wol")               # liefert die passende Meldung (offline/nicht installiert/aus)
+                require_module(via, "wol")               # returns the matching message (offline/not installed/off)
             except NodeError as e:
                 raise ValueError(str(e))
             raise ValueError("The selected node is not available.")
         r = await via_node(via)
         return {"ok": True, "macs": macs, **r}
-    # auto: bevorzugt eine Node (am besten die des Ziel-LANs / der Host), sonst Backend
+    # auto: prefer a node (ideally the one of the target LAN / the host), otherwise the backend
     prefer = []
     parent = (db.get_client(cid) or {}).get("parent_client_id")
     if parent and parent in nodes:
@@ -151,5 +151,5 @@ async def wake(cid: str, via: str | None = None, user: dict | None = None) -> di
                 return {"ok": True, "macs": macs, **r}
         except Exception:
             continue
-    # keine (funktionierende) Node -> Backend
+    # no (working) node -> backend
     return {"ok": True, "via": "backend", "macs": macs, **_backend_send(macs, broadcasts, port)}

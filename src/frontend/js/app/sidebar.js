@@ -1,11 +1,11 @@
 // sidebar.js
 // ----------
-// Baut die linke Seitenleiste als aufklappbaren Baum:
-//   Tenant -> Location -> (Ordner ->) Client -> (VM/CT als Kind-Client)
+// Builds the left sidebar as an expandable tree:
+//   tenant -> location -> (folder ->) client -> (VM/CT as child client)
 //
-// Die Daten kommen aus state.hierarchy (Tenants/Locations/Folders) und
-// state.clients. Beim Klick auf einen Eintrag wird state.selection gesetzt und
-// das Haupt-Panel neu gerendert (renderMainContent aus panel.js).
+// The data comes from state.hierarchy (tenants/locations/folders) and
+// state.clients. A click on an entry sets state.selection and
+// re-renders the main panel (renderMainContent from panel.js).
 
 import { state } from "./state.js";
 import { esc } from "./utils.js";
@@ -13,41 +13,41 @@ import { t } from "./i18n.js";
 import { api } from "./api.js";
 import { clientIconSvg, batteryHtml, displayName, osIcon, tagChips } from "./deviceicons.js";
 
-// Wird von app.js gesetzt, um bei Auswahl das Haupt-Panel zu aktualisieren
+// Set by app.js to update the main panel on selection
 let onSelectCallback = null;
 export function setOnSelect(fn) {
   onSelectCallback = fn;
 }
 
-// Von anderen Apps (z.B. Dashboard-Favoriten) nutzbar: Client auswählen + im Baum zeigen.
+// Usable by other apps (e.g. dashboard favourites): select a client + show it in the tree.
 export function selectClientExternal(id) {
   revealClient(id);
   select("client", id);
 }
 
-// Merkt sich, welche Knoten aufgeklappt sind (damit ein Re-Render sie nicht zuklappt)
+// Remembers which nodes are expanded (so that a re-render does not collapse them)
 const expanded = new Set();
 
 // -----------------------------------------------------------------
-// Favoriten-System: Clients UND Tenants können mit ★ markiert werden.
-// Gespeichert pro Benutzer im Browser (localStorage), damit die Auswahl
-// Reloads überlebt. Format: { clients: [id,...], tenants: [id,...] }
+// Favourite system: clients AND tenants can be marked with ★.
+// Stored per user in the browser (localStorage) so that the selection
+// survives reloads. Format: { clients: [id,...], tenants: [id,...] }
 // -----------------------------------------------------------------
 let _favUser = "anon";
-// Zwei Dimensionen pro Eintrag: s = Seitenleiste, d = Dashboard.
+// Two dimensions per entry: s = sidebar, d = dashboard.
 // clients/tenants: {id:{s,d}} ; websites: {id:{s,d,meta:{name,url,clientId,clientHostname}}}
 //
-// NEU: "pins" = frei anheftbare Einträge, die man über den ★-Knopf in der
-// Favoriten-Leiste selbst anlegt. Damit lassen sich Dinge anheften, die vorher
-// keinen Stern hatten:
+// NEW: "pins" = freely pinnable entries that you create yourself via the ★ button in the
+// favourites bar. This allows pinning things that previously
+// had no star:
 //   { id: { s, d, meta: {
-//       kind: "app"      -> appId (+ optional props, z.B. {tab:"source"})
+//       kind: "app"      -> appId (+ optional props, e.g. {tab:"source"})
 //            | "session" -> clientId + action (terminal/explorer/vnc/...)
 //            | "website" -> url + open_mode
-//            | "client" | "tenant"  -> Auswahl in der Sidebar
+//            | "client" | "tenant"  -> selection in the sidebar
 //       label, icon, ... } } }
 const favorites = { clients: {}, tenants: {}, websites: {}, pins: {} };
-let favExpanded = true;   // Favoriten-Sektion aufgeklappt?
+let favExpanded = true;   // favourites section expanded?
 
 function _favKey() { return `bytera-favs:${_favUser}`; }
 
@@ -58,7 +58,7 @@ export function initFavorites(username) {
     const raw = localStorage.getItem(_favKey());
     if (raw) {
       const d = JSON.parse(raw);
-      // Migration vom alten Format (Arrays = nur Seitenleiste)
+      // Migration from the old format (arrays = sidebar only)
       if (Array.isArray(d.clients)) d.clients.forEach((id) => favorites.clients[id] = { s: true, d: false });
       else Object.assign(favorites.clients, d.clients || {});
       if (Array.isArray(d.tenants)) d.tenants.forEach((id) => favorites.tenants[id] = { s: true, d: false });
@@ -76,13 +76,13 @@ function _saveFavorites() {
       clients: favorites.clients, tenants: favorites.tenants,
       websites: favorites.websites, pins: favorites.pins, expanded: favExpanded,
     }));
-    // Favoriten zusätzlich serverseitig sichern (in jedem Browser gleich).
+    // Additionally store favourites on the server (the same in every browser).
     import("./persist.js").then((m) => m.syncToServerSoon()).catch(() => {});
   } catch {}
 }
 
 // -----------------------------------------------------------------
-// Angeheftete Einträge (Pins)
+// Pinned entries (pins)
 // -----------------------------------------------------------------
 function _pinId() {
   return "p_" + (window.crypto?.randomUUID?.().slice(0, 8)
@@ -90,7 +90,7 @@ function _pinId() {
 }
 
 // meta = {kind, label, icon, appId?, props?, clientId?, action?, url?, open_mode?, targetId?}
-// dims = {s, d}  (Seitenleiste / Dashboard) - Standard: beide.
+// dims = {s, d}  (sidebar / dashboard) - default: both.
 export function addPin(meta, dims = { s: true, d: false }) {
   const id = _pinId();
   favorites.pins[id] = { s: !!dims.s, d: !!dims.d, meta: meta || {} };
@@ -113,7 +113,7 @@ export function favPinList(dim) {
     .map(([id, v]) => ({ id, s: !!v.s, d: !!v.d, ...(v.meta || {}) }));
 }
 
-// Einen Pin ausführen (öffnet App / Sitzung / Website oder wählt aus).
+// Run a pin (opens app / session / website or selects).
 export async function openPin(pin) {
   if (!pin) return;
   try {
@@ -121,8 +121,8 @@ export async function openPin(pin) {
       const { openWindow } = await import("./windowmanager.js");
       const props = pin.props || {};
       if (pin.appId && Object.keys(props).length) {
-        // App mit Unterseite (z.B. Einstellungen -> Source): direkt öffnen,
-        // damit die props (tab) wirklich ankommen.
+        // App with sub-page (e.g. Settings -> Source): open directly
+        // so that the props (tab) really arrive.
         openWindow({
           key: `${pin.appId}`, appId: pin.appId,
           title: pin.label || pin.appId, props,
@@ -141,7 +141,7 @@ export async function openPin(pin) {
       return;
     }
     if (pin.kind === "website") {
-      const m = await import("./modules.js");   // Browser-Modul, sonst neuer Tab
+      const m = await import("./modules.js");   // browser module, otherwise a new tab
       m.openWebsiteEntry({ url: pin.url, name: pin.label || pin.url, open_mode: pin.open_mode || "internal" });
       return;
     }
@@ -152,7 +152,7 @@ export async function openPin(pin) {
   }
 }
 
-// Icon-Vorschlag je nach Pin-Art (falls keins gesetzt).
+// Icon suggestion depending on the pin kind (if none is set).
 export function pinIcon(pin) {
   if (pin.icon) return pin.icon;
   if (pin.kind === "session") {
@@ -164,13 +164,13 @@ export function pinIcon(pin) {
   return "⭐";
 }
 
-// Aktueller Zustand: {s, d}
+// Current state: {s, d}
 export function favState(kind, id) {
   const e = favorites[kind]?.[id];
   return { s: !!e?.s, d: !!e?.d };
 }
 
-// Durchschalten: keiner -> Seitenleiste -> Dashboard -> beide -> keiner
+// Cycle: none -> sidebar -> dashboard -> both -> none
 export function cycleFav(kind, id, meta) {
   const cur = favState(kind, id);
   let next;
@@ -202,16 +202,16 @@ function _favClass(kind, id) {
 
 function _escAttr(s) { return String(s).replace(/&/g, "&amp;").replace(/'/g, "&#39;").replace(/</g, "&lt;"); }
 
-// Stern-HTML. Für Websites die Anzeige-Infos als data-fav-meta mitgeben.
+// Star HTML. For websites pass the display info as data-fav-meta.
 export function favStarHtml(kind, id, meta) {
   const cls = _favClass(kind, id);
   const glyph = cls ? "★" : "☆";
   const metaAttr = (kind === "websites" && meta)
     ? ` data-fav-meta='${_escAttr(JSON.stringify(meta))}'` : "";
-  return `<span class="fav-star ${cls}" data-fav="${kind}:${id}"${metaAttr} title="Favorit durchschalten: ☆ → Seitenleiste → Dashboard → beide">${glyph}</span>`;
+  return `<span class="fav-star ${cls}" data-fav="${kind}:${id}"${metaAttr} title="Cycle favourite: ☆ → sidebar → dashboard → both">${glyph}</span>`;
 }
 
-// Alle sichtbaren Sterne eines Eintrags nach dem Umschalten aktualisieren.
+// Update all visible stars of an entry after toggling.
 function _refreshStars(kind, id) {
   const cls = _favClass(kind, id);
   const glyph = cls ? "★" : "☆";
@@ -221,7 +221,7 @@ function _refreshStars(kind, id) {
   });
 }
 
-// Listen für Seitenleiste (dim="s") bzw. Dashboard (dim="d")
+// Lists for sidebar (dim="s") or dashboard (dim="d")
 export function favClientIds(dim) { return Object.keys(favorites.clients).filter((id) => favorites.clients[id][dim]); }
 export function favTenantIds(dim) { return Object.keys(favorites.tenants).filter((id) => favorites.tenants[id][dim]); }
 export function favWebsiteList(dim) {
@@ -230,17 +230,17 @@ export function favWebsiteList(dim) {
     .map(([id, v]) => ({ id, ...(v.meta || {}) }));
 }
 
-// Rückwärtskompatibler Helfer für bestehende Aufrufe im Baum.
+// Backwards compatible helper for existing calls in the tree.
 function favStar(kind, id) { return favStarHtml(kind, id); }
 
-// Für die Persistenz (persist.js): aktuellen Aufklapp-Zustand lesen/setzen.
+// For persistence (persist.js): read/set the current expand state.
 export function getExpandedIds() { return [...expanded]; }
 export function setExpandedIds(ids) {
   expanded.clear();
   for (const id of ids || []) expanded.add(id);
 }
 
-// Wird von app.js gesetzt, damit Änderungen am Aufklapp-Zustand gespeichert werden.
+// Set by app.js so that changes to the expand state are saved.
 let onTreeStateChanged = null;
 export function setOnTreeStateChanged(fn) { onTreeStateChanged = fn; }
 
@@ -251,17 +251,17 @@ function toggleExpand(nodeId) {
   if (onTreeStateChanged) onTreeStateChanged();
 }
 
-// Klappt den Pfad zu einem Client auf (Tenant + Location + evtl. Host-Client),
-// damit der ausgewählte Client in der Sidebar immer sichtbar ist.
-// Wird aufgerufen, wenn man z.B. aus der Geräteübersicht einen Client öffnet.
+// Expands the path to a client (tenant + location + possibly host client),
+// so that the selected client is always visible in the sidebar.
+// Called e.g. when a client is opened from the device overview.
 export function revealClient(clientId) {
   const client = state.clients.find((c) => c.id === clientId);
   if (!client) return;
   if (client.tenant_id) expanded.add(client.tenant_id);
   if (client.location_id) expanded.add(client.location_id);
   if (client.folder_id) expanded.add(client.folder_id);
-  // Falls es eine VM/CT unter einem Host ist, auch den Host aufklappen
-  // (bzw. den Pseudo-Ordner, wenn der Host selbst nicht sichtbar ist).
+  // If it is a VM/CT under a host, expand the host too
+  // (or the pseudo folder if the host itself is not visible).
   if (client.parent_client_id) {
     expanded.add(client.parent_client_id);
     expanded.add(`hostgrp:${client.parent_client_id}`);
@@ -276,12 +276,12 @@ function select(type, id) {
   if (onTreeStateChanged) onTreeStateChanged();
 }
 
-// Status eines Clients als FARBE des Geräte-Icons (kein separater Punkt mehr):
-//   grün   = online
-//   orange = online, aber Problem (CPU/RAM ausgelastet, Disk voll, Akku leer)
-//   rot    = offline UND als "essentiell" markiert
-//   grau   = offline (nicht essentiell)
-//   blau   = Wartungsmodus (status_override "maintenance")
+// Status of a client as the COLOUR of the device icon (no separate dot any more):
+//   green  = online
+//   orange = online, but a problem (CPU/RAM busy, disk full, battery empty)
+//   red    = offline AND marked as "essential"
+//   grey   = offline (not essential)
+//   blue   = maintenance mode (status_override "maintenance")
 function clientIssue(client) {
   const m = client.metrics;
   if (!m) return null;
@@ -294,12 +294,12 @@ function clientIssue(client) {
   for (const d of disks) {
     if (d && d.total) disk = Math.max(disk, ((d.used || 0) / d.total) * 100);
   }
-  if (cpu >= 95) return `CPU ausgelastet (${Math.round(cpu)} %)`;
-  if (ram >= 95) return `RAM voll (${Math.round(ram)} %)`;
-  if (disk >= 90) return `Disk fast voll (${Math.round(disk)} %)`;
+  if (cpu >= 95) return `CPU busy (${Math.round(cpu)} %)`;
+  if (ram >= 95) return `RAM full (${Math.round(ram)} %)`;
+  if (disk >= 90) return `Disk almost full (${Math.round(disk)} %)`;
   const b = m.battery;
   if (b && !b.plugged && b.percent != null && b.percent <= 10) {
-    return `Akku fast leer (${Math.round(b.percent)} %)`;
+    return `Battery almost empty (${Math.round(b.percent)} %)`;
   }
   return null;
 }
@@ -308,12 +308,12 @@ function clientStatusColor(client) {
   if (client.status_override === "maintenance"
       && !(client.maintenance_until && client.maintenance_until <= Date.now())) {
     const until = client.maintenance_until
-      ? ` bis ${new Date(client.maintenance_until).toLocaleString()}` : " (bis manuell beendet)";
-    return { color: "var(--accent, #7aa2f7)", title: `🛠️ ${t("status_maintenance")}${until} - Alarme aus` };
+      ? ` until ${new Date(client.maintenance_until).toLocaleString()}` : " (until ended manually)";
+    return { color: "var(--accent, #7aa2f7)", title: `🛠️ ${t("status_maintenance")}${until} - alarms off` };
   }
   if (!client.online) {
     return client.essential
-      ? { color: "var(--danger, #f87171)", title: "OFFLINE - essentielles Gerät!" }
+      ? { color: "var(--danger, #f87171)", title: "OFFLINE - essential device!" }
       : { color: "var(--subtext, #6b7280)", title: "Offline" };
   }
   const issue = clientIssue(client);
@@ -321,15 +321,15 @@ function clientStatusColor(client) {
   return { color: "var(--online, #34d399)", title: "Online" };
 }
 
-// Geräte-Icon in Statusfarbe (ersetzt Punkt + Icon). data-stclient erlaubt
-// das Live-Umfärben bei Metrik-Updates ohne kompletten Re-Render.
+// Device icon in status colour (replaces dot + icon). data-stclient allows
+// re-colouring live on metric updates without a complete re-render.
 function clientDot(client) {
   const st = clientStatusColor(client);
   return `<span class="cl-stico" data-stclient="${esc(client.id)}" title="${esc(st.title)}"
     style="display:inline-flex;align-items:center;color:${st.color}">${clientIconSvg(client, 15)}</span>`;
 }
 
-// Metrik-Ticks färben die Icons in-place um (billiger als renderSidebar()).
+// Metric ticks re-colour the icons in place (cheaper than renderSidebar()).
 window.addEventListener("metrics-updated", (ev) => {
   const id = ev.detail?.id;
   if (!id) return;
@@ -342,21 +342,21 @@ window.addEventListener("metrics-updated", (ev) => {
   });
 });
 
-// Rendert rekursiv die Ordnerstruktur + Clients innerhalb einer Location
+// Renders the folder structure + clients inside a location recursively
 // -----------------------------------------------------------------
-// "Verwaiste" VMs/LXCs: Der Benutzer hat Rechte auf die VM, aber NICHT auf
-// den physischen Host - der Host fehlt dann in state.clients. Solche VMs
-// würden sonst nirgends auftauchen (sie werden normalerweise nur unter ihrem
-// Host gerendert). Sie werden stattdessen an ihrer Position in einem
-// Pseudo-Ordner angezeigt, der wie der physische Host heißt (parent_hostname
-// liefert das Backend mit).
+// "Orphaned" VMs/LXCs: the user has permissions on the VM but NOT on
+// the physical host - the host is then missing in state.clients. Such VMs
+// would otherwise not appear anywhere (they are normally only rendered under their
+// host). Instead they are shown at their position in a
+// pseudo folder named like the physical host (the backend supplies
+// parent_hostname).
 // -----------------------------------------------------------------
 function isOrphanVm(c) {
   return !!c.parent_client_id && !state.clients.some((p) => p.id === c.parent_client_id);
 }
 
-// Rendert eine Client-Liste; verwaiste VMs werden dabei nach Host gruppiert
-// und in einem auf-/zuklappbaren Pseudo-Ordner (🖥 Host-Name) dargestellt.
+// Renders a client list; orphaned VMs are grouped by host
+// and shown in an expandable pseudo folder (🖥 host name).
 function renderClientList(clients) {
   let html = "";
   const orphanGroups = new Map();   // parent_client_id -> [vms]
@@ -395,7 +395,7 @@ function renderFolderChildren(locationId, parentFolderId) {
 
   let html = "";
 
-  // Unter-Ordner
+  // Sub folders
   for (const folder of folders) {
     const isOpen = expanded.has(folder.id);
     html += `
@@ -408,14 +408,14 @@ function renderFolderChildren(locationId, parentFolderId) {
     `;
   }
 
-  // Clients in diesem Ordner (bzw. direkt in der Location, wenn parentFolderId null ist)
-  // - inkl. verwaister VMs im Host-Pseudo-Ordner.
+  // Clients in this folder (or directly in the location if parentFolderId is null)
+  // - incl. orphaned VMs in the host pseudo folder.
   html += renderClientList(clients);
 
   return html;
 }
 
-// Rendert einen einzelnen Client + seine VM/CT-Kinder
+// Renders a single client + its VM/CT children
 function renderClientNode(client) {
   const children = state.clients.filter((c) => c.parent_client_id === client.id);
   const isOpen = expanded.has(client.id);
@@ -435,8 +435,8 @@ function renderClientNode(client) {
 }
 
 export function renderSidebar() {
-  // Dashboard-Eintrag wie einen ausgewählten Client markieren, wenn das
-  // Dashboard die aktive Ansicht ist (selection leer = ebenfalls Dashboard).
+  // Mark the dashboard entry like a selected client when the
+  // dashboard is the active view (empty selection = dashboard too).
   const dashNav = document.getElementById("sidebar-dashboard");
   if (dashNav) dashNav.classList.toggle("selected",
     !state.selection || state.selection.type === "dashboard");
@@ -476,8 +476,8 @@ export function renderSidebar() {
           </div>
         `;
       }
-      // Clients, die direkt im Tenant liegen (Tenant gesetzt, aber keine Location)
-      // - z.B. nach dem Ziehen auf einen Tenant. Damit sie sichtbar bleiben.
+      // Clients that live directly in the tenant (tenant set but no location)
+      // - e.g. after dragging onto a tenant. So that they stay visible.
       const tenantClients = state.clients.filter(
         (c) => c.tenant_id === tenant.id && !c.location_id &&
                (!c.parent_client_id || isOrphanVm(c))
@@ -489,7 +489,7 @@ export function renderSidebar() {
     html += `</div>`;
   }
 
-  // Clients, die noch keinem Tenant zugeordnet sind ("nicht zugeordnet")
+  // Clients that are not assigned to a tenant yet ("unassigned")
   const unassigned = state.clients.filter(
     (c) => !c.tenant_id && (!c.parent_client_id || isOrphanVm(c)));
   if (unassigned.length) {
@@ -503,7 +503,7 @@ export function renderSidebar() {
 
   tree.innerHTML = html || `<div style="color:var(--subtext);padding:10px;font-size:12px">${t("no_devices_sidebar")}</div>`;
 
-  // Event-Listener anhängen (nachdem das HTML im DOM ist)
+  // Attach event listeners (after the HTML is in the DOM)
   tree.querySelectorAll("[data-toggle]").forEach((el) =>
     el.addEventListener("click", (e) => { e.stopPropagation(); toggleExpand(el.dataset.toggle); })
   );
@@ -517,15 +517,15 @@ export function renderSidebar() {
     el.addEventListener("click", (e) => { e.stopPropagation(); select("client", el.dataset.selectClient); })
   );
 
-  // Stern-Klicks werden global über einen delegierten Handler behandelt
-  // (siehe initSidebarNav -> _wireGlobalStars).
+  // Star clicks are handled globally via a delegated handler
+  // (see initSidebarNav -> _wireGlobalStars).
 
-  // --- Drag & Drop: Client in anderen Tenant / Location / Ordner ziehen ---
+  // --- Drag & drop: drag a client into another tenant / location / folder ---
   tree.querySelectorAll("[data-drag-client]").forEach((el) => {
     el.addEventListener("dragstart", (e) => {
       e.dataTransfer.setData("text/plain", el.dataset.dragClient);
-      // Zusätzlicher Typ: erlaubt das Ablegen auf dem Desktop (Fenster-Layer),
-      // um den Client als eigenes Fenster herauszuziehen.
+      // Additional type: allows dropping on the desktop (window layer)
+      // to drag the client out as an own window.
       e.dataTransfer.setData("text/x-rmm-client", el.dataset.dragClient);
       e.dataTransfer.effectAllowed = "copyMove";
       el.classList.add("dragging");
@@ -540,7 +540,7 @@ export function renderSidebar() {
   tree.querySelectorAll(dropSel).forEach((el) => {
     el.addEventListener("dragover", (e) => {
       e.preventDefault();
-      e.stopPropagation();               // nur das innerste Ziel hervorheben
+      e.stopPropagation();               // only highlight the innermost target
       e.dataTransfer.dropEffect = "move";
       tree.querySelectorAll(".drag-over").forEach((x) => x.classList.remove("drag-over"));
       el.classList.add("drag-over");
@@ -564,8 +564,8 @@ export function renderSidebar() {
   renderFavorites();
 }
 
-// Verschiebt einen Client per Drag&Drop in einen Tenant/eine Location/einen Ordner.
-// Wirkt wie das Bearbeiten der Eigenschaften (tenant_id/location_id/folder_id).
+// Moves a client into a tenant/location/folder via drag & drop.
+// Works like editing the properties (tenant_id/location_id/folder_id).
 async function moveClient(clientId, target) {
   const c = state.clients.find((x) => x.id === clientId);
   if (!c) return;
@@ -585,7 +585,7 @@ async function moveClient(clientId, target) {
   }
   if (!fields) return;
 
-  // Keine Änderung? -> nichts tun.
+  // No change? -> do nothing.
   if (c.tenant_id === fields.tenant_id &&
       (c.location_id || null) === (fields.location_id || null) &&
       (c.folder_id || null) === (fields.folder_id || null)) {
@@ -594,28 +594,28 @@ async function moveClient(clientId, target) {
 
   try {
     await api.updateClient(clientId, fields);
-    Object.assign(c, fields);            // lokalen Zustand sofort aktualisieren
-    // Zielpfad aufklappen, damit der Client sichtbar bleibt.
+    Object.assign(c, fields);            // update the local state at once
+    // Expand the target path so that the client stays visible.
     if (fields.tenant_id) expanded.add(fields.tenant_id);
     if (fields.location_id) expanded.add(fields.location_id);
     if (fields.folder_id) expanded.add(fields.folder_id);
     renderSidebar();
-    if (onSelectCallback) onSelectCallback();   // Hauptpanel ggf. aktualisieren
-    window.notify?.(`${c.hostname} verschoben.`, "success", 2500);
+    if (onSelectCallback) onSelectCallback();   // update the main panel if needed
+    window.notify?.(`${c.hostname} moved.`, "success", 2500);
   } catch (e) {
-    window.notify?.("Verschieben fehlgeschlagen: " + e.message, "error", 6000);
+    window.notify?.("Moving failed: " + e.message, "error", 6000);
   }
 }
 
 // -----------------------------------------------------------------
-// Favoriten-Sektion oben in der Sidebar rendern
+// Render the favourites section at the top of the sidebar
 // -----------------------------------------------------------------
 function renderFavorites() {
   const box = document.getElementById("sidebar-fav-list");
   const header = document.getElementById("fav-header");
   if (!box || !header) return;
 
-  // Aufklapp-Zustand der Favoriten-Sektion
+  // Expand state of the favourites section
   const caret = header.querySelector(".fav-caret");
   if (caret) caret.textContent = favExpanded ? "▾" : "▸";
   box.style.display = favExpanded ? "block" : "none";
@@ -630,13 +630,13 @@ function renderFavorites() {
     box.innerHTML = `<div class="fav-empty">${t("sb_no_favs")}</div>`;
   } else {
     let h = "";
-    // Selbst angeheftete Einträge zuerst (Apps, Sitzungen, Links).
+    // Self-pinned entries first (apps, sessions, links).
     for (const p of pins) {
       h += `
         <div class="tree-row row-anim fav-row fav-pin" data-fav-pin="${esc(p.id)}" title="${esc(p.sub || p.label || "")}">
           <span class="fav-pin-ico">${esc(pinIcon(p))}</span>
-          <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.label || "Favorit")}</span>
-          <span class="fav-star both fav-pin-del" data-pin-del="${esc(p.id)}" title="Favorit entfernen">★</span>
+          <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.label || "Favourite")}</span>
+          <span class="fav-star both fav-pin-del" data-pin-del="${esc(p.id)}" title="Remove favourite">★</span>
         </div>`;
     }
     for (const tn of favTenants) {
@@ -669,7 +669,7 @@ function renderFavorites() {
     box.innerHTML = h;
   }
 
-  // Angeheftete Einträge: Klick öffnet, Klick auf den Stern entfernt.
+  // Pinned entries: a click opens, a click on the star removes.
   box.querySelectorAll("[data-fav-pin]").forEach((el) =>
     el.addEventListener("click", (e) => {
       const del = e.target.closest("[data-pin-del]");
@@ -679,17 +679,17 @@ function renderFavorites() {
     })
   );
 
-  // Klick auf Favorit -> auswählen (+ Pfad aufklappen bei Clients)
+  // Click on a favourite -> select (+ expand the path for clients)
   box.querySelectorAll("[data-fav-select]").forEach((el) =>
     el.addEventListener("click", (e) => {
-      if (e.target.closest("[data-fav]")) return;  // Stern-Klick separat
+      if (e.target.closest("[data-fav]")) return;  // star click separately
       const [type, id] = el.dataset.favSelect.split(":");
       if (type === "client") revealClient(id);
       select(type, id);
     })
   );
-  // Website-Favorit anklicken -> je nach open_mode im internen Browser-Fenster
-  // oder als externer Tab öffnen.
+  // Click on a website favourite -> depending on open_mode in the internal browser window
+  // or as an external tab.
   box.querySelectorAll("[data-fav-web]").forEach((el) =>
     el.addEventListener("click", (e) => {
       if (e.target.closest("[data-fav]")) return;
@@ -702,10 +702,10 @@ function renderFavorites() {
   );
 }
 
-// Favoriten-Header (Ein-/Ausklappen) + Dashboard-Tab verkabeln. Wird einmal
-// von app.js aufgerufen.
+// Wire the favourites header (expand/collapse) + dashboard tab. Called once
+// by app.js.
 export function initSidebarNav() {
-  // Globaler, delegierter Handler für ALLE Favoriten-Sterne (nur einmal binden).
+  // Global, delegated handler for ALL favourite stars (bind only once).
   if (!window.__favStarBound) {
     window.__favStarBound = true;
     document.addEventListener("click", (e) => {
@@ -723,14 +723,14 @@ export function initSidebarNav() {
 
   const header = document.getElementById("fav-header");
   if (header) header.addEventListener("click", (e) => {
-    if (e.target.closest("#fav-add-btn")) return;   // ★-Knopf: eigener Handler
+    if (e.target.closest("#fav-add-btn")) return;   // ★ button: own handler
     favExpanded = !favExpanded;
     _saveFavorites();
     renderFavorites();
   });
 
-  // ★-Knopf neben "Favoriten": eigenen Favoriten anlegen (App, App mit
-  // Unterseite, Client-Sitzung, Website, Client/Tenant).
+  // ★ button next to "Favorites": create an own favourite (app, app with
+  // sub-page, client session, website, client/tenant).
   const addBtn = document.getElementById("fav-add-btn");
   if (addBtn) addBtn.addEventListener("click", async (e) => {
     e.stopPropagation();

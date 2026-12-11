@@ -26,7 +26,7 @@ from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse, R
 INDEX_FILES = ("index.html", "index.htm")
 
 
-# ------------------------------------------------------------------ Pfade
+# ------------------------------------------------------------------ paths
 def resolve(root: Path, sub: list[str] | str) -> Path:
     """Path inside the root folder - can never leave it (.., ~, absolute paths, NUL)."""
     if isinstance(sub, str):
@@ -120,7 +120,7 @@ def _listing_page(title: str, base: str, rel: list[str], entries: list[dict]) ->
             "background:#0f1318;color:#e6e6e6}a{color:#5cc8ff;text-decoration:none}a:hover{text-decoration:underline}"
             "table{width:100%;border-collapse:collapse}td{padding:7px 4px;border-bottom:1px solid #222}"
             "h1{font-size:20px}small{color:#888}</style>"
-            f"<h1>{html.escape(title)} <small>{where}</small></h1><table>{''.join(rows) or '<tr><td>Keine Dateien.</td></tr>'}"
+            f"<h1>{html.escape(title)} <small>{where}</small></h1><table>{''.join(rows) or '<tr><td>No files.</td></tr>'}"
             "</table>")
 
 
@@ -161,5 +161,5 @@ def serve(root: Path, parts: list[str], base: str, title: str = "Website",
 
 
 def redirect_to_dir(base: str) -> RedirectResponse:
-    """/website -> /website/ (damit relative Links in index.html stimmen)."""
+    """/website -> /website/ (so relative links in index.html are right)."""
     return RedirectResponse(base + "/", status_code=308)

@@ -1,22 +1,22 @@
 """
 app/guacd_manager.py
 --------------------
-Verwaltet Docker UND den guacd-Container KOMPLETT aus Python heraus - man muss
-also keine Docker-Befehle mehr von Hand ausführen.
+Manages Docker AND the guacd container COMPLETELY from Python - so you
+no longer have to run Docker commands by hand.
 
-Kann:
-  - prüfen, ob Docker installiert ist und der Daemon läuft
-  - Docker bei Bedarf installieren (Linux, offizielles get.docker.com-Skript)
-  - das guacd-Image ziehen
-  - den guacd-Container anlegen/starten/stoppen/neustarten
-  - den Gesamtstatus melden
+Can:
+  - check whether Docker is installed and the daemon runs
+  - install Docker if needed (Linux, official get.docker.com script)
+  - pull the guacd image
+  - create/start/stop/restart the guacd container
+  - report the overall status
 
-Alle Docker-Aufrufe laufen über die Docker-CLI (subprocess) - so wird KEINE
-zusätzliche Python-Bibliothek gebraucht.
+All Docker calls run through the Docker CLI (subprocess) - so NO
+additional Python library is needed.
 
-WICHTIG: Installieren von Docker und das Verwalten von Containern erfordert
-root-/Administratorrechte. Läuft das Backend ohne diese Rechte, werden die
-Fehler sauber zurückgemeldet (statt zu crashen).
+IMPORTANT: installing Docker and managing containers requires
+root/administrator rights. If the backend runs without these rights, the
+errors are reported back cleanly (instead of crashing).
 """
 
 import os
@@ -26,45 +26,45 @@ import subprocess
 import tempfile
 import urllib.request
 
-# GUACD_PORT bevorzugt aus der zentralen Config lesen; falls die (noch) nicht
-# aktualisiert wurde, direkt aus der Umgebung mit sinnvollem Standard.
+# Prefer reading GUACD_PORT from the central config; if it has not been updated (yet),
+# directly from the environment with a sensible default.
 try:
     from app.config import GUACD_PORT
 except ImportError:
     GUACD_PORT = int(os.getenv("GUACD_PORT", "4822"))
 
-# guacd-Image FEST auf 1.6.0 gepinnt. 1.6.0 bringt "improved rendering
-# performance" und - entscheidend für RDP - Unterstützung der RDP Graphics
-# Pipeline Extension (RDPGFX). Damit kennt guacd echte Frame-Grenzen, statt sie
-# über Timing-Heuristiken zu RATEN. Genau dieses Raten verursacht bei älteren
-# guacd-Versionen das "nur geänderte Bereiche werden neu gezeichnet / alte Reste
-# bleiben stehen" (Layering/Tearing). Ohne Tag würde Docker 'latest' nehmen und
-# ein bereits lokal liegendes altes Image nie aktualisieren.
+# guacd image pinned FIXED to 1.6.0. 1.6.0 brings "improved rendering
+# performance" and - decisive for RDP - support for the RDP Graphics
+# Pipeline Extension (RDPGFX). With it guacd knows real frame boundaries instead of
+# GUESSING them with timing heuristics. Exactly this guessing causes, with older
+# guacd versions, the "only changed areas are redrawn / old leftovers
+# stay" (layering/tearing). Without a tag Docker would take 'latest' and
+# never update an old image already present locally.
 IMAGE = "guacamole/guacd:1.6.0"
 CONTAINER_NAME = "bytera-guacd"
-LEGACY_CONTAINER_NAME = "rapalle-guacd"   # Name vor der Umbenennung (RAPALLE.net RMM)
-# Der veröffentlichte Port wird bewusst nur an localhost gebunden - guacd hat
-# keine eigene Authentifizierung und darf nicht offen im Netz hängen.
+LEGACY_CONTAINER_NAME = "rapalle-guacd"   # name before the rename (RAPALLE.net RMM)
+# The published port is deliberately bound to localhost only - guacd has
+# no authentication of its own and must not hang openly in the network.
 _PUBLISH = f"127.0.0.1:{GUACD_PORT}:4822"
 
 _GET_DOCKER_URL = "https://get.docker.com"
 
 
 def _run(cmd: list[str], timeout: int = 60) -> tuple[int, str, str]:
-    """Führt einen Befehl aus und gibt (returncode, stdout, stderr) zurück."""
+    """Runs a command and returns (returncode, stdout, stderr)."""
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         return r.returncode, (r.stdout or "").strip(), (r.stderr or "").strip()
     except FileNotFoundError:
-        return 127, "", f"Befehl nicht gefunden: {cmd[0]}"
+        return 127, "", f"Command not found: {cmd[0]}"
     except subprocess.TimeoutExpired:
-        return 124, "", f"Zeitüberschreitung: {' '.join(cmd)}"
+        return 124, "", f"Timeout: {' '.join(cmd)}"
     except Exception as e:
         return 1, "", str(e)
 
 
 # ------------------------------------------------------------------
-# Zustandsabfragen
+# State queries
 # ------------------------------------------------------------------
 
 def docker_cli_installed() -> bool:
@@ -84,7 +84,7 @@ def image_present() -> bool:
 
 
 def _container_state() -> str:
-    """Rückgabe: 'running', 'stopped' oder 'absent'."""
+    """Returns: 'running', 'stopped' or 'absent'."""
     rc, out, _ = _run(
         ["docker", "inspect", "-f", "{{.State.Running}}", CONTAINER_NAME], timeout=15
     )
@@ -94,7 +94,7 @@ def _container_state() -> str:
 
 
 def _container_image() -> str:
-    """Image, aus dem der laufende/vorhandene guacd-Container erstellt wurde."""
+    """Image the running/existing guacd container was created from."""
     rc, out, _ = _run(
         ["docker", "inspect", "-f", "{{.Config.Image}}", CONTAINER_NAME], timeout=15
     )
@@ -102,7 +102,7 @@ def _container_image() -> str:
 
 
 def status() -> dict:
-    """Gesamtstatus für die Oberfläche."""
+    """Overall status for the user interface."""
     cli = docker_cli_installed()
     daemon = docker_daemon_running() if cli else False
     state = _container_state() if daemon else "absent"
@@ -117,48 +117,48 @@ def status() -> dict:
 
 
 # ------------------------------------------------------------------
-# Aktionen
+# Actions
 # ------------------------------------------------------------------
 
 def install_docker() -> dict:
     """
-    Installiert Docker über das offizielle Skript von get.docker.com (Linux).
-    Erfordert root. Auf Windows/macOS nicht automatisierbar -> Hinweis.
+    Installs Docker with the official script from get.docker.com (Linux).
+    Requires root. Cannot be automated on Windows/macOS -> hint.
     """
     system = platform.system()
     if system != "Linux":
         return {"ok": False, "log": (
-            f"Automatische Docker-Installation wird auf {system} nicht unterstützt. "
-            "Bitte Docker Desktop manuell installieren: https://docs.docker.com/get-docker/"
+            f"Automatic Docker installation is not supported on {system}. "
+            "Please install Docker Desktop manually: https://docs.docker.com/get-docker/"
         )}
 
     if os.geteuid() != 0:
         return {"ok": False, "log": (
-            "Für die Docker-Installation werden root-Rechte benötigt. "
-            "Bitte das Backend mit root/sudo starten oder Docker einmalig manuell "
-            "installieren: curl -fsSL https://get.docker.com | sh"
+            "Root rights are needed for the Docker installation. "
+            "Please start the backend with root/sudo or install Docker once manually: "
+            "curl -fsSL https://get.docker.com | sh"
         )}
 
     log_lines = []
     script_path = None
     try:
-        # 1) Installationsskript herunterladen (ohne curl-Abhängigkeit)
+        # 1) download the installation script (without a curl dependency)
         log_lines.append("Lade Docker-Installationsskript von get.docker.com ...")
         fd, script_path = tempfile.mkstemp(prefix="get-docker-", suffix=".sh")
         os.close(fd)
         with urllib.request.urlopen(_GET_DOCKER_URL, timeout=30) as resp:
             open(script_path, "wb").write(resp.read())
 
-        # 2) Skript ausführen (installiert Docker Engine für die jeweilige Distro)
-        log_lines.append("Installiere Docker (das kann 1-3 Minuten dauern) ...")
+        # 2) run the script (installs Docker Engine for the respective distro)
+        log_lines.append("Installing Docker (this can take 1-3 minutes) ...")
         rc, out, err = _run(["sh", script_path], timeout=600)
         log_lines.append(out[-2000:] if out else "")
         if rc != 0:
-            log_lines.append("FEHLER: " + (err[-1000:] if err else f"Skript-Exitcode {rc}"))
+            log_lines.append("ERROR: " + (err[-1000:] if err else f"script exit code {rc}"))
             return {"ok": False, "log": "\n".join(l for l in log_lines if l)}
     except Exception as e:
-        log_lines.append(f"FEHLER beim Herunterladen/Ausführen: {e}")
-        log_lines.append("Alternativ manuell: curl -fsSL https://get.docker.com | sh")
+        log_lines.append(f"ERROR while downloading/running: {e}")
+        log_lines.append("Alternatively manually: curl -fsSL https://get.docker.com | sh")
         return {"ok": False, "log": "\n".join(l for l in log_lines if l)}
     finally:
         if script_path:
@@ -167,61 +167,61 @@ def install_docker() -> dict:
             except Exception:
                 pass
 
-    # 3) Daemon aktivieren/starten (systemd)
+    # 3) enable/start the daemon (systemd)
     _run(["systemctl", "enable", "--now", "docker"], timeout=60)
-    log_lines.append("Docker installiert.")
+    log_lines.append("Docker installed.")
     return {"ok": docker_daemon_running(), "log": "\n".join(l for l in log_lines if l)}
 
 
 def pull_image() -> dict:
     if not docker_daemon_running():
-        return {"ok": False, "log": "Docker-Daemon läuft nicht."}
+        return {"ok": False, "log": "The Docker daemon is not running."}
     rc, out, err = _run(["docker", "pull", IMAGE], timeout=600)
     return {"ok": rc == 0, "log": out or err}
 
 
 def ensure_running() -> dict:
     """
-    Stellt sicher, dass der guacd-Container läuft: Image ziehen (falls nötig),
-    Container anlegen oder starten. Ohne Docker-Daemon -> Fehler.
+    Makes sure the guacd container runs: pull the image (if needed),
+    create or start the container. Without a Docker daemon -> error.
     """
     if not docker_daemon_running():
-        return {"ok": False, "log": "Docker-Daemon läuft nicht (Docker installiert?)."}
+        return {"ok": False, "log": "The Docker daemon is not running (Docker installed?)."}
 
     log = []
     if not image_present():
-        log.append(f"Ziehe Image {IMAGE} ...")
+        log.append(f"Pulling image {IMAGE} ...")
         res = pull_image()
         log.append(res["log"])
         if not res["ok"]:
             return {"ok": False, "log": "\n".join(log)}
 
-    # Umbenennung: alten Container (belegt denselben Port) entfernen - guacd ist zustandslos
+    # Rename: remove the old container (occupies the same port) - guacd is stateless
     rc_old, out_old, _ = _run(["docker", "inspect", "-f", "{{.Name}}", LEGACY_CONTAINER_NAME], timeout=15)
     if rc_old == 0 and out_old.strip():
-        log.append(f"Entferne alten Container '{LEGACY_CONTAINER_NAME}' (Umbenennung) ...")
+        log.append(f"Removing old container '{LEGACY_CONTAINER_NAME}' (rename) ...")
         _run(["docker", "rm", "-f", LEGACY_CONTAINER_NAME], timeout=60)
 
     state = _container_state()
-    # Läuft/existiert ein Container noch aus einem ANDEREN (älteren) Image, muss er
-    # neu aufgesetzt werden - sonst bleibt guacd auf der alten Version, obwohl das
-    # neue 1.6.0-Image lokal schon vorliegt (der Container "erbt" das Update nicht).
+    # If a container still runs/exists from ANOTHER (older) image, it has to be
+    # set up again - otherwise guacd stays on the old version even though the
+    # new 1.6.0 image is already present locally (the container does not "inherit" the update).
     if state != "absent":
         current = _container_image()
         if current and current != IMAGE:
-            log.append(f"guacd-Container läuft aus altem Image '{current}' -> Neuaufbau auf {IMAGE}.")
+            log.append(f"guacd container runs from the old image '{current}' -> rebuilding on {IMAGE}.")
             _run(["docker", "rm", "-f", CONTAINER_NAME], timeout=60)
             state = "absent"
 
     if state == "running":
-        return {"ok": True, "log": "guacd-Container läuft bereits (aktuelles Image)."}
+        return {"ok": True, "log": "guacd container is already running (current image)."}
     if state == "stopped":
         rc, out, err = _run(["docker", "start", CONTAINER_NAME], timeout=60)
-        log.append("Starte vorhandenen Container ...")
+        log.append("Starting the existing container ...")
         return {"ok": rc == 0, "log": "\n".join(log + [out or err])}
 
-    # Nicht vorhanden -> neu anlegen (überlebt Neustarts via --restart)
-    log.append("Erstelle und starte guacd-Container ...")
+    # Not present -> create it (survives restarts via --restart)
+    log.append("Creating and starting the guacd container ...")
     rc, out, err = _run([
         "docker", "run", "-d",
         "--name", CONTAINER_NAME,
@@ -250,22 +250,22 @@ def remove() -> dict:
 
 def setup() -> dict:
     """
-    Komplett-Einrichtung in einem Rutsch: Docker installieren (falls nötig),
-    Image ziehen, Container starten. Gibt ein Schritt-für-Schritt-Log zurück.
+    Complete setup in one go: install Docker (if needed),
+    pull the image, start the container. Returns a step-by-step log.
     """
     log = []
     if not docker_cli_installed():
-        log.append("Docker nicht gefunden - starte Installation ...")
+        log.append("Docker not found - starting the installation ...")
         res = install_docker()
         log.append(res["log"])
         if not res["ok"]:
             return {"ok": False, "log": "\n".join(log)}
     elif not docker_daemon_running():
-        log.append("Docker installiert, aber Daemon nicht aktiv - starte ihn ...")
+        log.append("Docker installed but the daemon is not active - starting it ...")
         _run(["systemctl", "enable", "--now", "docker"], timeout=60)
 
     if not docker_daemon_running():
-        log.append("Docker-Daemon konnte nicht gestartet werden.")
+        log.append("The Docker daemon could not be started.")
         return {"ok": False, "log": "\n".join(log)}
 
     res = ensure_running()

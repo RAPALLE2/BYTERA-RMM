@@ -1,10 +1,10 @@
 // apps/audioplayer.js
 // -------------------
-// 🎵 Audio Player: YouTube-Videos/-Playlists mit vollen eigenen Controls
-// (Play/Pause, Skip, Shuffle, Fortschritt, Lautstärke, Video sichtbar),
-// Spotify-Links als offizielles Embed (Spotify erlaubt externe Steuerung
-// nur mit Premium-OAuth - daher steuert man dort im Widget selbst),
-// Internet-Radio (Presets + eigene Stream-URL) über <audio> mit Visualizer.
+// 🎵 Audio player: YouTube videos/playlists with full own controls
+// (play/pause, skip, shuffle, progress, volume, video visible),
+// Spotify links as the official embed (Spotify only allows external control
+// with Premium OAuth - so there you control it in the widget itself),
+// internet radio (presets + own stream URL) via <audio> with a visualizer.
 import { esc, uiConfirm, uiPrompt, uiChoice } from "/js/app/utils.js";
 import { registerCleanup } from "/js/app/windowmanager.js";
 import { api } from "/js/app/api.js";
@@ -14,7 +14,7 @@ import { getModuleApi } from "/js/app/modules.js";
 import { getSpotifyClientId, spotifyLogin, spotifyLoggedIn, spotifyLogout,
          getSpotifyToken, spotifyApi, spotifyDiagnostics } from "./spotify.js";
 
-// ---- Spotify Web Playback SDK (einmal global laden) ----
+// ---- Spotify Web Playback SDK (load once globally) ----
 let _spSdkPromise = null;
 function loadSpotifySdk() {
   if (window.Spotify?.Player) return Promise.resolve(window.Spotify);
@@ -31,21 +31,21 @@ function loadSpotifySdk() {
   return _spSdkPromise;
 }
 
-// Es darf immer nur EINE Wiedergabe geben: Wird der Player ein zweites Mal
-// gerendert (zweites Fenster, wiederhergestellte Session, Re-Render), wird
-// die alte Instanz hier hart gestoppt - sonst spielt sie unsichtbar weiter
-// und lässt sich nicht mehr anhalten.
+// There may only ever be ONE playback: if the player is rendered a second
+// time (second window, restored session, re-render), the old
+// instance is stopped hard here - otherwise it keeps playing invisibly
+// and can no longer be stopped.
 let _activePlayerStop = null;
 
-// Kategorien des Bibliotheks-Menüs (linke Schublade).
+// Categories of the library menu (left drawer).
 const LIB_TABS = [
-  { key: "fav",     icon: "★",  label: "Favoriten" },
+  { key: "fav",     icon: "★",  label: "Favorites" },
   { key: "lists",   icon: "🗂",  label: "Listen" },
   { key: "radio",   icon: "📻", label: "Radio" },
   { key: "spotify", icon: "🟢", label: "Spotify" },
   { key: "youtube", icon: "▶️", label: "YouTube" },
-  { key: "local",   icon: "💾", label: "Lokal" },
-  // Modul "spaces": Songs aus dem eigenen Space + eigene Playlists (nur sichtbar, wenn aktiv)
+  { key: "local",   icon: "💾", label: "Local" },
+  // Module "spaces": songs from the own space + own playlists (only visible if active)
   { key: "space",   icon: "☁️", label: "Space", needs: "spaces" },
 ];
 
@@ -53,14 +53,14 @@ const RADIO_STATIONS = [
   { name: "Radio Paradise", genre: "Eclectic Rock", url: "https://stream.radioparadise.com/aac-320", emoji: "🌴" },
   { name: "SomaFM Groove Salad", genre: "Chill / Ambient", url: "https://ice1.somafm.com/groovesalad-128-mp3", emoji: "🥗" },
   { name: "SomaFM DEF CON", genre: "Hacker Electro", url: "https://ice1.somafm.com/defcon-128-mp3", emoji: "💻" },
-  { name: "Deutschlandfunk", genre: "Nachrichten", url: "https://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3", emoji: "🗞️" },
+  { name: "Deutschlandfunk", genre: "News", url: "https://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3", emoji: "🗞️" },
   { name: "SomaFM Drone Zone", genre: "Ambient / Space", url: "https://ice1.somafm.com/dronezone-128-mp3", emoji: "🚀" },
   { name: "SomaFM Lush", genre: "Vocal / Downtempo", url: "https://ice1.somafm.com/lush-128-mp3", emoji: "🌸" },
   { name: "BBC World Service", genre: "News (EN)", url: "https://stream.live.vc.bbcmedia.co.uk/bbc_world_service", emoji: "🌍" },
   { name: "FluxFM", genre: "Alternative", url: "https://streams.fluxfm.de/live/mp3-320/audio/", emoji: "🎸" },
 ];
 
-// ---- YouTube IFrame API (einmal global laden) ----
+// ---- YouTube IFrame API (load once globally) ----
 let _ytApiPromise = null;
 function loadYouTubeApi() {
   if (window.YT?.Player) return Promise.resolve(window.YT);
@@ -90,7 +90,7 @@ function parseSource(raw) {
       if (list || video) return { kind: "youtube", list, video };
     }
     if (host.includes("spotify.com")) {
-      // /playlist/ID, /album/ID, /track/ID, /artist/ID  -> Embed-Pfad
+      // /playlist/ID, /album/ID, /track/ID, /artist/ID  -> embed path
       const m = u.pathname.match(/\/(playlist|album|track|artist|show|episode)\/([A-Za-z0-9]+)/);
       if (m) return { kind: "spotify", type: m[1], id: m[2] };
     }
@@ -107,19 +107,19 @@ const fmtTime = (s) => {
 };
 
 export function renderAudioPlayer(body, win) {
-  // Alte Player-Instanz (falls vorhanden) sofort und vollständig stoppen.
+  // Stop an old player instance (if present) immediately and completely.
   try { _activePlayerStop?.(); } catch {}
 
-  let yt = null;              // YT.Player-Instanz
-  let audio = null;           // <audio> für Radio/Streams
+  let yt = null;              // YT.Player instance
+  let audio = null;           // <audio> for radio/streams
   let progressTimer = null;
   let shuffleOn = false;
   let currentKind = null;
-  // Darf dieser Benutzer Medien für ALLE bereitstellen? Eigenes Recht, damit
-  // nicht jeder, der den Player nutzt, die gemeinsame Bibliothek verändert.
+  // May this user provide media for EVERYONE? Own right, so that
+  // not everyone who uses the player changes the shared library.
   const canShare = hasGlobalPerm("share_media") || hasGlobalPerm("super_admin");
-  let playlists = [];          // Wiedergabelisten (eigene + freigegebene)
-  let plQueue = [];            // gerade laufende Liste
+  let playlists = [];          // playlists (own + shared)
+  let plQueue = [];            // list currently playing
   let plIndex = -1;            // Position darin
 
   body.innerHTML = `
@@ -149,20 +149,20 @@ export function renderAudioPlayer(body, win) {
       </style>
 
       <div style="display:flex;gap:8px;padding:12px 14px;align-items:center">
-        <button class="btn btn-icon" id="ap-menu" title="Bibliothek ein-/ausblenden" style="flex:none">☰</button>
+        <button class="btn btn-icon" id="ap-menu" title="Show/hide the library" style="flex:none">☰</button>
         <span style="font-size:20px">🎵</span>
         <input id="ap-url" placeholder="${t("u_youtube_video_playlist_spotify_lin")}"
           style="flex:1" />
         <button class="btn-primary" id="ap-load">Laden</button>
         <button class="btn" id="ap-save" style="display:none;white-space:nowrap"
-          title="Aktuelle Quelle in der Bibliothek merken">⭐ Merken</button>
+          title="Save the current source in the library">⭐ Save</button>
         <button class="btn" id="ap-spotify" style="display:none;white-space:nowrap"></button>
       </div>
 
-      <!-- Bibliothek (links) + Bühne (rechts). Die Bibliothek lebt in einem
-           EIGENEN Container und wird beim Umschalten der Kategorie neu
-           gezeichnet - die Bühne bleibt dabei unangetastet, deshalb läuft die
-           Wiedergabe beim Stöbern einfach weiter. -->
+      <!-- library (left) + stage (right). The library lives in its
+           OWN container and is redrawn when the category changes
+           - the stage stays untouched, so playback simply
+           continues while browsing. -->
       <div style="flex:1;display:flex;min-height:0;gap:0">
         <div id="ap-lib" style="width:290px;flex:none;display:flex;flex-direction:column;min-height:0;
              border-right:1px solid rgba(255,255,255,.12);background:rgba(0,0,0,.18)">
@@ -188,7 +188,7 @@ export function renderAudioPlayer(body, win) {
         <button class="ap-btn" id="ap-shuffle" title="Shuffle">🔀</button>
         <button class="ap-btn" id="ap-prev" title="${t("exp_back")}">⏮</button>
         <button class="ap-btn big" id="ap-play" title="Play/Pause">▶</button>
-        <button class="ap-btn" id="ap-next" title="Weiter (Skip)">⏭</button>
+        <button class="ap-btn" id="ap-next" title="Next (skip)">⏭</button>
         <div style="display:flex;align-items:center;gap:8px;margin-left:14px">
           <span style="font-size:14px">🔊</span>
           <input type="range" id="ap-vol" class="ap-range" style="width:100px" min="0" max="100" value="80" />
@@ -209,27 +209,30 @@ export function renderAudioPlayer(body, win) {
   const shuffleBtn = body.querySelector("#ap-shuffle");
   const volEl = body.querySelector("#ap-vol");
   const saveBtn = body.querySelector("#ap-save");
-  // Beschreibt die gerade laufende Quelle - Grundlage für "⭐ Merken".
+  // Describes the source currently playing - basis for "⭐ Save".
   let currentSource = null;      // {kind, title, subtitle, url}
 
   // =================================================================
-  // BIBLIOTHEK (linke Schublade)
-  // Wichtig: Das Menü lebt in #ap-lib und ist von der Bühne (#ap-stage)
-  // GETRENNT. Kategorie wechseln, stöbern oder das Menü auf-/zuklappen
-  // rührt die laufende Wiedergabe deshalb nicht an - es wird nur dann etwas
-  // gestartet, wenn man einen Eintrag wirklich anklickt.
+  // LIBRARY (left drawer)
+  // Important: the menu lives in #ap-lib and is SEPARATE from the stage (#ap-stage).
+  // Switching the category, browsing or opening/closing the menu
+  // therefore does not touch the running playback - something is only
+  // started when you really click an entry.
   // =================================================================
   let libTab = "radio";
   let libOpen = true;
-  let libItems = [];            // gespeicherte Einträge vom Server
-  let localQueue = [];          // lokal gewählte Dateien (ohne Upload)
+  let libItems = [];            // stored entries from the server
+  let localQueue = [];          // locally chosen files (without upload)
   let localIndex = -1;
   // Space (Modul "spaces")
-  let spacePath = "Mein Space/Musik";
+  // Music folder in the own space. Installations from the German version keep
+  // their existing "Musik" folder (playlists store paths inside it).
+  let SP_ROOT = "My space/Music";
+  let spacePath = SP_ROOT;
   let spaceQueue = [];          // [{path, title}]
   let spaceIndex = -1;
-  let spaceUrl = null;          // aktuelle Objekt-URL (wird beim Wechsel freigegeben)
-  let spacePlaylist = null;     // geöffnete Playlist {file, name, tracks}
+  let spaceUrl = null;          // current object URL (released on change)
+  let spacePlaylist = null;     // opened playlist {file, name, tracks}
 
   const libEl = body.querySelector("#ap-lib");
   const libTabsEl = body.querySelector("#ap-lib-tabs");
@@ -260,25 +263,25 @@ export function renderAudioPlayer(body, win) {
       ${actions}
     </div>`;
 
-  const delBtn = (id) => `<button class="btn btn-sm btn-icon btn-danger" data-libdel="${esc(id)}" title="Aus der Bibliothek entfernen"
+  const delBtn = (id) => `<button class="btn btn-sm btn-icon btn-danger" data-libdel="${esc(id)}" title="Remove from the library"
     style="flex:none">🗑</button>`;
 
-  // Eigene Einträge lassen sich für alle Benutzer freigeben (oder wieder
-  // privat schalten). Fremde Einträge zeigen den Schalter nicht.
+  // Own entries can be shared with all users (or switched back to
+  // private). Others' entries do not show the switch.
   const shareBtn = (it) => `<button class="btn btn-sm btn-icon${it.shared ? " active" : ""}" data-libshare="${esc(it.id)}"
-    title="${it.shared ? "Für alle freigegeben – Klick: wieder privat" : t("u_nur_fur_mich_klick_fur_alle_freige")}"
+    title="${it.shared ? "Shared with everyone – click: private again" : t("u_nur_fur_mich_klick_fur_alle_freige")}"
     style="flex:none">
     ${it.shared ? "🌍" : "🔒"}</button>`;
 
-  // Stern: markiert einen Eintrag als Favorit. Das darf JEDER, der ihn sehen
-  // darf - auch bei fremden, freigegebenen Einträgen.
+  // Star: marks an entry as a favorite. EVERYONE who may see it may do that
+  // - also for others' shared entries.
   const favBtn = (it) => `<button class="btn btn-sm btn-icon${it.favorite ? " active" : ""}" data-libfav="${esc(it.id)}"
-    title="${it.favorite ? "Favorit – Klick entfernt den Stern" : "Als Favorit merken"}"
+    title="${it.favorite ? "Favorite – click removes the star" : "Save as favorite"}"
     style="flex:none">
     ${it.favorite ? "★" : "☆"}</button>`;
 
-  // Aktions-Buttons eines Bibliotheks-Eintrags. Der Stern immer, Freigabe und
-  // Löschen nur für den Besitzer.
+  // Action buttons of a library entry. The star always, sharing and
+  // deleting only for the owner.
   const itemActions = (it) => favBtn(it) + (it.can_edit ? shareBtn(it) + delBtn(it.id) : "");
 
   async function loadLibItems() {
@@ -286,7 +289,7 @@ export function renderAudioPlayer(body, win) {
     try { playlists = await api.getPlaylists(); } catch { playlists = []; }
   }
 
-  /** Alles, was der Benutzer mit einem Stern versehen hat. */
+  /** Everything the user has starred. */
   function favItems() { return libItems.filter((i) => i.favorite); }
   function favPlaylists() { return playlists.filter((p) => p.favorite); }
 
@@ -305,10 +308,10 @@ export function renderAudioPlayer(body, win) {
   }
 
 
-  // ---- ★ Favoriten ---------------------------------------------------
-  // Sammelstelle fuer alles, was mit einem Stern markiert wurde: einzelne
-  // Titel, Radiosender, Links UND ganze Wiedergabelisten. Genau diese Auswahl
-  // zeigt auch die Dashboard-Kachel.
+  // ---- ★ favorites ---------------------------------------------------
+  // Collection point for everything starred: single
+  // titles, radio stations, links AND whole playlists. Exactly this selection
+  // is also shown by the dashboard tile.
   function drawFavTab() {
     const items = favItems();
     const lists = favPlaylists();
@@ -316,17 +319,17 @@ export function renderAudioPlayer(body, win) {
       ${lists.length ? `
         <div style="font-size:11px;color:#8ea2c6;margin:4px 2px">Wiedergabelisten</div>
         ${lists.map((pl) => `<div data-playlist="${esc(pl.id)}">${libRow("🗂", pl.name,
-          `${pl.count} Einträge${pl.shared ? " · geteilt" : ""}`,
-          `<button class="btn btn-sm btn-icon active" data-plfav="${esc(pl.id)}" title="Stern entfernen"
+          `${pl.count} entries${pl.shared ? " · shared" : ""}`,
+          `<button class="btn btn-sm btn-icon active" data-plfav="${esc(pl.id)}" title="Remove the star"
              style="flex:none">★</button>`)}</div>`).join("")}` : ""}
       ${items.length ? `
-        <div style="font-size:11px;color:#8ea2c6;margin:10px 2px 4px">Einzelne Titel & Sender</div>
+        <div style="font-size:11px;color:#8ea2c6;margin:10px 2px 4px">Single titles & stations</div>
         ${items.map((it) => `<div data-favplay="${esc(it.id)}">${libRow(
           kindIcon(it), it.title, it.subtitle || it.owner_name, itemActions(it))}</div>`).join("")}` : ""}
       ${(!items.length && !lists.length) ? `
         <div style="font-size:11.5px;color:#8ea2c6;padding:6px 4px;line-height:1.5">
-          Noch keine Favoriten. Über das ☆ neben einem Eintrag markierst du ihn –
-          er erscheint dann hier und auf dem Dashboard.
+          No favorites yet. Use the ☆ next to an entry to mark it –
+          it then appears here and on the dashboard.
         </div>` : ""}`;
 
     libBodyEl.querySelectorAll("[data-favplay]").forEach((el) =>
@@ -344,7 +347,7 @@ export function renderAudioPlayer(body, win) {
     bindPlaylistFav();
   }
 
-  /** Symbol passend zur Art des Eintrags. */
+  /** Symbol matching the kind of entry. */
   function kindIcon(it) {
     if (it.kind === "radio") return "📻";
     if (it.kind === "youtube") return "▶️";
@@ -352,7 +355,7 @@ export function renderAudioPlayer(body, win) {
     return (it.mime || "").startsWith("video") ? "🎬" : "🎵";
   }
 
-  /** Einen Bibliothekseintrag abspielen - egal welcher Art. */
+  /** Play a library entry - no matter of which kind. */
   function playItem(it, onEnded) {
     if (!it) return;
     if (it.kind === "radio") return playStream(it.url, `📻 ${it.title}`, it.subtitle || it.url);
@@ -362,8 +365,8 @@ export function renderAudioPlayer(body, win) {
   }
 
   // ---- 🗂 Wiedergabelisten -------------------------------------------
-  // Eine Liste buendelt beliebige Eintraege - Radiosender, hochgeladene
-  // Dateien, Links - und wird der Reihe nach abgespielt.
+  // A list bundles any entries - radio stations, uploaded
+  // files, links - and is played in order.
   function drawListsTab() {
     libBodyEl.innerHTML = `
       ${playlists.length ? playlists.map((pl) => `
@@ -405,7 +408,7 @@ export function renderAudioPlayer(body, win) {
     bindPlaylistFav();
   }
 
-  /** Auswahl der Einträge einer Liste (Radiosender, Dateien, Links gemischt). */
+  /** Selection of the entries of a list (radio stations, files, links mixed). */
   function editPlaylist(pid) {
     const pl = playlists.find((p) => p.id === pid);
     const box = libBodyEl.querySelector("#ap-pl-edit");
@@ -431,7 +434,7 @@ export function renderAudioPlayer(body, win) {
       try {
         await api.setPlaylistItems(pid, ids);
         await loadLibItems(); drawLib();
-        window.notify?.("Wiedergabeliste gespeichert", "success");
+        window.notify?.("Playlist saved", "success");
       } catch (err) { window.notify?.(err.message, "error"); }
     });
   }
@@ -449,10 +452,10 @@ export function renderAudioPlayer(body, win) {
       }));
   }
 
-  /** Liste starten: der Reihe nach, am Ende eines Titels kommt der nächste. */
+  /** Start a list: in order, at the end of a title the next one comes. */
   function startPlaylist(pl, index = 0) {
     if (!pl || !pl.items || !pl.items.length) {
-      window.notify?.("Diese Wiedergabeliste ist leer", "warn");
+      window.notify?.("This playlist is empty", "warn");
       return;
     }
     plQueue = pl.items;
@@ -464,8 +467,8 @@ export function renderAudioPlayer(body, win) {
     if (i < 0 || i >= plQueue.length) return;
     plIndex = i;
     const it = plQueue[i];
-    // Nur bei Dateien lässt sich das Ende zuverlässig erkennen; Radio läuft
-    // endlos, dort bleibt es beim gewählten Sender.
+    // Only with files can the end be detected reliably; radio runs
+    // endlessly, there it stays on the chosen station.
     playItem(it, () => {
       if (plIndex + 1 < plQueue.length) playPlaylistIndex(plIndex + 1);
     });
@@ -478,12 +481,12 @@ export function renderAudioPlayer(body, win) {
       <div style="font-size:11px;color:#8ea2c6;margin:4px 2px">Sender</div>
       ${RADIO_STATIONS.map((r, i) =>
         `<div data-radio="${i}">${libRow(r.emoji, r.name, r.genre)}</div>`).join("")}
-      <div style="font-size:11px;color:#8ea2c6;margin:10px 2px 4px">Eigene Streams</div>
+      <div style="font-size:11px;color:#8ea2c6;margin:10px 2px 4px">Own streams</div>
       ${own.map((it) => `<div data-play="${esc(it.id)}">${libRow("🎶", it.title, it.subtitle || it.url,
         itemActions(it))}</div>`).join("")
-        || `<div style="font-size:11.5px;color:#8ea2c6;padding:2px 4px">Noch keine eigenen Streams.</div>`}
+        || `<div style="font-size:11.5px;color:#8ea2c6;padding:2px 4px">No own streams yet.</div>`}
       <button class="btn btn-sm" id="ap-add-radio" style="width:100%;margin-top:8px">
-        ＋ Stream-URL merken</button>`;
+        ＋ Save stream URL</button>`;
 
     libBodyEl.querySelectorAll("[data-radio]").forEach((el) =>
       el.addEventListener("click", () => {
@@ -498,9 +501,9 @@ export function renderAudioPlayer(body, win) {
       }));
     bindDelete();
     libBodyEl.querySelector("#ap-add-radio").addEventListener("click", async () => {
-      const url = await uiPrompt("Stream-URL merken", { placeholder: "https://…/stream.mp3" });
+      const url = await uiPrompt("Save stream URL", { placeholder: "https://…/stream.mp3" });
       if (!url || !url.trim()) return;
-      const name = await uiPrompt("Name des Senders", { value: "Mein Stream" });
+      const name = await uiPrompt("Name of the station", { value: "My stream" });
       if (name === null) return;
       try {
         await api.addMedia({ kind: "radio", title: (name || "Stream").trim(), url: url.trim() });
@@ -530,16 +533,16 @@ export function renderAudioPlayer(body, win) {
       libBodyEl.innerHTML = `
         <div style="font-size:11px;color:#8ea2c6;margin:4px 2px">Playlists (${plItems.length})</div>
         ${plItems.map((p) => `<div data-sp="playlist:${esc(p.id)}">${libRow("🎧", p.name,
-          `${p.tracks?.total ?? "?"} Titel · ${p.owner?.display_name || ""}`)}</div>`).join("")
-          || `<div style="font-size:11.5px;color:#8ea2c6;padding:2px 4px">Keine Playlists.</div>`}
-        <div style="font-size:11px;color:#8ea2c6;margin:10px 2px 4px">Gespeicherte Songs (${trItems.length})</div>
+          `${p.tracks?.total ?? "?"} titles · ${p.owner?.display_name || ""}`)}</div>`).join("")
+          || `<div style="font-size:11.5px;color:#8ea2c6;padding:2px 4px">No playlists.</div>`}
+        <div style="font-size:11px;color:#8ea2c6;margin:10px 2px 4px">Saved songs (${trItems.length})</div>
         ${trItems.map((tr) => `<div data-sp="track:${esc(tr.id)}">${libRow("🎵", tr.name,
           (tr.artists || []).map((a) => a.name).join(", "))}</div>`).join("")
-          || `<div style="font-size:11.5px;color:#8ea2c6;padding:2px 4px">Keine gespeicherten Songs.</div>`}
-        <div style="font-size:11px;color:#8ea2c6;margin:10px 2px 4px">Alben (${alItems.length})</div>
+          || `<div style="font-size:11.5px;color:#8ea2c6;padding:2px 4px">No saved songs.</div>`}
+        <div style="font-size:11px;color:#8ea2c6;margin:10px 2px 4px">Albums (${alItems.length})</div>
         ${alItems.map((a) => `<div data-sp="album:${esc(a.id)}">${libRow("💿", a.name,
           (a.artists || []).map((x) => x.name).join(", "))}</div>`).join("")
-          || `<div style="font-size:11.5px;color:#8ea2c6;padding:2px 4px">Keine Alben.</div>`}`;
+          || `<div style="font-size:11.5px;color:#8ea2c6;padding:2px 4px">No albums.</div>`}`;
       libBodyEl.querySelectorAll("[data-sp]").forEach((el) =>
         el.addEventListener("click", () => {
           const [type, id] = el.dataset.sp.split(":");
@@ -556,15 +559,15 @@ export function renderAudioPlayer(body, win) {
   function drawYouTubeTab() {
     const own = itemsOf("youtube");
     libBodyEl.innerHTML = `
-      <div style="font-size:11px;color:#8ea2c6;margin:4px 2px">Gemerkte Videos & Playlists</div>
+      <div style="font-size:11px;color:#8ea2c6;margin:4px 2px">Saved videos & playlists</div>
       ${own.map((it) => `<div data-play="${esc(it.id)}">${libRow(
         it.subtitle === "Playlist" ? "📃" : "▶️", it.title,
-        `${it.subtitle || "YouTube"}${it.shared ? " · geteilt" : ""} · ${it.owner_name}`,
+        `${it.subtitle || "YouTube"}${it.shared ? " · shared" : ""} · ${it.owner_name}`,
         itemActions(it))}</div>`).join("")
         || `<div style="font-size:11.5px;color:#8ea2c6;padding:2px 4px">
-             Noch nichts gemerkt. Lade oben einen YouTube-Link und klicke „⭐ Merken“.</div>`}
+             Nothing saved yet. Load a YouTube link above and click “⭐ Save”.</div>`}
       <button class="btn btn-sm" id="ap-add-yt" style="width:100%;margin-top:8px">
-        ＋ YouTube-Link merken</button>`;
+        ＋ Save YouTube link</button>`;
     libBodyEl.querySelectorAll("[data-play]").forEach((el) =>
       el.addEventListener("click", (e) => {
         if (e.target.closest("[data-libdel],[data-libshare]")) return;
@@ -574,7 +577,7 @@ export function renderAudioPlayer(body, win) {
       }));
     bindDelete();
     libBodyEl.querySelector("#ap-add-yt").addEventListener("click", async () => {
-      const url = await uiPrompt("YouTube-Link merken", { placeholder: "https://www.youtube.com/watch?v=… oder …?list=…" });
+      const url = await uiPrompt("Save YouTube link", { placeholder: "https://www.youtube.com/watch?v=… or …?list=…" });
       if (!url || !url.trim()) return;
       const src = parseSource(url);
       if (src?.kind !== "youtube") { window.notify?.(t("u_kein_gultiger_youtube_link"), "warn"); return; }
@@ -588,16 +591,16 @@ export function renderAudioPlayer(body, win) {
     });
   }
 
-  // ---- 💾 Lokale Dateien --------------------------------------------
+  // ---- 💾 local files --------------------------------------------
   function drawLocalTab() {
     const own = itemsOf("local");
     libBodyEl.innerHTML = `
-      <div style="font-size:11px;color:#8ea2c6;margin:4px 2px">Vom Server (hochgeladen)</div>
+      <div style="font-size:11px;color:#8ea2c6;margin:4px 2px">From the server (uploaded)</div>
       ${own.map((it) => `<div data-playfile="${esc(it.id)}">${libRow(
         (it.mime || "").startsWith("video") ? "🎬" : "🎵", it.title,
-        `${(it.size / 1048576).toFixed(1)} MB${it.shared ? " · geteilt" : ""} · ${it.owner_name}`,
+        `${(it.size / 1048576).toFixed(1)} MB${it.shared ? " · shared" : ""} · ${it.owner_name}`,
         itemActions(it))}</div>`).join("")
-        || `<div style="font-size:11.5px;color:#8ea2c6;padding:2px 4px">Noch nichts hochgeladen.</div>`}
+        || `<div style="font-size:11.5px;color:#8ea2c6;padding:2px 4px">Nothing uploaded yet.</div>`}
 
       <div style="display:flex;gap:6px;margin-top:8px">
         <button class="btn btn-sm" id="ap-upload" style="flex:1">⬆️ ${t("ap_upload")}</button>
@@ -616,7 +619,7 @@ export function renderAudioPlayer(body, win) {
       </div>
 
       ${localQueue.length ? `
-        <div style="font-size:11px;color:#8ea2c6;margin:10px 2px 4px">Aktuelle Wiedergabeliste (${localQueue.length})</div>
+        <div style="font-size:11px;color:#8ea2c6;margin:10px 2px 4px">Current playlist (${localQueue.length})</div>
         ${localQueue.map((f, i) => `<div data-localq="${i}">${libRow(
           f.type.startsWith("video") ? "🎬" : "🎵", f.name,
           `${(f.size / 1048576).toFixed(1)} MB${i === localIndex ? t("u_lauft") : ""}`)}</div>`).join("")}` : ""}
@@ -652,31 +655,38 @@ export function renderAudioPlayer(body, win) {
       const bar = libBodyEl.querySelector("#ap-up-bar");
       box.style.display = "";
       try {
-        // Ohne das Recht 'share_media' bleibt der Upload privat.
+        // Without the right 'share_media' the upload stays private.
         const forAll = !!libBodyEl.querySelector("#ap-up-shared")?.checked;
         await api.uploadMedia(f, forAll, (p) => { bar.style.width = (p * 100).toFixed(0) + "%"; });
-        window.notify?.(`„${f.name}“ hochgeladen`, "success");
+        window.notify?.(`“${f.name}” uploaded`, "success");
         await loadLibItems(); drawLib();
       } catch (e) {
-        window.notify?.("Upload fehlgeschlagen: " + e.message, "error");
+        window.notify?.("Upload failed: " + e.message, "error");
         box.style.display = "none";
       }
     });
   }
 
   // ---------------- Space (Modul "spaces") ----------------
-  // Songs liegen im eigenen Space (Standard: Mein Space/Musik). Playlists sind
-  // JSON-Dateien in Mein Space/Musik/Playlists - also selbst Teil des Space
-  // (per Explorer/Relay sichtbar, sicherbar, teilbar).
+  // Songs live in the own space (default: My space/Music). Playlists are
+  // JSON files in My space/Music/Playlists - so part of the space themselves
+  // (visible via explorer/relay, can be backed up and shared).
   const SP_AUDIO = /\.(mp3|m4a|aac|ogg|oga|opus|wav|flac|webm|mp4)$/i;
-  const SP_PL_DIR = "Mein Space/Musik/Playlists";
+  let SP_PL_DIR = SP_ROOT + "/Playlists";
   const spApi = () => getModuleApi("spaces");
   const spq = (path, opts) => spApi().request(path, opts);
   const spEnc = (p) => encodeURIComponent(p);
 
   async function spEnsureDirs() {
-    for (const p of ["Mein Space/Musik", SP_PL_DIR]) {
-      try { await spq("/fs/mkdir", { method: "POST", body: JSON.stringify({ path: p }) }); } catch { /* kein eigener Space */ }
+    try {
+      const legacy = await spq(`/fs/stat?path=${spEnc("My space/Musik")}`);
+      if (legacy && (legacy.is_dir || legacy.entry?.is_dir)) {
+        if (spacePath === SP_ROOT) spacePath = "My space/Musik";
+        SP_ROOT = "My space/Musik"; SP_PL_DIR = SP_ROOT + "/Playlists";
+      }
+    } catch { /* no legacy folder */ }
+    for (const p of [SP_ROOT, SP_PL_DIR]) {
+      try { await spq("/fs/mkdir", { method: "POST", body: JSON.stringify({ path: p }) }); } catch { /* no own space */ }
     }
   }
   async function spPlaylists() {
@@ -687,7 +697,7 @@ export function renderAudioPlayer(body, win) {
   }
   async function spReadPlaylist(file) {
     const res = await spq(`/fs/download?path=${spEnc(SP_PL_DIR + "/" + file)}&inline=1`);
-    // .json kommt als application/json -> der Spaces-Helfer liefert dann schon das Objekt
+    // .json comes as application/json -> the spaces helper then already returns the object
     const data = typeof res?.json === "function" ? await res.json() : (res || {});
     return { file, name: data.name || file.replace(/\.json$/, ""), tracks: Array.isArray(data.tracks) ? data.tracks : [] };
   }
@@ -696,7 +706,7 @@ export function renderAudioPlayer(body, win) {
       path: SP_PL_DIR + "/" + pl.file, text: JSON.stringify({ name: pl.name, tracks: pl.tracks }, null, 1) }) });
   }
   async function spNewPlaylist() {
-    const name = await uiPrompt("Neue Playlist", { placeholder: "Name" });
+    const name = await uiPrompt("New playlist", { placeholder: "Name" });
     if (!name?.trim()) return null;
     const file = name.trim().replace(/[\\/:*?"<>|]+/g, "_") + ".json";
     const pl = { file, name: name.trim(), tracks: [] };
@@ -719,13 +729,13 @@ export function renderAudioPlayer(body, win) {
     if (libTab === "space") drawLib();
   }
   function playSpaceQueue(tracks, start = 0) {
-    if (!tracks.length) { window.notify?.("Keine abspielbaren Dateien", "info"); return; }
+    if (!tracks.length) { window.notify?.("No playable files", "info"); return; }
     spaceQueue = tracks;
     playSpaceIndex(start);
   }
 
   async function drawSpaceTab() {
-    if (!spApi()) { libBodyEl.innerHTML = `<div style="font-size:12px;color:#8ea2c6">Das Modul „Spaces“ ist nicht aktiv.</div>`; return; }
+    if (!spApi()) { libBodyEl.innerHTML = `<div style="font-size:12px;color:#8ea2c6">The module “Spaces” is not active.</div>`; return; }
     libBodyEl.innerHTML = `<div style="font-size:12px;color:#8ea2c6">Lade …</div>`;
     if (spacePlaylist) return drawSpacePlaylist();
     await spEnsureDirs();
@@ -733,12 +743,12 @@ export function renderAudioPlayer(body, win) {
     try { listing = await spq(`/fs/list?path=${spEnc(spacePath)}`); }
     catch (e) {
       libBodyEl.innerHTML = `<div style="font-size:12px;color:#ff8a8a">${esc(e.message)}</div>
-        <button class="btn btn-sm" id="ap-sp-home" style="margin-top:6px">Zu Mein Space/Musik</button>`;
-      libBodyEl.querySelector("#ap-sp-home").addEventListener("click", () => { spacePath = "Mein Space/Musik"; drawLib(); });
+        <button class="btn btn-sm" id="ap-sp-home" style="margin-top:6px">To ${esc(SP_ROOT)}</button>`;
+      libBodyEl.querySelector("#ap-sp-home").addEventListener("click", () => { spacePath = SP_ROOT; drawLib(); });
       return;
     }
     const pls = await spPlaylists();
-    const folders = listing.entries.filter((e) => e.is_dir && !(spacePath === "Mein Space/Musik" && e.name === "Playlists"));
+    const folders = listing.entries.filter((e) => e.is_dir && !(spacePath === SP_ROOT && e.name === "Playlists"));
     const songs = listing.entries.filter((e) => !e.is_dir && SP_AUDIO.test(e.name));
     const tracks = songs.map((e) => ({ path: spacePath + "/" + e.name, title: e.name.replace(/\.[^.]+$/, "") }));
     const playingPath = spaceQueue[spaceIndex]?.path;
@@ -747,20 +757,20 @@ export function renderAudioPlayer(body, win) {
         <span style="font-size:11px;color:#8ea2c6">PLAYLISTS</span>
         <button class="btn btn-sm" id="ap-sp-newpl">＋ Playlist</button></div>
       ${pls.map((p) => `<div data-sppl="${esc(p.name)}">${libRow("🗂", p.name.replace(/\.json$/, ""), "Playlist im Space")}</div>`).join("")
-        || `<div style="font-size:11.5px;color:#8ea2c6;padding:2px 4px">Noch keine Playlist.</div>`}
+        || `<div style="font-size:11.5px;color:#8ea2c6;padding:2px 4px">No playlist yet.</div>`}
       <div style="display:flex;align-items:center;gap:6px;margin:12px 2px 4px">
-        ${spacePath.includes("/") ? `<button class="btn btn-sm btn-icon" id="ap-sp-up" title="Hoch">↑</button>` : ""}
+        ${spacePath.includes("/") ? `<button class="btn btn-sm btn-icon" id="ap-sp-up" title="Up">↑</button>` : ""}
         <span style="font-size:11px;color:#8ea2c6;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📂 ${esc(spacePath)}</span>
       </div>
-      ${folders.map((f) => `<div data-spdir="${esc(f.name)}">${libRow("📁", f.name, "Ordner")}</div>`).join("")}
-      ${tracks.map((tr, i) => `<div data-spsong="${i}">${libRow("🎵", tr.title, tr.path === playingPath ? "▶ läuft" : "",
-        `<button class="btn-tool" data-spadd="${i}" title="Zu Playlist hinzufügen">＋</button>`)}</div>`).join("")}
-      ${!folders.length && !tracks.length ? `<div style="font-size:11.5px;color:#8ea2c6;padding:2px 4px">Keine Songs in diesem Ordner.</div>` : ""}
+      ${folders.map((f) => `<div data-spdir="${esc(f.name)}">${libRow("📁", f.name, "Folder")}</div>`).join("")}
+      ${tracks.map((tr, i) => `<div data-spsong="${i}">${libRow("🎵", tr.title, tr.path === playingPath ? "▶ playing" : "",
+        `<button class="btn-tool" data-spadd="${i}" title="Add to playlist">＋</button>`)}</div>`).join("")}
+      ${!folders.length && !tracks.length ? `<div style="font-size:11.5px;color:#8ea2c6;padding:2px 4px">No songs in this folder.</div>` : ""}
       <div style="display:flex;gap:6px;margin-top:8px">
-        <button class="btn btn-sm" id="ap-sp-playall" style="flex:1" ${tracks.length ? "" : "disabled"}>▶ Ordner abspielen</button>
-        <button class="btn btn-sm" id="ap-sp-upload" style="flex:1" ${listing.writable ? "" : "disabled"}>⬆️ Hochladen</button>
+        <button class="btn btn-sm" id="ap-sp-playall" style="flex:1" ${tracks.length ? "" : "disabled"}>▶ Play folder</button>
+        <button class="btn btn-sm" id="ap-sp-upload" style="flex:1" ${listing.writable ? "" : "disabled"}>⬆️ Upload</button>
       </div>
-      <div style="font-size:10.5px;color:#8ea2c6;margin-top:4px">Songs liegen in deinem Space (auch per Explorer/Relay erreichbar).</div>
+      <div style="font-size:10.5px;color:#8ea2c6;margin-top:4px">Songs live in your space (also reachable via explorer/relay).</div>
       <input type="file" id="ap-sp-file" accept="audio/*,video/*" multiple hidden />`;
     libBodyEl.querySelector("#ap-sp-up")?.addEventListener("click", () => { spacePath = spacePath.split("/").slice(0, -1).join("/"); drawLib(); });
     libBodyEl.querySelectorAll("[data-spdir]").forEach((el) => el.addEventListener("click", () => { spacePath += "/" + el.dataset.spdir; drawLib(); }));
@@ -778,15 +788,15 @@ export function renderAudioPlayer(body, win) {
       e.stopPropagation();
       const tr = tracks[+b.dataset.spadd];
       const opts = pls.map((p) => ({ label: "🗂 " + p.name.replace(/\.json$/, ""), value: p.name }));
-      opts.push({ label: "＋ Neue Playlist …", value: "__new__" });
-      const pick = await uiChoice(`„${tr.title}“ hinzufügen zu …`, opts);
+      opts.push({ label: "＋ New playlist …", value: "__new__" });
+      const pick = await uiChoice(`Add “${tr.title}” to …`, opts);
       if (!pick) return;
       try {
         const pl = pick === "__new__" ? await spNewPlaylist() : await spReadPlaylist(pick);
         if (!pl) return;
         pl.tracks.push(tr);
         await spSavePlaylist(pl);
-        window.notify?.(`Zu „${pl.name}“ hinzugefügt`, "success");
+        window.notify?.(`Added to “${pl.name}”`, "success");
         drawLib();
       } catch (x) { window.notify?.(x.message, "error"); }
     }));
@@ -798,8 +808,8 @@ export function renderAudioPlayer(body, win) {
       const fd = new FormData();
       fd.append("path", spacePath);
       files.forEach((f) => fd.append("files", f));
-      try { await spq("/fs/upload", { method: "POST", body: fd }); window.notify?.(`${files.length} Song(s) hochgeladen`, "success"); }
-      catch (e) { window.notify?.("Upload fehlgeschlagen: " + e.message, "error"); }
+      try { await spq("/fs/upload", { method: "POST", body: fd }); window.notify?.(`${files.length} song(s) uploaded`, "success"); }
+      catch (e) { window.notify?.("Upload failed: " + e.message, "error"); }
       drawLib();
     });
   }
@@ -809,13 +819,13 @@ export function renderAudioPlayer(body, win) {
     const playingPath = spaceQueue[spaceIndex]?.path;
     libBodyEl.innerHTML = `
       <div style="display:flex;gap:6px;align-items:center;margin:4px 2px 8px">
-        <button class="btn btn-sm btn-icon" id="ap-spl-back" title="Zurück">←</button>
+        <button class="btn btn-sm btn-icon" id="ap-spl-back" title="Back">←</button>
         <b style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">🗂 ${esc(pl.name)}</b>
-        <button class="btn btn-sm btn-danger btn-icon" id="ap-spl-del" title="Playlist löschen">🗑</button></div>
-      ${pl.tracks.map((tr, i) => `<div data-spltrack="${i}">${libRow("🎵", tr.title, tr.path === playingPath ? "▶ läuft" : tr.path,
-        `<button class="btn-tool" data-splup="${i}" title="Nach oben">↑</button><button class="btn-tool" data-splrm="${i}" title="Entfernen">✕</button>`)}</div>`).join("")
-        || `<div style="font-size:11.5px;color:#8ea2c6;padding:2px 4px">Leer – Songs über „＋“ in der Ordneransicht hinzufügen.</div>`}
-      <button class="btn btn-sm btn-block" id="ap-spl-play" style="margin-top:8px" ${pl.tracks.length ? "" : "disabled"}>▶ Playlist abspielen</button>`;
+        <button class="btn btn-sm btn-danger btn-icon" id="ap-spl-del" title="Delete playlist">🗑</button></div>
+      ${pl.tracks.map((tr, i) => `<div data-spltrack="${i}">${libRow("🎵", tr.title, tr.path === playingPath ? "▶ playing" : tr.path,
+        `<button class="btn-tool" data-splup="${i}" title="Move up">↑</button><button class="btn-tool" data-splrm="${i}" title="Remove">✕</button>`)}</div>`).join("")
+        || `<div style="font-size:11.5px;color:#8ea2c6;padding:2px 4px">Empty – add songs with “＋” in the folder view.</div>`}
+      <button class="btn btn-sm btn-block" id="ap-spl-play" style="margin-top:8px" ${pl.tracks.length ? "" : "disabled"}>▶ Play playlist</button>`;
     libBodyEl.querySelector("#ap-spl-back").addEventListener("click", () => { spacePlaylist = null; drawLib(); });
     libBodyEl.querySelector("#ap-spl-play").addEventListener("click", () => playSpaceQueue(pl.tracks, 0));
     libBodyEl.querySelectorAll("[data-spltrack]").forEach((el) => el.addEventListener("click", (e) => {
@@ -829,14 +839,14 @@ export function renderAudioPlayer(body, win) {
       [pl.tracks[i - 1], pl.tracks[i]] = [pl.tracks[i], pl.tracks[i - 1]]; save();
     }));
     libBodyEl.querySelector("#ap-spl-del").addEventListener("click", async () => {
-      if (!(await uiConfirm(`Playlist „${pl.name}“ löschen?`, { description: "Die Songs selbst bleiben erhalten.", okText: "Löschen", danger: true }))) return;
+      if (!(await uiConfirm(`Delete playlist “${pl.name}”?`, { description: "The songs themselves are kept.", okText: "Delete", danger: true }))) return;
       try { await spq("/fs/delete", { method: "POST", body: JSON.stringify({ path: SP_PL_DIR + "/" + pl.file }) }); spacePlaylist = null; drawLib(); }
       catch (e) { window.notify?.(e.message, "error"); }
     });
   }
 
   function bindDelete() {
-    // Stern setzen/entfernen - erlaubt fuer jeden sichtbaren Eintrag.
+    // Set/remove the star - allowed for every visible entry.
     libBodyEl.querySelectorAll("[data-libfav]").forEach((b) =>
       b.addEventListener("click", async (e) => {
         e.preventDefault(); e.stopPropagation();
@@ -854,22 +864,22 @@ export function renderAudioPlayer(body, win) {
         if (!it) return;
         try {
           await api.updateMedia(it.id, { shared: !it.shared });
-          window.notify?.(!it.shared ? t("u_fur_alle_freigegeben") : "Wieder privat", "success", 2500);
+          window.notify?.(!it.shared ? t("u_fur_alle_freigegeben") : "Private again", "success", 2500);
           await loadLibItems(); drawLib();
         } catch (err) { window.notify?.(err.message, "error"); }
       }));
     libBodyEl.querySelectorAll("[data-libdel]").forEach((b) =>
       b.addEventListener("click", async (e) => {
         e.preventDefault(); e.stopPropagation();
-        if (!(await uiConfirm("Eintrag aus der Bibliothek entfernen?",
-              { okText: "Entfernen", danger: true }))) return;
+        if (!(await uiConfirm("Remove the entry from the library?",
+              { okText: "Remove", danger: true }))) return;
         try { await api.deleteMedia(b.dataset.libdel); await loadLibItems(); drawLib(); }
         catch (err) { window.notify?.(err.message, "error"); }
       }));
   }
 
-  // ---------------- Start-Ansicht der BÜHNE ----------------
-  // (nur die Bühne - die Bibliothek bleibt stehen)
+  // ---------------- start view of the STAGE ----------------
+  // (only the stage - the library stays)
   function showHome() {
     cleanup();
     currentKind = null;
@@ -893,8 +903,8 @@ export function renderAudioPlayer(body, win) {
     try { yt?.destroy(); } catch {}
     yt = null;
     if (audio) {
-      // Hart beenden: pausieren, Quelle leeren und neu laden - sonst kann ein
-      // laufender Stream im Hintergrund weiterspielen.
+      // End hard: pause, empty the source and reload - otherwise a
+      // running stream can keep playing in the background.
       try { audio.pause(); } catch {}
       try { audio.src = ""; audio.load(); } catch {}
       try { audio.remove(); } catch {}
@@ -902,7 +912,7 @@ export function renderAudioPlayer(body, win) {
     }
     if (mediaEl) {
       try { mediaEl.pause(); } catch {}
-      // Blob-URLs wieder freigeben, sonst bleibt die Datei im Speicher.
+      // Release blob URLs again, otherwise the file stays in memory.
       try { if (mediaEl.src.startsWith("blob:")) URL.revokeObjectURL(mediaEl.src); } catch {}
       try { mediaEl.src = ""; mediaEl.load(); } catch {}
       try { mediaEl.remove(); } catch {}
@@ -910,8 +920,8 @@ export function renderAudioPlayer(body, win) {
     }
     clearInterval(spProgressTimer); spProgressTimer = null;
     if (spPlayer) {
-      // Nur pausieren + trennen; die Instanz wird beim nächsten Spotify-Start
-      // neu aufgebaut (disconnect gibt das Gerät frei).
+      // Only pause + disconnect; the instance is rebuilt at the next Spotify start
+      // (disconnect releases the device).
       try { spPlayer.pause?.(); } catch {}
       try { spPlayer.disconnect?.(); } catch {}
       spPlayer = null; spDeviceId = null;
@@ -919,12 +929,12 @@ export function renderAudioPlayer(body, win) {
     shuffleOn = false; spShuffle = false;
     shuffleBtn.classList.remove("active");
     playBtn.textContent = "▶";
-    // "Merken" gilt immer nur für die GERADE laufende Quelle.
+    // "Save" always only applies to the source CURRENTLY playing.
     currentSource = null;
     saveBtn.style.display = "none";
   }
-  // Diese Instanz ist ab jetzt die "aktive" - eine später gerenderte Instanz
-  // ruft diesen Stopper auf, bevor sie selbst loslegt.
+  // From now on this instance is the "active" one - an instance rendered later
+  // calls this stopper before it starts itself.
   _activePlayerStop = cleanup;
 
   // ---------------- YouTube ----------------
@@ -961,7 +971,7 @@ export function renderAudioPlayer(body, win) {
             if (d.title) titleEl.textContent = d.title;
             const pl = yt.getPlaylist?.() || [];
             subEl.textContent = pl.length
-              ? `YouTube-Playlist · Titel ${(yt.getPlaylistIndex?.() ?? 0) + 1}/${pl.length}${shuffleOn ? " · 🔀" : ""}`
+              ? `YouTube playlist · title ${(yt.getPlaylistIndex?.() ?? 0) + 1}/${pl.length}${shuffleOn ? " · 🔀" : ""}`
               : "YouTube";
           },
         },
@@ -975,8 +985,8 @@ export function renderAudioPlayer(body, win) {
   let spPlayer = null, spDeviceId = null, spShuffle = false;
 
   function playSpotify(src) {
-    // Angemeldet? -> Vollplayer mit eigenen Controls (Premium nötig).
-    // Sonst: offizielles Embed + Login-Hinweis.
+    // Signed in? -> full player with own controls (Premium needed).
+    // Otherwise: official embed + login hint.
     if (spotifyLoggedIn()) playSpotifyFull(src);
     else playSpotifyEmbed(src, true);
   }
@@ -984,7 +994,7 @@ export function renderAudioPlayer(body, win) {
   function playSpotifyEmbed(src, showLoginHint) {
     cleanup();
     currentKind = "spotify";
-    controls.style.display = "none";      // Spotify steuert man im Widget selbst
+    controls.style.display = "none";      // Spotify is controlled in the widget itself
     progressRow.style.display = "none";
     const tall = src.type === "track" || src.type === "episode" ? 152 : 420;
     stage.innerHTML = `
@@ -994,9 +1004,9 @@ export function renderAudioPlayer(body, win) {
           style="border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.55)"></iframe>
         <div style="color:#8ea2c6;font-size:11px;text-align:center;margin-top:8px">
           ${showLoginHint
-            ? `Tipp: Mit <b>Spotify-Login</b> (Button oben rechts) und Premium spielt der
-               Player volle Titel mit eigenen Controls (Play/Skip/Shuffle).`
-            : `Vollplayer nicht verfügbar - Wiedergabe läuft im Spotify-Widget.`}
+            ? `Tip: with <b>Spotify login</b> (button top right) and Premium the
+               player plays full titles with own controls (play/skip/shuffle).`
+            : `Full player not available - playback runs in the Spotify widget.`}
         </div>
       </div>`;
     titleEl.textContent = "Spotify"; subEl.textContent = src.type;
@@ -1006,11 +1016,11 @@ export function renderAudioPlayer(body, win) {
     cleanup();
     currentKind = "spotify-full";
     spShuffle = false;
-    stage.innerHTML = `<div style="color:#8ea2c6">⏳ Verbinde mit Spotify…</div>`;
+    stage.innerHTML = `<div style="color:#8ea2c6">⏳ Connecting to Spotify…</div>`;
     titleEl.textContent = ""; subEl.textContent = "Spotify";
     try {
       const Spotify = await loadSpotifySdk();
-      // Player nur einmal pro Fenster anlegen und wiederverwenden.
+      // Create the player only once per window and reuse it.
       if (!spPlayer) {
         spPlayer = new Spotify.Player({
           name: "BYTERA RMM Player",
@@ -1020,7 +1030,7 @@ export function renderAudioPlayer(body, win) {
         spDeviceId = await new Promise((resolve, reject) => {
           spPlayer.addListener("ready", ({ device_id }) => resolve(device_id));
           spPlayer.addListener("initialization_error", (e) => reject(new Error(e.message)));
-          spPlayer.addListener("authentication_error", (e) => reject(new Error("Anmeldung abgelaufen: " + e.message)));
+          spPlayer.addListener("authentication_error", (e) => reject(new Error("Login expired: " + e.message)));
           spPlayer.addListener("account_error", () =>
             reject(Object.assign(new Error(t("u_spotify_premium_notig_fur_den_voll")), { noPremium: true })));
           spPlayer.addListener("player_state_changed", onSpState);
@@ -1028,7 +1038,7 @@ export function renderAudioPlayer(body, win) {
           setTimeout(() => reject(new Error("Spotify-Player Timeout")), 15000);
         });
       }
-      // Wiedergabe der URI auf UNSEREM Gerät starten.
+      // Start playback of the URI on OUR device.
       const uri = `spotify:${src.type}:${src.id}`;
       const body = src.type === "track" ? { uris: [uri] } : { context_uri: uri };
       await spotifyApi(`/me/player/play?device_id=${spDeviceId}`, {
@@ -1040,7 +1050,7 @@ export function renderAudioPlayer(body, win) {
               box-shadow:0 12px 44px rgba(0,0,0,.6);background:#132132" />
             <div style="color:#1DB954;font-size:11px;margin-top:10px;font-weight:700">● Spotify Premium · Vollplayer</div>
           </div>
-          <!-- Warteschlange: wird von drawSpotifyQueue() aus dem Player-Zustand gefüllt -->
+          <!-- queue: filled by drawSpotifyQueue() from the player state -->
           <div id="ap-sp-queue" style="min-width:230px;max-width:320px;max-height:270px;overflow:auto;text-align:left"></div>
         </div>`;
       controls.style.display = "flex";
@@ -1048,7 +1058,7 @@ export function renderAudioPlayer(body, win) {
       startSpProgress();
     } catch (e) {
       if (e.noPremium) {
-        window.notify?.("Kein Spotify Premium - zeige stattdessen das Widget", "warn", 5000);
+        window.notify?.("No Spotify Premium - showing the widget instead", "warn", 5000);
         playSpotifyEmbed(src, false);
       } else {
         stage.innerHTML = `<div style="color:#ff8ba0">⚠ ${esc(e.message)}</div>`;
@@ -1074,15 +1084,15 @@ export function renderAudioPlayer(body, win) {
     drawSpotifyQueue(st);
   }
 
-  // Warteschlange: Das Spotify-SDK liefert die naechsten Titel im Zustand mit
-  // (track_window.next_tracks). Die zeigen wir unter dem Cover an - so sieht
-  // man, was noch kommt, ohne die Spotify-App zu oeffnen.
+  // Queue: the Spotify SDK delivers the next titles in the state
+  // (track_window.next_tracks). We show them below the cover - so you
+  // see what is coming without opening the Spotify app.
   function drawSpotifyQueue(st) {
     const box = stage.querySelector("#ap-sp-queue");
     if (!box) return;
     const next = st.track_window?.next_tracks || [];
     if (!next.length) {
-      box.innerHTML = `<div style="font-size:11.5px;color:#8ea2c6">Warteschlange ist leer.</div>`;
+      box.innerHTML = `<div style="font-size:11.5px;color:#8ea2c6">The queue is empty.</div>`;
       return;
     }
     box.innerHTML = `
@@ -1108,7 +1118,7 @@ export function renderAudioPlayer(body, win) {
     }, 1000);
   }
 
-  // ---------------- Radio / Direkt-Stream ----------------
+  // ---------------- radio / direct stream ----------------
   function playStream(url, title, sub) {
     cleanup();
     currentKind = "stream";
@@ -1131,12 +1141,12 @@ export function renderAudioPlayer(body, win) {
     titleEl.textContent = title || "Stream";
     subEl.textContent = sub || url;
     controls.style.display = "flex";
-    // Zeitleiste: Ein echter Live-Stream hat keine Laenge (duration = Infinity),
-    // eine gestreamte DATEI dagegen schon. Deshalb wird nicht mehr pauschal
-    // ausgeblendet, sondern gefragt - sobald der Browser eine endliche Dauer
-    // meldet, erscheint die Leiste samt Spulen.
+    // Timeline: a real live stream has no length (duration = Infinity),
+    // a streamed FILE does. Therefore it is no longer hidden across the board
+    // but asked - as soon as the browser reports a finite duration,
+    // the bar appears including seeking.
     progressRow.style.display = "none";
-    mediaEl = audio;                       // Spulen/Fortschritt nutzen mediaEl
+    mediaEl = audio;                       // seeking/progress use mediaEl
     const updateStreamTimeline = () => {
       const dur = audio.duration;
       const finite = Number.isFinite(dur) && dur > 0;
@@ -1145,7 +1155,7 @@ export function renderAudioPlayer(body, win) {
         durEl.textContent = fmtTime(dur);
         if (!seeking) progressEl.value = Math.round((audio.currentTime / dur) * 1000);
       } else {
-        // Live: statt Restzeit die bereits laufende Zeit zeigen.
+        // Live: show the elapsed time instead of the remaining time.
         durEl.textContent = "live";
       }
       curEl.textContent = fmtTime(audio.currentTime || 0);
@@ -1165,10 +1175,10 @@ export function renderAudioPlayer(body, win) {
     audio.addEventListener("error", () => { subEl.textContent = t("u_stream_nicht_erreichbar"); });
   }
 
-  // ---------------- Lokale Dateien (MP3/MP4) ----------------
-  // Audio bekommt eine Plattenoptik, Video ein echtes <video>-Element.
-  // Der Fortschrittsbalken funktioniert hier ganz normal (Spulen inklusive).
-  let mediaEl = null;            // <audio> oder <video> für lokale Wiedergabe
+  // ---------------- local files (MP3/MP4) ----------------
+  // Audio gets a record look, video a real <video> element.
+  // The progress bar works quite normally here (seeking included).
+  let mediaEl = null;            // <audio> or <video> for local playback
 
   function playMedia(url, title, sub, isVideo, onEnded) {
     cleanup();
@@ -1177,7 +1187,7 @@ export function renderAudioPlayer(body, win) {
       stage.innerHTML = `<video id="ap-video" style="width:100%;max-width:860px;max-height:100%;
         border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.55);background:#000" controls></video>`;
       mediaEl = stage.querySelector("#ap-video");
-      mediaEl.controls = false;         // wir steuern über die eigenen Buttons
+      mediaEl.controls = false;         // we control via our own buttons
     } else {
       stage.innerHTML = `
         <div style="text-align:center">
@@ -1219,7 +1229,7 @@ export function renderAudioPlayer(body, win) {
     mediaEl.addEventListener("error", () => { subEl.textContent = t("u_datei_nicht_abspielbar"); });
   }
 
-  // Datei vom eigenen Rechner (kein Upload) - Blob-URL, Playlist-fähig.
+  // File from your own computer (no upload) - blob URL, playlist capable.
   function playLocalIndex(i) {
     if (i < 0 || i >= localQueue.length) return;
     localIndex = i;
@@ -1229,20 +1239,20 @@ export function renderAudioPlayer(body, win) {
       (f.type || "").startsWith("video"),
       () => playLocalIndex(shuffleOn
         ? Math.floor(Math.random() * localQueue.length) : localIndex + 1));
-    currentSource = null;            // lokale Datei lässt sich nicht "merken"
+    currentSource = null;            // a local file cannot be "saved"
     saveBtn.style.display = "none";
     if (libTab === "local") drawLib();
   }
 
-  // Datei aus der Server-Bibliothek (mit Range-Support -> Spulen klappt).
+  // File from the server library (with range support -> seeking works).
   function playServerFile(item, onEnded) {
     playMedia(api.mediaFileUrl(item.id), item.title,
-      `Bibliothek · ${item.owner_name}`, (item.mime || "").startsWith("video"), onEnded);
+      `Library · ${item.owner_name}`, (item.mime || "").startsWith("video"), onEnded);
     currentSource = null;
     saveBtn.style.display = "none";
   }
 
-  // ---------------- Fortschritt (YouTube) ----------------
+  // ---------------- progress (YouTube) ----------------
   let seeking = false;
   function startProgress() {
     clearInterval(progressTimer);
@@ -1300,17 +1310,17 @@ export function renderAudioPlayer(body, win) {
       shuffleOn = !shuffleOn;
       yt.setShuffle(shuffleOn);
       shuffleBtn.classList.toggle("active", shuffleOn);
-      window.notify?.(shuffleOn ? "🔀 Shuffle an" : "Shuffle aus", "info", 2000);
+      window.notify?.(shuffleOn ? "🔀 Shuffle on" : "Shuffle off", "info", 2000);
     } else if (currentKind === "local") {
       shuffleOn = !shuffleOn;
       shuffleBtn.classList.toggle("active", shuffleOn);
-      window.notify?.(shuffleOn ? "🔀 Shuffle an" : "Shuffle aus", "info", 2000);
+      window.notify?.(shuffleOn ? "🔀 Shuffle on" : "Shuffle off", "info", 2000);
     } else if (currentKind === "spotify-full") {
       spShuffle = !spShuffle;
       try {
         await spotifyApi(`/me/player/shuffle?state=${spShuffle}&device_id=${spDeviceId}`, { method: "PUT" });
         shuffleBtn.classList.toggle("active", spShuffle);
-        window.notify?.(spShuffle ? "🔀 Shuffle an" : "Shuffle aus", "info", 2000);
+        window.notify?.(spShuffle ? "🔀 Shuffle on" : "Shuffle off", "info", 2000);
       } catch (e) { spShuffle = !spShuffle; window.notify?.(e.message, "error"); }
     }
   });
@@ -1339,23 +1349,23 @@ export function renderAudioPlayer(body, win) {
     }
   }
 
-  // Merkt sich die laufende Quelle und blendet "⭐ Merken" ein.
+  // Remembers the running source and shows "⭐ Save".
   function setSource(src) {
     currentSource = src;
     saveBtn.style.display = src ? "inline-block" : "none";
   }
   saveBtn.addEventListener("click", async () => {
     if (!currentSource) return;
-    const name = await uiPrompt("In der Bibliothek merken", {
+    const name = await uiPrompt("Save in the library", {
       description: t("u_unter_welchem_namen_soll_der_eintr"),
       value: titleEl.textContent || currentSource.title });
     if (name === null) return;
     try {
       await api.addMedia({ ...currentSource, title: (name || currentSource.title).trim() });
-      window.notify?.("In der Bibliothek gespeichert", "success");
+      window.notify?.("Saved in the library", "success");
       await loadLibItems();
       libTab = currentSource.kind === "spotify" ? "spotify" : currentSource.kind;
-      if (libTab === "spotify") libTab = "youtube";   // Spotify-Tab zeigt das Konto
+      if (libTab === "spotify") libTab = "youtube";   // the Spotify tab shows the account
       toggleLib(true); drawLib();
     } catch (e) { window.notify?.(e.message, "error"); }
   });
@@ -1364,7 +1374,7 @@ export function renderAudioPlayer(body, win) {
     if (e.key === "Enter") loadFromInput();
   });
 
-  // ---- Spotify-Login-Chip (IMMER sichtbar; erklärt sich selbst) ----
+  // ---- Spotify login chip (ALWAYS visible; explains itself) ----
   const spBtn = body.querySelector("#ap-spotify");
   let spState = { clientId: "", error: null };
   async function refreshSpotifyChip() {
@@ -1372,13 +1382,13 @@ export function renderAudioPlayer(body, win) {
     spState = await getSpotifyConfigState();
     spBtn.style.display = "inline-block";
     if (spotifyLoggedIn()) {
-      spBtn.textContent = "🟢 Spotify verbunden · Abmelden";
+      spBtn.textContent = "🟢 Spotify connected · Sign out";
       spBtn.title = t("u_spotify_verbindung_trennen");
     } else if (spState.clientId) {
-      spBtn.textContent = "🎧 Mit Spotify anmelden";
-      spBtn.title = "Spotify-Konto verbinden (Premium = Vollplayer)";
+      spBtn.textContent = "🎧 Sign in with Spotify";
+      spBtn.title = "Connect a Spotify account (Premium = full player)";
     } else {
-      spBtn.textContent = "🎧 Spotify einrichten…";
+      spBtn.textContent = "🎧 Set up Spotify…";
       spBtn.title = t("u_spotify_login_ist_noch_nicht_einge");
     }
   }
@@ -1386,9 +1396,9 @@ export function renderAudioPlayer(body, win) {
     if (spotifyLoggedIn()) {
       spotifyLogout();
       if (currentKind === "spotify-full") showHome();
-      // Zeigt die komplette Einrichtung auf der Bühne - mit der EXAKTEN URI, die
-  // im Spotify-Dashboard stehen muss, und Kopier-Button. Das ist deutlich
-  // hilfreicher als ein kurzer Toast, der wieder verschwindet.
+      // Shows the complete setup on the stage - with the EXACT URI that
+  // must be in the Spotify dashboard, and a copy button. That is much
+  // more helpful than a short toast that disappears again.
   function showSpotifySetup(diag) {
     cleanup();
     currentKind = null;
@@ -1428,7 +1438,7 @@ export function renderAudioPlayer(body, win) {
           <div style="display:flex;gap:6px;align-items:center">
             <code style="flex:1;padding:5px 8px;background:rgba(0,0,0,.35);
               border-radius:6px;overflow-wrap:anywhere">${esc(diag.altUri)}</code>
-            <button class="btn btn-icon" id="ap-sp-copy2" title="Kopieren"
+            <button class="btn btn-icon" id="ap-sp-copy2" title="Copy"
               style="flex:none">📋</button>
           </div>` : ""}
         </div>
@@ -1461,24 +1471,24 @@ export function renderAudioPlayer(body, win) {
   }
 
   refreshSpotifyChip();
-      window.notify?.("Spotify getrennt", "info");
+      window.notify?.("Spotify disconnected", "info");
       return;
     }
-    await refreshSpotifyChip();   // Stand frisch holen (Backend evtl. inzwischen aktualisiert)
+    await refreshSpotifyChip();   // get a fresh state (the backend may have been updated meanwhile)
     if (spState.clientId) {
-      // Vor dem Weiterleiten prüfen, ob die Redirect-URI überhaupt zu Spotify
-      // passt - sonst landet man auf einer kryptischen Spotify-Fehlerseite
+      // Before redirecting check whether the redirect URI fits Spotify at all
+      // - otherwise you land on a cryptic Spotify error page
       // ("No redirect URI configured" / "Not matching configuration").
       const diag = await spotifyDiagnostics();
       if (diag.uriError || !diag.schemeOk) { showSpotifySetup(diag); return; }
-      // Vor der Weiterleitung merken, damit wir nach einem Fehlschlag von
-      // Spotify direkt die Anleitung mit der gesendeten URI zeigen können.
+      // Remember before the redirect, so after a failure from
+      // Spotify we can show the guide with the sent URI right away.
       try { sessionStorage.setItem("ap_sp_pending", "1"); } catch {}
-      try { await spotifyLogin(); }   // leitet den Browser zu Spotify um
+      try { await spotifyLogin(); }   // redirects the browser to Spotify
       catch (e) { window.notify?.(e.message, "error", 8000); }
       return;
     }
-    // Noch nicht eingerichtet -> vollständige Anleitung auf der Bühne zeigen.
+    // Not set up yet -> show the complete guide on the stage.
     if (!spState.error) { showSpotifySetup(await spotifyDiagnostics()); return; }
     if (spState.error) {
       window.notify?.(
@@ -1493,9 +1503,9 @@ export function renderAudioPlayer(body, win) {
   });
   refreshSpotifyChip();
 
-  // Kam der Browser gerade von einem FEHLGESCHLAGENEN Spotify-Login zurück
-  // (Spotify hängt ?error=… an), zeigen wir sofort die Anleitung statt nur
-  // einer Fehlermeldung, die man leicht übersieht.
+  // If the browser just came back from a FAILED Spotify login
+  // (Spotify appends ?error=…), we show the guide right away instead of only
+  // an error message that is easily overlooked.
   (async () => {
     let pending = false;
     try { pending = sessionStorage.getItem("ap_sp_pending") === "1"; } catch {}
@@ -1503,16 +1513,16 @@ export function renderAudioPlayer(body, win) {
     if (!pending && !err) return;
     try { sessionStorage.removeItem("ap_sp_pending"); } catch {}
     if (err && !spotifyLoggedIn()) {
-      window.notify?.("Spotify meldete: " + err, "error", 9000);
+      window.notify?.("Spotify reported: " + err, "error", 9000);
       showSpotifySetup(await spotifyDiagnostics());
     }
   })();
 
-  // Bibliothek initial laden und zeichnen (unabhängig von der Bühne).
+  // Load and draw the library initially (independent of the stage).
   loadLibItems().then(() => {
     drawLib();
-    // Wunsch aus der Dashboard-Kachel "Musik-Favoriten" abarbeiten: dort wurde
-    // ein Favorit angeklickt, der Player soll ihn direkt abspielen.
+    // Handle the request from the dashboard tile "Music favorites": a
+    // favorite was clicked there, the player should play it right away.
     let req = null;
     try {
       const raw = sessionStorage.getItem("rmm-play-request");
@@ -1530,7 +1540,7 @@ export function renderAudioPlayer(body, win) {
     toggleLib(true);
   });
 
-  // Beim Schließen des Fensters die Wiedergabe stoppen.
+  // Stop playback when the window is closed.
   if (win?.key) registerCleanup(win.key, () => {
     cleanup();
     if (_activePlayerStop === cleanup) _activePlayerStop = null;

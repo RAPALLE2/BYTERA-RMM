@@ -1,24 +1,24 @@
-# api/keys.py - API-Schluessel fuer API-Konten (Vorlage "API-Benutzer")
+# api/keys.py - API keys for API accounts (template "API user")
 # ---------------------------------------------------------------------
-# API-Konten haben KEIN Passwort und KEINE Erstanmeldung. Beim Anlegen erzeugt der
-# Server einen API-Schluessel und zeigt ihn GENAU EINMAL an:
+# API accounts have NO password and NO first login. When the account is created the
+# server generates an API key and shows it EXACTLY ONCE:
 #
-#   rmmak_<JWT>      JWT = {typ: "rmm-apikey", sub: <user_id>, jti: <schluessel-id>, rnd: <zufall>, iat}
-#                    signiert (HS256) mit einem eigenen, aus dem Server-Geheimnis abgeleiteten Schluessel
+#   rmmak_<JWT>      JWT = {typ: "rmm-apikey", sub: <user_id>, jti: <key-id>, rnd: <random>, iat}
+#                    signed (HS256) with an own key derived from the server secret
 #
-# In der Datenbank (Tabelle api_keys) liegt nur SHA-256(Schluessel) + Schluessel-ID.
-# Pruefung: Signatur -> Typ -> ID nachschlagen -> Hash vergleichen -> nicht gesperrt ->
-#           Benutzer existiert, ist ein API-Konto und der Name passt.
-# Pro Konto ist immer nur EIN Schluessel gueltig; "Neuer Schluessel" sperrt den alten sofort.
+# The database (table api_keys) only holds SHA-256(key) + key ID.
+# Check: signature -> type -> look up ID -> compare hash -> not revoked ->
+#           user exists, is an API account and the name matches.
+# Only ONE key is valid per account at a time; "New key" revokes the old one at once.
 #
-# ROTATION (Modul-Einstellungen "key_rotation" + "key_grace_minutes"):
-#   Ist der Schluessel aelter als das Intervall (oder per "Alle Schluessel rotieren"
-#   faellig gestellt), liefert die Anmeldung zusaetzlich einen NEUEN Schluessel
-#   ("new_api_key"). Der alte bleibt noch die Uebergangszeit gueltig, damit das
-#   Skript den neuen speichern kann - danach ist er ungueltig.
+# ROTATION (module settings "key_rotation" + "key_grace_minutes"):
+#   If the key is older than the interval (or marked due via "Rotate all keys"),
+#   the login additionally returns a NEW key
+#   ("new_api_key"). The old one stays valid for the grace period so that the
+#   script can store the new one - after that it is invalid.
 #
-# Anmeldung an der API: POST /api/v1/auth/login {"username": "...", "api_key": "rmmak_..."}
-# Danach gilt die eingestellte Betriebsart (Sitzung bzw. secure-Code) wie bei jedem Konto.
+# Login to the API: POST /api/v1/auth/login {"username": "...", "api_key": "rmmak_..."}
+# After that the configured operating mode (session or secure code) applies as for every account.
 
 from __future__ import annotations
 
@@ -51,9 +51,9 @@ def ensure_table() -> None:
         last_used INTEGER, last_ip TEXT, revoked INTEGER DEFAULT 0)""")
     db._conn.execute("CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(user_id)")
     cols = {r["name"] for r in db._conn.execute("PRAGMA table_info(api_keys)").fetchall()}
-    if "rotate_due" not in cols:          # Rotation faellig gestellt (Knopf "Alle Schluessel rotieren")
+    if "rotate_due" not in cols:          # rotation marked as due (button "Rotate all keys")
         db._conn.execute("ALTER TABLE api_keys ADD COLUMN rotate_due INTEGER DEFAULT 0")
-    if "valid_until" not in cols:         # abgeloester Schluessel: gilt nur noch bis hierhin (Uebergangszeit)
+    if "valid_until" not in cols:         # superseded key: only valid until this point (grace period)
         db._conn.execute("ALTER TABLE api_keys ADD COLUMN valid_until INTEGER")
     db._conn.commit()
 
@@ -72,8 +72,8 @@ def is_api_account(user: dict | None) -> bool:
 
 
 def generate(user: dict, keep_old_until: int | None = None) -> str:
-    """Neuen Schluessel erzeugen. Klartext nur als Rueckgabe.
-    keep_old_until=None -> alte Schluessel sofort gesperrt; sonst gelten sie noch bis dahin (Rotation)."""
+    """Create a new key. Plain text only as return value.
+    keep_old_until=None -> old keys revoked at once; otherwise they stay valid until then (rotation)."""
     ensure_table()
     kid = secrets.token_hex(12)
     token = jwt.encode({"typ": "rmm-apikey", "sub": user["id"], "jti": kid, "rnd": secrets.token_urlsafe(32),
@@ -98,13 +98,13 @@ def revoke_user(user_id: str) -> int:
 
 
 def verify(username: str, key: str, ip: str = "") -> dict:
-    """-> Benutzer. Jeder Fehler ergibt dieselbe allgemeine Meldung (kein Ausforschen)."""
+    """-> user. Every error yields the same generic message (no probing)."""
     return verify_with_row(username, key, ip)[0]
 
 
 def verify_with_row(username: str, key: str, ip: str = "") -> tuple[dict, dict]:
-    """-> (Benutzer, Schluessel-Datensatz)."""
-    fail = HTTPException(401, "Anmeldung fehlgeschlagen")
+    """-> (user, key record)."""
+    fail = HTTPException(401, "Login failed")
     key = (key or "").strip()
     if not key.startswith(PREFIX):
         raise fail
@@ -118,7 +118,7 @@ def verify_with_row(username: str, key: str, ip: str = "") -> tuple[dict, dict]:
     row = db._conn.execute("SELECT * FROM api_keys WHERE id = ?", (payload.get("jti", ""),)).fetchone()
     if not row or row["revoked"] or not hmac.compare_digest(row["key_hash"], _sha(key)):
         raise fail
-    if row["valid_until"] and row["valid_until"] <= int(time.time()):    # abgeloest, Uebergangszeit vorbei
+    if row["valid_until"] and row["valid_until"] <= int(time.time()):    # replaced, transition time over
         raise fail
     user = db.get_user_by_id(row["user_id"])
     if (not user or user["id"] != payload.get("sub") or not is_api_account(user)
@@ -143,8 +143,8 @@ def grace_seconds() -> int:
 
 
 def rotation_due(row: dict) -> bool:
-    """Muss dieser (gueltige, noch nicht abgeloeste) Schluessel jetzt rotiert werden?"""
-    if row.get("valid_until"):                 # wurde schon abgeloest -> neuer Schluessel existiert
+    """Must this (valid, not yet superseded) key be rotated now?"""
+    if row.get("valid_until"):                 # already superseded -> a new key exists
         return False
     if row.get("rotate_due"):
         return True
@@ -157,16 +157,16 @@ def may_rotate(user: dict) -> bool:
 
 
 def rotate_on_login(user: dict) -> tuple[str, int]:
-    """Neuen Schluessel ausgeben; der alte gilt noch die Uebergangszeit. -> (neuer Schluessel, alter gilt bis)"""
+    """Issue a new key; the old one stays valid for the grace period. -> (new key, old valid until)"""
     grace = grace_seconds()
-    if grace <= 0:                       # keine Uebergangszeit: alter Schluessel sofort ungueltig
+    if grace <= 0:                       # no grace period: old key invalid at once
         return generate(user), int(time.time())
     until = int(time.time()) + grace
     return generate(user, keep_old_until=until), until
 
 
 def force_rotation_all() -> int:
-    """Alle aktiven Schluessel faellig stellen: neuer Schluessel bei der naechsten Anmeldung."""
+    """Mark all active keys as due: new key at the next login."""
     ensure_table()
     cur = db._conn.execute("UPDATE api_keys SET rotate_due = 1 WHERE revoked = 0 AND valid_until IS NULL")
     db._conn.commit()
@@ -174,7 +174,7 @@ def force_rotation_all() -> int:
 
 
 def accounts() -> list[dict]:
-    """Alle API-Konten mit Stand ihres Schluessels."""
+    """All API accounts with the state of their key."""
     ensure_table()
     out = []
     for u in db.list_users():

@@ -1,34 +1,34 @@
 # connect_routes.py (Modul "client")
 # ----------------------------------
-# Wohin verbindet die Client-App beim Fernbild (Remotedesktop / VNC) bzw. per SSH?
+# Where does the client app connect for the remote screen (Remote Desktop / VNC) or via SSH?
 #
-#   Ziel (host_mode)    gateway  RMM-Gateway: der Server richtet eine Weiterleitung ein,
-#                                erreichbar nur von der IP des anfragenden Geraets
-#                       local    lokale IP des Zielgeraets (vom Agenten gemeldet) - z.B. im selben Netz
-#                       custom   eigene Adresse (VPN, Portfreigabe, DNS-Name ...)
-#                       last     zuletzt benutzte Verbindung
-#                       tunnel   ueber RMM per Cloudflare-Tunnel (Modul "cloudflare"): Backend leitet zum
-#                                Agent weiter, die App verbindet mit cloudflared + Service-Token.
-#                                Lebensdauer (lifetime): session (bis Nutzungsende) | 10|30|60|120 Min. | 0 dauerhaft
+#   target (host_mode)  gateway  RMM gateway: the server sets up a forwarding,
+#                                reachable only from the IP of the requesting device
+#                       local    local IP of the target device (reported by the agent) - e.g. in the same network
+#                       custom   own address (VPN, port forwarding, DNS name ...)
+#                       last     last used connection
+#                       tunnel   via RMM through a Cloudflare tunnel (module "cloudflare"): the backend forwards to the
+#                                agent, the app connects with cloudflared + service token.
+#                                Lifetime: session (until end of use) | 10|30|60|120 min | 0 permanent
 #   Port (port_mode)    standard 3389 (RDP) / 5900 (VNC) / 22 (SSH)
-#                       gateway  Port der RMM-Weiterleitung (nur mit Ziel "gateway")
-#                       custom   eigener Port
+#                       gateway  port of the RMM forwarding (only with the target "gateway")
+#                       custom   own port
 #
-# Pro BENUTZER und ZIELGERAET (und Protokoll) wird gespeichert:
-#   default  die Voreinstellung ("Als Standard fuer dieses Geraet merken")
-#            - ohne Voreinstellung ist "lokale IP + Standard-Port" vorgewaehlt
-#   last     die zuletzt benutzte Verbindung ("Letzte Verbindung wieder verwenden")
-# Ablage: data/modules/client/targets/<user_id>.json - gilt auf ALLEN Geraeten des Benutzers.
+# Per USER and TARGET DEVICE (and protocol) the following is stored:
+#   default  the preset ("Remember as default for this device")
+#            - without a preset "local IP + default port" is preselected
+#   last     the last used connection ("Use the last connection again")
+# Storage: data/modules/client/targets/<user_id>.json - applies on ALL devices of the user.
 #
 #   GET    /api/client/targets/{client_id}?protocol=rdp|vnc
 #   PUT    /api/client/targets/{client_id}          {protocol, host_mode, host, port_mode, port}
 #   DELETE /api/client/targets/{client_id}?protocol=
 #   POST   /api/client/connect                      {client_id, protocol, host_mode, host, port_mode, port, lifetime, user, remember}
-#   POST   /api/client/tunnel/{lease}/ping | DELETE /api/client/tunnel/{lease}   Nutzung melden / beenden
-#   POST   /api/client/tunnels/{route_id}/close     Fernzugriff sofort schliessen
-#   GET|PUT /api/client/prefs                        {open_mode: web|external|ask} (Profil)
-#   POST   /api/client/launch                        Dashboard -> Startschein fuer die Client-App (bytera-rmm://)
-#   POST   /api/client/launch/{ticket}               Client-App loest den Startschein ein (einmalig, 2 Min.)
+#   POST   /api/client/tunnel/{lease}/ping | DELETE /api/client/tunnel/{lease}   report use / end
+#   POST   /api/client/tunnels/{route_id}/close     close remote access immediately
+#   GET|PUT /api/client/prefs                        {open_mode: web|external|ask} (profile)
+#   POST   /api/client/launch                        dashboard -> launch ticket for the client app (bytera-rmm://)
+#   POST   /api/client/launch/{ticket}               the client app redeems the launch ticket (once, 2 min)
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ _HOST_RE = re.compile(r"^[A-Za-z0-9.\-:\[\]_]{1,253}$")
 _lock = threading.RLock()
 
 
-# ------------------------------------------------------------------ Ablage
+# ------------------------------------------------------------------ storage
 def _file(user_id: str):
     safe = "".join(c for c in str(user_id) if c.isalnum() or c in "-_")
     d = MODULES_DATA_DIR / "client" / "targets"
@@ -97,18 +97,18 @@ def _store(user_id: str, client_id: str, protocol: str, key: str, value: dict | 
         _save(user_id, data)
 
 
-# ------------------------------------------------------------------ Pruefung
+# ------------------------------------------------------------------ checks
 def _proto(p: str) -> str:
     p = (p or "rdp").lower()
     if p not in STANDARD_PORTS:
-        raise HTTPException(400, "Protokoll muss rdp, vnc oder ssh sein")
+        raise HTTPException(400, "The protocol must be rdp, vnc or ssh")
     return p
 
 
 def _client(user: dict, client_id: str) -> dict:
     c = db.get_client(client_id) if hasattr(db, "get_client") else None
     if not c or not can_access_client(user, client_id):
-        raise HTTPException(404, "Gerät nicht gefunden")
+        raise HTTPException(404, "Device not found")
     return c
 
 
@@ -118,9 +118,9 @@ def _gateway_available() -> bool:
 
 def _tunnel_status() -> dict:
     if not modules.is_enabled("cloudflare"):
-        return {"ok": False, "reason": "Modul „Cloudflare Tunnel“ ist nicht aktiv"}
+        return {"ok": False, "reason": "The module “Cloudflare Tunnel” is not active"}
     if not _gateway_available():
-        return {"ok": False, "reason": "Modul „Netzwerk“ (Weiterleitungen) ist nicht aktiv"}
+        return {"ok": False, "reason": "The module “Network” (forwardings) is not active"}
     try:
         return modules.use("cloudflare", "remote").ready()
     except Exception as e:      # noqa: BLE001
@@ -134,7 +134,7 @@ def _may_unlimited(user: dict, client_id: str) -> bool:
 def _need_perm(user: dict, proto: str, client_id: str) -> None:
     perm = PROTO_PERM.get(proto)
     if perm and not user_has_permission(user, perm, client_id):
-        raise HTTPException(403, f"Fehlendes Recht: {perm}")
+        raise HTTPException(403, f"Missing right: {perm}")
 
 
 class Pref(BaseModel):
@@ -150,27 +150,27 @@ class Pref(BaseModel):
 def _clean(p: Pref) -> dict:
     hm, pm = p.host_mode, p.port_mode
     if hm not in HOST_MODES or hm == "last":
-        raise HTTPException(400, "Ziel muss gateway, local, custom oder tunnel sein")
+        raise HTTPException(400, "The target must be gateway, local, custom or tunnel")
     if str(p.lifetime) not in LIFETIMES:
-        raise HTTPException(400, "Lebensdauer: session, 10, 30, 60, 120 oder 0")
+        raise HTTPException(400, "Lifetime: session, 10, 30, 60, 120 or 0")
     if not _USER_RE.match(p.user or ""):
-        raise HTTPException(400, "Ungültiger Benutzername")
+        raise HTTPException(400, "Invalid user name")
     if pm not in PORT_MODES:
-        raise HTTPException(400, "Port muss standard, gateway oder custom sein")
+        raise HTTPException(400, "The port must be standard, gateway or custom")
     if hm == "gateway":
-        pm = "gateway"                       # Gateway-Ziel = immer Gateway-Port
+        pm = "gateway"                       # gateway target = always the gateway port
     elif pm == "gateway":
-        raise HTTPException(400, "Den Gateway-Port gibt es nur mit dem Ziel „RMM-Gateway“")
+        raise HTTPException(400, "The gateway port only exists with the target “RMM gateway”")
     host = (p.host or "").strip()
     if hm == "custom":
         if not host or not _HOST_RE.match(host):
-            raise HTTPException(400, "Bitte eine gültige Adresse (IP oder Name) eingeben")
+            raise HTTPException(400, "Please enter a valid address (IP or name)")
     else:
         host = ""
     port = None
     if pm == "custom":
         if not p.port or not 1 <= int(p.port) <= 65535:
-            raise HTTPException(400, "Port muss zwischen 1 und 65535 liegen")
+            raise HTTPException(400, "The port must be between 1 and 65535")
         port = int(p.port)
     return {"host_mode": hm, "host": host, "port_mode": pm, "port": port,
             "lifetime": str(p.lifetime) if hm == "tunnel" else "session", "user": (p.user or "").strip()}
@@ -179,7 +179,7 @@ def _clean(p: Pref) -> dict:
 _KEYS = ("host_mode", "host", "port_mode", "port", "lifetime", "user")
 
 
-# ------------------------------------------------------------------ Routen
+# ------------------------------------------------------------------ routes
 @router.get("/targets/{client_id}")
 def target_info(client_id: str, protocol: str = "rdp", user: dict = Depends(get_current_user)):
     proto = _proto(protocol)
@@ -210,7 +210,7 @@ def save_default(client_id: str, body: Pref, user: dict = Depends(get_current_us
     _client(user, client_id)
     pref = _clean(body)
     if pref["lifetime"] == "0" and not _may_unlimited(user, client_id):
-        raise HTTPException(403, "Dauerhaft offen braucht das Recht „Relay unbegrenzt“")
+        raise HTTPException(403, "Permanently open needs the right “Relay unlimited”")
     _store(user["id"], client_id, proto, "default", pref)
     return {"ok": True, "default": pref}
 
@@ -230,7 +230,7 @@ class ConnectBody(Pref):
 
 @router.post("/connect")
 async def connect(body: ConnectBody, request: Request, user: dict = Depends(get_current_user)):
-    """Ziel + Port aufloesen. Nur beim RMM-Gateway richtet der Server eine Weiterleitung ein."""
+    """Resolve target + port. Only with the RMM gateway does the server set up a forwarding."""
     proto = _proto(body.protocol)
     c = _client(user, body.client_id)
     _need_perm(user, proto, c["id"])
@@ -238,7 +238,7 @@ async def connect(body: ConnectBody, request: Request, user: dict = Depends(get_
     if body.host_mode == "last":
         last = _entry(user["id"], body.client_id, proto).get("last")
         if not last:
-            raise HTTPException(404, "Noch keine letzte Verbindung für dieses Gerät")
+            raise HTTPException(404, "No last connection for this device yet")
         pref = {k: last.get(k) for k in _KEYS}
         pref["lifetime"] = str(pref.get("lifetime") or "session")
         pref["user"] = pref.get("user") or ""
@@ -247,13 +247,13 @@ async def connect(body: ConnectBody, request: Request, user: dict = Depends(get_
     else:
         pref = _clean(body)
     if pref["host_mode"] == "tunnel" and pref["lifetime"] == "0" and not _may_unlimited(user, c["id"]):
-        raise HTTPException(403, "Dauerhaft offen braucht das Recht „Relay unbegrenzt“")
+        raise HTTPException(403, "Permanently open needs the right “Relay unlimited”")
     result = {"protocol": proto, "client_id": c["id"], "host_mode": pref["host_mode"], "port_mode": pref["port_mode"],
               "user": pref.get("user") or ""}
     if pref["host_mode"] == "tunnel":
         ts = _tunnel_status()
         if not ts["ok"]:
-            raise HTTPException(409, f"Über RMM (Tunnel) nicht möglich: {ts['reason']}")
+            raise HTTPException(409, f"Not possible via RMM (tunnel): {ts['reason']}")
         port = pref["port"] if pref["port_mode"] == "custom" else std
         try:
             t = await asyncio.to_thread(modules.use("cloudflare", "remote").open_tunnel, user, c["id"], proto, port,
@@ -267,7 +267,7 @@ async def connect(body: ConnectBody, request: Request, user: dict = Depends(get_
                 "lifetime": pref["lifetime"], "user": pref.get("user") or ""}
         result["host"], result["port"] = t["hostname"], port
     elif pref["host_mode"] == "gateway":
-        # Bestehende Logik des Moduls: Weiterleitung nur fuer die IP dieses Geraets
+        # Existing logic of the module: forwarding only for the IP of this device
         from .client_routes import screen, ScreenBody
         fw = await screen(ScreenBody(client_id=c["id"], protocol=proto), request, user)
         result.update({"host": fw["host"], "port": fw["port"], "forward_id": fw["forward_id"],
@@ -277,7 +277,7 @@ async def connect(body: ConnectBody, request: Request, user: dict = Depends(get_
         if pref["host_mode"] == "local":
             host = (c.get("ip") or "").strip()
             if not host:
-                raise HTTPException(409, "Der Agent hat keine lokale IP gemeldet – bitte eigene Adresse oder RMM-Gateway wählen")
+                raise HTTPException(409, "The agent reported no local IP – please choose an own address or the RMM gateway")
         else:
             host = pref["host"]
         port = pref["port"] if pref["port_mode"] == "custom" else std
@@ -288,7 +288,7 @@ async def connect(body: ConnectBody, request: Request, user: dict = Depends(get_
         result.update({"host": host, "port": port, "is_ip": is_ip})
         last = {"host_mode": pref["host_mode"], "host": host if pref["host_mode"] == "custom" else "",
                 "port_mode": pref["port_mode"], "port": pref["port"], "user": pref.get("user") or ""}
-    last.update({"display": {"gateway": "RMM-Gateway", "tunnel": "Über RMM (Tunnel)"}.get(pref["host_mode"],
+    last.update({"display": {"gateway": "RMM-Gateway", "tunnel": "Via RMM (tunnel)"}.get(pref["host_mode"],
                                                                                          f"{result['host']}:{result['port']}"),
                  "at": int(time.time())})
     _store(user["id"], c["id"], proto, "last", last)
@@ -299,10 +299,10 @@ async def connect(body: ConnectBody, request: Request, user: dict = Depends(get_
     return result
 
 
-# ------------------------------------------------------------------ Tunnel-Nutzung (Leases)
+# ------------------------------------------------------------------ tunnel use (leases)
 def _remote():
     if not modules.is_enabled("cloudflare"):
-        raise HTTPException(409, "Modul „Cloudflare Tunnel“ ist nicht aktiv")
+        raise HTTPException(409, "The module “Cloudflare Tunnel” is not active")
     return modules.use("cloudflare", "remote")
 
 
@@ -326,7 +326,7 @@ async def tunnel_close(route_id: str, user: dict = Depends(get_current_user)):
     data = modules.use("cloudflare", "store").load()
     r = next((x for x in data["routes"] if x["id"] == route_id and x.get("remote")), None)
     if not r:
-        raise HTTPException(404, "Fernzugriff nicht gefunden")
+        raise HTTPException(404, "Remote access not found")
     _client(user, r["ref"]["client_id"])
     _need_perm(user, r["ref"].get("proto", "rdp"), r["ref"]["client_id"])
     sync = modules.use("cloudflare", "sync")
@@ -336,7 +336,7 @@ async def tunnel_close(route_id: str, user: dict = Depends(get_current_user)):
     return {"ok": True}
 
 
-# ------------------------------------------------------------------ Profil: Standard Web/Extern
+# ------------------------------------------------------------------ profile: default web/external
 class PrefsBody(BaseModel):
     open_mode: str = "external"
 
@@ -349,7 +349,7 @@ def get_prefs(user: dict = Depends(get_current_user)):
 @router.put("/prefs")
 def put_prefs(body: PrefsBody, user: dict = Depends(get_current_user)):
     if body.open_mode not in ("web", "external", "ask"):
-        raise HTTPException(400, "open_mode: web, external oder ask")
+        raise HTTPException(400, "open_mode: web, external or ask")
     with _lock:
         data = _load(user["id"])
         data["_prefs"] = {**(data.get("_prefs") or {}), "open_mode": body.open_mode}
@@ -358,16 +358,16 @@ def put_prefs(body: PrefsBody, user: dict = Depends(get_current_user)):
 
 
 # ------------------------------------------------------------------ Startschein Dashboard -> Client-App
-# Das Dashboard (im App-Fenster der Client-App) holt einen Startschein und oeffnet
-# bytera-rmm://launch?s=<server>&t=<schein>. Die App loest ihn mit IHRER Anmeldung ein -
-# fremde Webseiten koennen so nichts starten (der Schein gehoert zum angemeldeten Benutzer).
+# The dashboard (in the app window of the client app) gets a launch ticket and opens
+# bytera-rmm://launch?s=<server>&t=<ticket>. The app redeems it with ITS login -
+# foreign web pages cannot start anything this way (the ticket belongs to the signed-in user).
 _tickets: dict[str, dict] = {}
 
 
 class LaunchBody(Pref):
     client_id: str
     remember: bool = False
-    vpn_tunnel: str = ""        # Ziel ueber VPN: die App richtet diesen Tunnel vorher selbst ein (Modul "vpn")
+    vpn_tunnel: str = ""        # target via VPN: the app sets up this tunnel itself beforehand (module "vpn")
 
 
 @router.post("/launch")
@@ -376,14 +376,14 @@ def launch(body: LaunchBody, request: Request, user: dict = Depends(get_current_
     c = _client(user, body.client_id)
     if proto == "shell":
         if not user_has_permission(user, "c_terminal_console", c["id"]):
-            raise HTTPException(403, "Fehlendes Recht: c_terminal_console")
+            raise HTTPException(403, "Missing right: c_terminal_console")
         params = {"protocol": "shell", "client_id": c["id"]}
     else:
         proto = _proto(proto)
         _need_perm(user, proto, c["id"])
         pref = _clean(body) if body.host_mode != "last" else {"host_mode": "last"}
         if pref.get("lifetime") == "0" and not _may_unlimited(user, c["id"]):
-            raise HTTPException(403, "Dauerhaft offen braucht das Recht „Relay unbegrenzt“")
+            raise HTTPException(403, "Permanently open needs the right “Relay unlimited”")
         params = {"protocol": proto, "client_id": c["id"], **pref, "remember": bool(body.remember)}
         if body.vpn_tunnel:
             params["vpn_tunnel"] = body.vpn_tunnel[:32]
@@ -407,7 +407,7 @@ class LaunchVpnBody(BaseModel):
 
 @router.post("/launch-vpn")
 def launch_vpn(body: LaunchVpnBody, request: Request, user: dict = Depends(get_current_user)):
-    """Startschein: die PC-App holt die eigene WireGuard-Datei dieses Tunnels und aktiviert sie sofort."""
+    """Launch ticket: the PC app fetches its own WireGuard file of this tunnel and activates it right away."""
     now = time.time()
     for k in [k for k, v in _tickets.items() if v["exp"] < now]:
         _tickets.pop(k, None)
@@ -426,5 +426,5 @@ def launch_vpn(body: LaunchVpnBody, request: Request, user: dict = Depends(get_c
 def redeem(ticket: str, user: dict = Depends(get_current_user)):
     t = _tickets.pop(ticket, None)
     if not t or t["exp"] < time.time() or t["user_id"] != user["id"]:
-        raise HTTPException(404, "Startschein ungültig oder abgelaufen – bitte im Dashboard erneut klicken")
+        raise HTTPException(404, "Launch ticket invalid or expired – please click again in the dashboard")
     return t["params"]

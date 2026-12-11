@@ -1,18 +1,18 @@
 // fleetdash.js
 // ------------
-// Benutzerdefinierter, modularer Bereich des Flotten-Dashboards. Der Nutzer
-// kann Widgets (Zahlen, Donuts, Gauges, Linien-Charts, Pies, Balken, Tabellen
-// und freie Textblöcke) hinzufügen, per Drag umsortieren, in der Breite ziehen,
-// als eigenes Fenster herauslösen und - bei Text - direkt bearbeiten.
+// User-defined, modular area of the fleet dashboard. The user
+// can add widgets (numbers, donuts, gauges, line charts, pies, bars, tables
+// and free text blocks), re-order them by dragging, drag their width,
+// detach them as an own window and - for text - edit them directly.
 //
-// Alles pro Benutzer gespeichert (persist.js -> fleetWidgets). Der Edit-Modus
-// ist derselbe globale Schalter wie bei der Client-Ansicht (Profil).
+// Everything is stored per user (persist.js -> fleetWidgets). The edit mode
+// is the same global switch as in the client view (profile).
 //
-// RASTER: Der komplette Raster-Code (Host-Setup, Leerzellen, Drag mit
-// Einrasten + Drop-Vorschau, Resize in ganzen Zellen mit Einrasten an den
-// Rastergrenzen, Kollisionsauflösung) ist eine 1:1-Kopie aus der
-// Client-Ansicht (dashlayout.js). Die Rasterzellen selbst sind immer exakt
-// gleich groß (minmax(0,1fr)); Widgets können ganze Zellen überspannen.
+// GRID: the complete grid code (host setup, empty cells, drag with
+// snapping + drop preview, resize in whole cells snapping to the
+// grid borders, collision resolution) is a 1:1 copy from the
+// client view (dashlayout.js). The grid cells themselves are always exactly
+// the same size (minmax(0,1fr)); widgets can span whole cells.
 
 import { state, isAdmin } from "./state.js";
 import { esc, uiConfirm, uiPrompt } from "./utils.js";
@@ -25,7 +25,7 @@ import { renderWidgetBody, widgetTitle, pushWidgetHistory, availableKinds } from
 import { openWindow } from "./windowmanager.js";
 import { api } from "./api.js";
 import { t } from "./i18n.js";
-// GEMEINSAME Raster-Engine (identisch mit der Client-Ansicht/dashlayout.js).
+// SHARED grid engine (identical to the client view/dashlayout.js).
 import {
   COLS, BASE_ROWS, ROW_H, GAP, clamp, overlap, clampTile, compact, neededRows,
   findFreeSpot, cellSize, applyGridPos, growHostIfNeeded,
@@ -34,21 +34,21 @@ import {
 let _uid = 0;
 const nid = () => `w-${Date.now().toString(36)}-${(_uid++).toString(36)}`;
 
-// Raster-Konstanten kommen aus gridengine.js (geteilt mit dashlayout).
+// Grid constants come from gridengine.js (shared with dashlayout).
 
 function defaults() {
-  // Admin-Standard bevorzugen (falls gesetzt), sonst eingebauter Standard.
+  // Prefer the admin default (if set), otherwise the built-in default.
   const org = getOrgDefaultFleet();
   if (Array.isArray(org) && org.length) {
     const clone = JSON.parse(JSON.stringify(org));
-    for (const wdg of clone) wdg.id = nid();   // frische IDs pro Nutzer
+    for (const wdg of clone) wdg.id = nid();   // fresh IDs per user
     return clone;
   }
   return builtinDefaults();
 }
 function builtinDefaults() {
-  // Breiten in RASTER-SPALTEN (1..5), Höhen in px auf Höheneinheiten gerastet.
-  // Die drei Flotten-Übersicht-Donuts passen jeweils in EINE Höheneinheit.
+  // Widths in GRID COLUMNS (1..5), heights in px snapped to height units.
+  // The three fleet overview donuts each fit into ONE height unit.
   return [
     { id: nid(), preset: "fleet.statusDonut", kind: "fleetdonut", gx: 0, gy: 0, gw: 1, gh: 1 },
     { id: nid(), preset: "fleet.osDonut", kind: "fleetdonut", gx: 1, gy: 0, gw: 1, gh: 1 },
@@ -63,9 +63,9 @@ function builtinDefaults() {
   ];
 }
 
-// Einmalige Migration: die frühere FESTE "Flotten-Übersicht" (drei Donuts
-// unten im Dashboard) wird als normale Widgets angehängt - danach sind sie
-// frei verschiebbar, editierbar, löschbar und über "+ Widget" neu einfügbar.
+// One-time migration: the former FIXED "fleet overview" (three donuts
+// at the bottom of the dashboard) is appended as normal widgets - after that they
+// can be moved, edited, deleted freely and inserted again via "+ Widget".
 const _OVERVIEW_MIGRATION_KEY = "rmm_fleet_overview_widgets_v1";
 
 function widgets() {
@@ -85,26 +85,26 @@ function widgets() {
       save();
     }
   }
-  // Einmalige Migration auf das Raster-Modell des Client-Panels
-  // (gx/gy/gw/gh, 5 Spalten). Alte Pixel-/12-Spalten-Felder (w/h) werden
-  // verworfen: Jedes Widget bekommt EINE Rasterzelle als Standardgröße und
-  // wird lückenlos neu platziert. Danach ist das Dashboard-Raster exakt so
-  // wie in der Client-Ansicht.
+  // One-time migration to the grid model of the client panel
+  // (gx/gy/gw/gh, 5 columns). Old pixel/12-column fields (w/h) are
+  // discarded: every widget gets ONE grid cell as default size and
+  // is placed again without gaps. After that the dashboard grid is exactly
+  // like in the client view.
   let gridV2 = false;
   try { gridV2 = !!localStorage.getItem("rmm_fleet_grid_cells_v2"); } catch {}
   if (!gridV2) {
     try { localStorage.setItem("rmm_fleet_grid_cells_v2", "1"); } catch {}
     for (const x of w) {
-      delete x.w; delete x.h;                     // Alt-Felder entfernen
-      delete x.gx; delete x.gy;                   // Position wird neu vergeben
-      x.gw = 1; x.gh = 1;                         // Standard: eine Rasterzelle
+      delete x.w; delete x.h;                     // remove old fields
+      delete x.gx; delete x.gy;                   // position is assigned anew
+      x.gw = 1; x.gh = 1;                         // default: one grid cell
     }
     setFleetWidgets(w); save();
   }
-  // Das frühere FREI einstellbare Garantie-Widget (eigenes Datum im Widget)
-  // gibt es nicht mehr: Im Dashboard zählen die Garantien der CLIENTS.
-  // Bereits angelegte Widgets werden deshalb einmalig auf die Garantie-
-  // Übersicht umgestellt (Position bleibt erhalten).
+  // The former FREELY configurable warranty widget (own date in the widget)
+  // no longer exists: in the dashboard the warranties of the CLIENTS count.
+  // Already created widgets are therefore switched once to the warranty
+  // overview (the position is kept).
   let convertedWarranty = false;
   for (const x of w) {
     if (x.kind === "warranty") {
@@ -125,25 +125,25 @@ function widgets() {
 }
 function save() { scheduleSave(state); }
 
-// ---- Raster-Geometrie/Kollision ----
-// Kollisionen auflösen über die gemeinsame Engine - EXAKT wie in der
-// Client-Ansicht (dashlayout.js), inkl. Ordner-Sonderfall (im Dashboard gibt
-// es keine Ordner, das Prädikat greift dann schlicht nie).
+// ---- grid geometry/collision ----
+// Resolve collisions via the shared engine - EXACTLY like in the
+// client view (dashlayout.js), incl. the folder special case (the dashboard
+// has no folders, so the predicate simply never applies).
 function compactPanels(panels, active) {
   compact(panels, active, (p) => p.type === "folder");
 }
 
-// Von dashboard.js aufgerufen. host = Grid-Container, toolbar = Kopf-Aktionen.
+// Called by dashboard.js. host = grid container, toolbar = header actions.
 export function renderFleetWidgets(host, toolbar) {
   if (!host) return;
   const list = widgets();
   const edit = getDashEdit();
 
-  // Koordinaten (gx/gy/gw/gh) sicherstellen - identisch zum Client-Panel.
+  // Make sure coordinates (gx/gy/gw/gh) exist - identical to the client panel.
   ensureCoords(list);
 
   if (toolbar) {
-    // Gleiche Werkzeuge/Wording wie die Client-Ansicht (dashlayout).
+    // Same tools/wording as the client view (dashlayout).
     toolbar.innerHTML = edit ? `<span class="dash-edit-tools">
           <button class="btn" data-add-panel>+ ${t("fd_panel")}</button>
           <button class="btn" data-reset title="${t("dl_reset")}">↺ ${t("fd_default")}</button>
@@ -164,21 +164,21 @@ export function renderFleetWidgets(host, toolbar) {
     toolbar.querySelector("[data-set-default]")?.addEventListener("click", async () => {
       if (!(await uiConfirm(t("u_aktuelle_dashboard_widgets_als_sta_2"), {
         description: t("u_neue_nutzer_und_alle_die_auf_stand"),
-        okText: "Als Standard speichern" }))) return;
+        okText: "Save as default" }))) return;
       try {
         await api.setDefaultLayout("fleet", widgets());
-        window.notify?.("Als organisationsweiter Standard gespeichert.", "success");
+        window.notify?.("Saved as organisation-wide default.", "success");
       } catch (e) { window.notify?.(t("u_speichern_fehlgeschlagen") + e.message, "error"); }
     });
   }
 
-  // Host-Setup: 1:1 aus der Client-Ansicht (dashlayout.js) übernommen.
+  // Host setup: taken 1:1 from the client view (dashlayout.js).
   const rows = neededRows(list);
   host.className = "dash-grid-layout" + (edit ? " editing" : "");
-  // WICHTIG: minmax(0, 1fr) statt 1fr! "1fr" ist intern minmax(auto, 1fr),
-  // d.h. breiter Widget-Inhalt (Kopfzeile mit Dropdowns/Buttons) konnte
-  // seine Spalte aufdehnen -> belegte Zellen wurden breiter als leere.
-  // Mit minmax(0, 1fr) sind ALLE Spalten zu jeder Zeit exakt gleich breit.
+  // IMPORTANT: minmax(0, 1fr) instead of 1fr! "1fr" is internally minmax(auto, 1fr),
+  // i.e. wide widget content (header with dropdowns/buttons) could
+  // stretch its column -> occupied cells became wider than empty ones.
+  // With minmax(0, 1fr) ALL columns are exactly equally wide at all times.
   host.style.gridTemplateColumns = `repeat(${COLS}, minmax(0, 1fr))`;
   host.style.gridAutoRows = `${ROW_H}px`;
   host.style.gap = `${GAP}px`;
@@ -188,28 +188,28 @@ export function renderFleetWidgets(host, toolbar) {
   const ctx = { host, toolbar, edit, list };
   host._rmmCtx = ctx;
 
-  // Leere Zellen als belegbares Raster (nur im Edit) - wie beim Client.
+  // Empty cells as an occupiable grid (edit only) - like for the client.
   if (edit) renderEmptyCells(host, list, rows, ctx);
 
   list.forEach((wdg) => host.appendChild(buildWidget(wdg, ctx)));
 }
 
-// gx/gy/gw/gh aus Alt-Feldern (w/h) ableiten und lückenlos platzieren.
+// Derive gx/gy/gw/gh from old fields (w/h) and place without gaps.
 function ensureCoords(list) {
   let changed = false;
   for (const p of list) {
-    // Standardgröße: EINE Rasterzelle; per Resize-Griff in ganzen Zellen
-    // vergrößerbar (snappt an die Rastergrenzen, wie im Client-Panel).
+    // Default size: ONE grid cell; can be enlarged in whole cells via the resize grip
+    // (snaps to the grid borders, like in the client panel).
     if (typeof p.gw !== "number") { p.gw = 1; changed = true; }
     if (typeof p.gh !== "number") { p.gh = 1; changed = true; }
   }
-  // Alle ohne gültige Position lückenlos einfügen (Reihenfolge beibehalten).
+  // Insert all without a valid position without gaps (keep the order).
   const placed = list.filter((p) => typeof p.gx === "number" && typeof p.gy === "number");
   const missing = list.filter((p) => typeof p.gx !== "number" || typeof p.gy !== "number");
   for (const p of missing) { placeAt(placed, p); placed.push(p); changed = true; }
 
-  // Harte Rasterschranken erzwingen: keine Kachel darf breiter als das Raster
-  // sein oder rechts herausragen. Danach Überlappungen auflösen (stapeln).
+  // Enforce hard grid limits: no tile may be wider than the grid
+  // or stick out on the right. Then resolve overlaps (stack).
   for (const p of list) {
     const before = `${p.gx},${p.gy},${p.gw},${p.gh}`;
     clampTile(p);
@@ -222,14 +222,14 @@ function ensureCoords(list) {
   if (changed) save();
 }
 
-// Erste freie Position finden (gemeinsame Engine).
+// Find the first free position (shared engine).
 function placeAt(existing, p) {
   const spot = findFreeSpot(existing, p.gw, p.gh);
   p.gx = spot.gx; p.gy = spot.gy;
 }
 
-// Belegbare Leerzellen rendern (Klick öffnet den Picker an dieser Stelle).
-// 1:1 aus der Client-Ansicht (dashlayout.js) kopiert.
+// Render occupiable empty cells (a click opens the picker at this position).
+// Copied 1:1 from the client view (dashlayout.js).
 function renderEmptyCells(host, list, rows, ctx) {
   const occ = Array.from({ length: rows }, () => Array(COLS).fill(false));
   for (const p of list)
@@ -251,16 +251,16 @@ function renderEmptyCells(host, list, rows, ctx) {
   }
 }
 
-// Live-Refresh (bei neuen Metriken): Werte/Charts neu zeichnen, ohne die
-// Interaktion zu stören - nur die Körper werden aktualisiert.
+// Live refresh (on new metrics): redraw values/charts without disturbing
+// the interaction - only the bodies are updated.
 export function refreshFleetWidgets(host) {
   if (!host) return;
   for (const wdg of widgets()) {
     if (["line", "area", "spark", "stat"].includes(wdg.kind)) pushWidgetHistory(wdg);
     const card = host.querySelector(`[data-widget="${wdg.id}"] .dash-w-body`);
-    // Karten unter dem Cursor überspringen: Neu-Rendern beim Hover erzeugte
-    // das schnelle Groß/Klein-Flackern (Element wird ersetzt -> mouseleave/
-    // mouseenter-Schleife). Die Live-Werte zeigt der Tooltip trotzdem aktuell.
+    // Skip cards under the cursor: re-rendering on hover caused
+    // the fast big/small flicker (element is replaced -> mouseleave/
+    // mouseenter loop). The tooltip still shows the live values up to date.
     if (card && !card._editingText && !card.matches(":hover")) renderWidgetBody(card, wdg);
   }
 }
@@ -270,17 +270,17 @@ function buildWidget(wdg, ctx) {
   const card = document.createElement("div");
   card.className = "panel dash-w";
   card.dataset.widget = wdg.id;
-  // Rasterposition über die gemeinsame Engine (identisch zum Client).
+  // Grid position via the shared engine (identical to the client).
   applyGridPos(card, wdg);
-  // Karte HART auf die Zellgröße klemmen: darf die Rasterzelle nie
-  // vergrößern/verkleinern - Inhalt, der nicht passt, wird abgeschnitten.
+  // Clamp the card HARD to the cell size: it must never enlarge/shrink
+  // the grid cell - content that does not fit is cut off.
   card.style.minWidth = "0";
   card.style.maxWidth = "100%";
   card.style.minHeight = "0";
   card.style.maxHeight = "100%";
   card.style.overflow = "hidden";
 
-  // Kopf
+  // Header
   const head = document.createElement("div");
   head.className = "dash-w-head";
   head.innerHTML = `<span class="dash-w-title">${esc(widgetTitle(wdg))}</span>`;
@@ -288,7 +288,7 @@ function buildWidget(wdg, ctx) {
   tools.className = "dash-w-tools";
 
   if (edit && wdg.kind !== "text" && wdg.kind !== "media-fav" && presetById(wdg.preset)) {
-    // Chart-Typ umschalten
+    // Switch the chart type
     const p = presetById(wdg.preset);
     const sel = document.createElement("select");
     sel.className = "dash-w-kind";
@@ -296,9 +296,9 @@ function buildWidget(wdg, ctx) {
     sel.addEventListener("change", () => { wdg.kind = sel.value; save(); renderWidgetBody(body, wdg); });
     tools.appendChild(sel);
 
-    // Pro-Widget: alle Geräte, nur physische oder nur VMs & LXCs zählen
-    // (ersetzt die frühere globale Profil-Einstellung). Wirkt nur auf
-    // Flotten-Aggregate.
+    // Per widget: count all devices, only physical ones or only VMs & LXCs
+    // (replaces the former global profile setting). Only affects
+    // fleet aggregates.
     const scopeSel = document.createElement("select");
     scopeSel.className = "dash-w-kind";
     scopeSel.title = t("u_welche_gerate_zahlt_dieses_widget");
@@ -322,12 +322,12 @@ function buildWidget(wdg, ctx) {
     ren.addEventListener("click", async (e) => {
       e.stopPropagation();
       const name = await uiPrompt(t("u_widget_titel_andern"), {
-        description: "Leer lassen = Standard-Titel des Presets.", value: wdg.title || "" });
+        description: "Leave empty = default title of the preset.", value: wdg.title || "" });
       if (name !== null) { wdg.title = name.trim() || null; save(); head.querySelector(".dash-w-title").textContent = widgetTitle(wdg); }
     });
     tools.appendChild(ren);
     const del = document.createElement("button");
-    del.className = "dash-w-btn"; del.title = "Entfernen"; del.textContent = "✕";
+    del.className = "dash-w-btn"; del.title = "Remove"; del.textContent = "✕";
     del.addEventListener("click", (e) => {
       e.stopPropagation();
       const arr = widgets().filter((x) => x.id !== wdg.id);
@@ -338,19 +338,19 @@ function buildWidget(wdg, ctx) {
   head.appendChild(tools);
   card.appendChild(head);
 
-  // Körper
+  // Body
   const body = document.createElement("div");
   body.className = "dash-w-body";
   body.style.minWidth = "0"; body.style.minHeight = "0";
   card.appendChild(body);
   renderWidgetBody(body, wdg);
 
-  // Text-Widget im Edit-Modus direkt editierbar (Klick -> Textarea).
+  // Text widget directly editable in edit mode (click -> textarea).
   if (wdg.kind === "text" && edit) {
     body.style.cursor = "text";
     body.addEventListener("dblclick", () => startTextEdit(body, wdg));
-    // Hinweis für Erstnutzung
-    body.title = "Doppelklick zum Bearbeiten";
+    // Hint for first use
+    body.title = "Double-click to edit";
   }
 
   attachGridDrag(card, head, wdg, ctx);
@@ -358,8 +358,8 @@ function buildWidget(wdg, ctx) {
   return card;
 }
 
-// Alle Karten (außer der aktiv gezogenen) neu positionieren.
-// 1:1 aus der Client-Ansicht (dashlayout.js) kopiert.
+// Reposition all cards (except the one being dragged).
+// Copied 1:1 from the client view (dashlayout.js).
 function applyAllPositions(host, list, exceptId) {
   for (const p of list) {
     if (p.id === exceptId) continue;
@@ -389,7 +389,7 @@ function startTextEdit(body, wdg) {
   });
 }
 
-// -------------------- Widget herauslösen --------------------
+// -------------------- detach widget --------------------
 export function detachWidget(wdg) {
   openWindow({
     singleton: true,
@@ -401,7 +401,7 @@ export function detachWidget(wdg) {
   });
 }
 
-// -------------------- Auswahl-Dialog --------------------
+// -------------------- selection dialog --------------------
 function openAddDialog(host, toolbar, atCell) {
   const back = document.createElement("div");
   back.className = "widget-picker-back";
@@ -413,15 +413,15 @@ function openAddDialog(host, toolbar, atCell) {
         <button class="dash-w-btn" data-close>✕</button>
       </div>
       <div class="wp-body">
-        <div class="wp-group-title">Sonstiges</div>
+        <div class="wp-group-title">Other</div>
         <div class="wp-grid">
           <button class="wp-item" data-text-widget="1">
-            <span class="wp-item-label">Text / Notiz</span>
-            <span class="wp-item-kinds">frei beschreibbar</span>
+            <span class="wp-item-label">Text / note</span>
+            <span class="wp-item-kinds">free text</span>
           </button>
           <button class="wp-item" data-media-widget="1">
-            <span class="wp-item-label">Musik-Favoriten</span>
-            <span class="wp-item-kinds">Sender · Titel · Listen</span>
+            <span class="wp-item-label">Music favourites</span>
+            <span class="wp-item-kinds">Stations · tracks · lists</span>
           </button>
         </div>
         ${groups.map(([group, presets]) => `
@@ -444,17 +444,17 @@ function openAddDialog(host, toolbar, atCell) {
       const arr = widgets();
       const w = b.dataset.textWidget
         ? { id: nid(), kind: "text", text: t("u_neuer_text_im_bearbeiten_modus_ank"), gw: 1, gh: 1 }
-        // Musik-Favoriten: Liste aus dem Audio-Player, braucht etwas Hoehe.
+        // Music favourites: list from the audio player, needs some height.
         : b.dataset.mediaWidget
         ? { id: nid(), kind: "media-fav", gw: 1, gh: 2 }
         : { id: nid(), preset: b.dataset.preset, kind: b.dataset.kind,
-            // Listen-/Tabellen-artige Darstellungen brauchen von Anfang an
-            // mehr Platz, sonst sieht man nur zwei Zeilen.
+            // List/table-like views need more space from the start,
+            // otherwise you only see two rows.
             gw: b.dataset.kind === "warrantylist" ? 2 : 1,
             gh: b.dataset.kind === "warrantylist" ? 2 : 1 };
-      // Platzieren EXAKT wie im Client-Panel (placeNew in dashlayout.js):
-      // an der angeklickten Rasterzelle einfügen (hart ins Raster geklemmt),
-      // sonst erste freie Stelle; vorhandene ggf. nach unten stapeln.
+      // Place EXACTLY like in the client panel (placeNew in dashlayout.js):
+      // insert at the clicked grid cell (hard clamped into the grid),
+      // otherwise the first free spot; stack existing ones downwards if needed.
       if (atCell) {
         w.gx = clamp(atCell.gx, 0, COLS - w.gw); w.gy = Math.max(0, atCell.gy);
       } else {
@@ -468,8 +468,8 @@ function openAddDialog(host, toolbar, atCell) {
 }
 
 // =================================================================
-// Raster-Drag (Verschieben mit Einrasten + Nach-unten-Stapeln)
-// 1:1 aus der Client-Ansicht (dashlayout.js) kopiert.
+// Grid drag (move with snapping + stacking downwards)
+// Copied 1:1 from the client view (dashlayout.js).
 // =================================================================
 function cellFromPoint(host, cx, cy, gw = 1) {
   const { rect, cw } = cellSize(host);
@@ -482,16 +482,16 @@ function cellFromPoint(host, cx, cy, gw = 1) {
 function attachGridDrag(card, head, panel, ctx) {
   const { host, toolbar, edit, list } = ctx;
   head.addEventListener("mousedown", (e) => {
-    // (Selects im Widget-Kopf sind eine Dashboard-Besonderheit und dürfen
-    // den Drag nicht starten - entspricht dem Button-Guard des Clients.)
+    // (Selects in the widget header are a dashboard specialty and must
+    // not start the drag - corresponds to the button guard of the client.)
     if (e.target.closest("button") || e.target.closest("select")) return;
     if (e.button !== 0) return;
     e.preventDefault();
     const startX = e.clientX, startY = e.clientY;
     const rect0 = card.getBoundingClientRect();
     const grabX = e.clientX - rect0.left, grabY = e.clientY - rect0.top;
-    // Ausgangspositionen ALLER Panels merken, damit beim Wegbewegen wieder
-    // alles an seinen Platz zurückspringt (nicht dauerhaft "runterfällt").
+    // Remember the start positions of ALL panels so that everything jumps back
+    // to its place when moving away (instead of "falling down" for good).
     const snap = list.map((p) => ({ p, gx: p.gx, gy: p.gy }));
     const restoreSnap = () => { for (const s of snap) { s.p.gx = s.gx; s.p.gy = s.gy; } };
     let mode = null, preview = null, overFolder = null;
@@ -501,10 +501,10 @@ function attachGridDrag(card, head, panel, ctx) {
       document.body.classList.add("dash-dragging");
       card.classList.add("dragging");
       card.style.position = "fixed"; card.style.margin = "0";
-      // WICHTIG: left/top explizit auf 0 setzen! Ohne das bleibt eine
-      // fixed-Karte an ihrer "statischen" Position (= alte Rasterzelle)
-      // stehen und translate() addiert obendrauf -> je weiter unten/rechts
-      // das Widget lag, desto größer der Versatz beim Ziehen.
+      // IMPORTANT: set left/top explicitly to 0! Without it a
+      // fixed card stays at its "static" position (= old grid cell)
+      // and translate() adds on top -> the further down/right
+      // the widget was, the bigger the offset while dragging.
       card.style.left = "0"; card.style.top = "0";
       card.style.width = `${rect0.width}px`; card.style.height = `${rect0.height}px`;
       card.style.zIndex = "9999"; card.style.pointerEvents = "none"; card.style.willChange = "transform";
@@ -522,18 +522,18 @@ function attachGridDrag(card, head, panel, ctx) {
       }
       if (mode !== "drag") return;
       moveTo(ev.clientX, ev.clientY);
-      restoreSnap();                             // immer von stabilen Positionen aus
+      restoreSnap();                             // always from stable positions
       const cell = cellFromPoint(host, ev.clientX, ev.clientY, panel.gw);
       const cand = { gx: cell.gx, gy: cell.gy, gw: panel.gw, gh: panel.gh };
-      // Überlappt die Zielzelle einen Ordner? -> in den Ordner ablegen, NICHT
-      // umsortieren (der Ordner bleibt exakt stehen).
+      // Does the target cell overlap a folder? -> drop into the folder, do NOT
+      // re-sort (the folder stays exactly in place).
       const fp = list.find((p) => p !== panel && p.type === "folder" && overlap(cand, p));
       host.querySelectorAll(".dash-w.folder-hover").forEach((c) => c.classList.remove("folder-hover"));
       if (fp) {
         overFolder = host.querySelector(`.dash-w[data-widget="${fp.id}"]`);
         if (overFolder) overFolder.classList.add("folder-hover");
         if (preview) preview.style.display = "none";
-        applyAllPositions(host, list, panel.id);   // alles auf Snapshot lassen
+        applyAllPositions(host, list, panel.id);   // leave everything on the snapshot
       } else {
         overFolder = null;
         if (preview) preview.style.display = "";
@@ -563,8 +563,8 @@ function attachGridDrag(card, head, panel, ctx) {
 }
 
 // =================================================================
-// Raster-Resize (Breite/Höhe in ganzen Zellen, mit Einrasten)
-// 1:1 aus der Client-Ansicht (dashlayout.js) kopiert.
+// Grid resize (width/height in whole cells, with snapping)
+// Copied 1:1 from the client view (dashlayout.js).
 // =================================================================
 function attachGridResize(card, panel, ctx) {
   const { host, toolbar, list } = ctx;

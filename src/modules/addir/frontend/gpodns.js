@@ -155,7 +155,7 @@ function recDialog(conn, zone, rec, after) {
 }
 
 // ============================================================ Group Policy
-const ADMX = new Map();             // conn -> Katalog-Baum (Session-Cache)
+const ADMX = new Map();             // conn -> catalog tree (session cache)
 async function admxTree(conn, refresh = false) {
   if (!refresh && ADMX.has(conn)) return ADMX.get(conn);
   const t = await core(conn, "admx_tree", { refresh });
@@ -274,7 +274,7 @@ function gpoDetail(conn, gpo, data, reloadList) {
   show("admx");
 }
 
-// ---------- Administrative Vorlagen (dynamisch aus ADMX)
+// ---------- administrative templates (dynamically from ADMX)
 async function tabAdmx(body, conn, gpo) {
   body.innerHTML = `<div style="color:var(--subtext)">Loading administrative templates from the domain's ADMX files … (a few seconds the first time)</div>`;
   let t; try { t = await admxTree(conn); } catch (e) { body.innerHTML = errBox(e); return; }
@@ -422,7 +422,7 @@ async function tabReport(body, conn, gpo, _data, ctx) {
   body.querySelectorAll("[data-p]").forEach((a) => a.addEventListener("click", () => policyDialog(conn, gpo, a.dataset.p, a.dataset.side, () => ctx.show("report"))));
 }
 
-// ---------- Registry.pol direkt
+// ---------- Registry.pol directly
 async function tabReg(body, conn, gpo, _d, ctx) {
   body.innerHTML = `<div style="color:var(--subtext)">Loading …</div>`;
   let r; try { r = await core(conn, "registry_list", { guid: gpo.guid }); } catch (e) { body.innerHTML = errBox(e); return; }
@@ -463,7 +463,7 @@ async function tabReg(body, conn, gpo, _d, ctx) {
   }));
 }
 
-// ---------- GptTmpl.inf (Kennwort-/Kontorichtlinien, Benutzerrechte, Sicherheitsoptionen, Dienste ...)
+// ---------- GptTmpl.inf (password/account policies, user rights, security options, services ...)
 const SEC_HINTS = {
   "System Access": ["MinimumPasswordLength", "PasswordComplexity", "MaximumPasswordAge", "MinimumPasswordAge", "PasswordHistorySize", "LockoutBadCount", "ResetLockoutCount", "LockoutDuration", "ClearTextPassword", "EnableGuestAccount", "EnableAdminAccount"],
   "Event Audit": ["AuditSystemEvents", "AuditLogonEvents", "AuditObjectAccess", "AuditPrivilegeUse", "AuditPolicyChange", "AuditAccountManage", "AuditProcessTracking", "AuditDSAccess", "AuditAccountLogon"],

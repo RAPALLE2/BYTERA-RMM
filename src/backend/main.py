@@ -1,33 +1,33 @@
 """
 main.py (Backend-Einstiegspunkt, frueher run.py)
 -----------------------------------------------
-Startet das komplette Backend (API + Echtzeit-Verbindungen + Frontend-Auslieferung).
+Starts the complete backend (API + real-time connections + frontend delivery).
 
-Aufruf:
-    python main.py        (im Ordner src/backend)
+Usage:
+    python main.py        (in the folder src/backend)
 
-Für Entwicklung mit automatischem Neustart bei Code-Änderungen:
+For development with automatic restart on code changes:
     uvicorn app.main:socket_app --reload --port 4000
 """
 
 # ─────────────────────────────────────────────────────────────────────────────
-# ALLERERSTES (noch VOR jedem Import einer Fremd-Bibliothek): sicherstellen,
-# dass ALLE benötigten Python-Pakete vorhanden sind.
+# VERY FIRST (still BEFORE any import of a third-party library): make sure
+# that ALL required Python packages are present.
 #
-# Wir versuchen, die Kern-Bibliotheken zu importieren. Schlägt auch nur EINE
-# fehl, installieren wir sofort ALLE Abhängigkeiten aus requirements.txt
-# automatisch nach (pip) und prüfen erneut. Danach werden zur Sicherheit auch
-# die optionalen Pakete (ldap3, Pillow, …) über requirements.txt abgedeckt.
-# So muss niemand von Hand "pip install -r requirements.txt" ausführen.
+# We try to import the core libraries. If even ONE fails,
+# we install ALL dependencies from requirements.txt
+# automatically (pip) and check again. After that, the optional packages
+# (ldap3, Pillow, …) are covered through requirements.txt as well, to be safe.
+# So nobody has to run "pip install -r requirements.txt" by hand.
 #
-# Wichtig: bootstrap_deps nutzt NUR die Standardbibliothek und app/__init__.py
-# ist leer - dieser Import kann also nicht an einer fehlenden Fremd-Lib scheitern.
+# Important: bootstrap_deps uses ONLY the standard library and app/__init__.py
+# is empty - so this import cannot fail on a missing third-party lib.
 # ─────────────────────────────────────────────────────────────────────────────
 import importlib
 import os
 import sys
 
-# Speicher: glibc-Arenen begrenzen, BEVOR irgendein Thread entsteht (siehe app/memtrim.py)
+# Memory: limit glibc arenas BEFORE any thread exists (see app/memtrim.py)
 try:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from app import memtrim as _memtrim
@@ -35,14 +35,14 @@ try:
 except Exception:
     pass
 
-# Eigenes Verzeichnis (src/backend/) IMMER in den Suchpfad legen. Wird main.py aus
-# einem anderen Arbeitsverzeichnis heraus gestartet - im Container z.B. durch
-# einen abweichenden WORKDIR -, findet Python das Paket "app" sonst nicht.
+# ALWAYS put our own directory (src/backend/) into the search path. If main.py is
+# started from another working directory - in the container e.g. through
+# a different WORKDIR -, Python would not find the package "app" otherwise.
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
-# Persoenlicher Paket-Ordner (~/.local/lib/...): existiert er erst seit dem
-# letzten pip-Lauf, kennt ihn dieser Prozess noch nicht.
+# Personal package folder (~/.local/lib/...): if it only exists since the
+# last pip run, this process does not know it yet.
 try:
     import site as _site
     _us = _site.getusersitepackages()
@@ -54,28 +54,28 @@ except Exception:
 try:
     from app.bootstrap_deps import ensure_dependencies
 except ImportError as _err:
-    # Das ist KEIN fehlendes Fremdpaket - hier scheitert schon der eigene Code.
-    # In unprivilegierten Containern liegt das fast immer an den Dateirechten.
-    print(f"[run] Eigene Module nicht importierbar: {_err}")
+    # This is NOT a missing third-party package - our own code already fails here.
+    # In unprivileged containers this is almost always caused by file permissions.
+    print(f"[run] own modules cannot be imported: {_err}")
     print(f"[run] Verzeichnis: {_HERE}")
     try:
-        print(f"[run] Prozess laeuft als uid={os.getuid()}, gid={os.getgid()}")
+        print(f"[run] process runs as uid={os.getuid()}, gid={os.getgid()}")
         app_dir = os.path.join(_HERE, "app")
         print(f"[run] {app_dir}: "
               f"{'lesbar' if os.access(app_dir, os.R_OK | os.X_OK) else 'NICHT LESBAR'}")
     except Exception:
         pass
-    print("[run] Abhilfe: chmod -R a+rX auf den Projektordner, oder den "
-          "Container als root starten. Bei unprivilegiertem LXC werden die "
-          "UIDs der Bind-Mounts verschoben - die Dateien muessen dann fuer "
-          "'andere' les- und betretbar sein.")
+    print("[run] Fix: chmod -R a+rX on the project folder, or start the "
+          "container as root. In an unprivileged LXC the "
+          "UIDs of the bind mounts are shifted - the files then have to be "
+          "readable and enterable for 'others'.")
     raise
 
-# 1) Kern-Libs testweise importieren; bei Fehler sofort alles nachinstallieren.
-# ACHTUNG: hier stehen IMPORT-Namen, nicht die Paketnamen von PyPI.
-# "python-multipart" heisst beim Import "multipart" - stand hier frueher der
-# Paketname, schlug die Pruefung bei JEDEM Start fehl und verdeckte damit,
-# ob wirklich etwas fehlt.
+# 1) Import the core libs as a test; on error install everything at once.
+# ATTENTION: these are IMPORT names, not the package names on PyPI.
+# "python-multipart" is imported as "multipart" - when the package name
+# stood here before, the check failed on EVERY start and so hid whether
+# something was really missing.
 _CORE_LIBS = (
     "fastapi", "uvicorn", "socketio", "dotenv", "jwt",
     "bcrypt", "pydantic", "psutil", "cryptography", "multipart"
@@ -84,21 +84,21 @@ try:
     for _lib in _CORE_LIBS:
         importlib.import_module(_lib)
 except Exception as _e:
-    print(f"[run] Fehlende Bibliothek ({_e}) - installiere alle Abhängigkeiten…")
+    print(f"[run] Missing library ({_e}) - installing all dependencies…")
     ensure_dependencies()
     importlib.invalidate_caches()
 
-# 2) In jedem Fall alle (auch optionalen) Abhängigkeiten aus requirements.txt
-#    absichern - installiert nur, was wirklich fehlt (schnell, wenn alles da ist).
+# 2) In any case secure all (also optional) dependencies from requirements.txt
+#    - only installs what is really missing (fast when everything is there).
 ensure_dependencies()
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Ab hier sind alle Bibliotheken garantiert vorhanden.w
+# From here on all libraries are guaranteed to be present.
 # ─────────────────────────────────────────────────────────────────────────────
 import uvicorn
 
-# Konsolenausgabe des Backends abgreifen (fuer den Source-Tab "Backend-Ausgabe").
-# Muss VOR uvicorn.run passieren, damit auch uvicorn-Logs erfasst werden.
+# Capture the console output of the backend (for the source tab "Backend output").
+# Must happen BEFORE uvicorn.run so that the uvicorn logs are captured too.
 from app import loghub
 loghub.install()
 
@@ -106,100 +106,100 @@ from app.config import PORT, HOST
 
 
 def _report_backend_crash(exc: BaseException) -> None:
-    """Schreibt einen Crash-Bericht ins Audit-Log (so wie Agents ihre Fehler
-    melden) und merkt den Absturz, damit nach dem Neustart 'backend.restarted'
-    protokolliert werden kann. Fehler hier dürfen den Neustart NICHT verhindern."""
+    """Writes a crash report into the audit log (just like agents report their
+    errors) and remembers the crash so that 'backend.restarted' can be logged
+    after the restart. Errors here must NOT prevent the restart."""
     import traceback
     tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
     report = f"{type(exc).__name__}: {exc}\n{tb}"[:1500]
-    print("[run] Backend abgestürzt:\n" + report)
+    print("[run] Backend crashed:\n" + report)
     try:
         from app import db
         db.add_audit_entry("system", "backend.crash", details=report)
         db.set_setting("backend_crash_pending", "1")
     except Exception as e:
-        # Scheitert der Import von app.main, existieren die Tabellen noch nicht.
-        # Das ist eine FOLGE des eigentlichen Fehlers - nicht laut wiederholen.
+        # If the import of app.main fails, the tables do not exist yet.
+        # That is a CONSEQUENCE of the actual error - do not repeat it loudly.
         if "no such table" in str(e):
-            print("[run] (Audit-Log noch nicht verfügbar - die Datenbank wurde "
-                  "wegen des Startfehlers nie eingerichtet.)")
+            print("[run] (audit log not available yet - the database was "
+                  "never set up because of the start error.)")
         else:
-            print(f"[run] Crash konnte nicht ins Audit-Log geschrieben werden: {e}")
+            print(f"[run] Crash could not be written to the audit log: {e}")
 
 
 if __name__ == "__main__":
-    print(f"BYTERA RMM Backend startet auf http://{HOST}:{PORT}")
-    # Selbstheilung: Stürzt der Server-Prozess unerwartet ab, wird er
-    # automatisch neu gestartet. Ein sauberes Beenden (Strg+C) beendet normal.
-    # Selbstheilung mit Grenze: Ein vorübergehender Fehler soll den Server nicht
-    # dauerhaft lahmlegen - ein DAUERHAFTER aber auch keine Endlosschleife
-    # auslösen. Genau das passierte zuletzt: eine fehlende Bibliothek ließ den
-    # Start immer wieder scheitern, das Log lief mit demselben Traceback voll
-    # und die Rückfallebenen des Start-Skripts wurden nie erreicht.
-    # Das Backend gibt NIEMALS auf. Frueher lag hier eine Obergrenze von 5
-    # Fehlversuchen - danach beendete sich der Prozess. Genau das ist bei
-    # einem RMM falsch herum gedacht: Ist der Server weg, ist auch der Weg
-    # weg, ihn aus der Ferne wieder hochzuholen. Statt einer Obergrenze gibt
-    # es jetzt eine wachsende Wartezeit. Ein dauerhaft kaputter Start laeuft
-    # damit im ruhigen 5-Minuten-Takt und muellt weder Log noch CPU zu, ein
-    # voruebergehender Fehler ist nach Sekunden wieder weg.
+    print(f"BYTERA RMM backend starting on http://{HOST}:{PORT}")
+    # Self-healing: if the server process crashes unexpectedly, it is
+    # restarted automatically. A clean stop (Ctrl+C) ends normally.
+    # Self-healing with a limit: a temporary error must not paralyse the server
+    # for good - but a PERMANENT one must not cause an endless loop either.
+    # Exactly that happened before: a missing library made the start fail
+    # again and again, the log filled up with the same traceback
+    # and the fallback levels of the start script were never reached.
+    # The backend NEVER gives up. There used to be a limit of 5
+    # failed attempts here - after that the process ended. For an RMM that
+    # is exactly the wrong way round: if the server is gone, so is the way
+    # to bring it back up remotely. Instead of a limit there is now
+    # a growing waiting time. A permanently broken start then runs
+    # in a calm 5-minute rhythm and clutters neither log nor CPU, a
+    # temporary error is gone again after seconds.
     _tries = 0
     _RESTART_WAIT_MAX = 300.0
     while True:
         import time as _time
         _started_at = _time.time()
         try:
-            # --- FTP-Zugang am Relay: teilt sich den Port mit dem Dashboard ---
-            # Ist er eingeschaltet, lauscht das Dashboard INTERN auf PORT+1 und
-            # davor sitzt eine Weiche, die HTTP und FTP auseinanderhaelt.
-            # Ausgeschaltet aendert sich gar nichts - dann bindet uvicorn wie
-            # gewohnt direkt auf PORT.
+            # --- FTP access at the relay: shares the port with the dashboard ---
+            # If it is switched on, the dashboard listens INTERNALLY on PORT+1 and
+            # in front of it sits a switch that separates HTTP and FTP.
+            # Switched off nothing changes at all - uvicorn then binds directly
+            # to PORT as usual.
             _ftp = False
             _mode = "off"
             try:
-                # WICHTIG: Die Einstellung liegt in der Datenbank. Die Tabellen
-                # legt sonst erst app.main beim Import an - also NACH dieser
-                # Abfrage. Auf einer frischen Installation schlug get_setting()
-                # deshalb fehl, der Modus galt als "off" und FTP/SFTP starteten
-                # nie (stillschweigend). Darum hier einmal selbst einrichten -
-                # init_db() ist idempotent (CREATE TABLE IF NOT EXISTS).
+                # IMPORTANT: the setting lives in the database. Otherwise the tables
+                # are only created by app.main on import - i.e. AFTER this
+                # query. On a fresh installation get_setting() therefore failed,
+                # the mode counted as "off" and FTP/SFTP never started
+                # (silently). So set it up once here ourselves -
+                # init_db() is idempotent (CREATE TABLE IF NOT EXISTS).
                 from app import db as _db
                 _db.init_db()
                 from app import ftp_relay
                 _mode = ftp_relay.mode()
                 _ftp = _mode in ("ftp", "sftp")
             except Exception as _e:
-                print(f"[run] Datei-Zugang nicht lesbar ({_e}) - bleibt aus.")
+                print(f"[run] File access not readable ({_e}) - stays off.")
 
             if _mode == "sftp":
-                # Ohne paramiko gibt es keinen SSH-Teil - dann lieber laut sein,
-                # statt den Port stumm ohne Dienst dastehen zu lassen.
+                # Without paramiko there is no SSH part - then rather be loud
+                # instead of leaving the port silently without a service.
                 try:
                     from app import sftp_relay as _sr
                     _ok, _why = _sr.available()
                     if not _ok:
-                        print(f"[run] SFTP gewaehlt, aber nicht nutzbar: {_why}")
+                        print(f"[run] SFTP selected but not usable: {_why}")
                         _ftp = False
                 except Exception as _e:
-                    print(f"[run] SFTP nicht pruefbar ({_e}) - bleibt aus.")
-            print(f"[run] Datei-Zugang am Relay: {_mode}"
-                  + ("" if _ftp else " (nicht aktiv)"))
+                    print(f"[run] SFTP not checkable ({_e}) - stays off.")
+            print(f"[run] File access at the relay: {_mode}"
+                  + ("" if _ftp else " (not active)"))
 
             if _ftp:
                 import threading
                 import asyncio as _aio
                 from app import front_door
                 _inner = PORT + 1
-                print(f"[run] FTP-Relay aktiv: Weiche auf {HOST}:{PORT}, "
-                      f"Dashboard intern auf 127.0.0.1:{_inner}")
+                print(f"[run] FTP relay active: switch on {HOST}:{PORT}, "
+                      f"dashboard internally on 127.0.0.1:{_inner}")
 
                 def _door():
-                    # Eigene Ereignisschleife: uvicorn.run() belegt die des
+                    # Own event loop: uvicorn.run() takes the one of the
                     # Hauptthreads komplett.
                     try:
                         async def _boot():
-                            # SFTP laeuft in Threads und braucht eine Schleife,
-                            # ueber die es die Agenten-Aufrufe einplanen kann.
+                            # SFTP runs in threads and needs a loop
+                            # through which it can schedule the agent calls.
                             try:
                                 from app import sftp_relay
                                 sftp_relay.set_loop(_aio.get_running_loop())
@@ -221,25 +221,25 @@ if __name__ == "__main__":
                             proxy_headers=True, forwarded_allow_ips="127.0.0.1")
             else:
                 uvicorn.run("app.main:socket_app", host=HOST, port=PORT)
-            # Normaler, sauberer Rücklauf (z.B. Shutdown) -> nicht neu starten.
+            # Normal, clean return (e.g. shutdown) -> do not restart.
             break
         except KeyboardInterrupt:
             print("[run] Beendet (KeyboardInterrupt).")
             break
         except SystemExit:
-            # os.execv-Neustart (Update) o.ä. -> Prozess wird ohnehin ersetzt.
+            # os.execv restart (update) or similar -> process is replaced anyway.
             raise
         except Exception as _exc:
             _report_backend_crash(_exc)
             _tries += 1
             import time as _time
-            # Lief der Server vorher laenger als zwei Minuten, war es
-            # vermutlich ein Einzelfall - dann sofort wieder hoch. Stirbt er
-            # dagegen immer gleich neu, waechst die Wartezeit bis 5 Minuten.
+            # If the server ran longer than two minutes before, it was
+            # probably a one-off - then come back up at once. If it
+            # keeps dying right away, the waiting time grows up to 5 minutes.
             if (_time.time() - _started_at) > 120:
                 _tries = 1
             _wait = min(2.0 * (2 ** min(_tries - 1, 8)), _RESTART_WAIT_MAX)
-            print(f"[run] Starte Backend nach Absturz neu in {_wait:.0f}s "
-                  f"(Fehlversuch {_tries} in Folge - es wird NICHT aufgegeben)")
+            print(f"[run] Restarting backend after crash in {_wait:.0f}s "
+                  f"(failed attempt {_tries} in a row - it does NOT give up)")
             _time.sleep(_wait)
             # Schleife startet uvicorn erneut.

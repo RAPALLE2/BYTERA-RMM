@@ -49,7 +49,7 @@ def _fp(s: str) -> str:
 
 
 class _PinnedHTTPS(urllib.request.HTTPSHandler):
-    """HTTPS mit Fingerabdruck-Vergleich statt Zertifikatskette (selbst signierte Zertifikate).
+    """HTTPS with a fingerprint comparison instead of a certificate chain (self-signed certificates).
     Checked RIGHT after the connection is established - before credentials are sent."""
 
     def __init__(self, fingerprint: str):
@@ -74,7 +74,7 @@ class _PinnedHTTPS(urllib.request.HTTPSHandler):
 
 
 def fetch_fingerprint(host: str, port: int) -> str:
-    """SHA-256-Fingerabdruck des Server-Zertifikats (zum Uebernehmen im Dialog)."""
+    """SHA-256 fingerprint of the server certificate (to take over in the dialog)."""
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
@@ -145,7 +145,7 @@ class PveClient:
         if mode == "custom":
             host = (c.get("host") or "").strip()
             if not host:
-                raise PveError(400, "Keine Adresse eingetragen")
+                raise PveError(400, "No address entered")
         else:
             cl = db.get_client(self.client_id) or {}
             host = (cl.get("ip") or "").strip()
@@ -180,7 +180,7 @@ class PveClient:
             self._login()
         return self._ticket, self._csrf
 
-    # ------------------------------------------------------------ Aufrufe
+    # ------------------------------------------------------------ calls
     def _send(self, method: str, path: str, data: bytes | None, headers: dict, auth: bool = True):
         url = self.base() + path
         h = {"Accept": "application/json", **headers}
@@ -212,7 +212,7 @@ class PveClient:
             if isinstance(getattr(e, "reason", None), PveError):
                 raise e.reason
             if self.cfg.get("addr_mode") == "relay":
-                self._relay = None          # Tunnel beim naechsten Mal neu aufbauen
+                self._relay = None          # rebuild the tunnel next time
             raise PveError(502, f"Proxmox unreachable: {getattr(e, 'reason', e)}")
 
     def call(self, method: str, path: str, params: dict | None = None):

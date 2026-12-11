@@ -85,12 +85,12 @@ class Forward:
         self.conns: dict[str, _Conn] = {}
         self.total = 0
 
-    # -- Lauschen ------------------------------------------------------
+    # -- listening ------------------------------------------------------
 
     async def start(self) -> None:
         self.server = await asyncio.start_server(
             self._on_client, "0.0.0.0", self.listen_port)
-        print(f"[weiterleitung] Port {self.listen_port} -> {self.client_id} "
+        print(f"[portforward] Port {self.listen_port} -> {self.client_id} "
               f"{self.host}:{self.port}")
 
     async def stop(self) -> None:
@@ -127,12 +127,12 @@ class Forward:
         peer_ip = peer[0] if peer else "?"
 
         if not self._allowed(peer_ip):
-            print(f"[weiterleitung] {peer_ip} abgewiesen (Herkunft nicht erlaubt)")
+            print(f"[portforward] {peer_ip} rejected (origin not allowed)")
             writer.close()
             return
         if len(self.conns) >= MAX_CONNECTIONS:
-            print(f"[weiterleitung] Port {self.listen_port}: zu viele "
-                  f"Verbindungen ({MAX_CONNECTIONS})")
+            print(f"[portforward] port {self.listen_port}: too many "
+                  f"connections ({MAX_CONNECTIONS})")
             writer.close()
             return
 
@@ -163,7 +163,7 @@ class Forward:
             self._close(conn)
             return
 
-        # Ab hier nur noch durchreichen.
+        # From here on just pass through.
         try:
             while True:
                 chunk = await reader.read(32768)
@@ -215,7 +215,7 @@ class Forward:
 
 
 # ----------------------------------------------------------------------
-# Verwaltung
+# Management
 # ----------------------------------------------------------------------
 
 forwards: dict[str, Forward] = {}
@@ -232,8 +232,8 @@ def on_open_result(payload: dict) -> None:
     if conn and not conn.opened.done():
         conn.opened.set_result(bool(payload.get("ok")))
         if not payload.get("ok"):
-            print(f"[weiterleitung] Ziel nicht erreichbar: "
-                  f"{payload.get('error') or 'keine Angabe'}")
+            print(f"[portforward] target not reachable: "
+                  f"{payload.get('error') or 'no details'}")
 
 
 def on_data(payload: dict) -> None:
@@ -271,7 +271,7 @@ def free_port() -> int:
             except OSError:
                 continue
         return port
-    raise RuntimeError("Kein freier Port mehr im Bereich "
+    raise RuntimeError("No free port left in the range "
                        f"{PORT_RANGE_START}-{PORT_RANGE_END}")
 
 
@@ -333,13 +333,13 @@ async def restore() -> None:
 
 
 async def expiry_loop() -> None:
-    """Schliesst abgelaufene Weiterleitungen."""
+    """Closes expired forwardings."""
     while True:
         await asyncio.sleep(60)
         now = time.time() * 1000
         for fid, forward in list(forwards.items()):
             if forward.expires_at and forward.expires_at < now:
-                print(f"[weiterleitung] Port {forward.listen_port} abgelaufen")
+                print(f"[portforward] port {forward.listen_port} expired")
                 await stop(fid)
 
 

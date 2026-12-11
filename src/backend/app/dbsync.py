@@ -198,7 +198,7 @@ def public_config() -> dict:
 
 
 # ------------------------------------------------------------------
-# Externe Verbindung (kleine Dialekt-Schicht)
+# External connection (small dialect layer)
 # ------------------------------------------------------------------
 
 

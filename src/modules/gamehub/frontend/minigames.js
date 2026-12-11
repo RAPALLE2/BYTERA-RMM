@@ -1,16 +1,68 @@
 // apps/minigames.js
 // -----------------
-// Sammlung kleiner Spiele für den Gaming Hub:
-//   🟩 Wordle des Tages (deutsches Wörterrätsel, täglich dasselbe für alle)
-//   🔢 Sudoku (Generator mit 3 Schwierigkeitsgraden)
-//   🐍 Snake, 💣 Minesweeper, 🧱 Tetris (die Klassiker à la MobaXterm)
-// Alle Spiele rendern in einen Container (gleiche Signatur wie Apps).
-// Scores gehen ans Gaming-Hub-Scoreboard (bester Wert pro Benutzer).
+// Collection of small games for the gaming hub:
+//   🟩 Wordle of the day (English or German word puzzle, the same for everyone each day)
+//   🔢 Sudoku (generator with 3 difficulty levels)
+//   🐍 Snake, 💣 Minesweeper, 🧱 Tetris (the classics à la MobaXterm)
+// All games render into a container (same signature as apps).
+// Scores go to the gaming hub scoreboard (best value per user).
 import { reportScore } from "./gaminghub.js";
-import { t } from "/js/app/i18n.js";
+import { t, getLanguage } from "/js/app/i18n.js";
 
 // ================= WORDLE =================
-const WORDLE_WORDS = [
+// Word lists per language: English is the default, German players (UI language de)
+// get the German list and a QWERTZ keyboard.
+const WORDLE_WORDS_EN = [
+  "about","above","actor","acute","adapt","admit","adopt","adult","after","again",
+  "agent","agree","ahead","alarm","album","alert","alike","alive","allow","alone",
+  "along","alter","amber","angel","anger","angle","angry","apple","apply","arena",
+  "argue","arise","array","arrow","aside","asset","audio","audit","avoid","award",
+  "aware","bacon","badge","baker","basic","beach","beard","beast","begin","being",
+  "below","bench","berry","birth","black","blade","blame","blank","blast","blend",
+  "bless","blind","block","blood","bloom","board","boast","bonus","boost","booth",
+  "brain","brake","brand","brave","bread","break","brick","bride","brief","bring",
+  "broad","brown","brush","build","bunch","burst","buyer","cabin","cable","camel",
+  "candy","cargo","carry","catch","cause","chain","chair","chalk","charm","chart",
+  "chase","cheap","check","chess","chest","chief","child","chill","civic","claim",
+  "class","clean","clear","clerk","click","cliff","climb","clock","close","cloud",
+  "coach","coast","color","couch","could","count","court","cover","crack","craft",
+  "crane","crash","cream","crime","crisp","cross","crowd","crown","curve","cycle",
+  "daily","dance","dealt","death","debug","delay","depth","diary","dirty","doubt",
+  "dough","draft","drama","dream","dress","drink","drive","eagle","early","earth",
+  "eight","elbow","elder","empty","enjoy","enter","entry","equal","error","event",
+  "exact","exist","extra","faith","false","fancy","feast","fence","fiber","field",
+  "fifth","fight","final","flame","flash","fleet","flour","fluid","focus","force",
+  "forge","forum","frame","fresh","front","frost","fruit","funny","ghost","giant",
+  "given","glass","globe","glove","grace","grade","grain","grand","grape","graph",
+  "grass","great","green","group","guard","guess","guest","guide","habit","happy",
+  "heart","heavy","honey","horse","hotel","house","human","humor","ideal","image",
+  "index","inner","input","issue","jelly","jewel","joint","judge","juice","knife",
+  "label","large","laser","later","laugh","layer","learn","lemon","level","light",
+  "limit","linen","logic","lucky","lunch","magic","major","maker","march","match",
+  "maybe","mayor","medal","metal","meter","minor","model","money","month","moral",
+  "motor","mount","mouse","mouth","movie","music","nerve","never","night","noble",
+  "noise","north","novel","nurse","ocean","offer","often","olive","onion","opera",
+  "orbit","order","other","outer","owner","paint","panel","paper","party","pasta",
+  "patch","pause","peace","pearl","phase","phone","photo","piano","piece","pilot",
+  "pitch","pixel","pizza","place","plain","plane","plant","plate","point","power",
+  "press","price","pride","prime","print","prize","proof","proud","pulse","queen",
+  "quick","quiet","quote","radio","raise","range","rapid","ratio","reach","ready",
+  "relay","reply","river","robot","rocky","rough","round","route","royal","rural",
+  "salad","sauce","scale","scene","scope","score","sense","serve","seven","shade",
+  "shape","share","sharp","sheep","shelf","shell","shift","shine","shirt","shock",
+  "shore","short","sight","skill","sleep","slice","smart","smile","smoke","snack",
+  "solar","solid","solve","sound","south","space","spare","speak","speed","spend",
+  "spice","spoon","sport","squad","stack","staff","stage","stair","stamp","stand",
+  "start","state","steam","steel","stick","still","stone","storm","story","stove",
+  "sugar","sunny","super","sweet","table","taste","teach","thank","theme","thick",
+  "thing","think","three","throw","tiger","title","toast","token","topic","total",
+  "touch","tower","track","trade","trail","train","treat","trend","trial","trust",
+  "truth","twice","uncle","under","union","unity","upper","urban","usage","valid",
+  "value","video","virus","visit","vital","vocal","voice","waste","watch","water",
+  "wheel","while","white","whole","woman","world","worry","write","yield","young",
+  "youth","zebra",
+];
+const WORDLE_WORDS_DE = [
   "abgas","ampel","angel","anker","apfel","armee","atlas","bauch","bauer","beere",
   "besen","bibel","biene","birne","blatt","blech","blick","blitz","block","blume",
   "bluse","boden","bogen","bohne","borke","brand","brett","brief","brise","bruch",
@@ -42,21 +94,23 @@ const WORDLE_WORDS = [
 ];
 
 export function renderWordle(body) {
-  // Tages-Wort: deterministisch aus dem Datum, damit ALLE heute dasselbe raten.
+  // Word of the day: deterministic from the date, so EVERYONE guesses the same today.
+  const isDe = String(getLanguage() || "").toLowerCase().startsWith("de");
+  const WORDLE_WORDS = isDe ? WORDLE_WORDS_DE : WORDLE_WORDS_EN;
   const epoch = Math.floor(Date.now() / 86400000);
   const solution = WORDLE_WORDS[epoch % WORDLE_WORDS.length].toUpperCase();
   const wordSet = new Set(WORDLE_WORDS.map((w) => w.toUpperCase()));
   const ROWS = 6;
-  let guesses = [];       // fertige Versuche (Strings)
+  let guesses = [];       // finished attempts (strings)
   let current = "";
   let done = false;
 
-  const KEY_ROWS = ["QWERTZUIOP", "ASDFGHJKL", "YXCVBNM"];
+  const KEY_ROWS = isDe ? ["QWERTZUIOP", "ASDFGHJKL", "YXCVBNM"] : ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"];
 
   body.innerHTML = `
     <div style="display:flex;flex-direction:column;height:100%;align-items:center;background:#0a1420;overflow:auto;padding:12px">
       <div style="font-size:13px;color:var(--subtext);margin-bottom:8px">
-        🟩 Wordle des Tages (${new Date().toLocaleDateString("de-DE")}) - errate das deutsche 5-Buchstaben-Wort in 6 Versuchen
+        🟩 Wordle of the day (${new Date().toLocaleDateString()}) - guess the ${isDe ? "German" : "English"} 5-letter word in 6 tries
       </div>
       <div id="wd-grid" style="display:grid;grid-template-rows:repeat(${ROWS},1fr);gap:5px;margin-bottom:14px"></div>
       <div id="wd-msg" style="height:20px;font-size:13px;font-weight:700;color:#ffd166;margin-bottom:8px"></div>
@@ -66,10 +120,10 @@ export function renderWordle(body) {
   const gridEl = body.querySelector("#wd-grid");
   const msgEl = body.querySelector("#wd-msg");
   const kbdEl = body.querySelector("#wd-kbd");
-  const keyState = {};   // Buchstabe -> 'good'|'near'|'bad'
+  const keyState = {};   // letter -> 'good'|'near'|'bad'
 
   function evalGuess(guess) {
-    // Zweipass wie im Original (doppelte Buchstaben korrekt behandeln)
+    // Two passes like the original (handle double letters correctly)
     const res = Array(5).fill("bad");
     const remain = {};
     for (let i = 0; i < 5; i++) {
@@ -125,8 +179,8 @@ export function renderWordle(body) {
   }
 
   function submit() {
-    if (current.length !== 5) { msgEl.textContent = "Zu kurz!"; return; }
-    if (!wordSet.has(current)) { msgEl.textContent = "Nicht in der Wortliste"; return; }
+    if (current.length !== 5) { msgEl.textContent = "Too short!"; return; }
+    if (!wordSet.has(current)) { msgEl.textContent = "Not in the word list"; return; }
     guesses.push(current);
     for (let i = 0; i < 5; i++) {
       const st = evalGuess(current)[i];
@@ -137,8 +191,8 @@ export function renderWordle(body) {
     if (current === solution) {
       done = true;
       msgEl.style.color = "#3ecf8e";
-      msgEl.textContent = `🎉 Richtig in ${guesses.length}/6!`;
-      reportScore("wordle", (7 - guesses.length) * 100);   // weniger Versuche = mehr Punkte
+      msgEl.textContent = `🎉 Solved in ${guesses.length}/6!`;
+      reportScore("wordle", (7 - guesses.length) * 100);   // fewer tries = more points
     } else if (guesses.length >= ROWS) {
       done = true;
       msgEl.style.color = "#ff4d6d";
@@ -164,9 +218,9 @@ export function renderWordle(body) {
 // ================= SUDOKU =================
 export function renderSudoku(body) {
   let board = [], puzzle = [], fixed = [], selected = null;
-  let difficulty = 40;   // Anzahl zu entfernender Zellen
+  let difficulty = 40;   // number of cells to remove
 
-  // Vollständiges, gültiges Board per Backtracking erzeugen.
+  // Generate a complete, valid board by backtracking.
   function generateFull() {
     const g = Array.from({ length: 9 }, () => Array(9).fill(0));
     const ok = (r, c, v) => {
@@ -196,7 +250,7 @@ export function renderSudoku(body) {
   function newGame() {
     const full = generateFull();
     puzzle = full.map((row) => row.slice());
-    // Zellen entfernen (symmetrisch fühlt sich hübscher an)
+    // Remove cells (symmetric feels nicer)
     const cells = [...Array(81).keys()].sort(() => Math.random() - 0.5);
     let removed = 0;
     for (const idx of cells) {
@@ -229,11 +283,11 @@ export function renderSudoku(body) {
     <div style="display:flex;flex-direction:column;height:100%;align-items:center;background:#0a1420;overflow:auto;padding:12px">
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;font-size:13px;flex-wrap:wrap;justify-content:center">
         <select id="su-diff">
-          <option value="35">Leicht</option>
-          <option value="45" selected>Mittel</option>
-          <option value="54">Schwer</option>
+          <option value="35">Easy</option>
+          <option value="45" selected>Medium</option>
+          <option value="54">Hard</option>
         </select>
-        <button class="btn-primary" id="su-new">🎲 Neues Spiel</button>
+        <button class="btn-primary" id="su-new">🎲 New game</button>
         <button class="btn" id="su-check">✔ ${t("mi_check")}</button>
         <span id="su-msg" style="font-weight:700"></span>
       </div>
@@ -301,9 +355,9 @@ export function renderSudoku(body) {
       else if (conflicts(r, c)) bad = true;
     }
     msgEl.style.color = bad ? "#ff4d6d" : full ? "#3ecf8e" : "#ffd166";
-    msgEl.textContent = bad ? "Konflikte gefunden!" : full ? t("u_gelost_2") : "Bisher fehlerfrei";
+    msgEl.textContent = bad ? "Conflicts found!" : full ? t("u_gelost_2") : "No errors so far";
     if (full && !bad) {
-      // Punkte nach Schwierigkeit (entfernte Zellen: 35/45/54)
+      // Points by difficulty (removed cells: 35/45/54)
       reportScore("sudoku", { 35: 100, 45: 200, 54: 300 }[difficulty] || 100);
     }
   });
@@ -321,10 +375,10 @@ export function renderSnake(body) {
   body.innerHTML = `
     <div style="display:flex;flex-direction:column;height:100%;background:#0a1420">
       <div style="display:flex;gap:12px;align-items:center;padding:8px 12px;background:var(--panel-2);font-size:13px">
-        <span>🐍 Punkte: <b id="sn-score">0</b></span>
-        <span>🏆 Rekord: <b id="sn-best">0</b></span>
+        <span>🐍 Points: <b id="sn-score">0</b></span>
+        <span>🏆 Record: <b id="sn-best">0</b></span>
         <span style="flex:1"></span>
-        <span style="color:var(--subtext)">Pfeiltasten / WASD</span>
+        <span style="color:var(--subtext)">Arrow keys / WASD</span>
       </div>
       <div style="flex:1;position:relative;overflow:hidden">
         <canvas id="sn-canvas" style="display:block;width:100%;height:100%"></canvas>
@@ -406,8 +460,8 @@ export function renderSnake(body) {
     overlay.style.display = "flex";
     overlay.innerHTML = `
       <h2 style="margin:0 0 6px">💀 Game Over</h2>
-      <p style="color:var(--subtext);font-size:13px;margin:0 0 10px">Punkte: <b>${score}</b> · Rekord: <b>${best}</b></p>
-      <button class="btn-primary" id="sn-start">Nochmal</button>`;
+      <p style="color:var(--subtext);font-size:13px;margin:0 0 10px">Points: <b>${score}</b> · Record: <b>${best}</b></p>
+      <button class="btn-primary" id="sn-start">Again</button>`;
     overlay.querySelector("#sn-start").addEventListener("click", start);
   }
 
@@ -418,7 +472,7 @@ export function renderSnake(body) {
     const m = map[e.key];
     if (!m) return;
     e.preventDefault();
-    if (m[0] === -dir.x && m[1] === -dir.y) return;   // kein 180°-Wenden
+    if (m[0] === -dir.x && m[1] === -dir.y) return;   // no 180° turn
     nextDir = { x: m[0], y: m[1] };
   });
   overlay.querySelector("#sn-start").addEventListener("click", start);
@@ -443,7 +497,7 @@ export function renderMinesweeper(body) {
         <span id="ms-msg" style="font-weight:700"></span>
       </div>
       <div id="ms-grid"></div>
-      <div style="color:var(--subtext);font-size:11px;margin-top:8px">Linksklick: aufdecken · Rechtsklick: Flagge</div>
+      <div style="color:var(--subtext);font-size:11px;margin-top:8px">Left click: reveal · right click: flag</div>
     </div>
   `;
   const gridEl = body.querySelector("#ms-grid");
@@ -512,8 +566,8 @@ export function renderMinesweeper(body) {
     if (left === mines) {
       over = true;
       msgEl.style.color = "#3ecf8e";
-      msgEl.textContent = "🎉 Gewonnen!";
-      reportScore("minesweeper", mines * 10);   // größeres Feld = mehr Punkte
+      msgEl.textContent = "🎉 Won!";
+      reportScore("minesweeper", mines * 10);   // bigger field = more points
     }
     draw();
   }
@@ -564,11 +618,11 @@ export function renderTetris(body) {
   body.innerHTML = `
     <div style="display:flex;flex-direction:column;height:100%;background:#0a1420">
       <div style="display:flex;gap:12px;align-items:center;padding:8px 12px;background:var(--panel-2);font-size:13px;flex-wrap:wrap">
-        <span>🧱 Punkte: <b id="tt-score">0</b></span>
-        <span>Reihen: <b id="tt-lines">0</b></span>
+        <span>🧱 Points: <b id="tt-score">0</b></span>
+        <span>Lines: <b id="tt-lines">0</b></span>
         <span>Level: <b id="tt-level">1</b></span>
         <span style="flex:1"></span>
-        <span style="color:var(--subtext)">←→ bewegen · ↑ drehen · ↓ schnell · Leertaste: Drop</span>
+        <span style="color:var(--subtext)">←→ move · ↑ rotate · ↓ fast · space: drop</span>
       </div>
       <div style="flex:1;position:relative;overflow:hidden">
         <canvas id="tt-canvas" style="display:block;width:100%;height:100%"></canvas>
@@ -685,8 +739,8 @@ export function renderTetris(body) {
     overlay.style.display = "flex";
     overlay.innerHTML = `
       <h2 style="margin:0 0 6px">💀 Game Over</h2>
-      <p style="color:var(--subtext);font-size:13px;margin:0 0 10px">Punkte: <b>${score}</b> · Reihen: <b>${lines}</b></p>
-      <button class="btn-primary" id="tt-start">Nochmal</button>`;
+      <p style="color:var(--subtext);font-size:13px;margin:0 0 10px">Points: <b>${score}</b> · Lines: <b>${lines}</b></p>
+      <button class="btn-primary" id="tt-start">Again</button>`;
     overlay.querySelector("#tt-start").addEventListener("click", start);
   }
 

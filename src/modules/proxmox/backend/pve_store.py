@@ -81,7 +81,7 @@ def _conns() -> dict:
     return _cache["data"]
 
 
-# ------------------------------------------------------------------ Verbindungen
+# ------------------------------------------------------------------ connections
 def is_connected(client_id: str) -> bool:
     return client_id in _conns()
 

@@ -1,5 +1,5 @@
 # module.py (module "proxmox") - automatic matching of agents <-> Proxmox guests
-# (Intervall aus den Modul-Einstellungen; neuer/umgezogener Agent -> Abgleich kurz danach)
+# (interval from the module settings; new/moved agent -> matching shortly afterwards)
 from . import match
 
 
@@ -16,5 +16,5 @@ async def on_disable(ctx):
 
 
 async def on_client(ctx, data: dict):
-    """Neuer Agent bzw. Agent wieder online (z.B. nach Migration/Umzug)."""
+    """New agent or agent online again (e.g. after migration/move)."""
     match.scan_soon()

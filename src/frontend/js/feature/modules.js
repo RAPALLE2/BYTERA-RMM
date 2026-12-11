@@ -294,7 +294,7 @@ export function renderModules(body, win) {
         try { await fn(); window.notify?.(ok, "success", 3000); }
         catch (e) { window.notify?.(`${host(nodes.find((x) => x.client_id === cid) || { client_id: cid })}: ${e.message}`, "error", 8000); }
         busy.delete(cid);
-        try { nodes = (await api.listNodes()).nodes || []; } catch { /* egal */ }
+        try { nodes = (await api.listNodes()).nodes || []; } catch { /* never mind */ }
         draw();
       };
       box.querySelectorAll("[data-inst]").forEach((b) => b.onclick = () => run(b.dataset.inst, () => api.nodeDeploy(b.dataset.inst, m.id), `${m.name}: installed on the node (off)`));

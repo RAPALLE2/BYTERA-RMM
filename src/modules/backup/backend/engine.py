@@ -1,18 +1,18 @@
 """
-engine.py (Modul "backup") - fuehrt Backups aus (Proxmox-Stil).
+engine.py (module "backup") - runs backups (Proxmox style).
 
-Zwei Engines je Client:
-  * "agent": der BYTERA-Agent sichert selbst
-       - restic (Ordner ODER Image), Ziel je nach Weg:
-           direct      -> SMB-Freigabe oder SFTP direkt vom Client
-           backend     -> restic-REST am Backend, Daten lokal am Backend
-           via_backend -> restic-REST am Backend, Backend legt auf NAS ab (SMB/SFTP/FTP)
+Two engines per client:
+  * "agent": the BYTERA agent backs up itself
+       - restic (folder OR image), target depending on the way:
+           direct      -> SMB share or SFTP directly from the client
+           backend     -> restic REST at the backend, data locally at the backend
+           via_backend -> restic REST at the backend, the backend puts it on the NAS (SMB/SFTP/FTP)
        - Proxmox Backup Server (direct, Linux-Clients) per proxmox-backup-client
-  * "pve": Client ist eine Proxmox-VM/-LXC -> vzdump ueber das Proxmox-Modul
-           (Ziel = Proxmox-Storage, auch ein dort eingebundener PBS)
+  * "pve": the client is a Proxmox VM/LXC -> vzdump via the Proxmox module
+           (target = Proxmox storage, also a PBS attached there)
 
-Aufbewahrung wie bei Proxmox: keep-last/-hourly/-daily/-weekly/-monthly/-yearly.
-Komprimierung wie bei Proxmox: none | fast | good | zstd (schnell & gut).
+Retention as with Proxmox: keep-last/-hourly/-daily/-weekly/-monthly/-yearly.
+Compression as with Proxmox: none | fast | good | zstd (fast & good).
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ KEEP_KEYS = ("keep_last", "keep_hourly", "keep_daily", "keep_weekly", "keep_mont
 COMPRESSION = {"none": "off", "fast": "fastest", "good": "max", "zstd": "auto"}
 PVE_COMPRESS = {"none": "0", "fast": "lzo", "good": "gzip", "zstd": "zstd"}
 ROUTES = {
-    # Weg -> erlaubte Speicherziel-Typen
+    # way -> allowed storage target types
     "direct": ("smb", "sftp", "pbs"),
     "backend": ("backend",),
     "via_backend": ("smb", "sftp", "ftp"),
@@ -42,9 +42,9 @@ class EngineError(Exception):
 def check_route(storage: dict, route: str) -> None:
     allowed = ROUTES.get(route)
     if not allowed or storage.get("type") not in allowed:
-        names = {"direct": "direkt", "backend": "aufs Backend", "via_backend": "über das Backend"}
-        raise EngineError(f"Speicherziel-Typ „{storage.get('type')}“ ist für den Weg "
-                          f"„{names.get(route, route)}“ nicht möglich")
+        names = {"direct": "direct", "backend": "to the backend", "via_backend": "via the backend"}
+        raise EngineError(f"Storage target type “{storage.get('type')}” is not possible for the way "
+                          f"“{names.get(route, route)}”")
 
 
 def retention(job: dict) -> dict:
@@ -59,11 +59,11 @@ def render_name(template: str, client: dict, job: dict | None = None) -> str:
     return (t.replace("{{client}}", host).replace("{{hostname}}", client.get("hostname") or "")
              .replace("{{date}}", time.strftime("%Y-%m-%d", now))
              .replace("{{time}}", time.strftime("%H:%M", now))
-             .replace("{{job}}", (job or {}).get("name") or "manuell"))[:120]
+             .replace("{{job}}", (job or {}).get("name") or "manual"))[:120]
 
 
 def agent_spec(client_id: str, storage: dict, route: str) -> dict:
-    """Alles, was der Agent zum Erreichen des Repos braucht."""
+    """Everything the agent needs to reach the repo."""
     check_route(storage, route)
     sec = store.repo_secret(client_id, storage["id"])
     sub = f"bytera-backup/{client_id}"
@@ -81,7 +81,7 @@ def agent_spec(client_id: str, storage: dict, route: str) -> dict:
     if t == "sftp":
         return {"kind": "restic", "password": sec["password"], "subdir": sub,
                 "sftp": {k: storage.get(k, "") for k in ("host", "port", "user", "path", "private_key")}}
-    raise EngineError("Unbekannte Kombination aus Ziel und Weg")
+    raise EngineError("Unknown combination of target and way")
 
 
 def default_route(storage: dict) -> str:
@@ -90,7 +90,7 @@ def default_route(storage: dict) -> str:
 
 
 def pve_target(client_id: str) -> dict | None:
-    """Proxmox-Zuordnung eines Clients (VM/LXC) - None, wenn keine."""
+    """Proxmox assignment of a client (VM/LXC) - None if there is none."""
     try:
         from rmm_mod_proxmox import match
         m = match.mapping(client_id)
@@ -103,7 +103,7 @@ def _pve_client(host_cid: str):
     try:
         from rmm_mod_proxmox import pve_client
     except ImportError:
-        raise EngineError("Das Proxmox-Modul ist nicht aktiv")
+        raise EngineError("The Proxmox module is not active")
     return pve_client.client_for(host_cid)
 
 
@@ -124,16 +124,16 @@ async def pve_wait(host_cid: str, node: str, upid: str, log=None, timeout: float
             pass
         if (st or {}).get("status") == "stopped":
             if (st or {}).get("exitstatus") != "OK":
-                raise EngineError(f"Proxmox-Aufgabe fehlgeschlagen: {st.get('exitstatus')}")
+                raise EngineError(f"Proxmox task failed: {st.get('exitstatus')}")
             return
-    raise EngineError("Proxmox-Aufgabe dauert zu lange")
+    raise EngineError("The Proxmox task takes too long")
 
 
 def _prune_str(keep: dict) -> str:
     return ",".join(f"{k.replace('_', '-')}={v}" for k, v in keep.items())
 
 
-# ------------------------------------------------------------------ Ausfuehren
+# ------------------------------------------------------------------ running
 
 _client_locks: dict[str, asyncio.Lock] = {}
 
@@ -143,13 +143,13 @@ async def backup_client(client_id: str, *, storage_id: str = "", route: str = "b
                         image_device: str = "", compression: str = "zstd", keep: dict | None = None,
                         name: str = "", engine: str = "agent", pve_storage: str = "",
                         pve_mode: str = "snapshot", job: dict | None = None, log=None) -> dict:
-    """Ein Backup fuer EINEN Client (Aufruf aus Job oder "Jetzt sichern")."""
+    """A backup for ONE client (called from a job or "Back up now")."""
     client = await db.call(db.get_client, client_id)
     if not client:
-        raise EngineError("Client nicht gefunden")
+        raise EngineError("Client not found")
     lock = _client_locks.setdefault(client_id, asyncio.Lock())
     if lock.locked():
-        raise EngineError("Für diesen Client läuft bereits ein Backup")
+        raise EngineError("A backup is already running for this client")
     async with lock:
         keep = keep or {}
         title = name or render_name((job or {}).get("name_template", ""), client, job)
@@ -157,7 +157,7 @@ async def backup_client(client_id: str, *, storage_id: str = "", route: str = "b
         if engine == "pve":
             tgt = pve_target(client_id)
             if not tgt:
-                raise EngineError("Client ist keiner Proxmox-VM/-LXC zugeordnet")
+                raise EngineError("The client is not assigned to a Proxmox VM/LXC")
             cl = _pve_client(tgt["host"])
             params = {"vmid": int(tgt["vmid"]), "storage": pve_storage, "mode": pve_mode,
                       "compress": PVE_COMPRESS.get(compression, "zstd"),
@@ -172,7 +172,7 @@ async def backup_client(client_id: str, *, storage_id: str = "", route: str = "b
 
         st = store.storage(storage_id)
         if not st:
-            raise EngineError("Speicherziel nicht gefunden")
+            raise EngineError("Storage target not found")
         spec = agent_spec(client_id, st, route)
         args = {"mode": mode, "paths": paths or [], "excludes": excludes or [],
                 "image_device": image_device, "compression": COMPRESSION.get(compression, "auto"),
@@ -180,7 +180,7 @@ async def backup_client(client_id: str, *, storage_id: str = "", route: str = "b
                 "protected": store.protected_ids(client_id, storage_id)}
         res = await agentlink.call(client_id, "backup", spec, args, timeout=24 * 3600, progress=log)
         if not res.get("ok"):
-            raise EngineError(res.get("error") or "Backup fehlgeschlagen")
+            raise EngineError(res.get("error") or "Backup failed")
         if res.get("snapshots") is not None:
             store.set_snapshots(client_id, storage_id, spec["kind"], res["snapshots"], route)
         if res.get("snapshot_id"):
@@ -199,7 +199,7 @@ async def run_job(job: dict, client_id: str, log=None) -> dict:
 
 
 def job_targets(job: dict) -> list[str]:
-    """Clients eines Jobs: feste Auswahl + alle mit einem der Job-Tags."""
+    """Clients of a job: fixed selection + all with one of the job tags."""
     ids = list(job.get("clients") or [])
     tags = {t.strip().lower() for t in (job.get("tags") or []) if t.strip()}
     if tags:

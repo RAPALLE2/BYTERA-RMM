@@ -67,11 +67,11 @@ class Cf:
             return payload
         if not payload.get("success", True):
             errs = payload.get("errors") or []
-            raise CfError("Cloudflare: " + ("; ".join(str(x.get("message")) for x in errs) or "Fehler"))
+            raise CfError("Cloudflare: " + ("; ".join(str(x.get("message")) for x in errs) or "error"))
         return payload.get("result")
 
     def all(self, path: str, query: dict | None = None) -> list:
-        """Alle Seiten einer Liste holen."""
+        """Fetch all pages of a list."""
         out, page = [], 1
         while True:
             q = {"per_page": 50, "page": page, **(query or {})}
@@ -88,7 +88,7 @@ class Cf:
         if self.type == "token":
             res = self.call("GET", "/user/tokens/verify")
             if (res or {}).get("status") not in (None, "active"):
-                raise CfError(f"API-Token ist nicht aktiv ({res.get('status')})")
+                raise CfError(f"The API token is not active ({res.get('status')})")
             return {"ok": True, "kind": "API-Token"}
         u = self.call("GET", "/user")
         return {"ok": True, "kind": "Global API Key", "email": (u or {}).get("email")}
@@ -186,7 +186,7 @@ class Cf:
         self.call("DELETE", f"/accounts/{acc}/access/apps/{app_id}")
 
     def app_policy_set(self, acc: str, app_id: str, policy: dict) -> None:
-        """Genau EINE Richtlinie (\"RMM\") je Anwendung halten."""
+        """Keep exactly ONE policy (\"RMM\") per application."""
         pols = self.call("GET", f"/accounts/{acc}/access/apps/{app_id}/policies") or []
         mine = [p for p in pols if p.get("name") == policy["name"]]
         if mine:

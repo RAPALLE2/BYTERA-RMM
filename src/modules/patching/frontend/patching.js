@@ -1,25 +1,25 @@
 // apps/patching.js
 // ----------------
-// Software-Patching: Übersicht über die Flotte, Updates je Client, Regeln der
-// Automatik und Verlauf.
+// Software patching: overview of the fleet, updates per client, rules of the
+// automation and history.
 //
-// Neu gefasst. Der alte Aufbau hat den Anwender im Unklaren gelassen: ein
-// Klick auf "Jetzt suchen" führte entweder zu einem Ergebnis oder zu gar
-// nichts, und im zweiten Fall war von aussen nicht zu erkennen, ob der
-// Auftrag lief, gescheitert war oder nie angekommen ist. Deshalb jetzt:
+// Rewritten. The old layout left the user in the dark: a
+// click on "Scan now" either led to a result or to nothing
+// at all, and in the second case it was impossible to tell from outside whether the
+// job was running, had failed or never arrived. So now:
 //
-//   * Vor dem Klick steht da, ob der Client überhaupt patchen kann
-//     (readiness aus dem Backend) - der Knopf ist nicht einfach nur grau.
-//   * Während des Auftrags ein echter Fortschritt mit Phase und Quelle.
-//   * Nach dem Auftrag eine Aufschlüsselung JE QUELLE, inklusive Fehlertext.
-//     "0 Updates" und "winget liess sich nicht starten" sehen nicht mehr
-//     gleich aus.
-//   * Ein Selbsttest-Knopf, der in Sekunden sagt, woran es liegt.
+//   * Before the click it says whether the client can patch at all
+//     (readiness from the backend) - the button is not just grey.
+//   * During the job a real progress with phase and source.
+//   * After the job a breakdown PER SOURCE, including the error text.
+//     "0 updates" and "winget could not be started" no longer look
+//     the same.
+//   * A self-test button that tells within seconds what the problem is.
 //
-// Zu den Dringlichkeitsstufen: nur Windows Update und die Security-Repos von
-// apt/dnf liefern echte Einstufungen. Anwendungsupdates über winget haben
-// KEINE - sie stehen als "Ohne Einstufung" da. Das ist wichtig zu sehen,
-// bevor man eine Regel "nur Sicherheitsupdates" scharf schaltet.
+// About the urgency levels: only Windows Update and the security repos of
+// apt/dnf deliver real classifications. Application updates via winget have
+// NONE - they show as "Unclassified". That is important to see
+// before arming a rule "security updates only".
 
 import { api } from "/js/app/api.js";
 import { esc, uiConfirm } from "/js/app/utils.js";
@@ -28,11 +28,11 @@ import { t } from "/js/app/i18n.js";
 import { registerCleanup } from "/js/app/windowmanager.js";
 
 
-// Einheitliche Meldung statt des nativen Browser-Dialogs alert().
+// Uniform message instead of the native browser dialog alert().
 const uiAlert = (m) => { window.notify?.(String(m ?? ""), "error", 9000); };
 
-// Farben fest, Bezeichnungen über t() - die Stufen heissen in jeder Sprache
-// anders, die Farbe bleibt gleich.
+// Colors fixed, labels via t() - the levels have different names in every
+// language, the color stays the same.
 const LEVEL_COLORS = {
   security: "#ff4d6d", critical: "#f5a524", important: "#facc15",
   moderate: "#4da6ff", low: "#64748b", feature: "#a78bfa", other: "#7f93ad",
@@ -45,16 +45,16 @@ const SOURCE_LABEL = {
   "windows-update": "Windows Update", winget: "winget", apt: "apt", dnf: "dnf",
 };
 
-// Wochentage: Kürzel aus der Locale, damit sie in jeder Sprache stimmen.
+// Weekdays: abbreviations from the locale so they are right in every language.
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7].map((n) => [String(n),
   new Date(Date.UTC(2024, 0, n)).toLocaleDateString(undefined, { weekday: "short" })]);
 
 const fmtTs = (ms) => ms ? new Date(Number(ms)).toLocaleString()
   : t("patch_never").toLowerCase();
 
-// Phasen des Agenten in lesbaren Text übersetzen.
-// Uebersetzt erst beim Zugriff (PHASE_TEXT wird zur Ladezeit des Moduls
-// ausgewertet, die Sprache steht da noch nicht fest) -> deshalb Funktionen.
+// Translate the agent's phases into readable text.
+// Translates only on access (PHASE_TEXT would be evaluated at module load
+// time, when the language is not known yet) -> therefore functions.
 const PHASE_TEXT = {
   queued: () => t("patch_ph_queued"),
   asking: () => t("patch_ph_asking"),
@@ -125,7 +125,7 @@ export function renderPatching(body, win) {
   }
 
   // ---------------------------------------------------------------
-  // Übersicht
+  // Overview
   // ---------------------------------------------------------------
 
   async function drawOverview() {
@@ -198,7 +198,7 @@ export function renderPatching(body, win) {
   // Ein Client
   // ---------------------------------------------------------------
 
-  // Fortschrittsanzeige eines laufenden Auftrags.
+  // Progress display of a running job.
   function jobBox(job) {
     if (!job || !job.running) return "";
     const phase = PHASE_TEXT[job.phase]?.() || job.phase || "";
@@ -218,7 +218,7 @@ export function renderPatching(body, win) {
       </div>`;
   }
 
-  // Aufschlüsselung je Quelle - der eigentliche Gewinn gegenüber früher.
+  // Breakdown per source - the real gain compared to before.
   function sourceBox(job) {
     if (!job || job.running || !(job.sources || []).length) return "";
     return box(t("patch_sources_title"),
@@ -246,18 +246,18 @@ export function renderPatching(body, win) {
     return banner(`${esc(r.message)}${extra}`, color);
   }
 
-  // Fragt den Fortschritt ab, bis der Auftrag fertig ist. Kein Dauerlauf:
-  // nach 30 Minuten wird aufgegeben, damit kein Timer unbemerkt weiterläuft.
+  // Polls the progress until the job is done. No endless run:
+  // it gives up after 30 minutes so no timer keeps running unnoticed.
   function pollJob(clientId) {
     const started = Date.now();
     const tick = async () => {
       let job = null;
       try { job = await api.getPatchJob(clientId); } catch { job = null; }
 
-      // Abbrechen nur, wenn das Backend den Auftrag auch KENNT. Eine leere
-      // Antwort bedeutet "noch nicht eingetragen", nicht "schon fertig" -
-      // diese Verwechslung war der Grund, warum der Fortschritt früher
-      // sofort wieder verschwand.
+      // Abort only when the backend KNOWS the job. An empty
+      // answer means "not registered yet", not "already done" -
+      // this confusion was the reason why the progress used to
+      // vanish right away.
       if (job && job.known && !job.running) {
         setBusy("");
         if (job.error) {
@@ -279,8 +279,8 @@ export function renderPatching(body, win) {
       if (Date.now() - started > 1800000) { setBusy(""); draw(); return; }
       pollTimer = setTimeout(tick, 2000);
     };
-    // Kurz warten: die Hintergrund-Aufgabe braucht einen Wimpernschlag,
-    // bevor sie im Statusendpunkt auftaucht.
+    // Wait briefly: the background task needs a blink of an eye
+    // before it shows up in the status endpoint.
     pollTimer = setTimeout(tick, 600);
   }
 
@@ -362,7 +362,7 @@ export function renderPatching(body, win) {
       draw();
     });
 
-    // Läuft beim Öffnen schon etwas, wird sofort weiterverfolgt.
+    // If something is already running on opening, it is followed at once.
     if (job.running) pollJob(currentClient);
 
     view.querySelector("#pt-scan")?.addEventListener("click", async () => {
@@ -395,7 +395,7 @@ export function renderPatching(body, win) {
       setBusy("");
       const caps = r.capabilities || {};
       const lines = (r.checks || [])
-        .map((ch) => `${ch.ok ? "OK  " : "FEHLER"} ${ch.name}: ${ch.detail || ""}`).join("\n");
+        .map((ch) => `${ch.ok ? "OK   " : "ERROR"}${ch.name}: ${ch.detail || ""}`).join("\n");
       await uiConfirm(t("patch_selftest"), {
         description:
           `${t("patch_protocol")} ${caps.protocol || "?"} · Agent ${caps.agent_version || "?"}\n`
@@ -423,8 +423,8 @@ export function renderPatching(body, win) {
         setBusy("");
         return uiConfirm(t("patch_failed"), { description: e.message, okText: "OK" });
       }
-      // Die Installation läuft im Hintergrund weiter - auch wenn dieses
-      // Fenster zwischendurch geschlossen wird.
+      // The installation keeps running in the background - even if this
+      // window is closed in between.
       pollJob(currentClient);
     };
 
@@ -444,7 +444,7 @@ export function renderPatching(body, win) {
   }
 
   // ---------------------------------------------------------------
-  // Automatik
+  // Automation
   // ---------------------------------------------------------------
 
   async function drawAuto() {
@@ -500,7 +500,7 @@ export function renderPatching(body, win) {
           </div>
           <div>
             <div style="font-size:11px;color:var(--subtext);margin-bottom:4px">${t("patch_exclusions")}</div>
-            <input id="pt-excl" value="${esc(g.exclusions || "")}" placeholder="z.B. Oracle.JavaRuntimeEnvironment"
+            <input id="pt-excl" value="${esc(g.exclusions || "")}" placeholder="e.g. Oracle.JavaRuntimeEnvironment"
               style="width:100%">
           </div>
           <div style="display:flex;gap:8px">
@@ -568,11 +568,11 @@ export function renderPatching(body, win) {
   }
 
   // ---------------------------------------------------------------
-  // Verlauf
+  // History
   // ---------------------------------------------------------------
 
-  // Ergebnis-Zelle als eigene Funktion: die Verschachtelung aus Template-
-  // Literal + t()-Objektargument ist inline nicht mehr lesbar (und bricht).
+  // Result cell as a function of its own: the nesting of template
+  // literal + t() object argument is no longer readable inline (and breaks).
   function runResult(r) {
     if (!r.finished_at) {
       return `<span style="color:var(--subtext)">${t("patch_running")}</span>`;

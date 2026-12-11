@@ -1,7 +1,7 @@
-# spaces_public.py (Modul "spaces") - oeffentliche Adresse rmm.url.de/spaces/<name>
-# Dieselben Spaces wie im Relay, aber direkt verlinkbar. Anmeldung ist IMMER
-# noetig (Spaces sind nicht oeffentlich). <name> -> Teams/<n>, Öffentlich/<n>
-# oder "Mein Space".
+# spaces_public.py (module "spaces") - public address rmm.url.com/spaces/<name>
+# The same spaces as in the relay, but directly linkable. Login is ALWAYS
+# needed (spaces are not public). <name> -> Teams/<n>, Public/<n>
+# or "My space".
 from __future__ import annotations
 
 import html as _html
@@ -29,7 +29,7 @@ def _space_path_for(user, name: str):
         return [vfs.MY]
     for sp in store.list_spaces():
         if (sp.get("name") or "").lower() == n:
-            return (["Teams", sp["name"]] if sp["kind"] == "team" else ["Öffentlich", sp["name"]])
+            return (["Teams", sp["name"]] if sp["kind"] == "team" else ["Public", sp["name"]])
     return None
 
 
@@ -39,7 +39,7 @@ def _space_path_for(user, name: str):
 @router.get("")
 @router.get("/")
 def spaces_root(user: dict = Depends(get_current_user)):
-    # Uebersicht -> Dashboard-App "Spaces"
+    # Overview -> dashboard app "Spaces"
     return RedirectResponse("/?go=" + "bytera://app/spaces", status_code=307)
 
 
@@ -49,9 +49,9 @@ def spaces_public(name: str, sub: str = "", request: Request = None,
                   user: dict = Depends(get_current_user)):
     base = _space_path_for(user, name)
     if base is None:
-        raise HTTPException(404, "Space nicht gefunden")
+        raise HTTPException(404, "Space not found")
     parts = base + [p for p in (sub or "").replace("\\", "/").split("/") if p]
-    # Datei?
+    # A file?
     try:
         p = vfs.file_path(user, parts)
         return _send(p, inline=True)
@@ -59,13 +59,13 @@ def spaces_public(name: str, sub: str = "", request: Request = None,
         pass
     except PermissionError as e:
         raise HTTPException(403, str(e))
-    # Sonst: Ordnerliste als schlichte HTML-Seite
+    # Otherwise: folder list as a plain HTML page
     try:
         entries = vfs.listdir(user, parts)
     except PermissionError as e:
         raise HTTPException(403, str(e))
     except Exception:
-        raise HTTPException(404, "Nicht gefunden")
+        raise HTTPException(404, "Not found")
     import html as _html
     here = "/spaces/" + "/".join([name] + [p for p in (sub or "").split("/") if p]).rstrip("/")
     rows = []
@@ -79,5 +79,5 @@ def spaces_public(name: str, sub: str = "", request: Request = None,
             "<style>body{font-family:system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 16px}"
             "li{line-height:1.9;list-style:none}a{text-decoration:none}a:hover{text-decoration:underline}"
             "h1{font-size:20px}</style>"
-            f"<h1>{_html.escape(name)}</h1><ul>{''.join(rows) or '<li>(leer)</li>'}</ul>")
+            f"<h1>{_html.escape(name)}</h1><ul>{''.join(rows) or '<li>(empty)</li>'}</ul>")
     return HTMLResponse(body)

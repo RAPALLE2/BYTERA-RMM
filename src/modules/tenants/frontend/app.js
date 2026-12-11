@@ -52,13 +52,13 @@ export async function renderTenants(body, win) {
   let tenants = [];
   const open = {};        // tid -> {iframe} open embedded dashboards (stay loaded)
   let active = "home";    // "home" | tid
-  // Link/address bar: the currently open tenant by NAME (bytera://mandant/<name>).
+  // Link/address bar: the currently open tenant by NAME (bytera://tenant/<name>).
   if (win) win.getLink = () => {
     const tn = active !== "home" ? tenants.find((x) => x.id === active) : null;
-    return tn ? "bytera://mandant/" + encodeURIComponent(tn.name) : "bytera://app/tenants";
+    return tn ? "bytera://tenant/" + encodeURIComponent(tn.name) : "bytera://app/tenants";
   };
 
-  // Tenant by ID or name (bytera://<mandant>/agent/<name>)
+  // Tenant by ID or name (bytera://tenant/<name>/agent/<name>)
   const findRef = (ref) => {
     const r = String(ref || "").trim().toLowerCase();
     return tenants.find((x) => x.id === ref) || tenants.find((x) => String(x.name || "").toLowerCase() === r)

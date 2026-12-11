@@ -1,10 +1,10 @@
-// app.js (Modul "headless-screen") - virtuellen Bildschirm pro Agent verwalten
+// app.js (module "headless-screen") - manage the virtual display per agent
 // ---------------------------------------------------------------------------
-// Fuer headless-Windows (Server/VM ohne Monitor): installiert einen virtuellen
-// Bildschirmtreiber, damit es ueberhaupt einen Desktop zum Aufnehmen gibt.
-// Der Server haelt das Treiberpaket bereit; die Installation laeuft auf dem
-// jeweiligen Agenten (als SYSTEM). Die Mehrbenutzer-Auswahl selbst steckt im
-// Remote-Bildschirm-Fenster (erscheint automatisch bei mehreren Benutzern).
+// For headless Windows (server/VM without a monitor): installs a virtual
+// display driver so there is a desktop to capture at all.
+// The server holds the driver package; the installation runs on the
+// respective agent (as SYSTEM). The multi-user choice itself lives in the
+// remote screen window (appears automatically with several users).
 
 import { getToken } from "/js/app/api.js";
 import { state } from "/js/app/state.js";
@@ -26,20 +26,20 @@ export function renderHeadless(body) {
     <div style="padding:14px 16px;font-size:13px;display:flex;flex-direction:column;gap:12px;height:100%;overflow:auto">
       <div data-pkg></div>
       <div>
-        <div style="font-weight:600;margin-bottom:4px">Agent wählen (Windows)</div>
+        <div style="font-weight:600;margin-bottom:4px">Choose an agent (Windows)</div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <select data-client style="min-width:260px"></select>
-          <button class="btn" data-refresh>Status abrufen</button>
+          <button class="btn" data-refresh>Get status</button>
         </div>
       </div>
       <div data-status style="border:1px solid var(--border);border-radius:10px;padding:12px;min-height:60px">
-        <span style="color:var(--subtext)">Bitte einen Agenten wählen.</span>
+        <span style="color:var(--subtext)">Please choose an agent.</span>
       </div>
       <div style="color:var(--subtext);font-size:12px;line-height:1.6">
-        Der virtuelle Bildschirm wird nur gebraucht, wenn an einem Windows-PC <b>kein Monitor</b> hängt und
-        <b>niemand</b> angemeldet ist – dann gibt es sonst keinen Desktop zum Aufnehmen. Ist jemand angemeldet
-        (auch per RDP), funktioniert der Remote-Bildschirm ohne Treiber. Sind mehrere Benutzer angemeldet,
-        fragt das Remote-Bildschirm-Fenster automatisch, wessen Sitzung verbunden werden soll.
+        The virtual display is only needed when <b>no monitor</b> is attached to a Windows PC and
+        <b>nobody</b> is signed in – otherwise there is no desktop to capture. If somebody is signed in
+        (also via RDP), the remote screen works without a driver. If several users are signed in,
+        the remote screen window asks automatically whose session to connect.
       </div>
     </div>`;
 
@@ -51,9 +51,9 @@ export function renderHeadless(body) {
     const list = [...(state.clients || [])].sort((a, b) => (a.hostname || "").localeCompare(b.hostname || ""));
     sel.innerHTML = list.map((c) => {
       const win = (c.platform || "").toLowerCase().includes("win");
-      const tag = win ? (c.online ? "" : " (offline)") : " (kein Windows)";
+      const tag = win ? (c.online ? "" : " (offline)") : " (no Windows)";
       return `<option value="${esc(c.id)}" ${win && c.online ? "" : "disabled"}>${esc(c.hostname)}${tag}</option>`;
-    }).join("") || `<option value="">Keine Agenten</option>`;
+    }).join("") || `<option value="">No agents</option>`;
     if (prev) sel.value = prev;
   };
   fill();
@@ -63,38 +63,38 @@ export function renderHeadless(body) {
   const draw = (st) => {
     const cid = sel.value;
     const c = state.clients?.find((x) => x.id === cid);
-    if (!cid || !c) { statusBox.innerHTML = `<span style="color:var(--subtext)">Kein Agent gewählt.</span>`; return; }
-    if (!st) { statusBox.innerHTML = `<span style="color:var(--subtext)">⏳ Frage ${esc(c.hostname)} …</span>`; return; }
+    if (!cid || !c) { statusBox.innerHTML = `<span style="color:var(--subtext)">No agent chosen.</span>`; return; }
+    if (!st) { statusBox.innerHTML = `<span style="color:var(--subtext)">⏳ Asking ${esc(c.hostname)} …</span>`; return; }
     if (st.supported === false) {
-      statusBox.innerHTML = `<b>${esc(c.hostname)}</b><div style="color:var(--subtext);margin-top:4px">Virtueller Bildschirm wird nur unter Windows unterstützt.</div>`;
+      statusBox.innerHTML = `<b>${esc(c.hostname)}</b><div style="color:var(--subtext);margin-top:4px">The virtual display is only supported on Windows.</div>`;
       return;
     }
     const badge = st.present
-      ? `<span style="color:var(--online,#16a34a)">● aktiv</span>`
+      ? `<span style="color:var(--online,#16a34a)">● active</span>`
       : st.installed
-        ? `<span style="color:var(--warn,#d97706)">● Treiber installiert, kein Gerät aktiv</span>`
-        : `<span style="color:var(--subtext)">○ nicht installiert</span>`;
+        ? `<span style="color:var(--warn,#d97706)">● driver installed, no device active</span>`
+        : `<span style="color:var(--subtext)">○ not installed</span>`;
     statusBox.innerHTML = `
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
         <b>${esc(c.hostname)}</b> ${badge}
-        ${typeof st.monitors === "number" ? `<span style="color:var(--subtext);font-size:12px">Bildschirme: ${st.monitors}</span>` : ""}
+        ${typeof st.monitors === "number" ? `<span style="color:var(--subtext);font-size:12px">Displays: ${st.monitors}</span>` : ""}
         <span style="flex:1"></span>
         ${st.installed || st.present
-          ? `<button class="btn btn-sm btn-danger" data-remove>Entfernen</button>`
-          : `<button class="btn-primary btn-sm" data-install>Virtuellen Bildschirm installieren</button>`}
+          ? `<button class="btn btn-sm btn-danger" data-remove>Remove</button>`
+          : `<button class="btn-primary btn-sm" data-install>Install virtual display</button>`}
       </div>
       ${st.error ? `<div style="color:var(--danger);font-size:12px;margin-top:8px">${esc(st.error)}</div>` : ""}
       <div data-msg style="font-size:12px;margin-top:8px"></div>`;
     statusBox.querySelector("[data-install]")?.addEventListener("click", () => act("install", c));
     statusBox.querySelector("[data-remove]")?.addEventListener("click", async () => {
-      if (!(await uiConfirm(`Virtuellen Bildschirm auf ${c.hostname} entfernen?`, { okText: "Entfernen", danger: true }))) return;
+      if (!(await uiConfirm(`Remove the virtual display on ${c.hostname}?`, { okText: "Remove", danger: true }))) return;
       act("remove", c);
     });
   };
 
   const act = (action, c) => {
     const msg = statusBox.querySelector("[data-msg]");
-    if (msg) msg.innerHTML = `<span style="color:var(--subtext)">⏳ ${action === "install" ? "Installiere" : "Entferne"} … das kann einen Moment dauern.</span>`;
+    if (msg) msg.innerHTML = `<span style="color:var(--subtext)">⏳ ${action === "install" ? "Installing" : "Removing"} … this can take a moment.</span>`;
     dashboardSocket.emit(`vdisplay-${action}`, { clientId: c.id, username: state.user?.username || "" });
   };
 
@@ -110,8 +110,8 @@ export function renderHeadless(body) {
     if (d?.id !== sel.value) return;
     const msg = statusBox.querySelector("[data-msg]");
     if (msg) msg.innerHTML = d.ok
-      ? `<span style="color:var(--online,#16a34a)">✓ ${esc(d.detail || "Erledigt.")}</span>`
-      : `<span style="color:var(--danger)">${esc(d.error || "Fehlgeschlagen.")}</span>`;
+      ? `<span style="color:var(--online,#16a34a)">✓ ${esc(d.detail || "Done.")}</span>`
+      : `<span style="color:var(--danger)">${esc(d.error || "Failed.")}</span>`;
   };
   dashboardSocket.on("vdisplay-status", onStatus);
   dashboardSocket.on("vdisplay-result", onResult);
@@ -120,7 +120,7 @@ export function renderHeadless(body) {
   body.querySelector("[data-refresh]").addEventListener("click", requestStatus);
   if (sel.value) requestStatus();
 
-  // Aufräumen, wenn das Fenster schließt
+  // Clean up when the window closes
   const mo = new MutationObserver(() => {
     if (!body.isConnected) {
       dashboardSocket.off("vdisplay-status", onStatus);
@@ -137,12 +137,12 @@ async function drawPkg(host) {
   const ok = st.custom_url || st.have_local;
   host.innerHTML = `<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--panel-2)">
     ${ok
-      ? `✅ Treiberpaket bereit${st.custom_url ? " (eigene Quelle)" : " (quelloffener Standard-Treiber)"}.`
+      ? `✅ Driver package ready${st.custom_url ? " (own source)" : " (open-source default driver)"}.`
       : st.downloading
-        ? `⏳ Standard-Bildschirmtreiber wird heruntergeladen …`
+        ? `⏳ Downloading the default display driver …`
         : st.auto_default
-          ? `⏳ Beim Aktivieren wird automatisch der quelloffene, signierte Standard-Treiber geladen – nichts weiter nötig. Kommt er nicht an (kein Internet?), kannst du in den Modul-Einstellungen eine eigene <code>driver_url</code> angeben.`
-          : `⚠ Kein Treiberpaket auf dem Server. In den Modul-Einstellungen eine <code>driver_url</code> (signiertes ZIP mit INF) angeben oder ein <code>driver.zip</code> in <code>storage/headless-screen/</code> ablegen.`}
+          ? `⏳ On enabling, the open-source, signed default driver is loaded automatically – nothing else needed. If it does not arrive (no internet?), you can give an own <code>driver_url</code> in the module settings.`
+          : `⚠ No driver package on the server. Give a <code>driver_url</code> (signed ZIP with INF) in the module settings or put a <code>driver.zip</code> into <code>storage/headless-screen/</code>.`}
     ${st.error ? `<div style="color:var(--danger);font-size:12px;margin-top:4px">${esc(st.error)}</div>` : ""}
   </div>`;
 }

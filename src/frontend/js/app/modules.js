@@ -1,20 +1,20 @@
 // modules.js
 // ----------
-// Modul-Loader des Frontends (Core). Der Core laeuft ohne jedes Modul.
+// Module loader of the frontend (core). The core runs without any module.
 //
-// Ablauf nach dem Login:
-//   1. loadModules() holt GET /api/modules/frontend (nur AKTIVE Module).
-//   2. Jede App eines Moduls wird registriert und erscheint im Startmenue.
-//      Der App-Code wird erst beim ERSTEN Oeffnen geladen (dynamischer Import).
-//   3. Optional laeuft pro Modul ein "init"-Skript (Widgets, Hooks ...).
+// Flow after login:
+//   1. loadModules() fetches GET /api/modules/frontend (only ACTIVE modules).
+//   2. Every app of a module is registered and appears in the start menu.
+//      The app code is only loaded on the FIRST open (dynamic import).
+//   3. Optionally an "init" script runs per module (widgets, hooks ...).
 //
-// Absturzschutz: Jeder Aufruf in Modul-Code ist abgesichert. Scheitert das Laden
-// oder Zeichnen einer App, zeigt NUR das betroffene Fenster einen Fehler, der
-// Core laeuft weiter, und der Absturz wird dem Backend gemeldet (-> Crashbericht,
-// Modul wird deaktiviert, Fehler erscheint in der Modul-App).
+// Crash protection: every call into module code is guarded. If loading
+// or drawing an app fails, ONLY the affected window shows an error, the
+// core keeps running, and the crash is reported to the backend (-> crash report,
+// the module is disabled, the error appears in the module app).
 //
-// Fuer Modul-Autoren (siehe src/modules/backend/example/GUIDE.md): Ein Modul
-// importiert Core-Dateien mit ABSOLUTEN Pfaden, z.B.
+// For module authors (see src/modules/example/backend/GUIDE.md): a module
+// imports core files with ABSOLUTE paths, e.g.
 //   import { api } from "/js/app/api.js";
 //   import { registerModuleApi } from "/js/app/modules.js";
 
@@ -24,19 +24,19 @@ import { openWindow } from "./windowmanager.js";
 import { addCatalogEntry, removeCatalogEntry } from "./startmenu.js";
 import { setAppCategory } from "./appcategories.js";
 
-const mods = new Map();          // moduleId -> Manifest aus dem Backend
+const mods = new Map();          // moduleId -> manifest from the backend
 const apps = new Map();          // appId -> { mid, app, base }
-const apis = new Map();          // moduleId -> frei definierbares API-Objekt
+const apis = new Map();          // moduleId -> freely definable API object
 const listeners = new Set();
 const addedToMenu = new Set();
 let loaded = false;
 const initDone = new Set();
 
 async function req(path, opts = {}) {
-  // Aendernde Aufrufe laufen als BACKEND-JOB, wo der Endpunkt das kann
-  // (app/bgjobs.py): ?background=1 -> Job sofort, dann live auf das Ergebnis
-  // warten. Endpunkte ohne Job ignorieren den Parameter. opts.noWait /
-  // opts.noJob / opts.onJob wie bei api.js request().
+  // Changing calls run as a BACKEND JOB where the endpoint supports it
+  // (app/bgjobs.py): ?background=1 -> job at once, then wait live for the
+  // result. Endpoints without a job ignore the parameter. opts.noWait /
+  // opts.noJob / opts.onJob like in api.js request().
   const { onJob, noWait, noJob, ...o } = opts;
   const method = (o.method || "GET").toUpperCase();
   if (method !== "GET" && !noJob && !/[?&]background=/.test(path)) {
@@ -47,44 +47,44 @@ async function req(path, opts = {}) {
   if (tok) headers.Authorization = `Bearer ${tok}`;
   const res = await fetch(`${BACKEND_URL}${path}`, { ...o, headers });
   let data = null;
-  try { data = await res.json(); } catch { /* leere Antwort */ }
+  try { data = await res.json(); } catch { /* empty answer */ }
   if (!res.ok) throw new Error((data && data.detail) || `HTTP ${res.status}`);
   if (method !== "GET" && !noWait && data && data.job === true && data.id) {
     const { waitJob, fetchJob } = await import("./bgjobs.js");
     try { onJob?.(data); } catch (e) { console.error(e); }
     const job = data.running ? await waitJob(data.id, onJob) : await fetchJob(data.id);
-    if (job.status === "error") throw new Error(job.error || "Fehler");
-    if (job.status === "cancelled") throw new Error(`Abgebrochen${job.cancelled_by ? " von " + job.cancelled_by : ""}`);
+    if (job.status === "error") throw new Error(job.error || "Error");
+    if (job.status === "cancelled") throw new Error(`Cancelled${job.cancelled_by ? " by " + job.cancelled_by : ""}`);
     return job.result !== undefined ? job.result : (await fetchJob(job.id)).result;
   }
   return data;
 }
 
-/** Authentifizierte Backend-Anfrage (JSON) fuer Modul-Code und die Modul-App. */
+/** Authenticated backend request (JSON) for module code and the module app. */
 export const moduleRequest = (...a) => req(...a);
 
-// ---------------------------------------------------------------- Abfragen
+// ---------------------------------------------------------------- queries
 export function isModuleOn(mid) { return mods.has(mid); }
 export function moduleFeature(mid, fid) { return !!mods.get(mid)?.features?.[fid]; }
 export function getModules() { return [...mods.values()]; }
 export function moduleAppInfo(appId) { return apps.get(appId)?.app || null; }
 export function moduleAppPerm(appId) {
   const a = apps.get(appId);
-  return a ? (a.app.perm || "") : undefined;       // undefined = keine Modul-App
+  return a ? (a.app.perm || "") : undefined;       // undefined = not a module app
 }
 export function onModulesChanged(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 function changed() { for (const fn of listeners) { try { fn(); } catch (e) { console.error(e); } } }
 
-/** Modul-eigene Funktionen fuer andere Teile des Frontends bereitstellen. */
+/** Provide module-specific functions for other parts of the frontend. */
 export function registerModuleApi(mid, obj) { apis.set(mid, obj); }
-/** Funktionen eines aktiven Moduls holen - null, wenn das Modul aus ist. */
+/** Get the functions of an active module - null if the module is off. */
 export function getModuleApi(mid) { return mods.has(mid) ? (apis.get(mid) || null) : null; }
 
-// ---------------------------------------------------------------- Knöpfe im Agent-Panel
-// Module können eigene Knöpfe im Aktionen-Bereich eines Agenten anbieten:
+// ---------------------------------------------------------------- buttons in the agent panel
+// Modules can offer own buttons in the actions area of an agent:
 //   registerClientAction("proxmox", { label(client) -> "🖧 Proxmox" | null, onClick(client) })
-// label() gibt null zurück, wenn der Knopf für diesen Agenten nicht erscheinen soll
-// (z.B. fehlendes Recht). Ist das Modul aus, erscheinen seine Knöpfe nicht.
+// label() returns null if the button should not appear for this agent
+// (e.g. missing permission). If the module is off, its buttons do not appear.
 const clientActions = new Map();
 export function registerClientAction(mid, action) {
   const list = clientActions.get(mid) || [];
@@ -97,9 +97,9 @@ export function getClientActions() {
   return out;
 }
 
-// Module koennen ein eigenes Widget im Client-Panel zeigen (z.B. Standort-Karte):
+// Modules can show an own widget in the client panel (e.g. location map):
 //   registerClientWidget("geotrack", { match(client)->bool, render(el, client) })
-// match entscheidet, ob das Widget fuer diesen Client erscheint; render baut es.
+// match decides whether the widget appears for this client; render builds it.
 const clientWidgets = new Map();
 export function registerClientWidget(mid, widget) {
   const list = clientWidgets.get(mid) || [];
@@ -112,10 +112,10 @@ export function getClientWidgets() {
   return out;
 }
 
-// Module koennen Knoepfe des Agent-Panels uebernehmen (z.B. Modul "client": in der
-// Client-App RDP/VNC/SSH extern oeffnen statt im Browser-Fenster):
+// Modules can take over buttons of the agent panel (e.g. module "client": in the
+// client app open RDP/VNC/SSH externally instead of in the browser window):
 //   registerActionHandler("client", (action, client, ev) => true|false)
-// true = erledigt (Standard-Fenster wird NICHT geoeffnet). Nur aktive Module zaehlen.
+// true = done (the default window is NOT opened). Only active modules count.
 const actionHandlers = new Map();
 export function registerActionHandler(mid, fn) {
   const list = actionHandlers.get(mid) || [];
@@ -132,7 +132,7 @@ export function runActionHandlers(action, client, ev) {
   return false;
 }
 
-// ---------------------------------------------------------------- Abstuerze
+// ---------------------------------------------------------------- crashes
 export async function reportModuleCrash(mid, where, err, fatal = true) {
   try {
     await req(`/api/modules/${encodeURIComponent(mid)}/report-crash`, {
@@ -144,44 +144,44 @@ export async function reportModuleCrash(mid, where, err, fatal = true) {
         fatal: !!fatal,
       }),
     });
-  } catch { /* Melden darf nie selbst scheitern */ }
+  } catch { /* reporting must never fail itself */ }
   if (fatal) {
-    window.notify?.(`Modul "${mods.get(mid)?.name || mid}" ist abgestürzt und wurde deaktiviert. Details: Modul-App.`, "error", 12000);
-    await loadModules();                 // Liste aktualisieren (Modul ist jetzt weg)
+    window.notify?.(`Module "${mods.get(mid)?.name || mid}" crashed and was disabled. Details: module app.`, "error", 12000);
+    await loadModules();                 // update the list (the module is gone now)
   }
 }
 
-// Laufzeitfehler aus Modul-Dateien (z.B. in Klick-Handlern) dem Modul zuordnen.
+// Assign runtime errors from module files (e.g. in click handlers) to the module.
 function _moduleOfUrl(u) { const m = /\/modules\/frontend\/([a-z0-9_-]+)\//.exec(String(u || "")); return m ? m[1] : null; }
 window.addEventListener("error", (e) => {
-  const mid = _moduleOfUrl(e.filename); if (mid && mods.has(mid)) reportModuleCrash(mid, "Laufzeitfehler", e.error || e.message, false);
+  const mid = _moduleOfUrl(e.filename); if (mid && mods.has(mid)) reportModuleCrash(mid, "Runtime error", e.error || e.message, false);
 });
 window.addEventListener("unhandledrejection", (e) => {
-  const mid = _moduleOfUrl(e.reason?.stack); if (mid && mods.has(mid)) reportModuleCrash(mid, "Promise-Fehler", e.reason, false);
+  const mid = _moduleOfUrl(e.reason?.stack); if (mid && mods.has(mid)) reportModuleCrash(mid, "Promise error", e.reason, false);
 });
 
 // ---------------------------------------------------------------- Laden
 export async function loadModules() {
   let list = [];
   try { list = (await req("/api/modules/frontend")).modules || []; }
-  catch (e) { console.warn("Module konnten nicht geladen werden:", e.message); }
+  catch (e) { console.warn("Modules could not be loaded:", e.message); }
 
-  // Alles zuruecksetzen, was aus dem vorigen Stand stammt
+  // Reset everything that comes from the previous state
   const oldApps = new Set(apps.keys());
   mods.clear(); apps.clear();
   for (const m of list) {
     mods.set(m.id, m);
     for (const a of m.apps || []) apps.set(a.id, { mid: m.id, app: a, base: m.base });
   }
-  // Startmenue abgleichen
+  // Sync the start menu
   for (const id of oldApps) if (!apps.has(id) && addedToMenu.has(id)) { removeCatalogEntry(id); addedToMenu.delete(id); }
   for (const [id, { app }] of apps) {
     if (app.startmenu === false || addedToMenu.has(id)) continue;
-    setAppCategory(id, app.category);          // optional aus module.json
+    setAppCategory(id, app.category);          // optional from module.json
     addCatalogEntry(id, app.icon || "🧩", app.label || id);
     addedToMenu.add(id);
   }
-  // init-Skripte (einmal je Modul und Seitenaufruf)
+  // init scripts (once per module and page load)
   for (const m of list) {
     if (!m.init?.entry || initDone.has(m.id)) continue;
     try {
@@ -190,7 +190,7 @@ export async function loadModules() {
       if (typeof fn === "function") await fn({ module: m, req });
       initDone.add(m.id);
     } catch (e) {
-      console.error(`Modul ${m.id}: init fehlgeschlagen`, e);
+      console.error(`Module ${m.id}: init failed`, e);
       await reportModuleCrash(m.id, "init", e, true);
     }
   }
@@ -206,7 +206,7 @@ function _box(body, title, text) {
 }
 const _esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-/** Zeichnet die App eines Moduls ins Fenster. true = gehoert zu einem aktiven Modul. */
+/** Draws the app of a module into the window. true = belongs to an active module. */
 export function renderModuleApp(appId, body, win) {
   const info = apps.get(appId);
   if (!info) return false;
@@ -215,21 +215,21 @@ export function renderModuleApp(appId, body, win) {
     try {
       const mod = await import(/* @vite-ignore */ base + app.entry);
       const fn = mod[app.export || "render"];
-      if (typeof fn !== "function") throw new Error(`Funktion "${app.export || "render"}" fehlt in ${app.entry}`);
+      if (typeof fn !== "function") throw new Error(`Function "${app.export || "render"}" is missing in ${app.entry}`);
       await fn(body, win);
     } catch (e) {
-      console.error(`Modul ${mid}: App ${appId} abgestuerzt`, e);
-      _box(body, "⚠ Modul abgestürzt",
-        `Das Modul <b>${_esc(mods.get(mid)?.name || mid)}</b> ist abgestürzt und wird deaktiviert.<br>
-         <code style="font-size:12px">${_esc(e.message)}</code><br>Der Rest des RMM läuft normal weiter.
-         Details stehen in der Modul-App.`);
+      console.error(`Module ${mid}: app ${appId} crashed`, e);
+      _box(body, "⚠ Module crashed",
+        `The module <b>${_esc(mods.get(mid)?.name || mid)}</b> crashed and is being disabled.<br>
+         <code style="font-size:12px">${_esc(e.message)}</code><br>The rest of the RMM keeps running normally.
+         Details are in the module app.`);
       reportModuleCrash(mid, `App ${appId}`, e, true);
     }
   })();
   return true;
 }
 
-/** Oeffnet eine Modul-App aus dem Startmenue. true = behandelt. */
+/** Opens a module app from the start menu. true = handled. */
 export function openModuleApp(appId, props = null) {
   const info = apps.get(appId);
   if (!info) return false;
@@ -240,17 +240,17 @@ export function openModuleApp(appId, props = null) {
   return true;
 }
 
-/** Text fuer Fenster, deren App zu einem (inzwischen) inaktiven Modul gehoert. */
+/** Text for windows whose app belongs to a (meanwhile) inactive module. */
 export function inactiveModuleBox(body, appId) {
-  _box(body, "Modul nicht aktiv",
-    `Die App <code>${_esc(appId)}</code> gehört zu einem Modul, das ausgeschaltet ist oder abgestürzt war.
-     Ein Administrator kann es in der <b>Modul-App</b> aktivieren.`);
+  _box(body, "Module not active",
+    `The app <code>${_esc(appId)}</code> belongs to a module that is switched off or had crashed.
+     An administrator can enable it in the <b>module app</b>.`);
 }
 export const modulesLoaded = () => loaded;
 
 /**
- * Oeffnet eine Webseite im eingebetteten Browser - das ist eine Funktion des
- * Moduls 'browser'. Ist es aus, oeffnet sich die Seite in einem neuen Tab.
+ * Opens a web page in the embedded browser - that is a function of the
+ * module 'browser'. If it is off, the page opens in a new tab.
  */
 export function openWebsiteEntry(entry) {
   const b = getModuleApi("browser");

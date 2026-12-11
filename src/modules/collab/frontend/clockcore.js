@@ -1,14 +1,14 @@
-// clockcore.js (Modul "collab", Teilfunktion "clock") - init-Skript
+// clockcore.js (module "collab", part "clock") - init script
 // -----------------------------------------------------------------
-// Läuft einmal pro Seitenaufruf im Hintergrund, damit Wecker und Timer
-// auch dann klingeln, wenn das Uhr-Fenster geschlossen ist.
+// Runs once per page load in the background, so alarms and timers
+// ring even when the clock window is closed.
 //
-//   Wecker    -> auf dem Server gespeichert (clock_routes.py), pro Benutzer
-//   Timer     -> im Browser (localStorage), überstehen ein Neuladen der Seite
-//   Stoppuhr  -> im Browser (localStorage), läuft beim Neuladen weiter
+//   Alarms     -> stored on the server (clock_routes.py), per user
+//   Timers     -> in the browser (localStorage), survive a page reload
+//   Stopwatch  -> in the browser (localStorage), keeps running on reload
 //
-// Klingeln: Hinweisfenster mit Ton (bis „Stopp“), Wecker mit „Schlummern“,
-// dazu eine Desktop-Benachrichtigung, wenn der Browser das erlaubt.
+// Ringing: notice window with sound (until “Stop”), alarms with “Snooze”,
+// plus a desktop notification if the browser allows it.
 
 import { getToken } from "/js/app/api.js";
 import { esc } from "/js/app/utils.js";
@@ -17,16 +17,16 @@ import { moduleFeature } from "/js/app/modules.js";
 const LS_TIMERS = "rmm-clock-timers";
 const LS_SW = "rmm-clock-stopwatch";
 const listeners = new Set();
-const firedKeys = new Set();          // "alarmId:YYYY-MM-DD HH:MM" - nicht doppelt klingeln
+const firedKeys = new Set();          // "alarmId:YYYY-MM-DD HH:MM" - do not ring twice
 let alarms = [];
 let snoozes = [];                     // [{at, label}]
 let tickTimer = null;
 let started = false;
 
-// ------------------------------------------------------------ Hilfen
+// ------------------------------------------------------------ helpers
 const pad = (n) => String(n).padStart(2, "0");
 const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* voll/gesperrt */ } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full/blocked */ } };
 export const uid = () => Math.random().toString(36).slice(2, 10);
 export function onClockChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 function changed() { for (const fn of listeners) { try { fn(); } catch (e) { console.error(e); } } }
@@ -46,13 +46,13 @@ async function req(method, body) {
   });
   if (!res.ok) {
     let msg = res.statusText;
-    try { msg = (await res.json()).detail || msg; } catch { /* egal */ }
+    try { msg = (await res.json()).detail || msg; } catch { /* never mind */ }
     throw new Error(msg);
   }
   return res.json();
 }
 
-// ------------------------------------------------------------ Wecker
+// ------------------------------------------------------------ alarms
 export function getAlarms() { return alarms; }
 export async function loadAlarms() {
   try { alarms = (await req("GET")).alarms || []; } catch { alarms = []; }
@@ -88,7 +88,7 @@ export function resetTimer(id) {
 }
 export function removeTimer(id) { setTimers(getTimers().filter((t) => t.id !== id)); }
 
-// ------------------------------------------------------------ Stoppuhr
+// ------------------------------------------------------------ stopwatch
 export function getStopwatch() { return lsGet(LS_SW, { running: false, startedAt: 0, before: 0, laps: [] }); }
 export function stopwatchElapsed(sw = getStopwatch()) { return sw.before + (sw.running ? Date.now() - sw.startedAt : 0); }
 export function stopwatchToggle() {
@@ -105,7 +105,7 @@ export function stopwatchLap() {
 }
 export function stopwatchReset() { lsSet(LS_SW, { running: false, startedAt: 0, before: 0, laps: [] }); changed(); }
 
-// ------------------------------------------------------------ Klingeln
+// ------------------------------------------------------------ ringing
 let audioCtx = null;
 let ringLoop = null;
 function beep() {
@@ -121,7 +121,7 @@ function beep() {
       o.connect(g).connect(audioCtx.destination);
       o.start(now + off); o.stop(now + off + 0.16);
     });
-  } catch { /* kein Audio */ }
+  } catch { /* no audio */ }
 }
 
 export function ring(title, text, { snooze = false } = {}) {
@@ -130,7 +130,7 @@ export function ring(title, text, { snooze = false } = {}) {
   ringLoop = setInterval(beep, 1200);
   try {
     if ("Notification" in window && Notification.permission === "granted") new Notification(title, { body: text || "" });
-  } catch { /* egal */ }
+  } catch { /* never mind */ }
   document.querySelector(".clock-ring")?.remove();
   const ov = document.createElement("div");
   ov.className = "clock-ring";
@@ -142,8 +142,8 @@ export function ring(title, text, { snooze = false } = {}) {
       <div style="font-size:18px;font-weight:600;margin:6px 0">${esc(title)}</div>
       ${text ? `<div style="color:var(--subtext);font-size:13px;margin-bottom:14px">${esc(text)}</div>` : `<div style="height:10px"></div>`}
       <div style="display:flex;gap:8px;justify-content:center">
-        ${snooze ? `<button class="btn" data-a="snooze">💤 Schlummern (5 min)</button>` : ""}
-        <button class="btn-primary" data-a="stop">Stopp</button>
+        ${snooze ? `<button class="btn" data-a="snooze">💤 Snooze (5 min)</button>` : ""}
+        <button class="btn-primary" data-a="stop">Stop</button>
       </div>
     </div>`;
   const close = () => { clearInterval(ringLoop); ringLoop = null; ov.remove(); };
@@ -157,10 +157,10 @@ export function ring(title, text, { snooze = false } = {}) {
 }
 
 export function requestDesktopNotifications() {
-  try { if ("Notification" in window && Notification.permission === "default") Notification.requestPermission(); } catch { /* egal */ }
+  try { if ("Notification" in window && Notification.permission === "default") Notification.requestPermission(); } catch { /* never mind */ }
 }
 
-// ------------------------------------------------------------ Takt
+// ------------------------------------------------------------ tick
 function tick() {
   const now = new Date();
   // Timer
@@ -169,19 +169,19 @@ function tick() {
   for (const t of timers) {
     if (t.running && t.endsAt <= now.getTime()) {
       t.running = false; t.remaining = 0; tChanged = true;
-      ring("Timer abgelaufen", t.label || `${fmtDuration(t.duration)} sind um`);
+      ring("Timer expired", t.label || `${fmtDuration(t.duration)} are up`);
     }
   }
   if (tChanged) setTimers(timers);
-  // Schlummern
+  // Snooze
   const due = snoozes.filter((s) => s.at <= now.getTime());
   if (due.length) {
     snoozes = snoozes.filter((s) => s.at > now.getTime());
-    due.forEach((s) => ring(s.label, "Schlummern vorbei", { snooze: true }));
+    due.forEach((s) => ring(s.label, "Snooze over", { snooze: true }));
   }
-  // Wecker (minutengenau)
+  // Alarms (to the minute)
   const hhmm = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
-  const day = (now.getDay() + 6) % 7;     // 0 = Montag
+  const day = (now.getDay() + 6) % 7;     // 0 = Monday
   const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${hhmm}`;
   let once = false;
   for (const a of alarms) {
@@ -190,8 +190,8 @@ function tick() {
     const key = `${a.id}:${stamp}`;
     if (firedKeys.has(key)) continue;
     firedKeys.add(key);
-    ring(a.label || "Wecker", `${a.time} Uhr`, { snooze: true });
-    if (!a.days?.length) { a.enabled = false; once = true; }    // einmaliger Wecker: danach aus
+    ring(a.label || "Alarm", `${a.time}`, { snooze: true });
+    if (!a.days?.length) { a.enabled = false; once = true; }    // one-time alarm: off afterwards
   }
   if (once) saveAlarms(alarms).catch(() => {});
 }
@@ -201,11 +201,11 @@ export function ensureStarted() {
   started = true;
   tickTimer = setInterval(tick, 1000);
   loadAlarms();
-  // Nach dem Aufwachen aus dem Ruhezustand/Tab-Wechsel Wecker neu laden.
+  // Reload alarms after waking from sleep/tab switch.
   document.addEventListener("visibilitychange", () => { if (!document.hidden) loadAlarms(); });
 }
 
-// init-Einstieg (module.json -> "init")
+// init entry point (module.json -> "init")
 export function init() {
   if (!moduleFeature("collab", "clock")) return;
   ensureStarted();

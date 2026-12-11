@@ -30,14 +30,14 @@ def restart_soon(delay: float = 4.0) -> None:
 
 def run_switch(cfg: dict, mode: str, username: str, *, restart: bool = True) -> bool:
     """
-    Wechselt den Datenbank-Modus (blockierend - im Executor aufrufen!).
+    Switches the database mode (blocking - call it in the executor!).
 
-      mode="external": lokale Daten -> externe DB, ab dann externer Modus
-      mode="local":    externe DB -> lokale Datei, ab dann lokaler Modus
+      mode="external": local data -> external DB, from then on external mode
+      mode="local":    external DB -> local file, from then on local mode
 
-    Fortschritt und Fehler landen in dbsync.JOB. Rueckgabe: True bei Erfolg.
-    Schlaegt etwas fehl, bleibt der alte Modus bestehen; eine bereits
-    beschriebene lokale DB wird aus der Sicherung wiederhergestellt.
+    Progress and errors land in dbsync.JOB. Returns: True on success.
+    If something fails, the old mode stays; an already
+    written local DB is restored from the backup.
     """
     old_cfg = dbsync.load_config()
     old_mode = old_cfg.get("mode", "local")
@@ -46,25 +46,25 @@ def run_switch(cfg: dict, mode: str, username: str, *, restart: bool = True) -> 
         # 1) ALWAYS back up the local database first (fallback level).
         backup = dbsync.backup_local("switch-" + mode)
         dbsync.JOB["backup"] = backup
-        dbsync.job_log(f"Sicherung angelegt: {backup}")
+        dbsync.job_log(f"Backup created: {backup}")
 
-        # 2) Daten kopieren.
+        # 2) Copy the data.
         if mode == "external":
             res = dbsync.dump_local_to_external(cfg, track=True)
-            detail = (f"lokal -> extern ({cfg['type']}), "
-                      f"{sum(res['tables'].values())} Zeilen kopiert")
+            detail = (f"local -> external ({cfg['type']}), "
+                      f"{sum(res['tables'].values())} rows copied")
         else:
             if old_mode == "external":
                 try:
                     dbsync.dump_local_to_external(old_cfg, track=False)
-                    dbsync.job_log("Letzter Abgleich in die externe DB erledigt.")
+                    dbsync.job_log("Final sync into the external DB done.")
                 except Exception as e:
-                    dbsync.job_error("(finaler Abgleich)", e)
+                    dbsync.job_error("(final sync)", e)
             res = dbsync.restore_external_to_local(cfg, track=True)
-            detail = (f"extern ({cfg['type']}) -> lokal, "
-                      f"{sum(res['tables'].values())} Zeilen kopiert")
+            detail = (f"external ({cfg['type']}) -> local, "
+                      f"{sum(res['tables'].values())} rows copied")
 
-        # 3) Tabellen-Fehler = Wechsel gescheitert.
+        # 3) Table errors = the switch failed.
         if dbsync.JOB["errors"]:
             if mode == "local" and backup:
                 dbsync.restore_local_backup(backup)

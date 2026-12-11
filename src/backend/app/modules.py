@@ -21,7 +21,7 @@ Basic rules
 * A module's Python packages ("pip" in module.json) are installed only on
   activation.
 
-See src/modules/backend/example/GUIDE.md for the guide to building your own.
+See src/modules/example/backend/GUIDE.md for the guide to building your own.
 """
 
 from __future__ import annotations
@@ -477,7 +477,7 @@ class ModuleContext:
     def log(self, msg: str) -> None:
         print(f"[{self.id}] {msg}")
 
-    # --- Einstellungen / Teilfunktionen -----------------------------------
+    # --- settings / sub-features -----------------------------------
     def setting(self, key: str, default=None):
         return setting(self.id, key, default)
 

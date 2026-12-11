@@ -1,15 +1,15 @@
-// styles.js (Modul "styles") - laedt den Style des angemeldeten Benutzers
+// styles.js (module "styles") - loads the style of the signed-in user
 // ------------------------------------------------------------------------
-// Der Core kennt nur "futuristic" (Standard). Alle anderen Styles liegen in
-// diesem Modul unter styles/<ordner>/style.json - siehe ../README.md.
+// The core only knows "futuristic" (default). All other styles live in
+// this module under styles/<folder>/style.json - see ../README.md.
 //
-// Ablauf nach dem Login (init wird von modules.js aufgerufen):
-//   1. gewuenschten Style ermitteln (state.user.design, vom Backend aufgeloest)
-//   2. dessen CSS-Dateien einbinden, Body-Klassen setzen
-//   3. Layout-Engine starten ("classic" | "classic-hard" | "none")
-//   4. optionales eigenes Script des Styles (style.json "js") ausfuehren
-// Fehler in einem Style fallen auf "futuristic" zurueck, statt die Oberflaeche
-// zu blockieren.
+// Flow after login (init is called by modules.js):
+//   1. determine the wanted style (state.user.design, resolved by the backend)
+//   2. include its CSS files, set body classes
+//   3. start the layout engine ("classic" | "classic-hard" | "none")
+//   4. run the style's optional own script (style.json "js")
+// Errors in a style fall back to "futuristic" instead of blocking the
+// UI.
 
 import { state } from "/js/app/state.js";
 import { applyBaseStyle } from "/js/app/styles.js";
@@ -31,7 +31,7 @@ export async function init({ module, req }) {
     const res = await req("/api/styles");
     style = (res.styles || []).find((s) => s.id === want) || null;
   } catch (e) {
-    console.warn("[styles] Liste nicht ladbar:", e);
+    console.warn("[styles] list not loadable:", e);
   }
   if (!style || style.builtin) { applyBaseStyle("futuristic"); return; }
 
@@ -51,8 +51,8 @@ export async function init({ module, req }) {
       if (typeof mod.apply === "function") await mod.apply({ style, base, module, req });
     }
   } catch (e) {
-    console.error(`[styles] Style "${style.id}" fehlgeschlagen - zurueck zu Futuristisch:`, e);
-    window.notify?.(`Style "${style.name}" konnte nicht geladen werden: ${e.message}`, "error", 12000);
+    console.error(`[styles] style "${style.id}" failed - back to futuristic:`, e);
+    window.notify?.(`Style "${style.name}" could not be loaded: ${e.message}`, "error", 12000);
     for (const cls of String(style.bodyClass || "").split(/\s+/).filter(Boolean)) document.body.classList.remove(cls);
     applyBaseStyle("futuristic");
   }

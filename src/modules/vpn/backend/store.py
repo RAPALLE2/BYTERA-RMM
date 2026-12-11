@@ -1,17 +1,17 @@
-# store.py (Modul "vpn") - Tunnel + Teilnehmer, Schluessel verschluesselt
+# store.py (module "vpn") - tunnels + participants, keys encrypted
 # ----------------------------------------------------------------------
 # data/modules/vpn/data.json:
 #   {"tunnels": {tid: {
 #       id, name, host ("backend" | Node-Client-ID), endpoint ("host:port"), port,
-#       mode ("virtual" | "real"), ip_mode ("own" | "nat"; nur bei real),
-#       subnet (virtuelles Netz bzw. internes Netz bei NAT, z.B. 10.77.3.0/24),
-#       lan {iface, cidr, pool_start, pool_end}   (nur real),
+#       mode ("virtual" | "real"), ip_mode ("own" | "nat"; only with real),
+#       subnet (virtual network or internal network with NAT, e.g. 10.77.3.0/24),
+#       lan {iface, cidr, pool_start, pool_end}   (only real),
 #       dns, keepalive, host_ip, host_pub, host_priv_enc,
-#       created, created_by, expires (0 = unbegrenzt), state ("active"|"expired"|"error"), error,
+#       created, created_by, expires (0 = unlimited), state ("active"|"expired"|"error"), error,
 #       peers: {pid: {id, kind ("user"|"agent"|"backend"), ref, name, ip, pub, priv_enc,
-#                     added, added_by, expires (0 = wie Tunnel), auto (Client-App richtet ein)}}
+#                     added, added_by, expires (0 = like the tunnel), auto (the client app sets it up)}}
 #   }}}
-# Private Schluessel liegen NUR verschluesselt (Fernet aus JWT_SECRET) vor.
+# Private keys exist ONLY encrypted (Fernet from JWT_SECRET).
 from __future__ import annotations
 
 import base64
@@ -64,7 +64,7 @@ def save(d: dict) -> None:
 
 
 def update(fn):
-    """fn(data) -> Ergebnis; speichert danach. Thread-sicher."""
+    """fn(data) -> result; saved afterwards. Thread-safe."""
     with _lock:
         d = load()
         res = fn(d)

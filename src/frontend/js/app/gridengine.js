@@ -1,32 +1,32 @@
 // gridengine.js
 // -------------
-// GEMEINSAME Raster-Engine für die Client-Ansicht (dashlayout.js) UND das
-// Dashboard (fleetdash.js). Beide benutzen exakt denselben Code - dadurch
-// verhalten sich die Raster garantiert identisch (gleiche Spaltenzahl,
-// gleiche Zellhöhe, gleiches Einrasten, gleiche Kollisionsauflösung).
+// SHARED grid engine for the client view (dashlayout.js) AND the
+// dashboard (fleetdash.js). Both use exactly the same code - so
+// the grids are guaranteed to behave identically (same column count,
+// same cell height, same snapping, same collision resolution).
 //
-// Kachel-Modell (identisch in beiden Ansichten):
-//   gx = Spalte (0-basiert), gy = Reihe (0-basiert)
-//   gw = Breite in Zellen,   gh = Höhe in Zellen
+// Tile model (identical in both views):
+//   gx = column (0-based), gy = row (0-based)
+//   gw = width in cells,   gh = height in cells
 //
-// Wichtig: Kacheln liegen IMMER auf ganzen Zellen und können das Raster nie
-// nach rechts verlassen (gx + gw <= COLS wird überall erzwungen).
+// Important: tiles ALWAYS lie on whole cells and can never leave the grid
+// to the right (gx + gw <= COLS is enforced everywhere).
 
-// ---- Raster-Konstanten (Single Source of Truth für beide Ansichten) ----
-export const COLS = 5;         // feste Spaltenzahl
-export const BASE_ROWS = 4;    // Grundhöhe (Reihen), wächst nach unten
-export const ROW_H = 150;      // Reihenhöhe in px
-export const GAP = 14;         // Abstand zwischen Zellen in px
+// ---- grid constants (single source of truth for both views) ----
+export const COLS = 5;         // fixed number of columns
+export const BASE_ROWS = 4;    // base height (rows), grows downwards
+export const ROW_H = 150;      // row height in px
+export const GAP = 14;         // gap between cells in px
 
 export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-// Überlappen sich zwei Kacheln?
+// Do two tiles overlap?
 export function overlap(a, b) {
   return a.gx < b.gx + b.gw && a.gx + a.gw > b.gx && a.gy < b.gy + b.gh && a.gy + a.gh > b.gy;
 }
 
-// Kachel hart ins Raster zwingen: Größe begrenzen und Position so schieben,
-// dass sie vollständig innerhalb der Spalten liegt.
+// Force a tile hard into the grid: limit the size and shift the position so
+// that it lies completely inside the columns.
 export function clampTile(t) {
   t.gw = clamp(Math.round(t.gw || 1), 1, COLS);
   t.gh = Math.max(1, Math.round(t.gh || 1));
@@ -35,10 +35,10 @@ export function clampTile(t) {
   return t;
 }
 
-// Kollisionen auflösen: die aktive Kachel (und optional weitere "feste")
-// bleiben stehen, alle übrigen werden in y-Reihenfolge nach unten geschoben.
-// isFixed(p) darf zusätzliche Kacheln als unverschiebbar markieren
-// (z.B. Ordner in der Client-Ansicht, damit sie beim Draufziehen nicht fliehen).
+// Resolve collisions: the active tile (and optionally further "fixed" ones)
+// stay, all others are pushed downwards in y order.
+// isFixed(p) may mark additional tiles as immovable
+// (e.g. folders in the client view so that they do not flee when something is dragged onto them).
 export function compact(tiles, active, isFixed = null) {
   const fixed = tiles.filter((p) => p === active || (isFixed ? isFixed(p) : false));
   const placed = [...fixed];
@@ -50,12 +50,12 @@ export function compact(tiles, active, isFixed = null) {
   }
 }
 
-// Wie viele Reihen braucht das Raster? (mindestens BASE_ROWS = 4 hoch)
+// How many rows does the grid need? (at least BASE_ROWS = 4 high)
 export function neededRows(tiles) {
   return Math.max(BASE_ROWS, ...tiles.map((p) => (p.gy || 0) + (p.gh || 1)), 0);
 }
 
-// Erste freie Position für eine gw×gh-Kachel (sonst unten anhängen).
+// First free position for a gw×gh tile (otherwise append at the bottom).
 export function findFreeSpot(tiles, gw, gh) {
   const rows = neededRows(tiles) + gh;
   for (let y = 0; y < rows; y++) {
@@ -67,25 +67,25 @@ export function findFreeSpot(tiles, gw, gh) {
   return { gx: 0, gy: neededRows(tiles) };
 }
 
-// Zellenmaße des Rasters im aktuellen Host ermitteln.
+// Determine the cell dimensions of the grid in the current host.
 export function cellSize(host) {
   const rect = host.getBoundingClientRect();
   const cw = (rect.width - GAP * (COLS - 1)) / COLS;
   return { rect, cw, ch: ROW_H };
 }
 
-// Rasterposition auf eine Karte anwenden.
+// Apply a grid position to a card.
 export function applyGridPos(card, tile) {
   card.style.gridColumn = `${tile.gx + 1} / span ${tile.gw}`;
   card.style.gridRow = `${tile.gy + 1} / span ${tile.gh}`;
-  // Handy-Modus (mobile.css stapelt alles in EINE Spalte): "order" sorgt
-  // dafür, dass die Stapel-Reihenfolge der visuellen Desktop-Reihenfolge
-  // (erst Reihe, dann Spalte) entspricht. Am Desktop wirkungslos, weil dort
-  // alle Kacheln explizite gridColumn/gridRow-Positionen haben.
+  // Phone mode (mobile.css stacks everything into ONE column): "order" makes
+  // sure the stacking order matches the visual desktop order
+  // (first row, then column). No effect on the desktop because there
+  // all tiles have explicit gridColumn/gridRow positions.
   card.style.order = (tile.gy || 0) * 1000 + (tile.gx || 0);
 }
 
-// Host-Höhe nachziehen, wenn Kacheln nach unten wachsen.
+// Update the host height when tiles grow downwards.
 export function growHostIfNeeded(host, tiles) {
   const rows = neededRows(tiles);
   host.style.minHeight = `${rows * ROW_H + (rows - 1) * GAP}px`;

@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "id": "winadmin",
-  "name": "Windows-Verwaltung",
+  "name": "Windows management",
   "version": "1.1.0",
-  "description": "Für Windows-Maschinen: Registry-Editor (lesen/schreiben/löschen, Recht „Registry bearbeiten“ je Client – auch im Standard-Client) und Steuerung der automatischen Windows-Updates (aus-/einschalten, Recht „Windows-Automatik-Updates steuern“). Installiert wird weiterhin über die Update-/Patch-Funktion. Fügt dem Agent-Panel die Knöpfe „Registry“ und „Windows-Updates“ hinzu.",
+  "description": "For Windows machines: registry editor (read/write/delete, right “Edit registry” per client – also in the standard client) and control of the automatic Windows updates (switch off/on, right “Control Windows automatic updates”). Installing still runs via the update/patch function. Adds the buttons “Registry” and “Windows updates” to the agent panel.",
   "author": "BYTERA",
   "category": "System",
   "icon": "🗝️",
@@ -31,9 +31,9 @@
     },
     {
       "id": "winadmin-updates",
-      "label": "Windows-Updates",
+      "label": "Windows updates",
       "icon": "⬇️",
-      "title": "Windows-Updates",
+      "title": "Windows updates",
       "entry": "windows.js",
       "export": "renderWinUpdates",
       "w": 820,

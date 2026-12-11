@@ -599,7 +599,7 @@ def install_script_windows(token: str, request: Request, lang: str = ""):
     _require_valid_token(token)
     backend_url = _backend_url(request)
 
-    # Sprache dieses Skripts: ?lang=de|en, sonst die Server-Sprache.
+    # Language of this script: ?lang=de|en, otherwise the server language.
     _L = _lang(lang) if lang else server_lang()
     def L(key, **kw):
         return _t(key, _L, **kw)
@@ -1397,7 +1397,7 @@ def agent_uninstall_sh(request: Request, lang: str = ""):
     (see agent.py), so the script survives the stop of its own service and
     really deletes the files. NO background job.
     """
-    # Sprache dieses Skripts: ?lang=de|en, sonst die Server-Sprache.
+    # Language of this script: ?lang=de|en, otherwise the server language.
     _L = _lang(lang) if lang else server_lang()
     def L(key, **kw):
         return _t(key, _L, **kw)
@@ -1461,7 +1461,7 @@ def agent_uninstall_ps1(request: Request, lang: str = ""):
     processes, then delete the program folder (no Start-Job that would be
     aborted when the shell exits).
     """
-    # Sprache dieses Skripts: ?lang=de|en, sonst die Server-Sprache.
+    # Language of this script: ?lang=de|en, otherwise the server language.
     _L = _lang(lang) if lang else server_lang()
     def L(key, **kw):
         return _t(key, _L, **kw)

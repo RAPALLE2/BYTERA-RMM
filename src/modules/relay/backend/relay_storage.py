@@ -1,40 +1,40 @@
 """
 relay_storage.py
 ----------------
-Zwei Ordner, die dem SERVER gehoeren und nicht einem Client:
+Two folders that belong to the SERVER and not to a client:
 
-  Spaces       Die Spaces des angemeldeten Benutzers (Modul "spaces"): eigener
-               Space, Teamspaces, Public Spaces, Freigaben. Wird pro Benutzer
-               aufgebaut (virtuell) - siehe src/modules/backend/spaces/vfs.py.
-               Frueher gab es hier den gemeinsamen Ordner "Storage"; sein Inhalt
-               liegt jetzt im Public Space "Storage".
+  Spaces       The spaces of the signed-in user (module "spaces"): own
+               space, team spaces, public spaces, shares. Built per user
+               (virtual) - see src/modules/spaces/backend/vfs.py.
+               Previously there was the shared folder "Storage" here; its content
+               is now in the public space "Storage".
 
-  Source       Der QUELLCODE des RMM selbst (Projekt-Wurzel). Damit laesst
-               sich der Server ueber das Netzlaufwerk bearbeiten - mit dem
-               gewohnten Editor statt ueber die Weboberflaeche. Sichtbar nur
-               mit 'see_source', schreibbar nur mit 'edit_source'.
+  Source       The SOURCE CODE of the RMM itself (project root). This way the
+               server can be edited over the network drive - with the
+               usual editor instead of the web UI. Visible only
+               with 'see_source', writable only with 'edit_source'.
 
-  Deployment   (nur mit Modul "deployment") Ablage, zusaetzlich oeffentlich abrufbar unter
-               /web/deploy/<datei>. Damit laesst sich ein Bild, eine Datei
-               oder ein Skript per Link weitergeben, ohne dafuer erst einen
-               Webserver aufzusetzen. Genau dafuer ist der Ordner gedacht -
-               was hier liegt, ist (bei eingeschalteter Freigabe) fuer jeden
-               mit dem Link sichtbar.
+  Deployment   (only with the module "deployment") storage, additionally publicly available at
+               /web/deploy/<file>. This way an image, a file
+               or a script can be passed on by link without setting up a
+               web server first. That is exactly what the folder is for -
+               what lies here is (with sharing switched on) visible to everyone
+               with the link.
 
-Beide Ordner tauchen im Relay auf derselben Ebene auf wie die Clients und
-funktionieren dadurch automatisch ueber WebDAV, FTP und SFTP mit.
+Both folders appear in the relay on the same level as the clients and
+therefore automatically work over WebDAV, FTP and SFTP too.
 
-Wo liegen die Daten?
+Where is the data?
 --------------------
-Unter src/backend/storage/. Dieses Verzeichnis ist im Container ein Bind-Mount
-(siehe docker-compose.yml) und ueberlebt damit Neustarts und Updates.
+Under src/backend/storage/. In the container this directory is a bind mount
+(see docker-compose.yml) and therefore survives restarts and updates.
 
-Sicherheit
+Security
 ----------
-Jeder Pfad wird auf den jeweiligen Basisordner festgenagelt (siehe resolve()).
-Ein Pfad mit '..' oder ein absoluter Pfad landet nie ausserhalb - das ist
-wichtig, weil hier echte Dateisystem-Operationen stattfinden und Teile davon
-oeffentlich erreichbar sind.
+Every path is pinned to its base folder (see resolve()).
+A path with '..' or an absolute path never lands outside - that is
+important because real file system operations happen here and parts of them
+are publicly reachable.
 """
 
 from __future__ import annotations
@@ -46,52 +46,52 @@ from pathlib import Path
 from app.paths import STORAGE_DIR as _STORAGE_DIR, PROJECT_ROOT as _PROJECT_ROOT
 ROOT = _STORAGE_DIR
 
-# Anzeigename -> Unterordner. Der Anzeigename ist das, was im Explorer,
-# im Netzlaufwerk und in FTP/SFTP zu sehen ist.
+# Display name -> sub folder. The display name is what is seen in the explorer,
+# in the network drive and in FTP/SFTP.
 SECTIONS = {
-    # Virtuell und benutzerabhaengig - wird an das Modul "spaces" weitergereicht.
+    # Virtual and user dependent - handed on to the module "spaces".
     "Spaces": None,
-    # Virtuell: Websites des Moduls "webserver", an denen der Benutzer mitarbeitet
+    # Virtual: websites of the module "webserver" the user works on
     "Websites": None,
     "Deployment": "web/deploy",          # = storage/web/deploy (rmm.url/web/deploy)
-    # Source liegt NICHT unter backend/relay/, sondern ist die Projekt-Wurzel
-    # selbst (siehe _SPECIAL_BASE). Der Wert hier ist deshalb nur ein Platz-
-    # halter, damit die Sektion in allen Schleifen ueber SECTIONS mitlaeuft.
+    # Source does NOT lie under backend/relay/ but is the project root
+    # itself (see _SPECIAL_BASE). The value here is therefore only a place-
+    # holder so the section runs along in all loops over SECTIONS.
     "Source": None,
 }
 
-# Sektionen mit eigenem Basisordner ausserhalb von backend/relay/.
-# Die Projekt-Wurzel ist backend/app/relay_storage.py -> drei Ebenen hoch.
+# Sections with an own base folder outside of backend/relay/.
+# The project root is backend/app/relay_storage.py -> three levels up.
 _SPECIAL_BASE = {
     "Source": _PROJECT_ROOT,
 }
 
-# Wer darf ueberhaupt SEHEN? Fehlt ein Eintrag, reicht 'use_relay'.
-# Der Quellcode ist nichts, was jeder Relay-Benutzer sehen soll - deshalb
-# dieselbe Berechtigung wie fuer die Source-App im Dashboard.
+# Who may SEE at all? If an entry is missing, 'use_relay' is enough.
+# The source code is nothing every relay user should see - therefore
+# the same permission as for the source app in the dashboard.
 READ_PERM = {
     "Source": "see_source",
-    # Deployment-Ordner nur fuer Leute mit dem Recht "Deployment-Server verwalten"
-    # (Modul "deployment"); Super-Admins sehen ihn immer.
+    # Deployment folder only for people with the right "Manage deployment server"
+    # (module "deployment"); super admins always see it.
     "Deployment": "manage_deployment",
 }
 
-# Wer darf schreiben?
-#   Storage    -> 'use_relay' (wer das Relay benutzen darf)
-#   Deployment -> 'manage_deployment' (Modul "deployment"), denn was hier liegt, kann
-#                 oeffentlich abrufbar sein. Lesen darf jeder mit 'use_relay'.
+# Who may write?
+#   Storage    -> 'use_relay' (whoever may use the relay)
+#   Deployment -> 'manage_deployment' (module "deployment"), because what lies here can
+#                 be publicly available. Everyone with 'use_relay' may read.
 WRITE_PERM = {
     "Deployment": "manage_deployment",
     "Source": "edit_source",
 }
 
 
-# Sektionen, die ein Modul pro Benutzer bereitstellt: Name -> (Modul, Datei).
+# Sections a module provides per user: name -> (module, file).
 _VIRTUAL = {"Spaces": ("spaces", "vfs"), "Websites": ("webserver", "site_vfs")}
 
 
 def _vfs(section: str):
-    """Virtuelles Dateisystem einer Modul-Sektion - None, wenn das Modul aus ist."""
+    """Virtual file system of a module section - None if the module is off."""
     mod = _VIRTUAL.get(section)
     if not mod:
         return None
@@ -117,23 +117,23 @@ def _vcall(section: str, user, fn: str, *args):
     if v is None:
         raise FileNotFoundError(section)
     if user is None:
-        raise PermissionError("Anmeldung erforderlich")
+        raise PermissionError("Login required")
     return getattr(v, fn)(user, *args)
 
 
 def section_of(name: str) -> str | None:
-    """Passt dieser Pfadabschnitt auf einen Server-Ordner? Gross-/Kleinschreibung
-    egal - Windows-Explorer und FTP-Programme sind da unterschiedlich."""
+    """Does this path segment match a server folder? Upper/lower case
+    does not matter - Windows Explorer and FTP programs differ there."""
     n = (name or "").strip().rstrip("/")
     for display in SECTIONS:
         if n.lower() == display.lower():
-            # Modulgebundene Sektion bei abgeschaltetem Modul = gibt es nicht
-            # (gilt so fuer WebDAV, FTP, SFTP und den Explorer gleichermassen).
+            # Module-bound section with the module switched off = does not exist
+            # (applies to WebDAV, FTP, SFTP and the explorer alike).
             return display if _module_ok(display) else None
     return None
 
 
-# Sektionen, die ein eigenes Modul brauchen (sonst unsichtbar und gesperrt).
+# Sections that need an own module (otherwise invisible and locked).
 _NEEDS_MODULE = {"Deployment": "deployment"}
 
 
@@ -149,20 +149,20 @@ def _module_ok(section: str) -> bool:
 
 
 def display_names() -> list[str]:
-    """Sichtbare Sektionen - virtuelle/modulgebundene nur, wenn ihr Modul aktiv ist."""
+    """Visible sections - virtual/module-bound ones only if their module is active."""
     return [n for n in SECTIONS if (not is_virtual(n) or _vfs(n) is not None) and _module_ok(n)]
 
 
 def read_perm(section: str) -> str:
-    """Berechtigung zum Lesen dieser Sektion."""
+    """Permission to read this section."""
     return READ_PERM.get(section, "use_relay")
 
 
 def base(section: str) -> Path:
-    """Basisordner einer Sektion - wird bei Bedarf angelegt."""
+    """Base folder of a section - created if needed."""
     special = _SPECIAL_BASE.get(section)
     if special is not None:
-        # Projekt-Wurzel: existiert immer, wird NICHT angelegt.
+        # Project root: always exists, is NOT created.
         return special
     sub = SECTIONS[section]
     p = ROOT / sub
@@ -172,8 +172,8 @@ def base(section: str) -> Path:
 
 def resolve(section: str, sub: list[str] | str) -> Path:
     """
-    Virtuellen Unterpfad in einen echten Pfad uebersetzen - und dabei
-    sicherstellen, dass er INNERHALB des Basisordners bleibt.
+    Translate a virtual sub path into a real path - and make
+    sure that it stays INSIDE the base folder.
     """
     if isinstance(sub, str):
         sub = [p for p in sub.replace("\\", "/").split("/") if p]
@@ -187,15 +187,15 @@ def resolve(section: str, sub: list[str] | str) -> Path:
             if parts:
                 parts.pop()
             continue
-        # Ein Segment darf niemals selbst ein Pfad sein.
+        # A segment may never be a path itself.
         if "/" in seg or "\\" in seg or seg.startswith("~"):
-            raise PermissionError("Ungueltiger Name")
+            raise PermissionError("Invalid name")
         parts.append(seg)
     target = (root / Path(*parts)).resolve() if parts else root
     try:
         target.relative_to(root)
     except ValueError:
-        raise PermissionError("Pfad ausserhalb des Ordners")
+        raise PermissionError("Path outside the folder")
     return target
 
 
@@ -257,7 +257,7 @@ def delete(section: str, sub: list[str] | str, user=None) -> None:
         return _vcall(section, user, "delete", _vparts(sub))
     target = resolve(section, sub)
     if target == base(section).resolve():
-        raise PermissionError("Der Hauptordner kann nicht geloescht werden")
+        raise PermissionError("The main folder cannot be deleted")
     if target.is_dir():
         shutil.rmtree(target)
     elif target.exists():
@@ -270,25 +270,25 @@ def move(section: str, src: list[str] | str, dst: list[str] | str, user=None) ->
     s = resolve(section, src)
     d = resolve(section, dst)
     if s == base(section).resolve():
-        raise PermissionError("Der Hauptordner kann nicht verschoben werden")
+        raise PermissionError("The main folder cannot be moved")
     d.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(s), str(d))
 
 
 def may_write(user, section: str) -> bool:
-    """Darf dieser Benutzer in dieser Sektion schreiben?"""
+    """May this user write in this section?"""
     from app.auth import user_has_permission, is_super_admin
     if not _module_ok(section):
         return False
     if is_virtual(section):
-        # Feinere Rechte prueft das Modul selbst (PermissionError je Pfad).
+        # Finer rights are checked by the module itself (PermissionError per path).
         return _vfs(section) is not None and (is_super_admin(user) or user_has_permission(user, "use_relay"))
     if is_super_admin(user):
         return True
     perm = WRITE_PERM.get(section, "use_relay")
     if user_has_permission(user, perm):
         return True
-    # 'admin_settings' schliesst 'manage_settings' der Sache nach mit ein.
+    # 'admin_settings' includes 'manage_settings' by its nature.
     if perm == "manage_settings" and user_has_permission(user, "admin_settings"):
         return True
     return False
@@ -296,10 +296,10 @@ def may_write(user, section: str) -> bool:
 
 def may_read(user, section: str | None = None) -> bool:
     """
-    Darf dieser Benutzer lesen? Ohne `section` gilt die allgemeine
-    Relay-Berechtigung. MIT Sektion wird zusaetzlich die Sonderberechtigung
-    geprueft - 'Source' braucht 'see_source', sonst koennte jeder
-    Relay-Benutzer den Quellcode des Servers herunterladen.
+    May this user read? Without `section` the general relay
+    permission applies. WITH a section the special permission is
+    checked additionally - 'Source' needs 'see_source', otherwise every
+    relay user could download the server's source code.
     """
     from app.auth import user_has_permission, is_super_admin
     if section is not None and not _module_ok(section):
@@ -316,13 +316,13 @@ def may_read(user, section: str | None = None) -> bool:
 
 
 # ------------------------------------------------------------------
-# Anmeldung per Geraetetoken (Modul "client")
+# Login with a device token (module "client")
 # ------------------------------------------------------------------
-# Die Client-App speichert kein Passwort, sondern einen Geraetetoken
-# ("<id>.<geheim>"). Damit sie das Relay als Laufwerk verbinden kann, gilt
-# dieser Token beim Relay (WebDAV/FTP/SFTP) als Passwort - aber NUR zusammen
-# mit dem passenden Benutzernamen. "Abmelden" unter Profil -> Meine Geraete
-# sperrt damit auch das Laufwerk sofort.
+# The client app stores no password but a device token
+# ("<id>.<secret>"). So that it can connect the relay as a drive,
+# this token counts as the password at the relay (WebDAV/FTP/SFTP) - but ONLY together
+# with the matching user name. "Sign out" under Profile -> My devices
+# therefore also locks the drive immediately.
 def device_user(username: str, password: str):
     import re as _re
     if not _re.fullmatch(r"[0-9a-f]{16}\.[A-Za-z0-9_-]{20,}", password or ""):

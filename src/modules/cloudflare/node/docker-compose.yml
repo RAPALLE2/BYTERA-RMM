@@ -1,6 +1,6 @@
-# Cloudflare-Connector auf einer Node (Modul "cloudflare").
-# Das Modul legt fuer jede Node einen eigenen Tunnel an und setzt TUNNEL_TOKEN selbst.
-# network_mode host: cloudflared erreicht so RDP/SSH/VNC der Geraete im lokalen Netz der Node.
+# Cloudflare connector on a node (module "cloudflare").
+# The module creates a tunnel of its own for every node and sets TUNNEL_TOKEN itself.
+# network_mode host: that way cloudflared reaches RDP/SSH/VNC of the devices in the node's local network.
 services:
   cloudflared:
     image: cloudflare/cloudflared:2026.9.1

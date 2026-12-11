@@ -18,7 +18,7 @@ export function renderSsoApp(body) {
   return renderSsoSettings(body.firstElementChild);
 }
 
-/** Hinweis: Wie viele lokale Admins gibt es? (Bedingung fuers Abschalten) */
+/** Hint: how many local admins are there? (condition for switching off) */
 async function drawGuard(box) {
   if (!box) return;
   try {
@@ -37,7 +37,7 @@ async function drawGuard(box) {
 }
 
 export async function renderSsoSettings(root) {
-  let editingId = null;   // null = neues Realm anlegen, sonst wird bearbeitet
+  let editingId = null;   // null = create a new realm, otherwise it is being edited
 
   async function draw() {
     let realms = [];
@@ -55,8 +55,8 @@ export async function renderSsoSettings(root) {
         </div>
 
         <h3>${editing ? t("sso_edit_realm") : t("sso_add_realm")}</h3>
-        <div class="form-row"><label>${t("sso_realm_name")}</label><input type="text" id="rl-name" placeholder="z.B. Firma AD" value="${esc(editing?.name || "")}" /></div>
-        <div class="form-row"><label>${t("sso_server")}</label><input type="text" id="rl-server" placeholder="dc01.firma.local" value="${esc(editing?.server || "")}" /></div>
+        <div class="form-row"><label>${t("sso_realm_name")}</label><input type="text" id="rl-name" placeholder="e.g. Company AD" value="${esc(editing?.name || "")}" /></div>
+        <div class="form-row"><label>${t("sso_server")}</label><input type="text" id="rl-server" placeholder="dc01.company.local" value="${esc(editing?.server || "")}" /></div>
         <div style="display:flex;gap:12px">
           <div class="form-row" style="flex:1"><label>${t("sso_port")}</label><input type="number" id="rl-port" placeholder="389 / 636" value="${editing?.port ?? ""}" /></div>
           <div class="form-row" style="flex:1;justify-content:flex-end">
@@ -65,8 +65,8 @@ export async function renderSsoSettings(root) {
             </label>
           </div>
         </div>
-        <div class="form-row"><label>${t("sso_base_dn")}</label><input type="text" id="rl-basedn" placeholder="DC=firma,DC=local" value="${esc(editing?.base_dn || "")}" /></div>
-        <div class="form-row"><label>${t("sso_bind_user")}</label><input type="text" id="rl-binduser" placeholder="CN=svc,OU=...,DC=firma,DC=local" value="${esc(editing?.bind_user || "")}" /></div>
+        <div class="form-row"><label>${t("sso_base_dn")}</label><input type="text" id="rl-basedn" placeholder="DC=company,DC=local" value="${esc(editing?.base_dn || "")}" /></div>
+        <div class="form-row"><label>${t("sso_bind_user")}</label><input type="text" id="rl-binduser" placeholder="CN=svc,OU=...,DC=company,DC=local" value="${esc(editing?.bind_user || "")}" /></div>
         <div class="form-row"><label>${t("sso_bind_pw")}</label><input type="password" id="rl-bindpw" placeholder="${editing ? t("sso_pw_unchanged") : ""}" /></div>
         <div class="form-row"><label>${t("sso_user_filter")}</label><input type="text" id="rl-filter" placeholder="(memberOf=CN=RMM-Users,...)" value="${esc(editing?.user_filter || "")}" /></div>
         <p style="color:var(--subtext);font-size:11px;margin:2px 0 8px">${t("sso_filter_hint")}</p>
@@ -83,7 +83,7 @@ export async function renderSsoSettings(root) {
 
     drawGuard(root.querySelector("#rl-guard"));
 
-    // --- Speichern / Aktualisieren ---
+    // --- save / update ---
     root.querySelector("#rl-save").addEventListener("click", async () => {
       const payload = {
         name: root.querySelector("#rl-name").value.trim(),
@@ -99,13 +99,13 @@ export async function renderSsoSettings(root) {
       if (!payload.name || !payload.server) { window.notify?.(t("u_name_und_server_erforderlich"), "warn"); return; }
       try {
         if (editing) { await api.updateRealm(editing.id, payload); window.notify?.(t("general_saved"), "success"); }
-        else { await api.createRealm(payload); window.notify?.("Realm gespeichert", "success"); }
+        else { await api.createRealm(payload); window.notify?.("Realm saved", "success"); }
         editingId = null; draw();
       } catch (e) { window.notify?.(e.message, "error"); }
     });
     if (editing) root.querySelector("#rl-cancel").addEventListener("click", () => { editingId = null; draw(); });
 
-    // --- Liste ---
+    // --- list ---
     const listEl = root.querySelector("#rl-list");
     if (!realms.length) { listEl.innerHTML = `<div style="color:var(--subtext);font-size:13px">${t("sso_none")}</div>`; return; }
     listEl.innerHTML = realms.map((r) => {

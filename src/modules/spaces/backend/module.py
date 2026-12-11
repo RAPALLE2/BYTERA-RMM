@@ -1,11 +1,11 @@
 # module.py (Modul "spaces")
 # --------------------------
-# Persoenliche Spaces, Teamspaces und Public Spaces mit Freigaben und Git.
-# Beim Start: Ordner anlegen und den frueheren gemeinsamen Relay-Ordner
-# "Storage" in den Public Space "Storage" ueberfuehren (store.migrate_legacy_storage).
+# Personal spaces, team spaces and public spaces with shares and Git.
+# At start: create folders and move the former shared relay folder
+# "Storage" into the public space "Storage" (store.migrate_legacy_storage).
 #
-# Andere Module/Teile nutzen die Spaces ueber modules.use("spaces", "vfs") bzw.
-# die REST-API /api/spaces (Relay, Explorer, Notizheft, Chat, Tickets, Audioplayer).
+# Other modules/parts use the spaces via modules.use("spaces", "vfs") or
+# the REST API /api/spaces (relay, explorer, notebook, chat, tickets, audio player).
 
 from . import store
 
@@ -15,7 +15,7 @@ def on_startup(ctx):
     try:
         store.migrate_legacy_storage()
     except Exception as exc:
-        ctx.log(f"Übernahme des alten Storage-Ordners fehlgeschlagen: {exc}")
+        ctx.log(f"Moving the old storage folder failed: {exc}")
 
 
 def on_enable(ctx):

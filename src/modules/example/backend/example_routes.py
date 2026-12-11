@@ -1,4 +1,4 @@
-"""Beispiel-Router: normale FastAPI-Endpunkte. Nur Login noetig."""
+"""Example router: normal FastAPI endpoints. Only login needed."""
 
 from fastapi import APIRouter, Depends
 
@@ -10,7 +10,7 @@ router = APIRouter()
 
 @router.get("/api/example/hello")
 def hello(user: dict = Depends(get_current_user)):
-    text = str(modules.setting("example", "greeting", "Hallo"))
+    text = str(modules.setting("example", "greeting", "Hello"))
     if modules.setting("example", "shout", False):
         text = text.upper()
     return {"message": text, "user": user["username"]}

@@ -1,8 +1,8 @@
-// init.js (Modul "url-scheme") - verkabelt das bytera://-Schema beim Start.
-//   * Modul-API registrieren: getModuleApi("url-scheme").resolve/make/parse/copy
-//     (die Core-Suchleiste und der Desktop-Client nutzen das).
-//   * Klicks auf <a href="bytera://..."> im ganzen Dashboard abfangen.
-//   * Beim Laden ?go=bytera://... bzw. #bytera://... einmal ausfuehren.
+// init.js (module "url-scheme") - wires the bytera:// scheme up at start.
+//   * register the module API: getModuleApi("url-scheme").resolve/make/parse/copy
+//     (the core search bar and the desktop client use it).
+//   * intercept clicks on <a href="bytera://..."> in the whole dashboard.
+//   * on load run ?go=bytera://... or #bytera://... once.
 import { registerModuleApi } from "/js/app/modules.js";
 import { resolveByteraUrl, parseByteraUrl, makeByteraUrl, copyByteraUrl, isByteraUrl } from "./urlscheme.js";
 
@@ -17,7 +17,7 @@ export function init() {
     isUrl: isByteraUrl,
   });
 
-  // Klicks auf bytera://-Links abfangen (einmalig global).
+  // Intercept clicks on bytera:// links (once, globally).
   if (!linkHooked) {
     linkHooked = true;
     document.addEventListener("click", (ev) => {
@@ -28,7 +28,7 @@ export function init() {
     });
   }
 
-  // Deep-Link beim Laden: ?go=bytera://...  oder  #bytera://...
+  // Deep link on load: ?go=bytera://...  or  #bytera://...
   try {
     let target = null;
     const go = new URLSearchParams(location.search).get("go");
@@ -38,14 +38,14 @@ export function init() {
       if (isByteraUrl(hash)) target = hash;
     }
     if (target) {
-      // Aus der Adresse entfernen, damit ein Reload es nicht erneut ausloest.
+      // Remove it from the address so a reload does not trigger it again.
       try {
         const url = new URL(location.href);
         url.searchParams.delete("go");
         if (isByteraUrl(decodeURIComponent((url.hash || "").replace(/^#/, "")))) url.hash = "";
         history.replaceState(null, "", url.toString());
-      } catch { /* egal */ }
+      } catch { /* never mind */ }
       setTimeout(() => resolveByteraUrl(target), 400);
     }
-  } catch { /* egal */ }
+  } catch { /* never mind */ }
 }

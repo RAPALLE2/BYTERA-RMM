@@ -1,9 +1,9 @@
-# store.py (Modul "addir") - mehrere Active-Directory-Verbindungen verwalten
+# store.py (module "addir") - manage several Active Directory connections
 # -------------------------------------------------------------------------
 # data/modules/addir/connections.json:
 #   {"conns": {id: {id, name, server, port, use_ssl, start_tls, base_dn,
 #                   bind_user, bind_pw_enc, pw_requires_tls, verify_cert, created, created_by}}}
-# Das Bind-Passwort liegt verschluesselt (Fernet, Schluessel aus JWT_SECRET - wie Proxmox/Cloudflare).
+# The bind password is stored encrypted (Fernet, key from JWT_SECRET - like Proxmox/Cloudflare).
 from __future__ import annotations
 
 import base64

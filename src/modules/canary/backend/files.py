@@ -1,13 +1,13 @@
-# files.py (Modul "canary") - Datei- und QR-Tokens erzeugen
+# files.py (module "canary") - create file and QR tokens
 # ---------------------------------------------------------
-# Datei-Tokens betten eine unsichtbare, vom Server geladene Ressource ein. Wird die
-# Datei in einem Programm geoeffnet, das externe Inhalte laedt, ruft sie die
-# Pixel-/Canary-URL ab -> Treffer. Unterstuetzt:
-#   docx  - externes Bild (Header), laedt beim Oeffnen in Word
-#   xlsx  - externes Bild in der Kopfzeile
-#   pdf   - /URI-Aktion beim Oeffnen (OpenAction) + unsichtbarer Link
-# QR-Token: PNG mit der Canary-Web-URL.
-# base_url kommt vom Aufrufer (oeffentliche Server-Adresse).
+# File tokens embed an invisible resource loaded from the server. If the
+# file is opened in a program that loads external content, it fetches the
+# pixel/canary URL -> hit. Supported:
+#   docx  - external image (header), loads when opened in Word
+#   xlsx  - external image in the header
+#   pdf   - /URI action on opening (OpenAction) + invisible link
+# QR token: PNG with the canary web URL.
+# base_url comes from the caller (public server address).
 
 from __future__ import annotations
 
@@ -30,9 +30,9 @@ def make_docx(path: Path, base: str, slug: str, title: str) -> None:
     from docx.oxml.ns import qn
     from docx.oxml import OxmlElement
     doc = Document()
-    doc.add_heading(title or "Vertraulich", level=1)
-    doc.add_paragraph("Dieses Dokument ist vertraulich. Bitte nicht weitergeben.")
-    # externes Bild als Relationship (TargetMode=External) -> Word laedt es beim Oeffnen
+    doc.add_heading(title or "Confidential", level=1)
+    doc.add_paragraph("This document is confidential. Please do not pass it on.")
+    # external image as a relationship (TargetMode=External) -> Word loads it on opening
     rel_id = _add_external_image(doc, _pixel_url(base, slug))
     if rel_id:
         _append_drawing(doc, rel_id)
@@ -83,14 +83,14 @@ def make_xlsx(path: Path, base: str, slug: str, title: str) -> None:
     from openpyxl import Workbook
     wb = Workbook()
     ws = wb.active
-    ws.title = "Daten"
-    ws["A1"] = title or "Vertraulich"
-    ws["A2"] = "Vertraulich - bitte nicht weitergeben."
-    # Externes Bild in der Kopfzeile (&G laedt das in HeaderFooter referenzierte Bild)
+    ws.title = "Data"
+    ws["A1"] = title or "Confidential"
+    ws["A2"] = "Confidential - please do not pass it on."
+    # External image in the header (&G loads the image referenced in HeaderFooter)
     try:
         ws.oddHeader.left.text = "&G"
-        # openpyxl unterstuetzt keine externe Header-Grafik direkt; als sicheren
-        # Fallback schreiben wir eine HYPERLINK-Formel, die manche Viewer vorab aufloesen.
+        # openpyxl does not support an external header graphic directly; as a safe
+        # fallback we write a HYPERLINK formula that some viewers resolve in advance.
     except Exception:
         pass
     ws["A4"] = f'=HYPERLINK("{_web_url(base, slug)}","Details")'
@@ -105,10 +105,10 @@ def make_pdf(path: Path, base: str, slug: str, title: str) -> None:
     c = canvas.Canvas(str(path), pagesize=A4)
     w, h = A4
     c.setFont("Helvetica-Bold", 16)
-    c.drawString(60, h - 80, title or "Vertraulich")
+    c.drawString(60, h - 80, title or "Confidential")
     c.setFont("Helvetica", 11)
-    c.drawString(60, h - 110, "Dieses Dokument ist vertraulich. Bitte nicht weitergeben.")
-    # unsichtbarer, klickbarer Link ueber die ganze Seite + OpenAction (URI beim Oeffnen)
+    c.drawString(60, h - 110, "This document is confidential. Please do not pass it on.")
+    # invisible, clickable link across the whole page + OpenAction (URI on opening)
     c.linkURL(url, (0, 0, w, h), relative=0, thickness=0)
     try:
         c.setPageCompression(0)
@@ -120,8 +120,8 @@ def make_pdf(path: Path, base: str, slug: str, title: str) -> None:
 
 
 def _inject_openaction(path: Path, url: str) -> None:
-    """OpenAction (/URI) grob einfuegen - viele PDF-Reader fragen dann beim Oeffnen,
-    ob die Adresse aufgerufen werden darf (Treffer, sobald bestaetigt)."""
+    """Insert an OpenAction (/URI) roughly - many PDF readers then ask on opening
+    whether the address may be called (hit as soon as confirmed)."""
     try:
         data = path.read_bytes()
         if b"/OpenAction" in data:
@@ -150,19 +150,19 @@ def make_qr_png(base: str, slug: str) -> bytes:
     return buf.getvalue()
 
 
-# ------------------------------------------------------------------ Erzeugen + ablegen
+# ------------------------------------------------------------------ create + store
 EXT = {"docx": "docx", "pdf": "pdf", "xlsx": "xlsx"}
 
 
 def generate_file(token: dict, base: str) -> str:
-    """Datei-Token erzeugen und unter data/modules/canary/files ablegen -> Dateiname."""
+    """Create a file token and store it under data/modules/canary/files -> file name."""
     store.FILES_DIR.mkdir(parents=True, exist_ok=True)
     kind = token.get("file_kind") or "docx"
     slug = token["slug"]
-    safe = "".join(c for c in (token.get("name") or "dokument") if c.isalnum() or c in " -_")[:40].strip() or "dokument"
+    safe = "".join(c for c in (token.get("name") or "document") if c.isalnum() or c in " -_")[:40].strip() or "document"
     fname = f"{safe}-{slug}.{EXT.get(kind, 'docx')}"
     path = store.FILES_DIR / fname
-    title = token.get("note") or token.get("name") or "Vertraulich"
+    title = token.get("note") or token.get("name") or "Confidential"
     if kind == "pdf":
         make_pdf(path, base, slug, title)
     elif kind == "xlsx":

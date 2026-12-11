@@ -112,8 +112,8 @@ def issue_key(label: str, vid: str, pid: str, serial: str, by: str = "") -> tupl
     """Generate a signed key file (content as bytes) for ONE stick."""
     serial = (serial or "").strip()
     if not serial:
-        raise ValueError("Der Stick braucht eine eindeutige Seriennummer - ohne sie "
-                         "liesse sich die Datei auf jeden Stick kopieren")
+        raise ValueError("The stick needs a unique serial number - without it "
+                         "the file could be copied to any stick")
     vid, pid = _hex4(vid), _hex4(pid)
     label = (label or "").strip()[:80] or "USB-Stick"
     kid = secrets.token_hex(8)
@@ -122,7 +122,7 @@ def issue_key(label: str, vid: str, pid: str, serial: str, by: str = "") -> tupl
     sig = _private_key().sign(msg.encode("utf-8"))
     doc = {"v": 1, "kid": kid, "label": label, "vid": vid, "pid": pid, "serial": serial,
            "iat": iat, "sig": base64.b64encode(sig).decode(),
-           "hint": "BYTERA USB-Schluesseldatei - im Stammverzeichnis des Sticks ablegen."}
+           "hint": "BYTERA USB key file - put it into the root folder of the stick."}
     meta = {"kid": kid, "label": label, "vid": vid, "pid": pid, "serial": serial,
             "by": by, "created": iat * 1000, "revoked": False}
     d = _load()

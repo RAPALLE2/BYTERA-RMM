@@ -2,7 +2,7 @@ import { api } from "/js/app/api.js";
 import { esc } from "/js/app/utils.js";
 import { t } from "/js/app/i18n.js";
 
-// Einstellungsmenue des Moduls "Audio-Player": Spotify-Anbindung (frueher in Einstellungen -> Allgemein).
+// Settings menu of the module "Audio player": Spotify connection (previously in Settings -> General).
 export async function renderSettings(root, ctx) {
   const s = await api.getSettings();
   root.innerHTML = `<div>
@@ -12,7 +12,7 @@ export async function renderSettings(root, ctx) {
         </p>
         <div class="form-row">
           <label>Client-ID</label>
-          <input id="ge-spotify-id" value="${esc(s.spotify_client_id ?? "")}" placeholder="z.B. 8a3f…" style="max-width:420px" />
+          <input id="ge-spotify-id" value="${esc(s.spotify_client_id ?? "")}" placeholder="e.g. 8a3f…" style="max-width:420px" />
         </div>
         <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;
                     padding:8px 10px;font-size:12px;color:var(--subtext);max-width:640px;line-height:1.55">
@@ -35,8 +35,8 @@ export async function renderSettings(root, ctx) {
     const spUri = root.querySelector("#ge-spotify-uri");
     const spWarn = root.querySelector("#ge-spotify-warn");
     const urlInput = root.querySelector("#ge-server-url");
-    // Exakt die eingetragene URL (Spotify vergleicht zeichengenau) - nur
-    // mehrfache Schrägstriche am Ende werden auf einen reduziert.
+    // Exactly the entered URL (Spotify compares character for character) - only
+    // multiple trailing slashes are reduced to one.
     const effRedirect = () => {
       const base = (urlInput?.value ?? s.server_url ?? "").trim();
       if (!base) return window.location.origin + "/";
@@ -48,11 +48,11 @@ export async function renderSettings(root, ctx) {
       const altEl = root.querySelector("#ge-spotify-alt");
       if (altEl) altEl.textContent = uri.endsWith("/") ? uri.slice(0, -1) : uri + "/";
       if (!spWarn) return;
-      // Spotify erlaubt nur https:// oder die Loopback-Adresse 127.0.0.1.
+      // Spotify only allows https:// or the loopback address 127.0.0.1.
       const loopback = /^http:\/\/127\.0\.0\.1(:\d+)?(\/|$)/.test(uri);
-      // Den erlaubten Loopback-Vorschlag mit dem TATSAECHLICHEN Port dieser
-      // Installation zeigen - "PORT" als Platzhalter musste der Benutzer sonst
-      // selbst ersetzen.
+      // Show the allowed loopback suggestion with the ACTUAL port of this
+      // installation - otherwise the user had to replace "PORT" as a placeholder
+      // themselves.
       const port = window.location.port || (window.location.protocol === "https:" ? "443" : "80");
       const loopbackExample = `http://127.0.0.1:${port}/`;
       spWarn.innerHTML = (uri.startsWith("http://") && !loopback)

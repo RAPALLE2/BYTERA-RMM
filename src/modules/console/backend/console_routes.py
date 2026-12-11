@@ -1,9 +1,9 @@
-# console_routes.py (Modul "console") - RMM-Konsole im Browser / in der Client-App
+# console_routes.py (module "console") - RMM console in the browser / in the client app
 # -------------------------------------------------------------------------------
-#   WS  /api/console/ws        Dashboard-Sitzung als Unterprotokoll "rmmtoken.<JWT>" (nicht in der Adresse!)
-#                              Browser -> Server: {"t":"i","d":"<Eingabe>"} | {"t":"r","c":cols,"r":rows}
-#                              Server -> Browser: Text (Terminal-Ausgabe)
-#   GET /api/console/info      SSH-Stand (fuer die Anzeige: Port, Fingerabdruck), darf ich die Konsole nutzen?
+#   WS  /api/console/ws        dashboard session as subprotocol "rmmtoken.<JWT>" (not in the address!)
+#                              browser -> server: {"t":"i","d":"<input>"} | {"t":"r","c":cols,"r":rows}
+#                              server -> browser: text (terminal output)
+#   GET /api/console/info      SSH state (for the display: port, fingerprint), may I use the console?
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ async def console_ws(websocket: WebSocket):
         while True:
             s = await queue.get()
             parts = [s]
-            while not queue.empty():                 # Ausgaben buendeln
+            while not queue.empty():                 # bundle outputs
                 parts.append(queue.get_nowait())
             await websocket.send_text("".join(parts))
 
@@ -76,7 +76,7 @@ async def console_ws(websocket: WebSocket):
     await con.start()
     try:
         await asyncio.wait([recv_task, asyncio.create_task(done.wait())], return_when=asyncio.FIRST_COMPLETED)
-        await asyncio.sleep(0.2)                      # letzte Ausgabe noch senden
+        await asyncio.sleep(0.2)                      # still send the last output
     finally:
         con.close()
         send_task.cancel()

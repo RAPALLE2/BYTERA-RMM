@@ -1,17 +1,17 @@
-# publish.py (Modul "docker") - Container oeffentlich machen
+# publish.py (module "docker") - make containers public
 # ----------------------------------------------------------
-# Eintraege je Stack (stack["publish"]):
-#   {"id", "mode": "path", "service", "port", "name"}          rmm.url.de/docker/<name>/  (Weiterleitung im Modul "webserver")
-#   {"id", "mode": "port", "service", "port", "public_port"}   <host>:<public_port> (Port-Freigabe auf dem Docker-Host)
+# Entries per stack (stack["publish"]):
+#   {"id", "mode": "path", "service", "port", "name"}          rmm.url.com/docker/<name>/  (forwarding in the module "webserver")
+#   {"id", "mode": "port", "service", "port", "public_port"}   <host>:<public_port> (port publishing on the Docker host)
 #
-# "path": Der Webserver fragt bei JEDEM Abruf resolve() nach der aktuellen Adresse (Container-IPs
-#   aendern sich beim Neubereitstellen):
-#   - Ziel "local", RMM laeuft selbst in Docker: RMM-Container wird ins Netz des Stacks gehaengt,
-#     Adresse = http://<containername>:<port>
-#   - Ziel "local", RMM laeuft direkt auf dem Host: http://<Container-IP>:<port>
-#   - Ziel "node:<client>": Tunnel durch den Agenten (Modul "Netzwerk"/Port-Weiterleitung) zur
-#     Container-IP auf dem Node, Adresse = http://127.0.0.1:<Tunnel-Port>
-# "port": wird beim Bereitstellen als PortBindings in den Container eingetragen (inject()).
+# "path": the web server asks resolve() for the current address on EVERY request (container IPs
+#   change on redeploy):
+#   - target "local", the RMM itself runs in Docker: the RMM container is attached to the stack's network,
+#     address = http://<container name>:<port>
+#   - target "local", the RMM runs directly on the host: http://<container IP>:<port>
+#   - target "node:<client>": tunnel through the agent (module "Network"/port forwarding) to the
+#     container IP on the node, address = http://127.0.0.1:<tunnel port>
+# "port": entered into the container as PortBindings on deploy (inject()).
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ async def _container(st: dict, service: str) -> dict:
     flt = q(json.dumps({"label": [f"rmm.stack={st['id']}", f"com.docker.compose.service={service}"]}))
     lst = await engine.call(st["target"], "GET", f"/containers/json?filters={flt}")
     if not lst:
-        raise DockerError(f"Dienst „{service}“ läuft nicht – Stack bereitstellen/starten", 503)
+        raise DockerError(f"Service “{service}” is not running – deploy/start the stack", 503)
     return await engine.call(st["target"], "GET", f"/containers/{lst[0]['Id']}/json")
 
 
@@ -39,14 +39,14 @@ def _first_net(info: dict) -> tuple[str, dict]:
     for name, n in nets.items():
         if n.get("IPAddress"):
             return name, n
-    raise DockerError("Der Container hat keine Netzwerk-Adresse", 503)
+    raise DockerError("The container has no network address", 503)
 
 
 async def resolve(ref: dict) -> str:
-    """Aktuelle Adresse eines veroeffentlichten Dienstes (fuer die Weiterleitung des Webservers)."""
+    """Current address of a published service (for the web server's forwarding)."""
     st = stacks.get(ref.get("stack", ""))
     if not st:
-        raise DockerError("Stack gibt es nicht mehr", 404)
+        raise DockerError("The stack no longer exists", 404)
     port = int(ref.get("port") or 80)
     info = await _container(st, ref.get("service", ""))
     net_name, net = _first_net(info)
@@ -54,7 +54,7 @@ async def resolve(ref: dict) -> str:
     if st["target"] == "local":
         from app import docker_services
         me = await asyncio.get_running_loop().run_in_executor(None, docker_services._self_container)
-        if me:                                       # RMM laeuft selbst in Docker -> ins Stack-Netz haengen
+        if me:                                       # the RMM runs in Docker itself -> attach to the stack network
             if net_name not in ((me.get("NetworkSettings") or {}).get("Networks") or {}):
                 try:
                     await engine.call("local", "POST", f"/networks/{q(net_name)}/connect", {"Container": me["Id"]})
@@ -63,7 +63,7 @@ async def resolve(ref: dict) -> str:
                         raise
             return f"http://{name}:{port}"
         return f"http://{net['IPAddress']}:{port}"
-    # Node: Tunnel durch den Agenten zur Container-IP auf dem Node
+    # Node: tunnel through the agent to the container IP on the node
     key = f"{st['id']}:{ref.get('service')}:{port}:{net['IPAddress']}"
     cached = _tunnels.get(key)
     if cached and cached[1] - 300 > time.time():
@@ -71,7 +71,7 @@ async def resolve(ref: dict) -> str:
     from app import modules
     pf = modules.use("network", "portforward") if modules.is_enabled("network") else None
     if pf is None or not modules.feature("network", "portforward"):
-        raise DockerError("Veröffentlichen von Node-Containern braucht das Modul „Netzwerk“ mit Port-Weiterleitung", 409)
+        raise DockerError("Publishing node containers needs the module “Network” with port forwarding", 409)
     _, cid = engine.parse_target(st["target"])
     rec = await pf.create(client_id=cid, target_port=port, username="system:docker", minutes=720,
                           target_host=net["IPAddress"], allow_from="127.0.0.1/32", label=f"Docker {st['project']}/{ref.get('service')}")
@@ -80,7 +80,7 @@ async def resolve(ref: dict) -> str:
 
 
 def inject(st: dict, plan: dict) -> None:
-    """Port-Freigaben ("port") in den Bauplan eintragen (vor dem Bereitstellen)."""
+    """Enter port publishings ("port") into the blueprint (before deploying)."""
     for p in st.get("publish") or []:
         if p.get("mode") != "port":
             continue

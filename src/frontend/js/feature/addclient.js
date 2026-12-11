@@ -1,13 +1,13 @@
 // apps/addclient.js
 // -----------------
-// Fenster "Client hinzufügen". Erzeugt einen Onboarding-Token (optional an
-// Tenant/Standort/Wunschname gebunden) und zeigt dann drei Installationswege.
+// Window "Add client". Creates an onboarding token (optionally bound to
+// tenant/location/wanted name) and then shows three installation ways.
 
 import { state } from "../app/state.js";
 import { api } from "../app/api.js";
 import { esc } from "../app/utils.js";
 import { helpDot, condenseHints } from "../app/help.js";
-// t() unter Alias: "t" ist hier bereits als lokaler Variablenname belegt.
+// t() under an alias: "t" is already used as a local variable name here.
 import { t as tr } from "../app/i18n.js";
 
 export function renderAddClient(body, win) {
@@ -44,9 +44,9 @@ export function renderAddClient(body, win) {
   condenseHints(body);
 
   const tenantSel = body.querySelector("#ac-tenant");
-  // Live-Refresh: Wird irgendwo ein Tenant/Standort angelegt/gelöscht
-  // (Hierarchie ändert sich), die Auswahl-Listen SOFORT neu befüllen -
-  // die aktuelle Auswahl bleibt erhalten. Kein Fenster-Neuöffnen mehr nötig.
+  // Live refresh: if a tenant/location is created/deleted anywhere
+  // (the hierarchy changes), refill the selection lists AT ONCE -
+  // the current selection is kept. No re-opening of the window needed any more.
   const onHierarchyChanged = () => {
     if (!document.body.contains(body)) {
       window.removeEventListener("rmm:hierarchy-changed", onHierarchyChanged);
@@ -56,13 +56,13 @@ export function renderAddClient(body, win) {
     tenantSel.innerHTML = `<option value="">${tr("ac_no_tenant")}</option>` +
       state.hierarchy.tenants.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join("");
     if ([...tenantSel.options].some((o) => o.value === cur)) tenantSel.value = cur;
-    tenantSel.dispatchEvent(new Event("change"));   // Standort-Liste nachziehen
+    tenantSel.dispatchEvent(new Event("change"));   // update the location list
   };
   window.addEventListener("rmm:hierarchy-changed", onHierarchyChanged);
   const locationSel = body.querySelector("#ac-location");
 
   tenantSel.addEventListener("change", () => {
-    locationSel.innerHTML = `<option value="">— keiner —</option>` +
+    locationSel.innerHTML = `<option value="">— none —</option>` +
       state.hierarchy.locations
         .filter((l) => l.tenant_id === tenantSel.value)
         .map((l) => `<option value="${l.id}">${esc(l.name)}</option>`)
@@ -72,23 +72,23 @@ export function renderAddClient(body, win) {
   body.querySelector("#ac-generate").addEventListener("click", async () => {
     const resultEl = body.querySelector("#ac-result");
     const clientName = body.querySelector("#ac-name").value.trim() || null;
-    resultEl.innerHTML = `<span style="color:var(--subtext)">Erzeuge Token...</span>`;
+    resultEl.innerHTML = `<span style="color:var(--subtext)">Creating token...</span>`;
     try {
       const res = await api.createEnrollmentToken(tenantSel.value || null, locationSel.value || null, clientName);
-      // Backend liefert jetzt ABSOLUTE URLs (aus den Server-Einstellungen) -
-      // damit steht nie mehr "localhost" im Link, egal wie das Dashboard
-      // geöffnet wurde. Fallback für alte Backends: origin voranstellen.
+      // The backend now returns ABSOLUTE URLs (from the server settings) -
+      // so "localhost" never stands in the link any more, no matter how the dashboard
+      // was opened. Fallback for old backends: prepend origin.
       const abs = (u) => (u && u.startsWith("http") ? u : window.location.origin + u);
       const landingUrl = abs(res.landing_url);
       const installShUrl = abs(res.install_sh_url);
       const installPs1Url = abs(res.install_ps1_url);
       const downloadUrl = abs(res.download_url);
 
-      // Kleiner Helfer: <pre> mit Copy-Button daneben
+      // Small helper: <pre> with a copy button next to it
       const copyRow = (text, idx) => `
         <div style="display:flex;gap:6px;align-items:stretch">
           <pre style="flex:1;background:var(--panel-2);padding:10px;border-radius:6px;overflow-x:auto;margin:0">${esc(text)}</pre>
-          <button class="action-btn" data-copy="${idx}" title="In die Zwischenablage kopieren" style="align-self:center">📋</button>
+          <button class="action-btn" data-copy="${idx}" title="Copy to the clipboard" style="align-self:center">📋</button>
         </div>`;
       const copyTexts = [
         landingUrl,
@@ -114,15 +114,15 @@ export function renderAddClient(body, win) {
            href="${esc(downloadUrl)}">${tr("ac_download_zip")}</a>
 
         <h3 style="font-size:13px;margin-top:16px">${tr("ac_way4")}</h3>
-        <div id="ac-installers" style="font-size:12px;color:var(--subtext)">Lade Pakete…</div>
+        <div id="ac-installers" style="font-size:12px;color:var(--subtext)">Loading packages…</div>
       `;
 
-      // Weg 4 nachladen: fertige .exe/.msi/.deb/.rpm/.run aus dem dist-Ordner.
+      // Load way 4: ready .exe/.msi/.deb/.rpm/.run from the dist folder.
       renderInstallers(resultEl.querySelector("#ac-installers"), res.token, abs,
                        res.base_url || window.location.origin);
 
-      // Copy-Handler (navigator.clipboard braucht HTTPS/localhost -> Fallback
-      // über verstecktes Textarea + execCommand für HTTP-Setups)
+      // Copy handler (navigator.clipboard needs HTTPS/localhost -> fallback
+      // via a hidden textarea + execCommand for HTTP setups)
       resultEl.querySelectorAll("[data-copy]").forEach((btn) =>
         btn.addEventListener("click", async () => {
           const text = copyTexts[Number(btn.dataset.copy)];
@@ -153,25 +153,25 @@ export function renderAddClient(body, win) {
 
 
 // ---------------------------------------------------------------
-// Weg 4: fertige Installationspakete (.exe / .msi / .deb / .rpm / .run)
+// Way 4: ready installation packages (.exe / .msi / .deb / .rpm / .run)
 //
-// Gebaut werden sie serverseitig mit src/backend/app/build_installers.py; sie liegen im
-// Ordner dist/. Der Onboarding-Token steckt NICHT im Paket (das wäre pro Token
-// ein eigener Build) - er wird dem Installer beim Aufruf mitgegeben, damit das
-// Gerät direkt beim gewählten Tenant/Standort landet.
+// They are built on the server with src/backend/app/build_installers.py; they live in the
+// folder dist/. The onboarding token is NOT inside the package (that would be an own
+// build per token) - it is passed to the installer on the call so that the
+// device lands directly in the chosen tenant/location.
 // ---------------------------------------------------------------
 function fmtSize(bytes) {
   return bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + " MB"
                           : Math.round(bytes / 1024) + " KB";
 }
 
-// Passender Aufrufbefehl je Paketart - inklusive Onboarding-Token, damit das
-// Gerät direkt beim gewählten Tenant/Standort landet.
+// Matching call command per package kind - including the onboarding token so that the
+// device lands directly in the chosen tenant/location.
 function installHint(name, token, backendUrl) {
   const n = name.toLowerCase();
   if (n.endsWith(".exe")) return `ByteraRmmAgent-Setup.exe /S /TOKEN=${token}`;
-  // MSI: der Windows Installer reicht eigene Eigenschaften nicht an die
-  // (deferred) Aktion durch -> das Gerät landet in "Uncategorized".
+  // MSI: the Windows Installer does not pass own properties on to the
+  // (deferred) action -> the device lands in "Uncategorized".
   if (n.endsWith(".msi")) return `msiexec /i ${name} /qn   (→ Uncategorized)`;
   if (n.endsWith(".bat")) return `${name} ${backendUrl} ${token}`;
   if (n.endsWith(".ps1")) return `powershell -ExecutionPolicy Bypass -File ${name} -Token ${token}`;
@@ -234,14 +234,14 @@ async function renderInstallers(host, token, abs, backendUrl) {
     try {
       const r = await api.buildInstallers("auto");
       logEl.textContent = r.log || tr("ac_no_output");
-      // Liste danach frisch aufbauen - der Build-Log bleibt darunter stehen.
+      // Rebuild the list fresh afterwards - the build log stays below it.
       await renderInstallers(host, token, abs, backendUrl);
       const again = host.querySelector("#ac-build-log");
       if (again) { again.style.display = "block"; again.textContent = r.log || ""; }
     } catch (e) {
       logEl.textContent = e.message;
       btn.disabled = false;
-      btn.textContent = "🔨 Pakete jetzt bauen";
+      btn.textContent = "🔨 Build packages now";
     }
   });
 }

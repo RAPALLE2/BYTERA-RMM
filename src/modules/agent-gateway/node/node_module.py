@@ -1,10 +1,10 @@
-# node_module.py (Node-Teil von Modul "agent-gateway")
+# node_module.py (node part of the module "agent-gateway")
 # ---------------------------------------------------
-# Agents in einem INTERNEN Netz (ohne Weg ins Internet/zum Backend) verbinden sich mit
-# dieser Node; die Node reicht ihre Verbindung (HTTP + WebSocket/Socket.IO) unveraendert
-# an das Backend weiter. Verarbeitet wird alles erst im Backend - die Node buendelt nur.
-# Parameter: listen_port (Standard 8765). Agent-Installation dann mit
-#   BACKEND_URL=http://<IP-der-Node>:<listen_port>
+# Agents in an INTERNAL network (without a way to the internet/backend) connect to
+# this node; the node passes their connection (HTTP + WebSocket/Socket.IO) unchanged
+# on to the backend. Everything is processed only in the backend - the node only bundles.
+# Parameter: listen_port (default 8765). Agent installation then with
+#   BACKEND_URL=http://<node-IP>:<listen_port>
 #   "gw-status" {}  -> {listening, port, target, connections, total}
 import asyncio
 import ssl
@@ -16,7 +16,7 @@ _state = {"server": None, "port": 0, "target": "", "active": 0, "total": 0}
 def _target(ctx):
     u = urlparse(ctx.backend_url or "")
     if u.scheme not in ("http", "https") or not u.hostname:
-        raise RuntimeError("Backend-Adresse der Node unbekannt")
+        raise RuntimeError("Backend address of the node unknown")
     return u.hostname, u.port or (443 if u.scheme == "https" else 80), u.scheme == "https", u.hostname
 
 
@@ -50,11 +50,11 @@ async def start(ctx):
             sslctx = ssl.create_default_context() if tls else None
             br, bw = await asyncio.wait_for(asyncio.open_connection(host, port, ssl=sslctx,
                                                                     server_hostname=sni if tls else None), 20)
-            # Host-Kopf auf das Backend umschreiben steht hier nicht an: Socket.IO/HTTP des Agents
-            # funktionieren unabhaengig vom Host-Namen; TLS endet beim Backend.
+            # Rewriting the host header to the backend is not needed here: Socket.IO/HTTP of the agent
+            # work independently of the host name; TLS ends at the backend.
             await asyncio.gather(_pipe(cr, bw), _pipe(br, cw))
         except Exception as e:
-            ctx.log(f"Weiterleitung fehlgeschlagen: {e}")
+            ctx.log(f"forwarding failed: {e}")
             try:
                 cw.close()
             except Exception:
@@ -64,7 +64,7 @@ async def start(ctx):
 
     _state["server"] = await asyncio.start_server(handle, "0.0.0.0", listen)
     _state.update(port=listen, target=f"{'https' if tls else 'http'}://{host}:{port}")
-    ctx.log(f"Agent-Gateway lauscht auf Port {listen} -> {_state['target']}")
+    ctx.log(f"agent gateway listens on port {listen} -> {_state['target']}")
     return {"listening": True, "port": listen, "target": _state["target"]}
 
 

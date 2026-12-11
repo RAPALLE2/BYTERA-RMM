@@ -1,16 +1,16 @@
-# node_module.py (Node-Teil von Modul "vpn")
+# node_module.py (node part of module "vpn")
 # -----------------------------------------
-# Diese Node kann
-#   * VPN-HOST sein: WireGuard-Schnittstelle mit allen Teilnehmern (Benutzer, Agents,
-#     andere Nodes, Backend) - virtuelles Netz oder Zugang ins reelle Netz der Node
-#     (eigene IP je Teilnehmer per Proxy-ARP oder alle hinter der IP der Node per NAT),
-#   * oder selbst TEILNEHMER eines Tunnels sein, den ein anderer Host anbietet.
-# Die Konfiguration erzeugt das Backend komplett (Schluessel, Adressen, Regeln) und
-# schickt sie gebuendelt; die Node wendet sie nur an und meldet den Zustand zurueck.
-#   "vpn-up"      {name, conf}   Tunnel anlegen/aktualisieren (Host oder Teilnehmer)
-#   "vpn-down"    {name}         Tunnel abbauen
-#   "vpn-status"  {name}         Handshakes/Traffic je Teilnehmer
-#   "vpn-check"   {}             WireGuard vorhanden? + vorhandene RMM-Tunnel
+# This node can
+#   * be a VPN HOST: WireGuard interface with all participants (users, agents,
+#     other nodes, backend) - virtual network or access into the node's real network
+#     (own IP per participant via proxy ARP or all behind the node's IP via NAT),
+#   * or itself be a PARTICIPANT of a tunnel another host offers.
+# The backend creates the configuration completely (keys, addresses, rules) and
+# sends it bundled; the node only applies it and reports the state back.
+#   "vpn-up"      {name, conf}   create/update a tunnel (host or participant)
+#   "vpn-down"    {name}         tear down a tunnel
+#   "vpn-status"  {name}         handshakes/traffic per participant
+#   "vpn-check"   {}             WireGuard present? + existing RMM tunnels
 import importlib.util
 from pathlib import Path
 
@@ -46,7 +46,7 @@ OPS = {"vpn-ping": vpn_ping, "vpn-up": vpn_up, "vpn-down": vpn_down, "vpn-status
 
 
 def _install(ctx):
-    """Fehlende Werkzeuge EINZELN nachladen (wireguard-tools, iptables, iproute2; ohne Kernel-WG wireguard-go)."""
+    """Load missing tools ONE BY ONE (wireguard-tools, iptables, iproute2; without kernel WG wireguard-go)."""
     import os
     import shutil
     import subprocess
@@ -57,7 +57,7 @@ def _install(ctx):
         return {"missing": missing}
     if not os.path.exists("/sys/module/wireguard"):
         missing.append("wireguard-go")
-    ctx.log(f"lade fehlende Werkzeuge: {', '.join(missing)} …")
+    ctx.log(f"loading missing tools: {', '.join(missing)} …")
     env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
     subprocess.run(["apt-get", "update", "-q"], capture_output=True, timeout=600, env=env)
     r = subprocess.run(["apt-get", "install", "-y", "-q", "--no-install-recommends", *missing],
@@ -72,15 +72,15 @@ def vpn_tools(ctx, data):
 
 def start(ctx):
     try:
-        _install(ctx)                      # beim Aktivieren nachladen (Linux, root, apt)
+        _install(ctx)                      # load when enabling (Linux, root, apt)
     except Exception as e:
-        ctx.log(f"WireGuard-Werkzeuge: {e}")
+        ctx.log(f"WireGuard tools: {e}")
     av = wg.available()
-    ctx.log("WireGuard bereit" if av["ok"] else f"WireGuard fehlt: {av['hint']}")
+    ctx.log("WireGuard ready" if av["ok"] else f"WireGuard missing: {av['hint']}")
     return av
 
 
 def stop(ctx):
-    # Tunnel bleiben bestehen (Teilnehmer sollen nicht rausfliegen, nur weil das Modul neu startet);
-    # abgebaut wird ueber das Backend (Tunnel verfallen/loeschen).
+    # Tunnels stay (participants should not be thrown out just because the module restarts);
+    # teardown happens via the backend (tunnels expire/are deleted).
     return {"stopped": True}

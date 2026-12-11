@@ -21,7 +21,7 @@ _broadcast_sio = None
 
 
 async def broadcast_config() -> int:
-    """Aktuelle Konfiguration (inkl. Vertrauensliste) an alle Agents schicken."""
+    """Send the current configuration (incl. trust list) to all agents."""
     if _broadcast_sio is None:
         return 0
     await _broadcast_sio.emit("usb-config", _cfg(), namespace="/agent")
@@ -51,7 +51,7 @@ async def decide(client_id: str, dev: str, allow: bool, by: str) -> bool:
             task.cancel()
     ok = await send_to_agent(client_id, "usb-decide", {"dev": dev, "allow": bool(allow)})
     db.add_audit_entry(by, "usbguard.decide", client_id,
-                       f"{dev}: {'erlaubt' if allow else 'blockiert'}")
+                       f"{dev}: {'allowed' if allow else 'blocked'}")
     await sio.emit("usb:decided", {"client_id": client_id, "dev": dev,
                                    "allow": bool(allow), "by": by}, namespace="/dashboard")
     return ok
@@ -63,8 +63,8 @@ def register(ctx) -> None:
     async def on_config_get(sid, data=None):
         await sio.emit("usb-config", _cfg(), to=sid, namespace="/agent")
 
-    # Konfiguration nach Aenderung (Einstellungen, Vertrauensliste) an alle
-    # verbundenen Agents neu verteilen - siehe broadcast_config().
+    # Distribute the configuration again after a change (settings, trust list) to all
+    # connected agents - see broadcast_config().
     global _broadcast_sio
     _broadcast_sio = sio
 
@@ -94,10 +94,10 @@ def register(ctx) -> None:
         why = {"id": " (trusted device ID)", "maintenance": " (maintenance mode)"}.get(
             trusted, f" (key file: {trusted[4:]})" if trusted.startswith("key:") else "")
         db.add_audit_entry("system", "usbguard.event", client_id,
-                           f"{ev['name']} {'eingesteckt' if ev['action'] == 'add' else 'ausgesteckt'}"
-                           + (" (blockiert, wartet auf Freigabe)" if ev["blocked"] else why))
+                           f"{ev['name']} {'plugged in' if ev['action'] == 'add' else 'unplugged'}"
+                           + (" (blocked, waiting for approval)" if ev["blocked"] else why))
         if db.in_maintenance(client_id) and not ev["blocked"]:
-            return                         # Wartung: protokollieren, aber kein Alarm
+            return                         # maintenance: log, but no alarm
         if ev["blocked"]:
             await sio.emit("usb:ask", ev, namespace="/dashboard")
             key = f"{client_id}|{ev['dev']}"
