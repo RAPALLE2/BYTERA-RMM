@@ -12,4 +12,4 @@
 # 1.6.2: no more WireGuard error windows ("no installed service"), tunnels reliable in the app
 # 1.6.1: WireGuard tunnels visible in the WireGuard app, "DLL not found" fixed
 # 1.6.0: RDP/SSH/VNC + VPN directly from the dashboard, activate a WireGuard file, network drive Windows 11
-__version__ = "1.8.1"
+__version__ = "1.9.0"
