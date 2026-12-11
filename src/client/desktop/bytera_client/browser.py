@@ -1,12 +1,12 @@
-# browser.py - das Dashboard als App-Fenster ("kleiner Browser")
+# browser.py - the dashboard as an app window ("small browser")
 # --------------------------------------------------------------
-# Kein eingebauter Browser noetig: Windows 10/11 bringt Microsoft Edge immer
-# mit; Linux-Desktops haben fast immer Chromium/Chrome/Edge/Brave/Firefox.
-# Chromium-Browser starten mit --app=<url> als randloses App-Fenster (ohne
-# Adressleiste/Tabs) und einem EIGENEN Profil - die Anmeldung der App ist so
-# von deinem normalen Browser getrennt.
-# Die Sitzung wird per "#client-token=..." uebergeben (das Dashboard uebernimmt
-# sie sofort und entfernt sie aus der Adresse).
+# No built-in browser needed: Windows 10/11 always ships Microsoft Edge;
+# Linux desktops almost always have Chromium/Chrome/Edge/Brave/Firefox.
+# Chromium browsers start with --app=<url> as a borderless app window (without
+# address bar/tabs) and an OWN profile - the app's login is thereby
+# separate from your normal browser.
+# The session is handed over via "#client-token=..." (the dashboard takes it
+# over at once and removes it from the address).
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ LINUX_CHROMIUM = ["chromium", "chromium-browser", "google-chrome", "google-chrom
 
 
 def find_browser() -> tuple[str, str] | None:
-    """-> (Pfad, Art) mit Art = "chromium" | "firefox"; None = nur Standardbrowser."""
+    """-> (path, kind) with kind = "chromium" | "firefox"; None = default browser only."""
     if os.name == "nt":
         for c in WIN_CANDIDATES:
             p = os.path.expandvars(c)
@@ -59,8 +59,8 @@ def build_command(browser: tuple[str, str], url: str, profile_dir: Path, size=(1
 
 
 def allow_protocol(profile_dir: Path, url: str, scheme: str = "bytera-rmm") -> None:
-    """Im EIGENEN Profil der App erlauben, dass das Dashboard bytera-rmm:// ohne
-    Rueckfrage oeffnet (Chromium: protocol_handler.allowed_origin_protocol_pairs)."""
+    """Allow the dashboard to open bytera-rmm:// without asking in the app's OWN
+    profile (Chromium: protocol_handler.allowed_origin_protocol_pairs)."""
     try:
         p = urllib.parse.urlparse(url)
         origin = f"{p.scheme}://{p.netloc}"
@@ -77,7 +77,7 @@ def allow_protocol(profile_dir: Path, url: str, scheme: str = "bytera-rmm") -> N
 
 
 def open_app_window(url: str, profile_dir: Path, size=(1280, 820)) -> str:
-    """Oeffnet das Fenster. -> Name des Browsers (fuer Meldungen)."""
+    """Opens the window. -> name of the browser (for messages)."""
     profile_dir.mkdir(parents=True, exist_ok=True)
     allow_protocol(profile_dir, url)
     b = find_browser()

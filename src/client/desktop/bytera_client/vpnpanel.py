@@ -1,16 +1,16 @@
 """
-vpnpanel.py - VPN-Bereich IM Hauptfenster der Client-App (kein Extra-Fenster)
+vpnpanel.py - VPN area IN the main window of the client app (no extra window)
 =============================================================================
 
-Zeigt alle Tunnel, in denen der angemeldete Benutzer Teilnehmer ist, mit Zustand in Echtzeit:
-  * Zustand auf DIESEM Rechner (WireGuard-Dienst laeuft / aus / fehlt) - alle 3 s
-  * Liste vom Server (GET /api/vpn/my) - alle 15 s und sofort nach jeder Aktion
-Knoepfe je Tunnel: Aktivieren, Deaktivieren, Entfernen.
-„In PC-App aktivieren“ im Dashboard landet ebenfalls hier (der Link-Starter reicht die
-Anforderung an die laufende App weiter, statt ein eigenes Fenster zu oeffnen).
+Shows all tunnels in which the signed-in user is a participant, with state in real time:
+  * state on THIS computer (WireGuard service running / off / missing) - every 3 s
+  * list from the server (GET /api/vpn/my) - every 15 s and right after every action
+Buttons per tunnel: activate, deactivate, remove.
+"Activate in PC app" in the dashboard also lands here (the link starter passes the
+request on to the running app instead of opening a window of its own).
 
-Damit gibt es genau EINE Stelle, die Tunnel einrichtet (plus Sperre in vpn.install_locked) -
-keine doppelten Installationen mehr.
+That way there is exactly ONE place that sets up tunnels (plus a lock in vpn.install_locked) -
+no double installations any more.
 """
 from __future__ import annotations
 
@@ -25,22 +25,22 @@ from tkinter import ttk
 from .vpn import vpn_my_path
 from . import vpn
 
-REQ = "vpn_request.json"        # Anforderung vom Link-Starter
-ALIVE = "app.alive"             # Lebenszeichen der Hauptapp (Link-Starter prueft es)
+REQ = "vpn_request.json"        # request from the link starter
+ALIVE = "app.alive"             # sign of life of the main app (checked by the link starter)
 
 
 def local_state(iface: str) -> str:
-    """'aktiv' | 'aus' | 'fehlt' | 'über Agent' fuer den WireGuard-Tunnel auf diesem Rechner."""
+    """'active' | 'off' | 'missing' | 'via agent' for the WireGuard tunnel on this computer."""
     try:
         if vpn.siblings(iface) and not _own_exists(iface):
-            return "über Agent"
+            return "via agent"
         if vpn.IS_WINDOWS:
             r = subprocess.run(["sc", "query", "WireGuardTunnel$" + iface], capture_output=True, text=True,
                                timeout=10, creationflags=0x08000000)
             if r.returncode != 0:
-                return "fehlt"
-            return "aktiv" if "RUNNING" in r.stdout else "aus"
-        return "aktiv" if Path(f"/sys/class/net/{iface}").exists() else "fehlt"
+                return "missing"
+            return "active" if "RUNNING" in r.stdout else "off"
+        return "active" if Path(f"/sys/class/net/{iface}").exists() else "missing"
     except Exception:
         return "?"
 
@@ -89,7 +89,7 @@ class VpnPanel:
         self._alive = True
         self._tick()
 
-    # ------------------------------------------------------------ Hintergrund
+    # ------------------------------------------------------------ background
     def _tick(self):
         if not self._alive or not self.frame.winfo_exists():
             return
@@ -140,39 +140,39 @@ class VpnPanel:
         except Exception:
             pass
 
-    # ------------------------------------------------------------ Anzeige
+    # ------------------------------------------------------------ display
     def draw(self):
         if not self.frame.winfo_exists():
             return
         for w in self.rows.winfo_children():
             w.destroy()
         if not self.tunnels:
-            ttk.Label(self.rows, text="Kein VPN-Tunnel für dich freigegeben.", style="Sub.TLabel").pack(anchor="w")
+            ttk.Label(self.rows, text="No VPN tunnel shared with you.", style="Sub.TLabel").pack(anchor="w")
             return
         for t in self.tunnels:
             iface = t["iface"]
-            st = "arbeitet …" if iface in self.busy else self.states.get(iface, "…")
+            st = "working …" if iface in self.busy else self.states.get(iface, "…")
             row = ttk.Frame(self.rows)
             row.pack(fill="x", pady=2)
-            dot = {"aktiv": "🟢", "über Agent": "🟢", "aus": "⚪", "fehlt": "⚪"}.get(st, "🟡")
+            dot = {"active": "🟢", "via agent": "🟢", "off": "⚪", "missing": "⚪"}.get(st, "🟡")
             exp = ""
             if t.get("expires"):
                 left = int(t["expires"] - time.time())
-                exp = f" · noch {left // 3600} h {left % 3600 // 60} min" if left > 0 else " · abgelaufen"
+                exp = f" · {left // 3600} h {left % 3600 // 60} min left" if left > 0 else " · expired"
             ttk.Label(row, text=f"{dot} {t['name']}  ({st}{exp})").pack(side="left")
             if iface in self.busy:
                 continue
-            if st == "über Agent":
-                ttk.Label(row, text="(dieser PC ist als Agent im Tunnel)", style="Sub.TLabel").pack(side="right")
-            elif st == "aktiv":
-                ttk.Button(row, text="Trennen", command=lambda t=t: self.deactivate(t)).pack(side="right")
+            if st == "via agent":
+                ttk.Label(row, text="(this PC is in the tunnel as an agent)", style="Sub.TLabel").pack(side="right")
+            elif st == "active":
+                ttk.Button(row, text="Disconnect", command=lambda t=t: self.deactivate(t)).pack(side="right")
             else:
-                ttk.Button(row, text="Verbinden", command=lambda t=t: self.activate(t)).pack(side="right")
+                ttk.Button(row, text="Connect", command=lambda t=t: self.activate(t)).pack(side="right")
 
-    # ------------------------------------------------------------ Aktionen
+    # ------------------------------------------------------------ actions
     def activate(self, t: dict):
         iface = t["iface"]
-        if iface in self.busy:                           # laeuft schon - nicht doppelt einrichten
+        if iface in self.busy:                           # already running - do not set up twice
             return
         manual = set(self.gui.store.get("vpn_manual", []) or [])
         manual.add(iface)
@@ -180,7 +180,7 @@ class VpnPanel:
         off.discard(iface)
         self.gui.store.set(vpn_manual=sorted(manual), vpn_off=sorted(off))
         self._run(iface, lambda: vpn.install_locked(self.data_dir, self.gui.store, iface, t["conf"], force=True),
-                  f"„{t['name']}“ verbunden")
+                  f"“{t['name']}” connected")
 
     def deactivate(self, t: dict):
         iface = t["iface"]
@@ -190,12 +190,12 @@ class VpnPanel:
 
         def work():
             vpn.uninstall_locked(self.data_dir, self.gui.store, iface)
-        self._run(iface, work, f"„{t['name']}“ getrennt")
+        self._run(iface, work, f"“{t['name']}” disconnected")
 
     def _run(self, iface, fn, ok_text):
         self.busy.add(iface)
         self.draw()
-        self.msg.config(text="Windows fragt nach Administratorrechten …" if vpn.IS_WINDOWS else "Bitte bestätigen …")
+        self.msg.config(text="Windows asks for administrator rights …" if vpn.IS_WINDOWS else "Please confirm …")
 
         def work():
             try:
@@ -206,22 +206,22 @@ class VpnPanel:
                     text += f" – {note}"
             except Exception as e:  # noqa: BLE001
                 lines = [ln for ln in str(e).strip().splitlines() if ln.strip()]
-                text = "Fehler: " + ("\n".join(lines[-8:])[:900] if lines else str(e))
-                text += f"\n(Protokoll: {self.data_dir / 'wireguard' / 'vpn.log'})"
+                text = "Error: " + ("\n".join(lines[-8:])[:900] if lines else str(e))
+                text += f"\n(log: {self.data_dir / 'wireguard' / 'vpn.log'})"
             self.busy.discard(iface)
             self.states[iface] = local_state(iface)
             self._ui(lambda: (self.msg.config(text=text), self.draw()))
         threading.Thread(target=work, daemon=True).start()
 
     def _check_request(self):
-        """„In PC-App aktivieren“ aus dem Dashboard (vom Link-Starter weitergereicht)."""
+        """"Activate in PC app" from the dashboard (passed on by the link starter)."""
         p = self.data_dir / REQ
         try:
             req = json.loads(p.read_text(encoding="utf-8"))
             p.unlink()
         except (OSError, ValueError):
             return
-        # dieselbe Anforderung mehrfach (Doppelklick, Browser oeffnet den Link zweimal) -> nur einmal
+        # the same request several times (double click, the browser opens the link twice) -> only once
         key = req.get("tunnel")
         if key == getattr(self, "_last_req", None) and time.time() - getattr(self, "_last_req_ts", 0) < 30:
             return
@@ -240,5 +240,5 @@ class VpnPanel:
                     self._ui(lambda: self.activate(t))
                     return
                 time.sleep(1)
-            self._ui(lambda: self.msg.config(text="Der angeforderte VPN-Tunnel wurde nicht gefunden oder ist abgelaufen."))
+            self._ui(lambda: self.msg.config(text="The requested VPN tunnel was not found or has expired."))
         threading.Thread(target=work, daemon=True).start()

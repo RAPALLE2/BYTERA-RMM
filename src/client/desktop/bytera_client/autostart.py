@@ -1,6 +1,6 @@
-# autostart.py - "Mit der Anmeldung am Computer starten" (nur Standardbibliothek)
-#   Windows  HKCU\Software\Microsoft\Windows\CurrentVersion\Run  (nur dieser Benutzer)
-#   Linux    ~/.config/autostart/bytera-client.desktop           (XDG, alle gaengigen Desktops)
+# autostart.py - "Start with the computer login" (standard library only)
+#   Windows  HKCU\Software\Microsoft\Windows\CurrentVersion\Run  (only this user)
+#   Linux    ~/.config/autostart/bytera-client.desktop           (XDG, all common desktops)
 from __future__ import annotations
 
 import os
@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 NAME = "ByteraRmmClient"
-LEGACY_NAME = "RapalleRmmClient"          # Name vor der Umbenennung (RAPALLE.net RMM)
+LEGACY_NAME = "RapalleRmmClient"          # name before the rename (RAPALLE.net RMM)
 
 
 def _command() -> str:
@@ -60,7 +60,7 @@ def set_enabled(on: bool) -> None:
 
 
 def migrate_legacy() -> None:
-    """Autostart der App unter altem Namen (RAPALLE.net RMM) auf den neuen umstellen."""
+    """Switch the app's autostart under the old name (RAPALLE.net RMM) to the new one."""
     try:
         was_on = False
         if os.name == "nt":

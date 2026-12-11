@@ -490,7 +490,7 @@ class VpnSync:
             return
         changed = False
         for iface in [i for i in have if i not in want]:          # expired/removed/disconnected -> delete
-            uninstall_locked(self.data_dir, self.store, iface)   # pflegt vpn_managed selbst
+            uninstall_locked(self.data_dir, self.store, iface)   # maintains vpn_managed itself
             have.pop(iface, None)
         errors = []
         for iface, t in want.items():
@@ -507,7 +507,7 @@ class VpnSync:
                 errors.append(f"{t['name']}: setup failed - will retry later")
                 continue
             try:
-                install_locked(self.data_dir, self.store, iface, t["conf"])   # pflegt vpn_managed selbst
+                install_locked(self.data_dir, self.store, iface, t["conf"])   # maintains vpn_managed itself
                 have[iface] = h
                 self._failed.pop(key, None)
             except Exception as e:  # noqa: BLE001

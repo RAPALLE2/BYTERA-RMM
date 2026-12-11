@@ -1,18 +1,18 @@
 """
-elevate.py - Administratorrechte fuer die Client-App (Windows)
+elevate.py - administrator rights for the client app (Windows)
 ==============================================================
 
-VPN braucht unter Windows Administratorrechte (WireGuard-Tunnel sind Dienste). Statt bei
-jeder VPN-Aktion zu fragen, fragt die App EINMAL beim Start:
-  * erlaubt   -> die App laeuft als Administrator und richtet VPN-Tunnel ohne weitere Fragen ein
-  * verweigert -> die App laeuft normal weiter, VPN ist dann aus (keine Rueckfragen)
+On Windows the VPN needs administrator rights (WireGuard tunnels are services). Instead of
+asking on every VPN action, the app asks ONCE at start:
+  * allowed    -> the app runs as administrator and sets up VPN tunnels without further questions
+  * refused    -> the app keeps running normally, VPN is off then (no further questions)
 
-Option „Immer als Administrator starten (ohne Rückfrage)“: legt einmalig eine geplante Aufgabe
-mit hoechsten Rechten an (ByteraRMM\\ClientAdmin). Jeder normale Start (Verknuepfung, Autostart)
-startet dann diese Aufgabe -> Administratorrechte ohne UAC-Abfrage.
+Option "Always start as administrator (without asking)": creates a scheduled task once
+with highest rights (ByteraRMM\\ClientAdmin). Every normal start (shortcut, autostart)
+then starts this task -> administrator rights without a UAC prompt.
 
-Programme fuer den Benutzer (Dashboard-Fenster im Browser) werden aus einer Administrator-App
-NICHT mit Adminrechten gestartet, sondern ueber die Explorer-Shell als normaler Benutzer.
+Programs for the user (dashboard window in the browser) are NOT started with admin rights
+from an administrator app, but via the Explorer shell as a normal user.
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from pathlib import Path
 
 IS_WINDOWS = os.name == "nt"
 TASK = r"ByteraRMM\ClientAdmin"
-LEGACY_TASK = r"RapalleRMM\ClientAdmin"      # Aufgabe vor der Umbenennung (zeigt auf die alte .exe)
+LEGACY_TASK = r"RapalleRMM\ClientAdmin"      # task before the rename (points to the old .exe)
 _NOWIN = 0x08000000
 
 
@@ -40,7 +40,7 @@ def is_admin() -> bool:
 
 
 def _self_cmd(extra: list[str]) -> tuple[str, str]:
-    """(Programm, Parameter) fuer einen Neustart dieser App."""
+    """(program, parameters) for a restart of this app."""
     if getattr(sys, "frozen", False):
         return sys.executable, subprocess.list2cmdline(extra)
     script = os.path.abspath(sys.argv[0])
@@ -48,16 +48,16 @@ def _self_cmd(extra: list[str]) -> tuple[str, str]:
 
 
 def relaunch_elevated(extra: list[str]) -> bool:
-    """UAC-Abfrage; True = Administrator-Instanz gestartet (diese beendet sich dann)."""
+    """UAC prompt; True = administrator instance started (this one exits then)."""
     if not IS_WINDOWS:
         return False
     import ctypes
     exe, params = _self_cmd(extra + ["--elevated"])
     r = ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, params, None, 1)
-    return int(r) > 32                      # <= 32: abgelehnt (5) oder Fehler
+    return int(r) > 32                      # <= 32: refused (5) or error
 
 
-# ------------------------------------------------------------------ geplante Aufgabe (ohne Rueckfrage)
+# ------------------------------------------------------------------ scheduled task (without asking)
 def task_exists() -> bool:
     if not IS_WINDOWS:
         return False
@@ -77,12 +77,12 @@ def run_task() -> bool:
 
 
 def create_task() -> tuple[bool, str]:
-    """Nur als Administrator moeglich. Startet die App mit hoechsten Rechten im Benutzerkontext."""
+    """Only possible as administrator. Starts the app with highest rights in the user context."""
     exe, params = _self_cmd(["--elevated", "--from-task"])
     user = os.environ.get("USERDOMAIN", "") + "\\" + os.environ.get("USERNAME", "")
     xml = f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>BYTERA RMM Client als Administrator (VPN ohne Rückfrage)</Description></RegistrationInfo>
+  <RegistrationInfo><Description>BYTERA RMM client as administrator (VPN without asking)</Description></RegistrationInfo>
   <Principals><Principal id="Author"><UserId>{user}</UserId><LogonType>InteractiveToken</LogonType>
     <RunLevel>HighestAvailable</RunLevel></Principal></Principals>
   <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
@@ -111,8 +111,8 @@ def delete_task() -> tuple[bool, str]:
 
 
 def migrate_legacy_task() -> None:
-    """Aufgabe „immer als Administrator“ unter altem Namen durch die neue ersetzen
-    (nur als Administrator moeglich - sonst beim naechsten Admin-Start)."""
+    """Replace the task "always as administrator" under the old name by the new one
+    (only possible as administrator - otherwise on the next admin start)."""
     if not IS_WINDOWS:
         return
     try:
@@ -127,9 +127,9 @@ def migrate_legacy_task() -> None:
         pass
 
 
-# ------------------------------------------------------------------ als normaler Benutzer starten
+# ------------------------------------------------------------------ start as a normal user
 def run_unelevated(cmd: list[str]) -> bool:
-    """Aus einer Administrator-App ein Programm als normaler Benutzer starten (ueber die Explorer-Shell)."""
+    """Start a program as a normal user from an administrator app (via the Explorer shell)."""
     if not (IS_WINDOWS and is_admin()):
         return False
     fd, path = tempfile.mkstemp(suffix=".cmd", prefix="rmm-start-")
@@ -140,7 +140,7 @@ def run_unelevated(cmd: list[str]) -> bool:
 
 
 def install_mode() -> str | None:
-    """Auswahl aus dem MSI-Installationsassistenten: '1' = mit Administratorrechten, '0' = ohne, None = unbekannt."""
+    """Choice from the MSI setup wizard: '1' = with administrator rights, '0' = without, None = unknown."""
     if not IS_WINDOWS:
         return None
     try:
@@ -162,15 +162,15 @@ def install_mode() -> str | None:
 
 
 def ensure_desktop_shortcut(store) -> None:
-    """Die .exe (ohne Installation) legt beim ersten Start eine Desktop-Verknuepfung an.
-    Bei der MSI-Installation macht das der Installer (dann hier nichts)."""
+    """The .exe (without installation) creates a desktop shortcut on its first start.
+    With the MSI installation the installer does that (then nothing here)."""
     if not (IS_WINDOWS and getattr(sys, "frozen", False)) or store.get("desktop_lnk_done"):
         return
     exe = sys.executable
     pf = [os.environ.get(k, "") for k in ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432")]
     store.set(desktop_lnk_done=True)
     if any(p and exe.lower().startswith(p.lower()) for p in pf):
-        return                                         # per MSI installiert -> Verknuepfung hat der Installer
+        return                                         # installed via MSI -> the installer made the shortcut
     ps = ("$s = (New-Object -ComObject WScript.Shell).CreateShortcut("
           "(Join-Path ([Environment]::GetFolderPath('Desktop')) 'BYTERA RMM.lnk')); "
           f"$s.TargetPath = '{exe}'; $s.WorkingDirectory = '{os.path.dirname(exe)}'; "
@@ -183,29 +183,29 @@ def ensure_desktop_shortcut(store) -> None:
 
 
 def _apply_install_mode(argv: list[str], store, extra: list[str]) -> bool:
-    """Auswahl aus dem Installer einmalig umsetzen. True = Admin-Instanz gestartet (diese beenden)."""
+    """Apply the choice from the installer once. True = admin instance started (exit this one)."""
     mode = install_mode()
     if mode is None or store.get("install_mode_applied") == mode:
         return False
-    if mode == "0":                                    # „Ohne Administratorrechte“: nie nachfragen
+    if mode == "0":                                    # "without administrator rights": never ask
         store.set(admin_prompt=False, install_mode_applied="0")
         return False
     if task_exists():
         store.set(install_mode_applied="1")
         return False
-    if is_admin():                                     # „Mit Administratorrechten“: Aufgabe anlegen
+    if is_admin():                                     # "with administrator rights": create the task
         ok, _ = create_task()
         if ok:
             store.set(install_mode_applied="1", admin_prompt=True)
         return False
     if "--elevated" in argv:
         return False
-    return relaunch_elevated(extra)                    # einmalige Abfrage zum Einrichten
+    return relaunch_elevated(extra)                    # one-time prompt for the setup
 
 
 def startup(argv: list[str], store) -> bool:
-    """Beim Start aufrufen. Rueckgabe True = diese Instanz soll sich beenden (Admin-Instanz laeuft).
-    Setzt store-unabhaengig das Ergebnis in os.environ["RMM_ADMIN"] ("1"/"0")."""
+    """Call at start. Returns True = this instance should exit (the admin instance runs).
+    Sets the result in os.environ["RMM_ADMIN"] ("1"/"0") independently of the store."""
     if not IS_WINDOWS:
         return False
     extra0 = [a for a in argv if a not in ("--elevated", "--from-task", "--setup-admin", "--remove-admin")]
@@ -219,10 +219,10 @@ def startup(argv: list[str], store) -> bool:
         os.environ["RMM_ADMIN"] = "1"
         return False
     os.environ["RMM_ADMIN"] = "0"
-    if "--elevated" in argv:                 # Admin-Start wurde versucht, ist aber nicht admin -> nicht nochmal
+    if "--elevated" in argv:                 # an admin start was attempted but is not admin -> not again
         return False
     extra = [a for a in argv if a not in ("--elevated", "--from-task", "--setup-admin", "--remove-admin")]
-    if task_exists() and run_task():         # „Immer als Administrator“: ohne Rueckfrage
+    if task_exists() and run_task():         # "always as administrator": without asking
         time.sleep(0.5)
         return True
     if store.get("admin_prompt", True):

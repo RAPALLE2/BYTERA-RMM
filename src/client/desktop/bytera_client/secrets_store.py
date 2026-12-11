@@ -1,8 +1,8 @@
-# secrets_store.py - Geraetetoken sicher im System ablegen (nur Standardbibliothek)
+# secrets_store.py - store the device token securely in the system (standard library only)
 # -------------------------------------------------------------------------------
-#   Windows  Anmeldeinformationsverwaltung (CredWriteW/CredReadW ueber ctypes)
-#   Linux    Schluesselbund ueber "secret-tool" (libsecret, GNOME/KDE), falls vorhanden
-# Rueckgabe None = nicht verfuegbar -> store.py faellt auf eine Datei (0600) zurueck.
+#   Windows  Credential Manager (CredWriteW/CredReadW via ctypes)
+#   Linux    keyring via "secret-tool" (libsecret, GNOME/KDE), if present
+# Return None = not available -> store.py falls back to a file (0600).
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import subprocess
 
 TARGET_PREFIX = "BYTERA RMM Client"
 SERVICE = "bytera-client"
-# Namen vor der Umbenennung (RAPALLE.net RMM): gespeicherte Anmeldung wird einmalig uebernommen
+# Names before the rename (RAPALLE.net RMM): a stored login is taken over once
 LEGACY_TARGET_PREFIX = "RAPALLE.net RMM Client"
 LEGACY_SERVICE = "rapalle-client"
 
@@ -46,7 +46,7 @@ def _win_set(account: str, secret: str, prefix: str = TARGET_PREFIX) -> bool:
     cred.UserName = account.split("|")[-1] or "rmm"
     cred.CredentialBlobSize = len(blob)
     cred.CredentialBlob = ctypes.cast(ctypes.create_string_buffer(blob, len(blob)), ctypes.POINTER(ctypes.c_char))
-    cred.Persist = 2                   # CRED_PERSIST_LOCAL_MACHINE (nur dieser Benutzer, dieses Geraet)
+    cred.Persist = 2                   # CRED_PERSIST_LOCAL_MACHINE (only this user, this device)
     return bool(adv.CredWriteW(ctypes.byref(cred), 0))
 
 
@@ -76,7 +76,7 @@ def _run(args, inp=None):
     return subprocess.run(args, input=inp, capture_output=True, text=True, timeout=15)
 
 
-# ------------------------------------------------------------------ Schnittstelle
+# ------------------------------------------------------------------ interface
 def available() -> bool:
     return os.name == "nt" or bool(_st())
 
@@ -100,7 +100,7 @@ def get_secret(account: str) -> str | None:
             v = _win_get(account)
             if v is None:
                 v = _win_get(account, LEGACY_TARGET_PREFIX)
-                if v is not None and _win_set(account, v):         # einmalig umziehen
+                if v is not None and _win_set(account, v):         # move once
                     _win_del(account, LEGACY_TARGET_PREFIX)
             return v
         st = _st()

@@ -1,10 +1,10 @@
-# tunnel.py - Verbindung "ueber RMM" per Cloudflare-Tunnel (Client-Seite)
+# tunnel.py - connection "via RMM" with a Cloudflare tunnel (client side)
 # ----------------------------------------------------------------------
-# Das Backend liefert hostname + Service-Token (eigener je Agent/Protokoll). Hier startet
-#   cloudflared access tcp --hostname <hostname> --url 127.0.0.1:<freier Port>
-# Token per Umgebung (TUNNEL_SERVICE_TOKEN_ID/_SECRET), nicht auf der Kommandozeile.
-# cloudflared (feste Version, wie auf dem Server) wird beim ersten Mal nach
-# <Datenordner>/bin geladen.
+# The backend delivers hostname + service token (own per agent/protocol). Here starts
+#   cloudflared access tcp --hostname <hostname> --url 127.0.0.1:<free port>
+# Token via environment (TUNNEL_SERVICE_TOKEN_ID/_SECRET), not on the command line.
+# cloudflared (fixed version, like on the server) is downloaded the first time into
+# <data folder>/bin.
 from __future__ import annotations
 
 import os
@@ -42,12 +42,12 @@ def ensure(data_dir: Path, progress=None) -> Path:
         return b
     b.parent.mkdir(parents=True, exist_ok=True)
     if progress:
-        progress(f"Lade cloudflared {VERSION} (einmalig) …")
+        progress(f"Loading cloudflared {VERSION} (once) …")
     tmp = b.with_name(b.name + ".part")
     try:
         urllib.request.urlretrieve(BASE + _asset()[0], tmp)
     except Exception as e:
-        raise TunnelError(f"cloudflared konnte nicht geladen werden: {e}") from None
+        raise TunnelError(f"cloudflared could not be loaded: {e}") from None
     os.chmod(tmp, 0o755)
     os.replace(tmp, b)
     marker.write_text(VERSION)
@@ -61,7 +61,7 @@ def free_port() -> int:
 
 
 def start(data_dir: Path, hostname: str, token_id: str, token_secret: str, progress=None):
-    """-> (Prozess, lokaler Port). Wartet, bis der lokale Port lauscht."""
+    """-> (process, local port). Waits until the local port listens."""
     exe = ensure(data_dir, progress)
     port = free_port()
     env = dict(os.environ, TUNNEL_SERVICE_TOKEN_ID=token_id, TUNNEL_SERVICE_TOKEN_SECRET=token_secret)
@@ -72,14 +72,14 @@ def start(data_dir: Path, hostname: str, token_id: str, token_secret: str, progr
     while time.time() < deadline:
         if p.poll() is not None:
             err = (p.stderr.read() or b"").decode(errors="replace")[-400:] if p.stderr else ""
-            raise TunnelError(f"cloudflared beendet: {err or p.returncode}")
+            raise TunnelError(f"cloudflared stopped: {err or p.returncode}")
         with socket.socket() as s:
             s.settimeout(0.5)
             if s.connect_ex(("127.0.0.1", port)) == 0:
                 return p, port
         time.sleep(0.3)
     p.kill()
-    raise TunnelError("Der lokale Tunnel-Port öffnet sich nicht")
+    raise TunnelError("The local tunnel port does not open")
 
 
 def stop(p) -> None:

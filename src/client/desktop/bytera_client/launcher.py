@@ -1,13 +1,13 @@
-# launcher.py - bytera-rmm://launch?s=<server>&t=<startschein> ausfuehren
+# launcher.py - run bytera-rmm://launch?s=<server>&t=<start ticket>
 # ------------------------------------------------------------------------
-# Das Betriebssystem startet die App mit dem Link (urlscheme.py). Ablauf:
-#   1) Link gehoert zum eingerichteten Server? (sonst Abbruch - fremde Server/Seiten nie)
-#   2) mit der gespeicherten Anmeldung den Startschein einloesen (gehoert zum Benutzer)
-#   3) shell -> RMM-Terminal im eigenen App-Fenster
-#      rdp/vnc/ssh -> /api/client/connect -> ggf. Cloudflare-Tunnel (cloudflared access tcp)
-#      -> passende Software lokal starten (mstsc/xfreerdp, VNC-Viewer, ssh im Terminal)
-#   4) Tunnel: kleines Fenster "Verbindung aktiv · Trennen"; alle 60 s Meldung an den
-#      Server (Lease). Programm beendet bzw. "Trennen" -> Tunnel zu, Lease frei.
+# The operating system starts the app with the link (urlscheme.py). Flow:
+#   1) does the link belong to the configured server? (otherwise abort - never foreign servers/pages)
+#   2) redeem the start ticket with the stored login (it belongs to the user)
+#   3) shell -> RMM terminal in the app's own window
+#      rdp/vnc/ssh -> /api/client/connect -> Cloudflare tunnel if needed (cloudflared access tcp)
+#      -> start the matching software locally (mstsc/xfreerdp, VNC viewer, ssh in a terminal)
+#   4) tunnel: small window "connection active · disconnect"; every 60 s a report to the
+#      server (lease). Program ended or "disconnect" -> tunnel closed, lease freed.
 from __future__ import annotations
 
 import threading
@@ -24,16 +24,16 @@ from .api import Api, ApiError, normalize_server
 from .store import Store, default_data_dir
 
 BG, FG, SUB, ACC = "#0b1220", "#e6edf6", "#8fa1ba", "#2dd4bf"
-LABEL = {"rdp": "Remotedesktop", "vnc": "VNC", "ssh": "SSH", "shell": "RMM-Terminal", "vpn": "VPN-Tunnel"}
+LABEL = {"rdp": "Remote desktop", "vnc": "VNC", "ssh": "SSH", "shell": "RMM terminal", "vpn": "VPN tunnel"}
 
 
 def parse(url: str) -> tuple[str, str]:
     u = urllib.parse.urlparse(url)
     if u.scheme != "bytera-rmm" or (u.netloc or u.path.strip("/")) != "launch":
-        raise ValueError("Unbekannter Link")
+        raise ValueError("Unknown link")
     q = dict(urllib.parse.parse_qsl(u.query))
     if not q.get("s") or not q.get("t"):
-        raise ValueError("Link unvollständig")
+        raise ValueError("Incomplete link")
     return q["s"], q["t"]
 
 
@@ -45,12 +45,12 @@ class Launcher:
         self.root.configure(bg=BG)
         self.root.geometry("420x150")
         self.root.resizable(False, False)
-        self.title = tk.Label(self.root, text="Verbinde …", bg=BG, fg=FG, font=("Segoe UI", 11, "bold"), anchor="w")
+        self.title = tk.Label(self.root, text="Connecting …", bg=BG, fg=FG, font=("Segoe UI", 11, "bold"), anchor="w")
         self.title.pack(fill="x", padx=16, pady=(16, 2))
         self.msg = tk.Label(self.root, text="", bg=BG, fg=SUB, font=("Segoe UI", 9), anchor="w", justify="left",
                             wraplength=390)
         self.msg.pack(fill="x", padx=16)
-        self.btn = tk.Button(self.root, text="Abbrechen", command=self.finish, bg="#1b2a42", fg=FG,
+        self.btn = tk.Button(self.root, text="Cancel", command=self.finish, bg="#1b2a42", fg=FG,
                              activebackground="#24324a", relief="flat", padx=14, pady=4)
         self.btn.pack(side="bottom", anchor="e", padx=16, pady=14)
         self.root.protocol("WM_DELETE_WINDOW", self.finish)
@@ -62,7 +62,7 @@ class Launcher:
         self.done = False
         threading.Thread(target=self.work, daemon=True).start()
 
-    # ---------------------------------------------------------- Oberflaeche (thread-sicher)
+    # ---------------------------------------------------------- UI (thread-safe)
     def ui(self, fn):
         self.root.after(0, fn)
 
@@ -80,23 +80,23 @@ class Launcher:
             self.finish()
         self.ui(f)
 
-    # ---------------------------------------------------------- Ablauf
+    # ---------------------------------------------------------- flow
     def work(self):
         try:
             server_link, ticket = parse(self.url)
             server, token = self.store.get("server"), self.store.load_token()
             if not (server and token):
-                return self.fail("Die Client-App ist noch nicht angemeldet. Bitte zuerst die App öffnen und anmelden.")
+                return self.fail("The client app is not signed in yet. Please open the app and sign in first.")
             if normalize_server(server_link) != normalize_server(server):
-                return self.fail(f"Der Link gehört zu einem anderen Server ({server_link}).\nEingerichtet ist {server}.")
+                return self.fail(f"The link belongs to another server ({server_link}).\nConfigured is {server}.")
             self.api = Api(server, verify_tls=not self.store.get("insecure", False), store=self.store)
             self.api.session(token)
             p = self.api.redeem(ticket)
             proto = p["protocol"]
-            self.status(f"{LABEL.get(proto, proto)} wird geöffnet …")
+            self.status(f"Opening {LABEL.get(proto, proto)} …")
             if proto == "vpn":
-                # Laeuft die Haupt-App, erledigt SIE das (VPN-Bereich im Hauptfenster) - kein zweiter
-                # Prozess, der parallel denselben Tunnel einrichtet.
+                # If the main app is running, IT does that (VPN area in the main window) - no second
+                # process that sets up the same tunnel in parallel.
                 from .vpnpanel import app_alive, forward_request
                 if app_alive(default_data_dir()):
                     forward_request(default_data_dir(), p["vpn_tunnel"])
@@ -104,9 +104,9 @@ class Launcher:
             if p.get("vpn_tunnel"):
                 t = self.ensure_vpn(p["vpn_tunnel"])
                 if proto == "vpn":
-                    self.status("VPN-Tunnel aktiv", f"„{t['name']}“ ist in WireGuard eingerichtet und verbunden.")
+                    self.status("VPN tunnel active", f"“{t['name']}” is set up in WireGuard and connected.")
                     return self.ui(lambda: self.root.after(2500, self.finish))
-                self.status(msg="VPN verbunden – warte kurz auf den Tunnel …")
+                self.status(msg="VPN connected – waiting briefly for the tunnel …")
                 time.sleep(3)
             if proto == "shell":
                 browser.open_app_window(self.api.dashboard_url("terminal", p["client_id"]),
@@ -118,7 +118,7 @@ class Launcher:
             host, port, alias = res["host"], int(res["port"]), ""
             if res.get("tunnel"):
                 self.lease = res["lease"]
-                self.status(msg=f"Tunnel zu {res['hostname']} wird aufgebaut …")
+                self.status(msg=f"Building the tunnel to {res['hostname']} …")
                 self.cf, lport = tunnel.start(default_data_dir(), res["hostname"], res["token_id"], res["token_secret"],
                                               progress=lambda m: self.status(msg=m))
                 host, port, alias = "127.0.0.1", lport, res["hostname"]
@@ -127,42 +127,42 @@ class Launcher:
                 self.status(text, f"{host}:{port}")
                 return self.ui(lambda: self.root.after(1500, self.finish))
             life = res.get("lifetime")
-            life_txt = ("bleibt dauerhaft offen" if life == 0 else "schließt nach Nutzungsende" if life == "session"
-                        else "offen bis " + time.strftime("%H:%M", time.localtime(res.get("expires") or 0)))
-            self.status(f"{LABEL[proto]} über RMM-Tunnel aktiv", f"{res['hostname']} → 127.0.0.1:{port}\nTunnel {life_txt}.")
-            self.ui(lambda: self.btn.config(text="Trennen"))
+            life_txt = ("stays open permanently" if life == 0 else "closes after use" if life == "session"
+                        else "open until " + time.strftime("%H:%M", time.localtime(res.get("expires") or 0)))
+            self.status(f"{LABEL[proto]} via RMM tunnel active", f"{res['hostname']} → 127.0.0.1:{port}\nTunnel {life_txt}.")
+            self.ui(lambda: self.btn.config(text="Disconnect"))
             self.watch()
         except (ApiError, ValueError, tunnel.TunnelError, features.FeatureError, KeyError) as e:
             self.fail(str(e))
         except Exception as e:      # noqa: BLE001
-            self.fail(f"Fehler: {e}")
+            self.fail(f"Error: {e}")
 
     def ensure_vpn(self, tid: str) -> dict:
-        """Eigenen Tunnel holen und SOFORT in WireGuard einrichten/aktivieren (auch ohne Automatik)."""
+        """Get the own tunnel and set it up/activate it in WireGuard AT ONCE (also without automation)."""
         data = self.api.request("GET", vpn_my_path(self.store))
         t = next((x for x in data.get("tunnels", []) if x["tunnel"] == tid), None)
         if not t:
-            raise ValueError("Der VPN-Tunnel wurde nicht gefunden oder ist abgelaufen.")
+            raise ValueError("The VPN tunnel was not found or has expired.")
         ok, why = vpn.supported()
         if not ok:
-            raise ValueError(f"VPN nicht möglich: {why}")
+            raise ValueError(f"VPN not possible: {why}")
         from .vpnpanel import app_alive, forward_request, local_state
         if app_alive(default_data_dir()):
-            # Haupt-App richtet ein (eine Stelle, keine Doppel-Installation); hier nur warten
+            # the main app sets it up (one place, no double installation); only wait here
             forward_request(default_data_dir(), tid)
-            self.status(msg="VPN wird in der RMM-App eingerichtet (Administratorrechte bestätigen) …")
+            self.status(msg="The VPN is being set up in the RMM app (confirm administrator rights) …")
             for _ in range(90):
-                if local_state(t["iface"]) == "aktiv":
+                if local_state(t["iface"]) == "active":
                     return t
                 time.sleep(1)
-            raise ValueError("Der VPN-Tunnel wurde nicht rechtzeitig verbunden – siehe VPN-Bereich der RMM-App.")
-        # ZUERST als "manuell" merken - sonst koennte der Hintergrund-Abgleich der laufenden App den
-        # frisch eingerichteten Tunnel wieder entfernen (wenn er nicht automatisch verwaltet wird)
+            raise ValueError("The VPN tunnel did not connect in time – see the VPN area of the RMM app.")
+        # FIRST remember it as "manual" - otherwise the background sync of the running app could
+        # remove the freshly set up tunnel again (if it is not managed automatically)
         self.store.reload()
         manual = set(self.store.get("vpn_manual", []) or [])
         manual.add(t["iface"])
         self.store.set(vpn_manual=sorted(manual))
-        self.status(msg="VPN-Tunnel wird in WireGuard eingerichtet (Administratorrechte nötig) …")
+        self.status(msg="Setting up the VPN tunnel in WireGuard (administrator rights needed) …")
         vpn.install_locked(default_data_dir(), self.store, t["iface"], t["conf"])
         return t
 
@@ -171,8 +171,8 @@ class Launcher:
         while not self.done:
             time.sleep(1)
             if self.cf and self.cf.poll() is not None:
-                return self.fail("Der Tunnel wurde unterbrochen.")
-            # Programm beendet (nicht sofort - manche Programme geben gleich wieder ab)
+                return self.fail("The tunnel was interrupted.")
+            # Program ended (not at once - some programs hand off right away)
             if self.prog is not None and self.prog.poll() is not None and time.time() - started > 8:
                 return self.ui(self.finish)
             if time.time() - last_ping > 60:
@@ -181,7 +181,7 @@ class Launcher:
                     self.api.tunnel_ping(self.lease)
                 except ApiError as e:
                     if e.status == 404:
-                        return self.fail("Der Tunnel wurde auf dem Server geschlossen.")
+                        return self.fail("The tunnel was closed on the server.")
 
     def finish(self):
         if self.done:
@@ -205,9 +205,9 @@ def handle(url: str) -> None:
 
 def handle_deeplink(url: str) -> bool:
     """
-    Internes Adress-Schema  bytera://<kind>/<ziel...>  (wie steam://...). Oeffnet
-    das Dashboard in einem App-Fenster und laesst es per ?go=... zum Ziel springen
-    (Aufloesung im Dashboard, bytera-url.js). True = behandelt.
+    Internal address scheme  bytera://<kind>/<target...>  (like steam://...). Opens
+    the dashboard in an app window and lets it jump to the target via ?go=...
+    (resolved in the dashboard, bytera-url.js). True = handled.
     """
     if not url or not url.lower().startswith("bytera://"):
         return False
@@ -221,7 +221,7 @@ def handle_deeplink(url: str) -> bool:
             try:
                 root = tk.Tk(); root.withdraw()
                 messagebox.showerror("BYTERA RMM",
-                    "Die Client-App ist noch nicht angemeldet. Bitte zuerst die App öffnen und anmelden.")
+                    "The client app is not signed in yet. Please open the app and sign in first.")
                 root.destroy()
             except Exception:
                 pass
@@ -236,7 +236,7 @@ def handle_deeplink(url: str) -> bool:
     except Exception as e:
         try:
             root = tk.Tk(); root.withdraw()
-            messagebox.showerror("BYTERA RMM", f"Link konnte nicht geöffnet werden:\n{e}")
+            messagebox.showerror("BYTERA RMM", f"The link could not be opened:\n{e}")
             root.destroy()
         except Exception:
             pass

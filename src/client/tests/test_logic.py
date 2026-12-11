@@ -1,6 +1,6 @@
-# Tests ohne Oberflaeche: Adressen, Befehle je Plattform, Speicher, API-Ablauf.
+# Tests without UI: addresses, commands per platform, storage, API flow.
 #   cd src/client && python -m pytest tests
-# Fuer den Ende-zu-Ende-Test gegen ein laufendes Backend:
+# For the end-to-end test against a running backend:
 #   RMM_TEST_SERVER=http://127.0.0.1:4000 RMM_TEST_USER=admin RMM_TEST_PASS=... python -m pytest tests
 import os
 import sys
@@ -51,10 +51,10 @@ def test_rdp_and_android_uris():
 
 
 def test_store_token_file(tmp_path, monkeypatch):
-    monkeypatch.setattr(Store, "_keyring", staticmethod(lambda: None))   # ohne Schluesselbund -> Datei
+    monkeypatch.setattr(Store, "_keyring", staticmethod(lambda: None))   # without a keyring -> file
     st = Store(tmp_path)
     st.set(server="https://x", username="anna")
-    assert st.save_token("abc.def") == "datei"
+    assert st.save_token("abc.def") == "file"
     assert Store(tmp_path).load_token() == "abc.def"
     if os.name != "nt":
         assert oct((tmp_path / "device.token").stat().st_mode & 0o777) == "0o600"
@@ -80,12 +80,12 @@ def test_launch_link_and_ssh():
         ["ssh", "-p", "4022", "-o", "HostKeyAlias=rmm-ssh-a.firma.de", "root@127.0.0.1"]
 
 
-@pytest.mark.skipif(not os.environ.get("RMM_TEST_SERVER"), reason="kein Test-Backend angegeben")
+@pytest.mark.skipif(not os.environ.get("RMM_TEST_SERVER"), reason="no test backend given")
 def test_end_to_end(tmp_path):
     srv = os.environ["RMM_TEST_SERVER"]
     api = Api(srv)
     api.login(os.environ["RMM_TEST_USER"], os.environ["RMM_TEST_PASS"])
-    reg = api.register_device("Pytest-Gerät")
+    reg = api.register_device("Pytest device")
     token = reg["device_token"]
     api2 = Api(srv)
     api2.session(token)
@@ -107,8 +107,8 @@ def test_browser_command(tmp_path):
 
 
 def test_packages_built():
-    """Die mitgelieferten Pakete muessen alle Formate abdecken (build_installers.py)."""
+    """The shipped packages must cover all formats (build_installers.py)."""
     rel = Path(__file__).resolve().parents[1] / "release"
     names = " ".join(p.name for p in rel.iterdir()) if rel.is_dir() else ""
     for ext in (".exe", ".msi", ".zip", ".deb", ".tar.gz", ".tar", ".apk"):
-        assert ext in names, f"{ext} fehlt in release/"
+        assert ext in names, f"{ext} missing in release/"

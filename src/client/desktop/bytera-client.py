@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-# Startdatei des BYTERA RMM Clients (Windows/Linux). Nur Standardbibliothek.
-#   python bytera-client.py            -> Fenster
-#   python bytera-client.py --minimized -> minimiert starten (Autostart)
+# Start file of the BYTERA RMM client (Windows/Linux). Standard library only.
+#   python bytera-client.py            -> window
+#   python bytera-client.py --minimized -> start minimized (autostart)
 import os
 import sys
 
-# Windows-.exe (PyInstaller): Der DLL-Suchpfad und die _MEI/_PYI-Variablen der .exe wuerden an
-# gestartete Programme vererbt (wireguard.exe, mstsc, PowerShell, ...) - die melden dann
-# "DLL nicht gefunden". Darum vor allem anderen zuruecksetzen. Python selbst laedt seine
-# Erweiterungen weiter aus dem eigenen Ordner (LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR).
+# Windows .exe (PyInstaller): the DLL search path and the _MEI/_PYI variables of the .exe would be
+# inherited by started programs (wireguard.exe, mstsc, PowerShell, ...) - those then report
+# "DLL not found". So reset them before anything else. Python itself keeps loading its
+# extensions from its own folder (LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR).
 if os.name == "nt" and getattr(sys, "frozen", False):
     try:
         import ctypes

@@ -1,11 +1,11 @@
-# store.py - Einstellungen und gespeicherte Anmeldung ("Login speichern")
+# store.py - settings and stored login ("save login")
 # -----------------------------------------------------------------------
-# Einstellungen (Server, Benutzername, TLS-Pruefung, Laufwerk) -> settings.json
+# Settings (server, user name, TLS check, drive) -> settings.json
 # im Datenordner (Windows: %APPDATA%\ByteraClient, Linux: ~/.config/bytera-client).
-# Der GERAETETOKEN liegt moeglichst im sicheren Speicher des Systems
-# (secrets_store.py: Windows-Anmeldeinformationen bzw. Linux-Schluesselbund).
-# Fehlt der Schluesselbund, wird der Token in device.token (Rechte 0600) abgelegt.
-# Ein Passwort wird NIE gespeichert.
+# The DEVICE TOKEN is stored in the system's secure storage if possible
+# (secrets_store.py: Windows credentials or the Linux keyring).
+# Without a keyring the token is stored in device.token (mode 0600).
+# A password is NEVER stored.
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ class Store:
         self.file = self.dir / "settings.json"
         self.settings = self._load()
 
-    # ------------------------------------------------------------- Einstellungen
+    # ------------------------------------------------------------- settings
     def _load(self) -> dict:
         try:
             d = json.loads(self.file.read_text(encoding="utf-8"))
@@ -35,7 +35,7 @@ class Store:
         return self.settings.get(key, default)
 
     def reload(self) -> None:
-        """Neu einlesen (ein anderer App-Prozess - z.B. der Link-Starter - kann geaendert haben)."""
+        """Read again (another app process - e.g. the link starter - may have changed it)."""
         fresh = self._load()
         if fresh:
             self.settings = fresh
@@ -56,7 +56,7 @@ class Store:
         return secrets_store if secrets_store.available() else None
 
     def save_token(self, token: str) -> str:
-        """-> 'keyring' oder 'datei' (wo der Token gelandet ist)."""
+        """-> 'keyring' or 'file' (where the token ended up)."""
         kr = self._keyring()
         if kr and kr.set_secret(self._account(), token):
             self._token_file().unlink(missing_ok=True)
@@ -67,7 +67,7 @@ class Store:
             os.chmod(f, 0o600)
         except OSError:
             pass
-        return "datei"
+        return "file"
 
     def load_token(self) -> str:
         kr = self._keyring()
@@ -103,10 +103,10 @@ def default_data_dir() -> Path:
 
 
 def migrate_legacy_dir(old: Path, new: Path) -> None:
-    """Umbenennung RAPALLE.net -> BYTERA: Datenordner der alten App uebernehmen.
-    Fehlende Dateien wandern in den neuen Ordner (vorhandene bleiben), settings.json
-    wird zusammengefuehrt (neue Werte gewinnen - z.B. die vom Installer vorbelegte
-    Server-Adresse), danach wird der alte Ordner entfernt."""
+    """Rename RAPALLE.net -> BYTERA: take over the data folder of the old app.
+    Missing files move into the new folder (existing ones stay), settings.json
+    is merged (new values win - e.g. the server address preset by the
+    installer), then the old folder is removed."""
     if not old.is_dir():
         return
     import shutil

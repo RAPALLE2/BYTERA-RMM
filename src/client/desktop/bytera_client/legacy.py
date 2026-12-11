@@ -1,14 +1,14 @@
-# legacy.py - Umbenennung RAPALLE.net RMM -> BYTERA RMM (nur Standardbibliothek)
+# legacy.py - rename RAPALLE.net RMM -> BYTERA RMM (standard library only)
 # -------------------------------------------------------------------------------
-# Eine aeltere App aktualisiert sich mit IHREM (alten) Update-Code. Dabei landet die
-# neue Version teils noch am alten Ort:
-#   exe   %LOCALAPPDATA%\Programs\RapalleClient\RapalleClient.exe  (alte .exe ersetzt)
-#   tar   ~/.local/share/rapalle-client bzw. /opt/rapalle-client     (Dateien ersetzt)
-# Beim ersten Start zieht die App deshalb selbst an den neuen Ort um, legt Starter und
-# Verknuepfungen neu an, entfernt die alten und startet sich am neuen Ort neu.
-# MSI/deb/rpm/pkg erledigt der Paketmanager (gleicher UpgradeCode bzw. Replaces/Obsoletes).
-# Datenordner, gespeicherte Anmeldung, Autostart und Link-Schema migrieren store.py,
-# secrets_store.py, autostart.py und urlscheme.py.
+# An older app updates itself with ITS (old) update code. The new version
+# then partly still lands in the old place:
+#   exe   %LOCALAPPDATA%\Programs\RapalleClient\RapalleClient.exe  (old .exe replaced)
+#   tar   ~/.local/share/rapalle-client or /opt/rapalle-client     (files replaced)
+# On the first start the app therefore moves itself to the new place, creates launchers and
+# shortcuts anew, removes the old ones and restarts itself in the new place.
+# MSI/deb/rpm/pkg is handled by the package manager (same UpgradeCode or Replaces/Obsoletes).
+# Data folder, stored login, autostart and link scheme are migrated by store.py,
+# secrets_store.py, autostart.py and urlscheme.py.
 from __future__ import annotations
 
 import os
@@ -40,7 +40,7 @@ def _relocate_exe() -> bool:
         shutil.copy2(exe, target)
     except OSError:
         return False
-    # Verknuepfungen: dort neu anlegen, wo es die alte gab (mindestens Desktop), alte entfernen
+    # Shortcuts: create them anew where the old one existed (at least the desktop), remove the old ones
     _ps("$sh = New-Object -ComObject WScript.Shell; $made = $false; "
         "foreach ($d in @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop'))) { "
         "  $old = Join-Path $d 'RAPALLE.net RMM.lnk'; "
@@ -50,14 +50,14 @@ def _relocate_exe() -> bool:
         "if (-not $made) { "
         f"  $l = $sh.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'BYTERA RMM.lnk')); "
         f"  $l.TargetPath = '{target}'; $l.WorkingDirectory = '{base}'; $l.IconLocation = '{target},0'; $l.Save() }}")
-    # Nach dem Beenden: alten Ordner loeschen und die App am neuen Ort starten
+    # After exit: delete the old folder and start the app in the new place
     import tempfile
     bat = Path(tempfile.mkdtemp(prefix="bytera-move-")) / "move.cmd"
     args = " ".join(f'"{a}"' for a in sys.argv[1:])
     bat.write_text(
         "@echo off\r\n"
-        f":warten\r\ntasklist /FI \"PID eq {os.getpid()}\" | find \"{os.getpid()}\" >nul && "
-        "(timeout /t 1 /nobreak >nul & goto warten)\r\n"
+        f":waitloop\r\ntasklist /FI \"PID eq {os.getpid()}\" | find \"{os.getpid()}\" >nul && "
+        "(timeout /t 1 /nobreak >nul & goto waitloop)\r\n"
         f"rmdir /s /q \"{exe.parent}\"\r\nstart \"\" \"{target}\" {args}\r\n(goto) 2>nul & del \"%~f0\"\r\n",
         encoding="mbcs")
     subprocess.Popen(["cmd", "/c", str(bat)], creationflags=0x00000008 | _NOWIN, close_fds=True)
@@ -105,11 +105,11 @@ def _relocate_tar() -> bool:
     except OSError:
         return False
     os.execv(sys.executable, [sys.executable, str(new / "bytera-client.py"), *sys.argv[1:]])
-    return True                                        # (nicht erreicht)
+    return True                                        # (not reached)
 
 
 def migrate() -> bool:
-    """Beim Start aufrufen. True = diese Instanz soll sich beenden (Neustart am neuen Ort laeuft)."""
+    """Call at start. True = this instance should exit (the restart in the new place runs)."""
     try:
         if os.name == "nt":
             if getattr(sys, "frozen", False) and _relocate_exe():

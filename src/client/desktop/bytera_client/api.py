@@ -1,7 +1,7 @@
-# api.py - Verbindung zum RMM-Backend (nur Standardbibliothek, keine Abhaengigkeiten)
+# api.py - connection to the RMM backend (standard library only, no dependencies)
 # --------------------------------------------------------------------------------
-# Alle Aufrufe sind blockierend; die Oberflaeche ruft sie in einem Hintergrund-
-# Thread auf (app.py -> _bg). Fehler kommen als ApiError mit verstaendlicher Meldung.
+# All calls are blocking; the UI calls them in a background
+# thread (app.py -> _bg). Errors come as ApiError with an understandable message.
 
 from __future__ import annotations
 
@@ -30,15 +30,15 @@ class ApiError(Exception):
 
 
 def normalize_server(url: str) -> str:
-    """'rmm.firma.de' -> 'https://rmm.firma.de', Schraegstrich am Ende weg."""
+    """'rmm.company.com' -> 'https://rmm.company.com', trailing slash removed."""
     url = (url or "").strip().rstrip("/")
     if not url:
-        raise ApiError("Bitte die Server-Adresse eingeben")
+        raise ApiError("Please enter the server address")
     if "://" not in url:
         url = "https://" + url
     p = urllib.parse.urlparse(url)
     if p.scheme not in ("http", "https") or not p.hostname:
-        raise ApiError("Ungültige Server-Adresse")
+        raise ApiError("Invalid server address")
     return url
 
 
@@ -138,13 +138,13 @@ class Api:
         except _Fallback:
             pass
         except ssl.SSLCertVerificationError:
-            raise ApiError("Das Zertifikat des Servers ist nicht vertrauenswürdig "
-                           "(selbst signiert?). In den Verbindungs-Einstellungen lässt sich die Prüfung abschalten.") from None
+            raise ApiError("The server certificate is not trusted "
+                           "(self-signed?). The check can be switched off in the connection settings.") from None
         except (urllib.error.URLError, socket.timeout, OSError) as e:
             if isinstance(e, ApiError):
                 raise
             reason = getattr(e, "reason", e)
-            raise ApiError(f"Server nicht erreichbar: {reason}") from None
+            raise ApiError(f"Server not reachable: {reason}") from None
         req = urllib.request.Request(self.server + path, data=data, method=method, headers=headers)
         try:
             with self._open(req) as r:
@@ -158,13 +158,13 @@ class Api:
                 pass
             raise ApiError(str(detail), e.code) from None
         except ssl.SSLCertVerificationError:
-            raise ApiError("Das Zertifikat des Servers ist nicht vertrauenswürdig "
-                           "(selbst signiert?). In den Verbindungs-Einstellungen lässt sich die Prüfung abschalten.") from None
+            raise ApiError("The server certificate is not trusted "
+                           "(self-signed?). The check can be switched off in the connection settings.") from None
         except (urllib.error.URLError, socket.timeout, OSError) as e:
             reason = getattr(e, "reason", e)
-            raise ApiError(f"Server nicht erreichbar: {reason}") from None
+            raise ApiError(f"Server not reachable: {reason}") from None
 
-    # ------------------------------------------------------------- Anmeldung
+    # ------------------------------------------------------------- login
     def realms(self) -> list[dict]:
         try:
             return self.request("GET", "/api/auth/realms", auth=False) or []
@@ -172,7 +172,7 @@ class Api:
             return []
 
     def login(self, username: str, password: str, realm: str = "local", code: str = "") -> dict:
-        """-> {token, user}. Bei aktivierter 2FA ohne Code: ApiError("2fa_required", 401)."""
+        """-> {token, user}. With 2FA enabled and no code: ApiError("2fa_required", 401)."""
         res = self.request("POST", "/api/auth/login",
                            {"username": username, "password": password, "realm": realm or "local", "code": code},
                            auth=False)
@@ -190,7 +190,7 @@ class Api:
         self.token = res["access_token"]
         return res
 
-    # ------------------------------------------------------------- Funktionen
+    # ------------------------------------------------------------- functions
     def config(self) -> dict:
         return self.request("GET", "/api/client/config")
 
@@ -207,20 +207,20 @@ class Api:
         return self.request("POST", "/api/client/screen", {"client_id": client_id, "protocol": protocol})
 
     def target_info(self, client_id: str, protocol: str) -> dict:
-        """Fernbild-Ziel: lokale IP, Voreinstellung, letzte Verbindung (pro Benutzer + Geraet)."""
+        """Remote view target: local IP, preset, last connection (per user + device)."""
         return self.request("GET", f"/api/client/targets/{urllib.parse.quote(client_id)}?protocol={protocol}")
 
     def connect(self, client_id: str, protocol: str, host_mode: str, host: str = "", port_mode: str = "standard",
                 port: int | None = None, remember: bool = False, lifetime: str = "session", user: str = "") -> dict:
-        """-> {host, port, ...}. Bei "gateway" legt der Server eine Weiterleitung an, bei "tunnel"
-        zusaetzlich eine Cloudflare-Adresse (-> hostname, token_id, token_secret, lease)."""
+        """-> {host, port, ...}. With "gateway" the server creates a forwarding, with "tunnel"
+        additionally a Cloudflare address (-> hostname, token_id, token_secret, lease)."""
         return self.request("POST", "/api/client/connect", {
             "client_id": client_id, "protocol": protocol, "host_mode": host_mode, "host": host,
             "port_mode": port_mode, "port": port, "remember": remember, "lifetime": str(lifetime or "session"),
             "user": user or ""})
 
     def redeem(self, ticket: str) -> dict:
-        """Startschein aus dem Dashboard (bytera-rmm://launch) einloesen."""
+        """Redeem a start ticket from the dashboard (bytera-rmm://launch)."""
         return self.request("POST", f"/api/client/launch/{urllib.parse.quote(ticket)}")
 
     def tunnel_ping(self, lease: str) -> dict:
@@ -230,9 +230,9 @@ class Api:
         self.request("DELETE", f"/api/client/tunnel/{urllib.parse.quote(lease)}")
 
     def dashboard_url(self, solo: str | None = None, client_id: str | None = None) -> str:
-        """Dashboard-Adresse mit uebergebener Sitzung (#client-token=...)."""
+        """Dashboard address with a handed-over session (#client-token=...)."""
         q = ""
-        if solo == "console":                         # RMM-Konsole (Modul "console"), ohne Geraet
+        if solo == "console":                         # RMM console (module "console"), without a device
             q = "?" + urllib.parse.urlencode({"solo": "console", "via": "client"})
         elif solo:
             q = "?" + urllib.parse.urlencode({"solo": solo, "client": client_id or ""})
@@ -258,7 +258,7 @@ def device_info(name: str = "") -> dict:
 
 
 def default_device_name() -> str:
-    return socket.gethostname() or "Mein Gerät"
+    return socket.gethostname() or "My device"
 
 
 def is_android() -> bool:

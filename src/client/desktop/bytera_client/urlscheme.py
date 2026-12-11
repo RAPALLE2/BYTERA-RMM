@@ -1,10 +1,10 @@
-# urlscheme.py - Link-Schema bytera-rmm:// fuer "aus dem Dashboard extern oeffnen"
+# urlscheme.py - link scheme bytera-rmm:// for "open externally from the dashboard"
 # --------------------------------------------------------------------------------
-# Das Dashboard (im App-Fenster) oeffnet bytera-rmm://launch?s=<server>&t=<startschein>;
-# das Betriebssystem startet dann diese App mit dem Link als Argument (launcher.py).
-#   Windows  HKCU\Software\Classes\bytera-rmm   (nur dieser Benutzer, ohne Admin)
+# The dashboard (in the app window) opens bytera-rmm://launch?s=<server>&t=<start ticket>;
+# the operating system then starts this app with the link as an argument (launcher.py).
+#   Windows  HKCU\Software\Classes\bytera-rmm   (only this user, without admin)
 #   Linux    ~/.local/share/applications/bytera-client-link.desktop + xdg-mime
-# Wird bei jedem Start der App geprueft/erneuert (Pfad kann sich nach Updates aendern).
+# Checked/renewed on every start of the app (the path can change after updates).
 from __future__ import annotations
 
 import os
@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 SCHEME = "bytera-rmm"
-LEGACY_SCHEME = "rapalle-rmm"           # Schema vor der Umbenennung - wird abgemeldet
+LEGACY_SCHEME = "rapalle-rmm"           # scheme before the rename - is unregistered
 
 
 def _command() -> list[str]:
@@ -46,8 +46,8 @@ def _unregister_legacy() -> None:
         pass
 
 
-# Zwei Schemata: bytera-rmm:// (RDP/VNC/SSH extern) und bytera:// (internes
-# Adress-Schema wie steam://, oeffnet einen Bereich des Dashboards).
+# Two schemes: bytera-rmm:// (RDP/VNC/SSH externally) and bytera:// (internal
+# address scheme like steam://, opens an area of the dashboard).
 SCHEMES = (SCHEME, "bytera")
 
 
@@ -77,9 +77,9 @@ def _register_one(scheme: str) -> None:
 
 
 def register() -> str:
-    """-> kurze Statusmeldung (Fehler werden geschluckt - das Schema ist ein Zusatz)."""
+    """-> short status message (errors are swallowed - the scheme is an extra)."""
     _unregister_legacy()
-    # Alten Einzel-Starter (vor der Zwei-Schema-Umstellung) aufraeumen (Linux).
+    # Clean up the old single launcher (before the two-scheme switch) (Linux).
     try:
         if os.name != "nt":
             apps = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "applications"
@@ -92,5 +92,5 @@ def register() -> str:
             _register_one(sc)
             ok.append(sc)
         except Exception as e:      # noqa: BLE001
-            return f"{sc} nicht registriert: {e}"
-    return "registriert (" + ", ".join(ok) + ")"
+            return f"{sc} not registered: {e}"
+    return "registered (" + ", ".join(ok) + ")"
