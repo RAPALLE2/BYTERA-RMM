@@ -133,6 +133,7 @@ PERM_LABELS = {
     "admin_settings": "Admin settings (IP/port, server update, DB, restart)",
     "screen_silent": "Remote screen without a request (silent mode)",
     "c_screen_silent": "Remote screen without a request",
+    "c_screen_elevated": "Remote screen: admin windows and UAC prompts",
     "set_warranty": "Set warranty date",
     "ticket_read": "Read tickets",
     "ticket_create": "Create tickets",

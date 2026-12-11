@@ -2409,6 +2409,14 @@ async def dashboard_screen_start(sid, data):
                            {"username": _u["username"],
                             "client": client.get("hostname") if client else client_id},
                            namespace="/dashboard")
+    # Admin windows and UAC prompts ("Run as administrator", secure desktop):
+    # only for full admins or with the per-client right c_screen_elevated. The
+    # agent then runs its screen helper as SYSTEM in the user session and
+    # follows the input desktop - otherwise Windows blocks both.
+    elevated = False
+    if _u:
+        from app.auth import is_super_admin as _is_sa2
+        elevated = bool(_is_sa2(_u) or user_has_permission(_u, "c_screen_elevated", client_id))
     print(f"[screen] start for {client.get('hostname') if client else client_id}: "
           f"device_type={client.get('device_type') if client else '?'} -> require_consent={needs_consent}")
 
@@ -2419,6 +2427,7 @@ async def dashboard_screen_start(sid, data):
         # Multi-user (Windows): the user session chosen by the dashboard whose
         # screen is to be seen/controlled.
         "session": data.get("session"),
+        "elevated": elevated,
     })
 
     # Start the recording only if globally enabled.

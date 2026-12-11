@@ -3234,6 +3234,7 @@ CLIENT_ONLY_PERM_KEYS = [
     "c_win_update",                    # Windows automatic updates off/on (Windows only)
     "c_websites_view", "c_websites_edit",
     "c_screen_silent",      # remote screen without a request (per client)
+    "c_screen_elevated",    # remote screen: admin windows + UAC prompts (secure desktop)
     "set_warranty",         # set/change this client\047s warranty date
 ]
 
@@ -3317,6 +3318,7 @@ _PERM_IMPLIES = {
     "delete_replay": ["see_replay"],
     # Screen without a request requires the screen right.
     "c_screen_silent": ["c_screen"],
+    "c_screen_elevated": ["c_screen"],
     # Ticket rights require the read right.
     "ticket_create": ["ticket_read"],
     "ticket_edit": ["ticket_read"],

@@ -1,4 +1,5 @@
 """BYTERA RMM Client - the dashboard as an app of its own (Windows, Linux, Android)."""
+# 1.8.1: scroll area no longer blocks buttons, loading bar no longer breaks actions (TclError)
 # 1.7.1: MSI wizard (with/without administrator rights), the .exe creates a desktop shortcut
 # 1.7.0: admin rights once at start (VPN then without questions, refused = VPN off), "Always start as administrator"
 # 1.6.9: old RMM tunnels with the same address are removed before the start (cause "object already exists")
@@ -11,4 +12,4 @@
 # 1.6.2: no more WireGuard error windows ("no installed service"), tunnels reliable in the app
 # 1.6.1: WireGuard tunnels visible in the WireGuard app, "DLL not found" fixed
 # 1.6.0: RDP/SSH/VNC + VPN directly from the dashboard, activate a WireGuard file, network drive Windows 11
-__version__ = "1.8.0"
+__version__ = "1.8.1"

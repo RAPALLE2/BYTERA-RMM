@@ -112,45 +112,68 @@ class ClientApp:
         # Scrollable content: if the content does not fit the window, a scrollbar
         # appears on the right (previously everything was cut off at the bottom). self.frame
         # stays the INNER content frame, all callers work unchanged.
+        #
+        # Fixes: the scrollbar used to be packed AFTER the expanding canvas, and
+        # showing/hiding it changed the canvas width, which re-triggered the check
+        # -> the layout could flip back and forth and swallow button clicks. Now
+        # the scrollbar has a fixed slot on the right (packed first) and the check
+        # runs at most once per idle cycle with a small hysteresis.
         if getattr(self, "_scroll_host", None) is not None:
             try: self._scroll_host.destroy()
             except Exception: pass
         host = ttk.Frame(self.root)
         host.pack(fill="both", expand=True)
         self._scroll_host = host
+        vbar = ttk.Scrollbar(host, orient="vertical")
         canvas = tk.Canvas(host, highlightthickness=0, bd=0, bg=BG)
-        vbar = ttk.Scrollbar(host, orient="vertical", command=canvas.yview)
+        vbar.configure(command=canvas.yview)
         canvas.configure(yscrollcommand=vbar.set)
         canvas.pack(side="left", fill="both", expand=True)
         inner = ttk.Frame(canvas, padding=22)
         win_id = canvas.create_window((0, 0), window=inner, anchor="nw")
+        st = {"pending": False, "shown": False}
+
+        def _apply():
+            st["pending"] = False
+            try:
+                ch = canvas.winfo_height()
+                rh = inner.winfo_reqheight()
+            except tk.TclError:
+                return                       # frame already replaced
+            need = rh > ch + (0 if st["shown"] else 4)      # hysteresis
+            if need != st["shown"]:
+                st["shown"] = need
+                if need:
+                    vbar.pack(side="right", fill="y", before=canvas)
+                else:
+                    vbar.pack_forget()
+                    canvas.yview_moveto(0)
+            canvas.itemconfigure(win_id, width=canvas.winfo_width())   # content to window width
+            canvas.configure(scrollregion=(0, 0, canvas.winfo_width(), max(rh, ch)))
 
         def _resize(_e=None):
-            canvas.configure(scrollregion=canvas.bbox("all"))
-            canvas.itemconfigure(win_id, width=canvas.winfo_width())   # content to window width
-            # only show the scrollbar when needed.
-            need = inner.winfo_reqheight() > canvas.winfo_height()
-            if need and not vbar.winfo_ismapped(): vbar.pack(side="right", fill="y")
-            elif not need and vbar.winfo_ismapped(): vbar.pack_forget()
+            if not st["pending"]:
+                st["pending"] = True
+                self.root.after_idle(_apply)
         inner.bind("<Configure>", _resize)
         canvas.bind("<Configure>", _resize)
-        self.root.after_idle(_resize)      # re-evaluate reliably after the first layout
+        _resize()
 
-        # mouse wheel / touchpad (Windows/macOS: <MouseWheel>, Linux: Button-4/5)
+        # mouse wheel / touchpad (Windows/macOS: <MouseWheel>, Linux: Button-4/5).
+        # Bound globally while this frame exists; only scrolls when the pointer is
+        # over this content and there is something to scroll.
         def _wheel(e):
-            if inner.winfo_reqheight() <= canvas.winfo_height():
+            try:
+                w = self.root.winfo_containing(e.x_root, e.y_root)
+            except Exception:
+                w = None
+            if w is None or not str(w).startswith(str(host)) or not st["shown"]:
                 return
             delta = -1 if (getattr(e, "delta", 0) > 0 or getattr(e, "num", 0) == 4) else 1
             canvas.yview_scroll(delta, "units")
-        def _bind_wheel(_e=None):
-            canvas.bind_all("<MouseWheel>", _wheel)
-            canvas.bind_all("<Button-4>", _wheel)
-            canvas.bind_all("<Button-5>", _wheel)
-        def _unbind_wheel(_e=None):
-            canvas.unbind_all("<MouseWheel>"); canvas.unbind_all("<Button-4>"); canvas.unbind_all("<Button-5>")
-        canvas.bind("<Enter>", _bind_wheel)
-        canvas.bind("<Leave>", _unbind_wheel)
-        host.bind("<Destroy>", lambda e: _unbind_wheel() if e.widget is host else None)
+        self.root.bind_all("<MouseWheel>", _wheel)
+        self.root.bind_all("<Button-4>", _wheel)
+        self.root.bind_all("<Button-5>", _wheel)
 
         self.frame = inner
         return self.frame
@@ -160,7 +183,14 @@ class ClientApp:
         self.busy_label.config(text=text)
         self.busy_btn.config(text=button, command=on_stop)
         if not self.busy_bar.winfo_ismapped():
-            self.busy_bar.pack(side="bottom", fill="x", before=self.frame) if self.frame else self.busy_bar.pack(side="bottom", fill="x")
+            # before the scroll area (self.frame itself lives INSIDE the canvas and
+            # is not packed - "before=self.frame" raised a TclError, the action
+            # behind the button then did nothing)
+            host = getattr(self, "_scroll_host", None)
+            if host is not None and host.winfo_exists():
+                self.busy_bar.pack(side="bottom", fill="x", before=host)
+            else:
+                self.busy_bar.pack(side="bottom", fill="x")
 
     def bar_hide(self):
         self._busy_token = None

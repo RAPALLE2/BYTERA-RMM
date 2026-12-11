@@ -6673,6 +6673,111 @@ def recv(sock):
     return exact(int.from_bytes(head, "big")) if head else None
 
 LANG = "en"
+# "sys" as the 4th argument: the agent started us as SYSTEM in the user session
+# (the dashboard user may operate admin windows and UAC prompts). Then capture
+# and input follow the desktop that currently receives input - "Default"
+# normally, "Winlogon" while a UAC prompt or the lock screen is shown.
+ELEVATED = False
+
+
+def follow_input_desktop(cache):
+    # Attach the CALLING thread to the current input desktop. Returns True when
+    # the thread switched (the caller then has to recreate desktop-bound
+    # objects such as the mss capture). Cheap: checked at most every 250 ms.
+    if not ELEVATED or os.name != "nt":
+        return False
+    now = time.time()
+    if now - cache.get("t", 0.0) < 0.25:
+        return False
+    cache["t"] = now
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u32 = ctypes.windll.user32
+        u32.OpenInputDesktop.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        u32.OpenInputDesktop.restype = wintypes.HANDLE
+        u32.GetUserObjectInformationW.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                                  wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+        u32.GetUserObjectInformationW.restype = wintypes.BOOL
+        u32.SetThreadDesktop.argtypes = [wintypes.HANDLE]
+        u32.SetThreadDesktop.restype = wintypes.BOOL
+        u32.CloseDesktop.argtypes = [wintypes.HANDLE]
+        u32.CloseDesktop.restype = wintypes.BOOL
+        h = u32.OpenInputDesktop(0, False, 0x10000000)     # GENERIC_ALL
+        if not h:
+            return False
+        buf = ctypes.create_unicode_buffer(256)
+        need = wintypes.DWORD(0)
+        u32.GetUserObjectInformationW(h, 2, buf, ctypes.sizeof(buf), ctypes.byref(need))  # UOI_NAME
+        name = buf.value or "?"
+        if name == cache.get("name"):
+            u32.CloseDesktop(h)
+            return False
+        if u32.SetThreadDesktop(h):
+            old = cache.get("h")
+            cache["h"], cache["name"] = h, name
+            if old:
+                u32.CloseDesktop(old)
+            log("thread %s now on desktop %s" % (threading.current_thread().name, name))
+            return True
+        err = ctypes.GetLastError()
+        u32.CloseDesktop(h)
+        if cache.get("err_name") != name:
+            cache["err_name"] = name
+            log("SetThreadDesktop(%s) failed: %s" % (name, err))
+        return False
+    except Exception as e:
+        if not cache.get("err"):
+            cache["err"] = True
+            log("follow_input_desktop: %s" % e)
+        return False
+
+
+_SI = {}
+
+
+def win_mouse_button(x, y, button, down):
+    # Press/release a mouse button AT a position with ONE SendInput call
+    # (absolute move + button flag). Position and click can no longer drift
+    # apart, and it does not depend on the user-priority heuristics.
+    # Returns False if not possible (caller falls back to pynput).
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        if not _SI:
+            class MOUSEINPUT(ctypes.Structure):
+                _fields_ = [("dx", ctypes.c_long), ("dy", ctypes.c_long), ("mouseData", wintypes.DWORD),
+                            ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD),
+                            ("dwExtraInfo", ctypes.c_size_t)]
+            class _U(ctypes.Union):
+                _fields_ = [("mi", MOUSEINPUT), ("_pad", ctypes.c_byte * 32)]
+            class INPUT(ctypes.Structure):
+                _fields_ = [("type", wintypes.DWORD), ("u", _U)]
+            u32 = ctypes.windll.user32
+            u32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
+            u32.SendInput.restype = wintypes.UINT
+            u32.GetSystemMetrics.argtypes = [ctypes.c_int]
+            u32.GetSystemMetrics.restype = ctypes.c_int
+            _SI.update(INPUT=INPUT, u32=u32)
+        u32, INPUT = _SI["u32"], _SI["INPUT"]
+        vx, vy = u32.GetSystemMetrics(76), u32.GetSystemMetrics(77)      # virtual screen origin
+        vw, vh = u32.GetSystemMetrics(78), u32.GetSystemMetrics(79)      # virtual screen size
+        if vw <= 1 or vh <= 1:
+            return False
+        flag = {"left": (0x0002, 0x0004), "right": (0x0008, 0x0010),
+                "middle": (0x0020, 0x0040)}.get(button, (0x0002, 0x0004))[0 if down else 1]
+        inp = INPUT()
+        inp.type = 0                                                      # INPUT_MOUSE
+        inp.u.mi.dx = int(round((x - vx) * 65535.0 / (vw - 1)))
+        inp.u.mi.dy = int(round((y - vy) * 65535.0 / (vh - 1)))
+        # MOVE | ABSOLUTE | VIRTUALDESK + button
+        inp.u.mi.dwFlags = 0x0001 | 0x8000 | 0x4000 | flag
+        return u32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT)) == 1
+    except Exception as e:
+        log("SendInput: %s" % e)
+        return False
 
 # Only the texts the person IN FRONT OF the device sees. NOTE: in
 # _HELPER_SOURCE there must be no docstring with triple quotes - that would end
@@ -7290,6 +7395,8 @@ def main():
     # If it is missing (an old agent starts a new helper), it falls back to English.
     global LANG
     LANG = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] in ("de", "en") else "en"
+    global ELEVATED
+    ELEVATED = len(sys.argv) > 4 and sys.argv[4] == "sys"
     log("Start (PID %s, Python %s)" % (os.getpid(), sys.executable))
     sock = socket.create_connection(("127.0.0.1", port), timeout=15)
     # Time limit ONLY for establishing the connection. If it stayed set, any
@@ -7384,7 +7491,19 @@ def main():
 
     try:
         from pynput.mouse import Listener as _MouseListener
-        _ml = _MouseListener(on_move=_on_local_move)
+        def _only_hardware(msg, data):
+            # LLMHF_INJECTED: the event came from SendInput (our own remote
+            # input) - only real hardware counts as "the user is active".
+            try:
+                if int(data.flags) & 0x01:
+                    return False
+            except Exception:
+                pass
+            return True
+        try:
+            _ml = _MouseListener(on_move=_on_local_move, win32_event_filter=_only_hardware)
+        except TypeError:
+            _ml = _MouseListener(on_move=_on_local_move)
         _ml.daemon = True
         _ml.start()
     except Exception as e:
@@ -7472,7 +7591,11 @@ def main():
         # we leave their movement alone and drop the remote mouse action.
         # A release ("up") is never dropped - otherwise a button would stay
         # pressed on the PC.
-        if k in ("move", "click", "down", "double", "dblclick", "scroll") and user_active():
+        # Only movement and scrolling yield to the user. Button presses are
+        # deliberate actions of the admin and always go through - before, a
+        # misdetected "user is moving the mouse" swallowed the press while the
+        # release still arrived, so clicks simply did nothing.
+        if k in ("move", "scroll") and user_active():
             return
         ox, oy = state["left"], state["top"]
         def pos(x):
@@ -7492,17 +7615,25 @@ def main():
         if k == "move":
             _set(pos(d))
         elif k == "click":
-            _set(pos(d)); mouse.click(b, 1)
+            p = pos(d); _set(p)
+            if not (win_mouse_button(p[0], p[1], btn, True) and win_mouse_button(p[0], p[1], btn, False)):
+                mouse.click(b, 1)
         elif k == "down":
-            _set(pos(d)); mouse.press(b)
+            p = pos(d); _set(p)
+            if not win_mouse_button(p[0], p[1], btn, True):
+                mouse.press(b)
         elif k == "up":
-            _set(pos(d)); mouse.release(b)
+            p = pos(d); _set(p)
+            if not win_mouse_button(p[0], p[1], btn, False):
+                mouse.release(b)
         elif k in ("double", "dblclick"):
             # The dashboard sends "double" - the helper previously only knew
             # "dblclick", so a double click never arrived.
             _set(pos(d)); mouse.click(MB.left, 2)
         elif k == "scroll":
             mouse.scroll(int(d.get("dx", 0) or 0), int(d.get("dy", 0) or 0))
+
+    ctl_desk = {}
 
     def control():
         while not state["stop"]:
@@ -7531,6 +7662,7 @@ def main():
                 state["wake"].set()
             elif c == "input":
                 d = o.get("data") or {}
+                follow_input_desktop(ctl_desk)
                 try: do_input(d)
                 except Exception as e: log("input: %s" % e)
                 if d.get("type") not in ("move", "clipboard-set"):
@@ -7675,6 +7807,7 @@ def capture(sock, state):
     # few dozen frames. Now the capture is set up again and only given up after
     # persistent errors (~15 s).
     sct = None
+    cap_desk = {}
     errors = 0
     frames_ok = 0            # >0 = session already ran -> errors are temporary
     paused = False
@@ -7784,6 +7917,17 @@ def capture(sock, state):
             state["wake"].wait(next_due - now)
             state["wake"].clear()
             continue
+        if follow_input_desktop(cap_desk):
+            # new desktop (e.g. UAC prompt): the old capture handles belong to
+            # the previous desktop
+            try:
+                if sct is not None:
+                    sct.close()
+            except Exception:
+                pass
+            sct = None
+            last_crc = None
+            state["force"] = True
         try:
             if sct is None:
                 sct = mss.mss()
@@ -8108,7 +8252,7 @@ def _needs_session_helper() -> bool:
     return _win_session_id() == 0
 
 
-def _win_start_in_user_session(args: list) -> bool:
+def _win_start_in_user_session(args: list, system: bool = False) -> bool:
     """
     Starts a program in the logged-in user's session.
 
@@ -8116,6 +8260,13 @@ def _win_start_in_user_session(args: list) -> bool:
     console session (WTSQueryUserToken), duplicate it, create an environment
     block and start the process on the visible desktop "winsta0\\default".
     The prerequisite is that we run as SYSTEM - otherwise the right is missing.
+
+    system=True: the process gets a copy of OUR (SYSTEM) token, moved into the
+    user's session (TokenSessionId), but the user's environment block (so
+    "~" and the Downloads folder stay the user's). Only such a process may
+    send input to elevated windows ("Run as administrator", UIPI) and attach
+    to the secure desktop where UAC prompts appear. If that fails, it falls
+    back to the user token (normal behaviour).
     """
     try:
         import ctypes
@@ -8173,6 +8324,17 @@ def _win_start_in_user_session(args: list) -> bool:
         env = ctypes.c_void_p()
         userenv.CreateEnvironmentBlock(ctypes.byref(env), dup, False)
 
+        if system:
+            sys_tok = _win_system_token_for_session(session)
+            if sys_tok:
+                k32.CloseHandle(dup)
+                dup = sys_tok
+                _print(f"[screen-helper] starting the helper as SYSTEM in session {session} "
+                       f"(admin windows / UAC allowed)")
+            else:
+                _print("[screen-helper] SYSTEM token not available - helper runs as the user "
+                       "(admin windows and UAC prompts stay blocked)")
+
         class STARTUPINFOW(ctypes.Structure):
             _fields_ = [("cb", wintypes.DWORD), ("lpReserved", wintypes.LPWSTR),
                         ("lpDesktop", wintypes.LPWSTR), ("lpTitle", wintypes.LPWSTR),
@@ -8216,6 +8378,41 @@ def _win_start_in_user_session(args: list) -> bool:
     except Exception as e:
         _print(f"[screen-helper] start failed: {e}")
         return False
+
+
+def _win_system_token_for_session(session: int):
+    """Copy of the agent's own (SYSTEM) token, moved into <session>. None on error."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.windll.kernel32
+        advapi = ctypes.windll.advapi32
+        k32.GetCurrentProcess.restype = wintypes.HANDLE
+        advapi.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+        advapi.DuplicateTokenEx.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p,
+                                            ctypes.c_int, ctypes.c_int, ctypes.POINTER(wintypes.HANDLE)]
+        advapi.SetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        own = wintypes.HANDLE()
+        # TOKEN_ALL_ACCESS
+        if not advapi.OpenProcessToken(k32.GetCurrentProcess(), 0xF01FF, ctypes.byref(own)):
+            _print(f"[screen-helper] OpenProcessToken failed (error {ctypes.GetLastError()})")
+            return None
+        dup = wintypes.HANDLE()
+        ok = advapi.DuplicateTokenEx(own, 0x02000000, None, 2, 1, ctypes.byref(dup))
+        k32.CloseHandle(own)
+        if not ok:
+            _print(f"[screen-helper] DuplicateTokenEx (SYSTEM) failed (error {ctypes.GetLastError()})")
+            return None
+        sid = wintypes.DWORD(int(session))
+        # 12 = TokenSessionId (needs SeTcbPrivilege - SYSTEM has it)
+        if not advapi.SetTokenInformation(dup, 12, ctypes.byref(sid), ctypes.sizeof(sid)):
+            _print(f"[screen-helper] SetTokenInformation(session) failed (error {ctypes.GetLastError()})")
+            k32.CloseHandle(dup)
+            return None
+        return dup
+    except Exception as e:
+        _print(f"[screen-helper] SYSTEM token: {e}")
+        return None
 
 
 def _sock_send(sock, payload: bytes) -> None:
@@ -8284,10 +8481,11 @@ class _ScreenHelper:
         exe = sys.executable
         # The language is passed as the third argument - the helper runs in its
         # own process and does not read the agent's .env.
-        cmd = [exe, script, str(port), key, AGENT_LANG]
+        elevated = bool(IS_WINDOWS and _screen_stream.get("elevated"))
+        cmd = [exe, script, str(port), key, AGENT_LANG] + (["sys"] if elevated else [])
         if IS_WINDOWS:
             # Service in session 0 -> bring the helper into the user session.
-            if not _win_start_in_user_session(cmd):
+            if not _win_start_in_user_session(cmd, system=elevated):
                 server.close()
                 return None
         else:
@@ -8344,6 +8542,7 @@ class _ScreenHelper:
         # current user session and restarts the helper if the user has moved
         # elsewhere in the meantime (console <-> RDP).
         obj.session = _LAST_HELPER_SESSION[0]
+        obj.elevated = bool(IS_WINDOWS and _screen_stream.get("elevated"))
         return obj
 
     def send(self, obj) -> bool:
@@ -8560,10 +8759,14 @@ def _ensure_helper(loop):
             return helper                      # Linux/macOS: one helper, no session IDs
         want = _win_user_sessions()
         have = getattr(helper, "session", None)
-        if not want or have is None or have == want[0]:
+        mode_ok = bool(getattr(helper, "elevated", False)) == bool(_screen_stream.get("elevated"))
+        if mode_ok and (not want or have is None or have == want[0]):
             return helper
-        _print(f"[screen-helper] user is now in session {want[0]}, "
-               f"the helper runs in {have} - restarting it.")
+        if not mode_ok:
+            _print("[screen-helper] elevated mode changed - restarting the helper.")
+        else:
+            _print(f"[screen-helper] user is now in session {want[0]}, "
+                   f"the helper runs in {have} - restarting it.")
         try:
             helper.close()
         except Exception:
@@ -9702,6 +9905,10 @@ async def on_screen_start(data):
             _screen_stream["fps"] = max(1, min(60, int(data["fps"])))
         if data.get("fps_idle"):
             _screen_stream["fps_idle"] = max(1, min(30, int(data["fps_idle"])))
+        # Admin windows / UAC prompts allowed for this dashboard user? Then the
+        # Windows helper runs as SYSTEM in the user session (see
+        # _win_start_in_user_session) and follows the secure desktop.
+        _screen_stream["elevated"] = bool(data.get("elevated"))
 
     # Without screen-capture packages there is nothing to stream. But first try
     # to repair them ONCE - usually the packages are not gone but broken.
