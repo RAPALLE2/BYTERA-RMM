@@ -1,0 +1,20 @@
+{
+ "Empty recording": "Leere Aufzeichnung",
+ "Guacamole frames/s": "Guacamole-Bilder/s",
+ "Guacamole scaling (0.1–1.0)": "Guacamole-Skalierung (0.1–1.0)",
+ "Idle frames/s (1–15)": "Ruhe-Bilder/s (1–15)",
+ "Live remote screen": "Live-Remote-Bildschirm",
+ "Maximum frames/s (10–60)": "Maximale Bilder/s (10–60)",
+ "No data in this recording.": "Keine Daten in dieser Aufzeichnung.",
+ "No frames in this recording.": "Keine Bilder in dieser Aufzeichnung.",
+ "Recording file missing": "Aufzeichnungs-Datei fehlt",
+ "Recording file missing (maybe already deleted)": "Aufzeichnungs-Datei fehlt (evtl. bereits gelöscht)",
+ "Recording not found": "Aufzeichnung nicht gefunden",
+ "Recording of {0} played": "Aufzeichnung von {0} abgespielt",
+ "Records remote screen and terminal sessions and offers playback. Without this module sessions keep running but are not recorded.": "Zeichnet Remote-Bildschirm- und Terminal-Sitzungen auf und bietet die Wiedergabe. Ohne dieses Modul laufen Sitzungen weiter, werden aber nicht aufgezeichnet.",
+ "Replay no longer exists (file was deleted)": "Replay gibt's nicht mehr (Datei wurde gelöscht)",
+ "Session recordings": "Sitzungsaufzeichnungen",
+ "Video recording of {0} viewed": "Videoaufzeichnung von {0} angesehen",
+ "While the screen changes or someone types or clicks, frames are sent at up to the maximum rate. A still screen is only checked at the idle rate and unchanged frames are not sent at all, which saves data.": "Während sich der Bildschirm ändert oder jemand tippt oder klickt, werden Bilder mit bis zur maximalen Rate gesendet. Ein ruhender Bildschirm wird nur mit der Ruherate geprüft, und unveränderte Bilder werden gar nicht gesendet – das spart Daten.",
+ "{0} Frames": "{0} Bilder"
+}

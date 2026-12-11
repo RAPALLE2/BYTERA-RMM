@@ -1,0 +1,10 @@
+{
+ "Already exists: {0}": "Existiert bereits: {0}",
+ "Deployment page saved.": "Verteilungsseite gespeichert.",
+ "Deployment server": "Verteilungsserver",
+ "If the code is left empty, the page automatically shows all files from the folder. Link your own files with": "Wird der Code leer gelassen, zeigt die Seite automatisch alle Dateien aus dem Ordner. Verlinke eigene Dateien mit",
+ "Manage the files below under “Files”.": "Verwalte die Dateien unten unter „Dateien“.",
+ "Publishes the folder “Deployment” as a small web page under /deployment (share installers, scripts, logos by link - without login if wanted). With its own file management; with an active relay module also as an area in the relay/network drive. Uses the web hosting of the module “Webserver” (enabled automatically along with it).": "Veröffentlicht den Ordner „Deployment“ als kleine Webseite unter /deployment (Installer, Skripte, Logos per Link teilen – auf Wunsch ohne Anmeldung). Mit eigener Dateiverwaltung; mit aktivem Relay-Modul auch als Bereich im Relay/Netzlaufwerk. Nutzt das Webhosting des Moduls „Webserver“ (wird automatisch mit aktiviert).",
+ "🌐 Page": "🌐 Seite",
+ "📁 Files": "📁 Dateien"
+}

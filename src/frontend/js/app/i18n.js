@@ -17,7 +17,9 @@
 // "translations" is filled at runtime (loadLocale) and kept as a buffer in localStorage
 // so that the user interface is translated at once before the fetch returns.
 
-const translations = {};        // kurzcode -> { key: text }
+const translations = {};        // short code -> { key: text }
+const phrases = {};             // short code -> { "English UI text": translation } (see autotrans.js)
+const _langListeners = new Set();
 let _localeOfCode = {};         // short code -> full locale (de -> de_DE)
 let _available = [];            // [{code: "de_DE", label: "Deutsch"}, ...]
 
@@ -31,10 +33,30 @@ try {
       if (obj && typeof obj === "object") translations[code] = obj;
     }
   }
+  const pc = JSON.parse(localStorage.getItem("rmm_phrase_cache") || "{}");
+  if (pc && typeof pc === "object") {
+    for (const [code, obj] of Object.entries(pc)) if (obj && typeof obj === "object") phrases[code] = obj;
+  }
 } catch { /* never mind */ }
 
 function _persistCache() {
   try { localStorage.setItem("rmm_lang_cache", JSON.stringify(translations)); } catch { /* never mind */ }
+  try { localStorage.setItem("rmm_phrase_cache", JSON.stringify(phrases)); } catch { /* never mind */ }
+}
+
+// Phrase dictionary of a language (English text -> translation), used by autotrans.js
+// for texts written directly in English in the source (module apps, server messages).
+export function getPhrases(lang) {
+  return phrases[shortOf(lang || currentLang)] || {};
+}
+
+// Called after the language or its strings changed (autotrans re-applies itself).
+export function onLanguageChange(fn) {
+  _langListeners.add(fn);
+  return () => _langListeners.delete(fn);
+}
+function _notifyLang() {
+  for (const fn of _langListeners) { try { fn(currentLang); } catch (e) { try { console.error(e); } catch { /* ignore */ } } }
 }
 
 // Fetch the list of available languages (for the dropdown in the settings).
@@ -60,8 +82,10 @@ export async function loadLocale(codeOrLocale) {
     if (!r.ok) throw new Error(String(r.status));
     const data = await r.json();
     translations[short] = data.strings || {};
+    phrases[short] = data.phrases || {};
     _localeOfCode[short] = locale;
     _persistCache();
+    if (short === currentLang) _notifyLang();
   } catch (e) {
     // If the language is missing (offline), the buffer or the fallback stays active.
     if (!translations[short]) translations[short] = translations[short] || {};
@@ -87,7 +111,15 @@ export function setLanguage(lang) {
   currentLang = shortOf(lang) || "en";
   localStorage.setItem("rmm_lang", currentLang);
   if (_localeOfCode[currentLang]) localStorage.setItem("rmm_locale", _localeOfCode[currentLang]);
+  try { document.documentElement.lang = currentLang; } catch { /* ignore */ }
+  _notifyLang();
+  // strings of a language that was not loaded yet (e.g. switched in the profile)
+  if (currentLang !== "en" && !Object.keys(phrases[currentLang] || {}).length && !_loadingPhrases.has(currentLang)) {
+    _loadingPhrases.add(currentLang);
+    loadLocale(currentLang).finally(() => _loadingPhrases.delete(currentLang));
+  }
 }
+const _loadingPhrases = new Set();
 
 export function getLanguage() {
   return currentLang;

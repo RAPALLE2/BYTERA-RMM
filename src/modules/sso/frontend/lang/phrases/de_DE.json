@@ -1,0 +1,21 @@
+{
+ "AD connection failed: {0}": "AD-Verbindung fehlgeschlagen: {0}",
+ "AD sign-in failed: {0}": "AD-Anmeldung fehlgeschlagen: {0}",
+ "Base DN not searchable: {0}": "Basis-DN nicht durchsuchbar: {0}",
+ "Connection/sign-in failed: {0}": "Verbindung/Anmeldung fehlgeschlagen: {0}",
+ "Group search failed: {0}": "Gruppensuche fehlgeschlagen: {0}",
+ "Login via LDAP / Active Directory (realms) incl. import of AD groups. Can only be disabled when at least one local, active admin account exists. After that, AD users remain but cannot sign in.": "Anmeldung über LDAP / Active Directory (Realms) inkl. Import von AD-Gruppen. Kann nur deaktiviert werden, wenn mindestens ein lokales, aktives Admin-Konto existiert. Danach bleiben AD-Benutzer bestehen, können sich aber nicht anmelden.",
+ "Realm not found": "Realm nicht gefunden",
+ "Realm saved": "Realm gespeichert",
+ "SSO / Directory": "SSO / Verzeichnis",
+ "SSO / Directory Login": "SSO / Verzeichnis-Anmeldung",
+ "SSO: adopt AD connection as a realm": "SSO: AD-Verbindung als Realm übernehmen",
+ "SSO: import AD groups": "SSO: AD-Gruppen importieren",
+ "SSO: test realm": "SSO: Realm testen",
+ "The \"Active Directory\" module is not active": "Das Modul „Active Directory“ ist nicht aktiv",
+ "This directory is disabled.": "Dieses Verzeichnis ist deaktiviert.",
+ "e.g. Company AD": "z. B. Firmen-AD",
+ "{0} Local admin accounts: {1} ({2}{3}) – SSO can be disabled at any time.": "{0} Lokale Admin-Konten: {1} ({2}{3}) – SSO kann jederzeit deaktiviert werden.",
+ "{0} No local, active admin account exists. As long as this is the case, SSO cannot be disabled – otherwise nobody could sign in anymore. Create a local user with a password and the role \"admin\" or the \"Full Admin\" permission.": "{0} Es gibt kein lokales, aktives Admin-Konto. Solange das so ist, kann SSO nicht deaktiviert werden – sonst könnte sich niemand mehr anmelden. Lege einen lokalen Benutzer mit Passwort und der Rolle „admin“ oder der Berechtigung „Full Admin“ an.",
+ "{0} groups": "{0} Gruppen"
+}

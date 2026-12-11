@@ -34,7 +34,7 @@ KNOWN_LABELS = {
     "ja_JP": "日本語", "ko_KR": "한국어",
 }
 
-_cache: dict = {"locales": None, "data": {}}      # data: locale -> merged dict (without _label)
+_cache: dict = {"locales": None, "data": {}, "phrases": {}}   # data: locale -> merged dict (without _label)
 _labels: dict = {}
 _lock = threading.RLock()
 
@@ -93,12 +93,33 @@ def _scan() -> None:
             bucket.update({k: v for k, v in raw.items() if isinstance(v, str)})
             if label and loc not in labels:        # first _label found wins (core first)
                 labels[loc] = str(label)
+    # Phrase dictionaries: lang/phrases/<locale>.json = {"English UI text": "translation"}.
+    # They translate texts that are written directly in English in the source
+    # (module apps, backend messages) - applied at runtime by frontend autotrans.js.
+    # Placeholders {0}, {1} … stand for variable parts (numbers, names).
+    phrases: dict[str, dict] = {}
+    for d in _lang_dirs():
+        pd = d / "phrases"
+        if not pd.is_dir():
+            continue
+        for f in sorted(pd.glob("*.json")):
+            if not _LOCALE_RE.match(f.stem):
+                continue
+            try:
+                raw = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as e:
+                print(f"[i18n] skipped phrases (invalid): {f} - {e}")
+                continue
+            if isinstance(raw, dict):
+                phrases.setdefault(f.stem, {}).update(
+                    {k: v for k, v in raw.items() if isinstance(k, str) and isinstance(v, str) and v and not k.startswith("_")})
     for loc in locales:
         if loc not in labels:
             labels[loc] = KNOWN_LABELS.get(loc, loc)
     with _lock:
         _cache["locales"] = sorted(locales.keys())
         _cache["data"] = locales
+        _cache["phrases"] = phrases
         _labels.clear()
         _labels.update(labels)
 
@@ -127,3 +148,9 @@ def strings(locale: str) -> dict:
 def has(locale: str) -> bool:
     _ensure()
     return locale in (_cache["locales"] or [])
+
+
+def phrases(locale: str) -> dict:
+    """Phrase dictionary of a locale (English UI text -> translation)."""
+    _ensure()
+    return dict(_cache["phrases"].get(locale, {}))

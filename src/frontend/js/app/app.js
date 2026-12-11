@@ -46,6 +46,7 @@ import { updateClientLayouts } from "./dashlayout.js";
 import { updateBatteryIndicators, clientIconType } from "./deviceicons.js";
 import { initStartMenu, refreshStartMenu, setStartMenuUser, unlockCatalogPruning } from "./startmenu.js";
 import { t, initLanguages, loadLocale } from "./i18n.js";
+import "./autotrans.js";            // English source texts -> active language (phrase dictionaries)
 
 // -----------------------------------------------------------------
 // Content router: which renderer belongs to which appId?
@@ -301,8 +302,10 @@ async function startSession(user) {
   try { initBars(user.username); } catch (e) { try { console.error(e); } catch {} }
   // Switch the language to the server state if needed (rmm_lang was hydrated).
   try {
-    const lang = localStorage.getItem("rmm_lang");
-    if (lang && lang !== getLanguage()) setLanguage(lang);
+    // The profile language (user.language) is authoritative - everything was
+    // rendered in it already; only fall back to the synced preference.
+    const lang = user.language || localStorage.getItem("rmm_lang");
+    if (lang && lang !== getLanguage()) { setLanguage(lang); applyStaticTranslations(); }
   } catch {}
   // Switch the start menu to the REAL user. initStartMenu() already ran before
   // login (state.user was null) and would otherwise have kept the layout

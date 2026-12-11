@@ -1,0 +1,6 @@
+{
+ "_note": "Display names of built-in data that is stored in German (default groups). Applied at runtime by autotrans.js when the UI language is English.",
+ "Alle Benutzer": "All users",
+ "Alle Administratoren": "All administrators",
+ "Alle Support": "All support"
+}

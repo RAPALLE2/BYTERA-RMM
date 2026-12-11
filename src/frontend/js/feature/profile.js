@@ -343,6 +343,7 @@ export function renderProfile(body, win) {
   // like zb_ZB.json appears here automatically). After that the choice works as a
   // live preview: load the chosen language and redraw the user interface.
   const langSel = body.querySelector("#pr-lang");
+  const langAtOpen = getLanguage();    // the select previews live; compare on save
   const fillLangs = () => {
     let langs = availableLanguages();
     if (!langs.length) langs = [{ code: "de_DE", label: "Deutsch" }, { code: "en_US", label: "English" }];
@@ -429,6 +430,14 @@ export function renderProfile(body, win) {
     }
     applyTheme(updated.theme);
     applyAccent(updated.accent || "teal");
+    if (updated.language && (updated.language !== getLanguage() || updated.language !== langAtOpen)) {
+      // Open windows were rendered in the old language -> reload once so that
+      // EVERYTHING (also texts of open apps) appears in the new language.
+      setLanguage(updated.language);
+      window.notify?.("Switching the language …", "info", 3000);
+      setTimeout(() => location.reload(), 400);
+      return;
+    }
     setLanguage(updated.language);
     applyStaticTranslations();       // translate static HTML texts
     renderSidebar();                 // sidebar in the new language

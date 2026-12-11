@@ -1,0 +1,19 @@
+{
+ "Answer:": "Antwort:",
+ "As soon as a node comes online, the node part of this module (docker-compose) is installed there.": "Sobald eine Node online kommt, wird dort der Node-Teil dieses Moduls (docker-compose) installiert.",
+ "Ask the backend": "Backend fragen",
+ "Crash demo": "Absturz-Demo",
+ "Deploy automatically on every node": "Automatisch auf jeder Node bereitstellen",
+ "Example module": "Beispielmodul",
+ "Greeting in capital letters": "Begrüßung in Großbuchstaben",
+ "Intentional crash of the example module (crash demo)": "Absichtlicher Absturz des Beispielmoduls (Absturz-Demo)",
+ "Intentional frontend crash (crash demo)": "Absichtlicher Frontend-Absturz (Absturz-Demo)",
+ "Port of the node example": "Port des Node-Beispiels",
+ "Secret key (example)": "Geheimer Schlüssel (Beispiel)",
+ "Teaching example for your own modules: router, hooks, background task, settings, sub-features and an intentional crash to test the crash protection. Guide: GUIDE.md": "Lehrbeispiel für eigene Module: Router, Hooks, Hintergrundaufgabe, Einstellungen, Teilfunktionen und ein absichtlicher Absturz zum Testen des Absturzschutzes. Anleitung: GUIDE.md",
+ "Test a backend crash": "Backend-Absturz testen",
+ "Test a frontend crash": "Frontend-Absturz testen",
+ "This app belongs to the module": "Diese App gehört zum Modul",
+ "Ticker interval (seconds)": "Ticker-Intervall (Sekunden)",
+ "🧪 Example module": "🧪 Beispielmodul"
+}

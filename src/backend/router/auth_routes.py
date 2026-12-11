@@ -101,7 +101,7 @@ def language_strings(code: str):
     from app import i18n_loader
     if not i18n_loader.has(code):
         raise HTTPException(404, "Unknown language")
-    return {"code": code, "strings": i18n_loader.strings(code)}
+    return {"code": code, "strings": i18n_loader.strings(code), "phrases": i18n_loader.phrases(code)}
 
 
 @router.get("/realms")
