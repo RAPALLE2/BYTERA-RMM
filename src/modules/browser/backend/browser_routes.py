@@ -169,6 +169,7 @@ class SettingsBody(BaseModel):
     search: str | None = None
     restore: bool | None = None
     default_network: str | None = None
+    cert_exceptions: list[str] | None = None
 
 
 @router.get("/settings")

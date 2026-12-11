@@ -15,6 +15,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -37,7 +38,11 @@ SEARCH_ENGINES = {
     "ecosia": ("Ecosia", "https://www.ecosia.org/search?q={q}"),
 }
 DEFAULT_SETTINGS = {"homepage": "about:newtab", "search": "duckduckgo", "restore": True,
-                    "default_network": "direct", "engine": "auto"}
+                    "default_network": "direct", "engine": "auto",
+                    # host:port the user accepted on the certificate warning page
+                    # (self-signed certificates of internal devices)
+                    "cert_exceptions": []}
+_HOSTPORT = re.compile(r"^[a-z0-9._\-:]{1,253}:\d{1,5}$")
 ENGINES = ("auto", "proxy", "stream")
 
 
@@ -78,6 +83,13 @@ def save_settings(uid: str, changes: dict) -> dict:
         if cur.get("engine") not in ENGINES:
             cur["engine"] = "auto"
         cur["homepage"] = str(cur["homepage"] or "about:newtab")[:2000]
+        exc = cur.get("cert_exceptions") if isinstance(cur.get("cert_exceptions"), list) else []
+        clean: list[str] = []
+        for h in exc:
+            h = str(h).strip().lower()
+            if _HOSTPORT.match(h) and h not in clean:
+                clean.append(h)
+        cur["cert_exceptions"] = clean[:200]
         _write(_udir(uid) / "settings.json", cur)
         return cur
 

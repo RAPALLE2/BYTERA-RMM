@@ -12,9 +12,35 @@ self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
 async function handle(event) {
-  await scramjet.loadConfig();
-  if (scramjet.route(event)) return scramjet.fetch(event);
-  return fetch(event.request);
+  try {
+    await scramjet.loadConfig();
+    if (scramjet.route(event)) return await scramjet.fetch(event);
+    return await fetch(event.request);
+  } catch (err) {
+    // Without this the browser shows its own "page has problems" (white cloud)
+    // page and the tab is stuck. Our page is recognised by host.js, which lets
+    // the dashboard show the error with "Try again" / "Restart browser".
+    if (event.request.mode !== "navigate" && event.request.destination !== "iframe" && event.request.destination !== "document") {
+      return new Response("", { status: 502, statusText: "Browser transport error" });
+    }
+    return errorPage(event.request.url, err);
+  }
+}
+
+function errorPage(proxied, err) {
+  let target = "";
+  try {
+    const p = new URL(proxied).pathname;
+    const i = p.indexOf("/browserhost/go/");
+    if (i >= 0) target = decodeURIComponent(p.slice(i + "/browserhost/go/".length));
+  } catch (e) { /* ignore */ }
+  const esc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const text = String((err && (err.stack || err.message)) || err || "unknown error");
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Error</title></head>
+<body style="font:14px system-ui,sans-serif;color:#374151;background:#f7f8fa;padding:40px">
+<div data-bytera-url="${esc(target)}"><b>The page could not be loaded</b></div>
+<pre id="bytera-error" style="white-space:pre-wrap">${esc(text)}</pre></body></html>`;
+  return new Response(html, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
 }
 
 // Ours: the proxied pages (/browserhost/go/…) and Scramjet's rewriter, which the

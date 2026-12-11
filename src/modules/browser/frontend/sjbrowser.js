@@ -178,7 +178,7 @@ class SjBrowser {
     this.active = null;
     this.networks = [{ id: "direct", name: "Server (direct)", kind: "direct", color: "" }];
     this.bookmarks = { items: [], folders: [] };
-    this.settings = { search: "duckduckgo", homepage: NEWTAB, restore: true, default_network: "direct" };
+    this.settings = { search: "duckduckgo", homepage: NEWTAB, restore: true, default_network: "direct", cert_exceptions: [] };
     this.engines = [];
     this.frames = new Map();             // tab id -> {el, origin, ready, queue[], net}
     this.frameInfo = new Map();          // network -> {origin, path, wisp, exp}
@@ -466,7 +466,7 @@ class SjBrowser {
   async syncFrames() {
     const act = this.tab;
     for (const [id, f] of this.frames) f.el.classList.toggle("on", !!act && id === act.id && act.url !== NEWTAB);
-    if (!act || act.url === NEWTAB || this.frames.has(act.id)) { this.showMsg(""); return; }
+    if (!act || act.url === NEWTAB || this.frames.has(act.id)) { this.showMsg(act && act.url !== NEWTAB ? act._err || "" : ""); this.bindErr(act); return; }
     // create the frame of the active tab (background tabs load when first shown)
     const t = act;
     const f = { el: document.createElement("iframe"), origin: "", ready: false, queue: [], net: t.network };
@@ -480,7 +480,9 @@ class SjBrowser {
       const info = await this.frameFor(t.network);
       if (this.frames.get(t.id) !== f) return;                 // closed / network changed meanwhile
       f.origin = info.origin;
-      const hash = new URLSearchParams({ w: info.wisp, p: location.origin, u: t.url, n: t.network });
+      const hash = new URLSearchParams({ w: info.wisp, p: location.origin, u: t.url, n: t.network,
+                                         x: (this.settings.cert_exceptions || []).join(",") });
+      if (this._restart) hash.set("r", "1");
       f.el.src = info.origin + info.path + "#" + hash.toString();
       clearTimeout(f.timer);
       f.timer = setTimeout(() => {
@@ -529,6 +531,7 @@ class SjBrowser {
         for (const m of f.queue.splice(0)) f.el.contentWindow?.postMessage(m, f.origin);
         break;
       case "state": {
+        if (d.loading === true && t._err) { t._err = ""; if (id === this.active) this.showMsg(""); }
         if (d.url && /^https?:/i.test(d.url)) t.url = d.url;
         if (typeof d.title === "string" && d.title) t.title = d.title;
         else if (d.url && !t.title) t.title = hostOf(d.url);
@@ -555,8 +558,75 @@ class SjBrowser {
           this.frameInfo.delete(t.network); this.reloadFrame(id);
         });
         break;
+      case "certerror":
+        t.loading = false;
+        if (d.url && /^https?:/i.test(d.url)) t.url = d.url;
+        t._errHost = String(d.host || "");
+        t.title = t._errHost;
+        const why = { UnknownIssuer: "self-signed or unknown issuer", Other: "self-signed or not valid",
+          Expired: "expired", NotValidYet: "not valid yet", NotValidForName: "issued for a different name",
+          BadSignature: "bad signature", Revoked: "revoked" }[d.text] || d.text || "not trusted";
+        t._err = `<div style="font-size:40px">⚠️</div>
+          <div style="font-size:18px;font-weight:600">Warning: potential security risk</div>
+          <div style="max-width:560px;font-size:13px">The certificate of <b>${esc(t._errHost)}</b> is not trusted
+            (${esc(why)}). This is normal for internal devices with a self-signed certificate
+            (Proxmox, switches, printers …). If you do not expect this, somebody could be intercepting the connection.</div>
+          <div style="display:flex;gap:8px;margin-top:6px"><button class="btn" data-errback>Go back</button>
+            <button class="btn btn-danger" data-certok>Accept the risk and continue</button></div>
+          <div style="font-size:11px;color:var(--fx-sub)">The exception applies only to ${esc(t._errHost)} and can be removed in ⚙ Settings.</div>`;
+        this.renderTabs();
+        if (id === this.active) { this.showMsg(t._err); this.bindErr(t); this.renderChrome(); }
+        break;
+      case "pageerror":
+        t.loading = false;
+        t._err = `<div style="font-size:34px">⚠️</div><div style="font-weight:600">The page could not be loaded</div>
+          <div style="max-width:620px;font-size:12px;word-break:break-word;color:var(--fx-sub)">${esc(d.url || "")}<br>${esc(d.text || "")}</div>
+          <div style="display:flex;gap:8px;margin-top:6px"><button class="btn" data-errretry>Try again</button>
+            <button class="btn btn-primary" data-restart>Restart browser</button></div>`;
+        this.renderTabs();
+        if (id === this.active) { this.showMsg(t._err); this.bindErr(t); this.renderChrome(); }
+        break;
       case "cleared": break;
     }
+  }
+
+  // buttons of the warning / error page shown over the tab
+  bindErr(t) {
+    if (!t || !t._err) return;
+    const m = this.el.msg;
+    m.querySelector("[data-errback]")?.addEventListener("click", () => {
+      t._err = ""; this.showMsg(""); this.frameCmd(t.id, { cmd: "back" });
+    });
+    m.querySelector("[data-errretry]")?.addEventListener("click", () => {
+      t._err = ""; this.showMsg(""); this.frameCmd(t.id, { cmd: "reload" });
+    });
+    m.querySelector("[data-restart]")?.addEventListener("click", () => this.restartBrowser());
+    m.querySelector("[data-certok]")?.addEventListener("click", () => this.acceptCert(t));
+  }
+
+  // remember a certificate exception for host:port, then reconnect all tabs
+  async acceptCert(t) {
+    const host = t._errHost;
+    if (!host) return;
+    const list = [...new Set([...(this.settings.cert_exceptions || []), host])];
+    try {
+      const r = await bq("/settings", { method: "PUT", body: { cert_exceptions: list } });
+      this.settings = r.settings;
+    } catch (e) { this.toast(`⚠️ ${esc(e.message)}`); return; }
+    t._err = "";
+    this.restartBrowser();
+  }
+
+  // "Restart browser": new tickets + a new transport (Wisp connection), all tabs reload
+  restartBrowser() {
+    this.frameInfo.clear();
+    for (const t of this.tabs) t._err = "";
+    for (const [, f] of this.frames) { clearTimeout(f.timer); f.el.remove(); }
+    this.frames.clear();
+    this.showMsg("");
+    this._restart = true;
+    this.renderChrome();
+    this.syncFrames().finally(() => { this._restart = false; });
   }
 
   // favicons of bookmarks/new-tab tiles: remembered from tabs that showed the site
@@ -891,6 +961,7 @@ class SjBrowser {
       { icon: "⭐", label: "Save page as web app …", disabled: !t || !isWeb(t.url) || !!this.app, run: () => this.saveAsApp() },
       { icon: "⚙", label: "Settings", run: () => this.settingsDialog() },
       { icon: "🧹", label: "Clear cookies and site data …", run: () => this.clearCookies() },
+      { icon: "🔄", label: "Restart browser", run: () => this.restartBrowser() },
     ], btn);
   }
 
@@ -1167,6 +1238,9 @@ class SjBrowser {
         <label>Search engine</label><select data-search>${d.engines.map((e) => `<option value="${esc(e.id)}" ${e.id === s.search ? "selected" : ""}>${esc(e.name)}</option>`).join("")}</select>
         <label>Default network</label><select data-net>${this.networks.map((n) => `<option value="${esc(n.id)}" ${n.id === s.default_network ? "selected" : ""}>${esc(n.name)}</option>`).join("")}</select>
         <label>Startup</label><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-restore ${s.restore ? "checked" : ""}> Open previous tabs</label>
+        <label style="align-self:start">Certificate exceptions</label><div data-excs style="display:flex;flex-direction:column;gap:4px;max-height:140px;overflow:auto">
+          ${(s.cert_exceptions || []).length ? s.cert_exceptions.map((h) => `<div style="display:flex;gap:6px;align-items:center"><span style="flex:1;font-family:monospace">${esc(h)}</span><button class="btn" data-exdel="${esc(h)}" title="Remove">✕</button></div>`).join("")
+            : `<span style="color:var(--fx-sub)">None – accepted on the certificate warning page of a site</span>`}</div>
       </div>
       <div style="color:var(--fx-sub);font-size:12px;margin-top:12px">Pages run in this browser; the RMM server only passes the connection through
         (directly or via an agent). Cookies and logins are stored in this browser (${this.isolated ? "separately per network" : "dashboard address"}).</div>
@@ -1175,12 +1249,18 @@ class SjBrowser {
     const close = () => ov.remove();
     ov.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") close(); });
     ov.querySelector("[data-no]").onclick = close;
+    let excs = [...(s.cert_exceptions || [])];
+    ov.querySelectorAll("[data-exdel]").forEach((b) => b.addEventListener("click", () => {
+      excs = excs.filter((h) => h !== b.dataset.exdel); b.parentElement.remove();
+    }));
     ov.querySelector("[data-yes]").onclick = async () => {
       try {
         const r = await bq("/settings", { method: "PUT", body: { homepage: ov.querySelector("[data-home]").value.trim() || NEWTAB,
           search: ov.querySelector("[data-search]").value, default_network: ov.querySelector("[data-net]").value,
-          restore: ov.querySelector("[data-restore]").checked } });
+          restore: ov.querySelector("[data-restore]").checked, cert_exceptions: excs } });
+        const excChanged = (s.cert_exceptions || []).join(",") !== (r.settings.cert_exceptions || []).join(",");
         this.settings = r.settings; close(); this.renderChrome();
+        if (excChanged) this.restartBrowser();
       } catch (e) { this.toast(`⚠️ ${esc(e.message)}`); }
     };
   }

@@ -81,7 +81,14 @@ class WispSession:
             try:
                 await self.ws.send_bytes(data)
             except Exception:
+                # the socket is broken: close it, otherwise run() keeps waiting in
+                # receive() and the browser keeps using a dead connection (every
+                # page then fails until the backend restarts)
                 self.alive = False
+                try:
+                    await self.ws.close()
+                except Exception:
+                    pass
 
     async def close_stream(self, sid: int, reason: int, notify: bool = True) -> None:
         s = self.streams.pop(sid, None)

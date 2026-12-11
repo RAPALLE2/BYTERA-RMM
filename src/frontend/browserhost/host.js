@@ -13,9 +13,15 @@
 //
 // Messages (postMessage, always with sjb: 1)
 //   parent -> host  {cmd: "go", url} | back | forward | reload | stop | find {text, back}
-//                   | find-clear | zoom {level} | clear-data | focus
+//                   | find-clear | zoom {level} | clear-data | focus | restart
 //   host -> parent  {type: "ready"} | state {url, title, icon, loading} | open {url}
 //                   | key {key, ctrl, meta, alt, shift} | find {found} | error {text}
+//                   | certerror {url, host, text}   (TLS certificate not trusted)
+//                   | pageerror {url, text}        (page could not be loaded at all)
+//
+// Hash parameters: w (Wisp url), p (parent origin), u (start url), n (network),
+//   x (comma list of host:port with accepted certificate exceptions),
+//   r=1 (recreate the transport, "Restart browser")
 (function () {
   "use strict";
 
@@ -24,6 +30,8 @@
   var PARENT = params.get("p") || "";
   var START = params.get("u") || "";
   var NET = params.get("n") || "direct";
+  var EXC = (params.get("x") || "").split(",").map(function (h) { return h.trim().toLowerCase(); }).filter(Boolean).sort();
+  var FORCE = params.get("r") === "1";
   // keep the ticket out of the address (pages could read the parent location)
   try { history.replaceState(null, "", location.pathname); } catch (e) { /* ignore */ }
 
@@ -73,7 +81,7 @@
       await sj.init();
       await navigator.serviceWorker.register("/browserhost/sw.js", { scope: "/browserhost/" });
       await navigator.serviceWorker.ready;
-      await ensureTransport();
+      await ensureTransport(FORCE);
     } catch (e) {
       fail((e && e.message) || e);
       return;
@@ -93,7 +101,7 @@
   // One transport per origin (bare-mux shared worker). Only replace it when the
   // network/ticket changed or is about to expire - replacing interrupts running
   // requests of the other tabs on this origin.
-  async function ensureTransport() {
+  async function ensureTransport(force) {
     var conn = new BareMux.BareMuxConnection("/js/vendor/bare-mux/dist/worker.js");
     var url = wispUrl();
     var key = "bytera-sj-transport";
@@ -101,10 +109,12 @@
     try { cur = JSON.parse(localStorage.getItem(key) || "null"); } catch (e) { cur = null; }
     var have = "";
     try { have = await conn.getTransport(); } catch (e) { have = ""; }
-    var fresh = cur && cur.net === NET && cur.exp > Date.now() + 3600 * 1000;
-    if (have && fresh) return;
-    await conn.setTransport("/js/vendor/epoxy-transport/dist/index.mjs", [{ wisp: url }]);
-    try { localStorage.setItem(key, JSON.stringify({ net: NET, exp: Date.now() + 11 * 3600 * 1000 })); } catch (e) { /* ignore */ }
+    var exc = EXC.join(",");
+    var fresh = cur && cur.net === NET && (cur.x || "") === exc && cur.v === 2 && cur.exp > Date.now() + 3600 * 1000;
+    if (have && fresh && !force) return;
+    // our wrapper around epoxy: strict TLS, except for hosts the user accepted
+    await conn.setTransport("/browserhost/transport.mjs", [{ wisp: url, cert_exceptions: EXC }]);
+    try { localStorage.setItem(key, JSON.stringify({ net: NET, x: exc, v: 2, exp: Date.now() + 11 * 3600 * 1000 })); } catch (e) { /* ignore */ }
   }
 
   // ------------------------------------------------------------------ navigation
@@ -139,8 +149,42 @@
       titleObs = new MutationObserver(function () { sendState({ title: doc.title || "" }); });
       titleObs.observe(head, { subtree: true, childList: true, characterData: true });
     } catch (e) { /* ignore */ }
+    if (checkError(doc, url)) return;
     hookDocument(doc);
     favicon(doc, url);
+  }
+
+  // Scramjet's error page ("Uh oh!") and our own page from sw.js: tell the
+  // dashboard, which shows a proper warning (certificate) or error page.
+  function checkError(doc, url) {
+    var text = "", el = null;
+    try {
+      el = doc.getElementById("errorTrace") || doc.getElementById("bytera-error");
+      if (!el || !doc.getElementById("fetchedURL") && el.id === "errorTrace") return false;
+      text = String(el.value || el.textContent || "");
+    } catch (e) { return false; }
+    var target = url;
+    try {
+      var h = doc.querySelector("[data-bytera-url]");
+      var f = doc.getElementById("fetchedURL");
+      if (h) target = h.getAttribute("data-bytera-url") || url;
+      else if (f && /^https?:/i.test(f.textContent || "")) target = f.textContent.trim();
+    } catch (e) { /* ignore */ }
+    var cert = /InvalidCertificate\(([A-Za-z]+)|invalid peer certificate: ([A-Za-z]+)/.exec(text);
+    var host = "";
+    try { var u = new URL(target); host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "") + ":" + (u.port || (u.protocol === "https:" ? "443" : "80")); } catch (e) { host = ""; }
+    var first = text.split("\n").filter(function (l) { return l.trim(); }).slice(0, 3).join(" ").slice(0, 600);
+    if (cert && host) post({ type: "certerror", url: target, host: host, text: cert[1] || cert[2] || "UnknownIssuer" });
+    else post({ type: "pageerror", url: target, text: first });
+    return true;
+  }
+
+  // "Restart browser": new transport (new Wisp connection), then reload the page
+  async function restart() {
+    try { localStorage.removeItem("bytera-sj-transport"); } catch (e) { /* ignore */ }
+    try { await ensureTransport(true); } catch (e) { fail((e && e.message) || e); return; }
+    sendState({ loading: true });
+    try { frame.reload(); } catch (x) { /* ignore */ }
   }
 
   // links that want a new tab, keyboard shortcuts, loading indicator
@@ -222,6 +266,7 @@
       case "zoom": frame.frame.style.zoom = String(Math.min(3, Math.max(0.3, Number(d.level) || 1))); break;
       case "focus": try { frame.frame.focus(); } catch (x) { /* ignore */ } break;
       case "clear-data": clearData(); break;
+      case "restart": restart(); break;
     }
   });
 
