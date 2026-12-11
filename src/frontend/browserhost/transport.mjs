@@ -6,6 +6,8 @@
 // switch with a self-signed certificate) a second epoxy client without
 // certificate verification is used - ONLY for exactly these host:port entries.
 //
+// It also buffers request bodies (Content-Length instead of chunked upload).
+//
 // Options: { wisp: "<ws url>", cert_exceptions: ["10.10.10.100:8006", ...] }
 import EpoxyTransport from "/js/vendor/epoxy-transport/dist/index.mjs";
 
@@ -52,7 +54,13 @@ export default class ByteraTransport {
     return this.lenient && this.exceptions.has(hostKey(url)) ? this.lenient : this.strict;
   }
 
-  request(remote, method, body, headers, signal) {
+  async request(remote, method, body, headers, signal) {
+    // Request bodies arrive as a stream; epoxy would send them chunked
+    // (Transfer-Encoding: chunked). Many devices do not accept that (Proxmox
+    // login hung at "Please wait…", embedded web servers of NAS, printers,
+    // switches …) - so collect the body and send it with Content-Length.
+    if (body && typeof body.getReader === "function") body = await new Response(body).arrayBuffer();
+    else if (body instanceof Blob) body = await body.arrayBuffer();
     return this.pick(remote).request(remote, method, body, headers, signal);
   }
 

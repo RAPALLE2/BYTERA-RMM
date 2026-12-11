@@ -111,6 +111,8 @@
   // One transport per origin (bare-mux shared worker). Only replace it when the
   // network/ticket changed or is about to expire - replacing interrupts running
   // requests of the other tabs on this origin.
+  // bump when transport.mjs changes: the shared worker caches imported modules
+  var TRANSPORT_V = 3;
   async function ensureTransport(force) {
     var conn = new BareMux.BareMuxConnection("/js/vendor/bare-mux/dist/worker.js");
     var url = wispUrl();
@@ -120,11 +122,11 @@
     var have = "";
     try { have = await conn.getTransport(); } catch (e) { have = ""; }
     var exc = EXC.join(",");
-    var fresh = cur && cur.net === NET && (cur.x || "") === exc && cur.v === 2 && cur.exp > Date.now() + 3600 * 1000;
+    var fresh = cur && cur.net === NET && (cur.x || "") === exc && cur.v === TRANSPORT_V && cur.exp > Date.now() + 3600 * 1000;
     if (have && fresh && !force) return;
     // our wrapper around epoxy: strict TLS, except for hosts the user accepted
-    await conn.setTransport("/browserhost/transport.mjs", [{ wisp: url, cert_exceptions: EXC }]);
-    try { localStorage.setItem(key, JSON.stringify({ net: NET, x: exc, v: 2, exp: Date.now() + 11 * 3600 * 1000 })); } catch (e) { /* ignore */ }
+    await conn.setTransport("/browserhost/transport.mjs?v=" + TRANSPORT_V, [{ wisp: url, cert_exceptions: EXC }]);
+    try { localStorage.setItem(key, JSON.stringify({ net: NET, x: exc, v: TRANSPORT_V, exp: Date.now() + 11 * 3600 * 1000 })); } catch (e) { /* ignore */ }
   }
 
   // ------------------------------------------------------------------ navigation
