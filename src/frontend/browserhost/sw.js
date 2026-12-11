@@ -11,9 +11,24 @@ const scramjet = new ScramjetServiceWorker();
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
+// Scramjet bug: when a freshly started worker receives the "loadConfig" message
+// of the page BEFORE it read its config from IndexedDB, it only stores the
+// config on the object, not in its global state - every page then fails with
+// "Cannot read properties of undefined (reading 'prefix')" until the browser
+// stops the worker again. Chrome stops idle workers after ~30 s, so this hit
+// at random. Fix: read the config from IndexedDB once per worker start.
+let configFromDb = false;
+async function ensureConfig() {
+  if (configFromDb) return;
+  scramjet.config = null;
+  await scramjet.loadConfig();
+  configFromDb = !!scramjet.config;
+  if (!configFromDb) throw new Error("Browser not initialised yet (no Scramjet config) - press Restart browser");
+}
+
 async function handle(event) {
   try {
-    await scramjet.loadConfig();
+    await ensureConfig();
     if (scramjet.route(event)) return await scramjet.fetch(event);
     return await fetch(event.request);
   } catch (err) {

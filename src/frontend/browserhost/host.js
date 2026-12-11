@@ -79,6 +79,7 @@
           sync: "/js/vendor/scramjet/dist/scramjet.sync.js",
         },
       });
+      await repairDb(HARD);
       await sj.init();
       if (HARD) {
         try {
@@ -106,6 +107,36 @@
     msgEl.hidden = true;
     post({ type: "ready" });
     if (START) go(START);
+  }
+
+  // Scramjet's IndexedDB "$scramjet" must contain its object stores. If the
+  // service worker opened it first (e.g. right after "Clear site data"), it is
+  // empty and Scramjet can never store its config -> delete it, init recreates it.
+  // On a full restart the cached config is dropped as well.
+  function repairDb(hard) {
+    return new Promise(function (done) {
+      var finish = function () { done(); };
+      var del = function () {
+        try { var d = indexedDB.deleteDatabase("$scramjet"); d.onsuccess = d.onerror = d.onblocked = finish; }
+        catch (e) { finish(); }
+      };
+      try {
+        var r = indexedDB.open("$scramjet");
+        r.onupgradeneeded = function () { /* did not exist: let Scramjet create it */ r.transaction.abort(); };
+        r.onerror = finish;
+        r.onsuccess = function () {
+          var db = r.result;
+          var broken = !db.objectStoreNames.contains("config") || !db.objectStoreNames.contains("cookies");
+          if (broken) { db.close(); del(); return; }
+          if (!hard) { db.close(); finish(); return; }
+          try {
+            var tx = db.transaction("config", "readwrite");
+            tx.objectStore("config").delete("config");
+            tx.oncomplete = tx.onerror = tx.onabort = function () { db.close(); finish(); };
+          } catch (e) { db.close(); finish(); }
+        };
+      } catch (e) { finish(); }
+    });
   }
 
   // One transport per origin (bare-mux shared worker). Only replace it when the
