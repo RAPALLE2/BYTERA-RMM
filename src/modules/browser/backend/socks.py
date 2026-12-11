@@ -28,10 +28,12 @@ _BLOCK_NETS = [ipaddress.ip_network(n) for n in
                ("127.0.0.0/8", "::1/128", "169.254.0.0/16", "fe80::/10", "0.0.0.0/8")]
 
 
-def _blocked_ip(ip: str) -> bool:
+def _blocked_ip(ip: str, allow_loopback: bool = False) -> bool:
     try:
         a = ipaddress.ip_address(ip)
     except ValueError:
+        return False
+    if allow_loopback and a.is_loopback:
         return False
     return any(a in n for n in _BLOCK_NETS)
 
@@ -112,7 +114,7 @@ class SocksServer:
             return await self._reply(writer, 2)
         if kind == "agent":
             return await self._via_agent(ref, host, port, reader, writer)
-        return await self._direct(host, port, reader, writer)
+        return await self._direct(host, port, reader, writer, local=(kind == "direct-local"))
 
     async def _reply(self, writer, code: int) -> None:
         writer.write(b"\x05" + bytes([code]) + b"\x00\x01" + b"\x00" * 6)
@@ -122,13 +124,13 @@ class SocksServer:
             pass
 
     # ------------------------------------------------------------ direct
-    async def _direct(self, host, port, reader, writer) -> None:
+    async def _direct(self, host, port, reader, writer, local: bool = False) -> None:
         try:
             ips = await _resolve_direct(host, port)
         except Exception as e:
             self._note(f"{host}: {e}")
             return await self._reply(writer, 4)
-        ips = [ip for ip in ips if not _blocked_ip(ip)]
+        ips = [ip for ip in ips if not _blocked_ip(ip, allow_loopback=local)]
         if not ips:
             self._note(f"{host}:{port} blocked (address of the server itself)")
             return await self._reply(writer, 2)

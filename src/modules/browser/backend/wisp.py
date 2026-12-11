@@ -173,7 +173,7 @@ class WispSession:
             if kind == "agent":
                 await self._open_agent(s, ref, host, port)
             else:
-                await self._open_direct(s, host, port)
+                await self._open_direct(s, host, port, local=(kind == "direct-local"))
         except _WispFail as e:
             _note(f"{host}:{port} {e.text}")
             await self.close_stream(s.sid, e.reason)
@@ -216,12 +216,12 @@ class WispSession:
             pass
         await self.close_stream(s.sid, R_VOLUNTARY)
 
-    async def _open_direct(self, s: _Stream, host: str, port: int) -> None:
+    async def _open_direct(self, s: _Stream, host: str, port: int, local: bool = False) -> None:
         try:
             ips = await asyncio.wait_for(_resolve_direct(host, port), timeout=10)
         except Exception as e:
             raise _WispFail(R_UNREACHABLE, f"DNS: {e}")
-        ips = [ip for ip in ips if not _blocked_ip(ip)]
+        ips = [ip for ip in ips if not _blocked_ip(ip, allow_loopback=local)]
         if not ips:
             STATS["blocked"] += 1
             raise _WispFail(R_BLOCKED, "address of the server itself")

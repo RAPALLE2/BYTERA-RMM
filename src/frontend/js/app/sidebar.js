@@ -661,6 +661,7 @@ function renderFavorites() {
       h += `
         <div class="tree-row row-anim fav-row" data-fav-web="${esc(w.url || "")}"
              data-fav-mode="${esc(w.open_mode || "external")}" data-fav-name="${esc(w.name || "")}"
+             data-fav-client="${esc(w.clientId || w.client_id || "")}"
              title="${esc(w.url || "")}">
           <span>${w.open_mode === "internal" ? "🪟" : "🔗"}</span> <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(w.name || w.url || "")}</span>
           ${favStarHtml("websites", w.id, meta)}
@@ -696,7 +697,7 @@ function renderFavorites() {
       const url = el.dataset.favWeb;
       if (!url) return;
       import("./modules.js").then((m) => m.openWebsiteEntry({
-        url, name: el.dataset.favName || url, open_mode: el.dataset.favMode,
+        url, name: el.dataset.favName || url, open_mode: el.dataset.favMode, client_id: el.dataset.favClient || "",
       })).catch(() => window.open(url, "_blank", "noopener"));
     })
   );

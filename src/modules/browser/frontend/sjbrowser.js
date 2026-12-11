@@ -198,7 +198,14 @@ class SjBrowser {
       this.loadBookmarks(),
     ]);
     if (this.app) {
-      this.newTab({ url: this.app.url || NEWTAB, network: this.app.network || this.settings.default_network });
+      let net = this.app.network || this.settings.default_network;
+      if (!this.networks.some((n) => n.id === net)) {
+        if (this.app.network) this.toast("⚠️ No access to the network of this client (right “VPN”) – the page is loaded from the server.", 7000);
+        net = "direct";
+      }
+      const nn = this.networks.find((n) => n.id === net);
+      if (nn && nn.kind !== "direct" && !nn.online) this.toast(`⚠️ ${esc(nn.client || nn.name)} is offline – its network cannot be reached.`, 7000);
+      this.newTab({ url: this.app.url || NEWTAB, network: net });
       return;
     }
     let restored = false;
@@ -698,7 +705,8 @@ class SjBrowser {
     if (document.activeElement !== e.url) e.url.value = t.url === NEWTAB ? "" : t.url;
     const net = this.netOf(t.network);
     const lock = t.url === NEWTAB ? "🔍" : /^https:/i.test(t.url) ? "🔒" : isWeb(t.url) ? "⚠️" : "ⓘ";
-    e.ident.innerHTML = `${lock}${net.kind === "agent" ? ` <span class="dot" style="background:${esc(net.color)}"></span>${esc(net.name)}` : ""}`;
+    e.ident.innerHTML = `${lock}${net.kind === "agent" ? ` <span class="dot" style="background:${esc(net.color)}"></span>${esc(net.name)}`
+      : net.kind === "client" ? ` 💻 ${esc(net.name)}` : ""}`;
     e.ident.title = `${/^https:/i.test(t.url) ? "Secure connection (TLS end to end in this browser)" : isWeb(t.url) ? "Connection is not secure" : ""}\nNetwork: ${net.name}${net.detail ? " – " + net.detail : ""}\nClick to change the network`;
     const bm = this.bookmarks.items.find((b) => b.url === t.url);
     e.star.textContent = bm ? "★" : "☆";
@@ -900,15 +908,26 @@ class SjBrowser {
 
   closeMenu() { this.menuEl?.remove(); this.menuEl = null; }
 
+  // menu entries of all networks, grouped: server / agent links (VPN) / via client
+  netItems(current, pick) {
+    const dot = (c) => `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${esc(c)}"></span>`;
+    const item = (n) => ({
+      icon: n.kind === "agent" ? dot(n.color) : n.kind === "client" ? "💻" : "🗄",
+      label: `${n.name}${n.kind !== "direct" && !n.online ? " (offline)" : ""}${n.id === current ? "  ✓" : ""}`,
+      disabled: n.id === current, run: () => pick(n.id),
+    });
+    const by = (k) => this.networks.filter((n) => n.kind === k);
+    const items = by("direct").map(item);
+    if (by("agent").length) items.push("-", { header: "Agent links (VPN)" }, ...by("agent").map(item));
+    if (by("client").length) items.push("-", { header: "Via client (network + localhost)" }, ...by("client").map(item));
+    if (!by("agent").length && !by("client").length)
+      items.push("-", { label: "No client networks: needs access to a client with the right “VPN”", disabled: true });
+    return items;
+  }
+
   networkMenu(anchor, pick, header, current) {
     this.send({ cmd: "refresh-networks" });
-    const items = [{ header }, ...this.networks.map((n) => ({
-      icon: n.kind === "agent" ? `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${esc(n.color)}"></span>` : "🗄",
-      label: `${n.name}${n.kind === "agent" ? (n.online ? "" : " (agent offline)") : ""}${n.id === current ? "  ✓" : ""}`,
-      run: () => pick(n.id), disabled: n.id === current,
-    }))];
-    if (this.networks.length < 2) items.push("-", { label: "Agent networks: create an agent link in the VPN app", disabled: true });
-    this.openMenu(items, anchor);
+    this.openMenu([{ header }, ...this.netItems(current, pick)], anchor);
   }
 
 
@@ -916,13 +935,8 @@ class SjBrowser {
     const t = this.tab;
     if (!t) return;
     this.send({ cmd: "refresh-networks" });
-    const items = [{ header: this.isolated ? "Network of this tab" : "Network (all tabs)" }, ...this.networks.map((n) => ({
-      icon: n.kind === "agent" ? `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${esc(n.color)}"></span>` : "🗄",
-      label: `${n.name}${n.kind === "agent" && !n.online ? " (agent offline)" : ""}${n.id === t.network ? "  ✓" : ""}`,
-      disabled: n.id === t.network, run: () => this.send({ cmd: "network", tab: t.id, network: n.id }),
-    }))];
-    if (this.networks.length < 2) items.push("-", { label: "Agent networks: create an agent link in the VPN app", disabled: true });
-    this.openMenu(items, btn);
+    this.openMenu([{ header: this.isolated ? "Network of this tab" : "Network (all tabs)" },
+      ...this.netItems(t.network, (id) => this.send({ cmd: "network", tab: t.id, network: id }))], btn);
   }
 
   tabMenu(id, e) {

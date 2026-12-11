@@ -66,6 +66,7 @@ export function renderWebserver(body) {
         <b style="font-size:15px">${esc(s.title || s.name)}</b>
         <a href="${esc(url)}" target="_blank" rel="noopener" style="font-size:12px">${esc(url)}</a>
         <button class="btn-tool" data-copy title="Copy address">${icon("link", 14)}</button>
+        <button class="btn" data-ws-open title="Open in the internal browser of the dashboard">${icon("globe", 14)} Open</button>
         <span style="flex:1"></span>
         <span style="font-size:12px;color:${s.public ? "var(--warn)" : "var(--subtext)"};display:inline-flex;align-items:center;gap:5px">${s.public ? icon("globe", 13) + " public – reachable without login" : icon("lock", 13) + " not shared"}</span>
       </div>
@@ -75,6 +76,8 @@ export function renderWebserver(body) {
       </div>
       <div data-pane></div>`;
     main.querySelector("[data-copy]").addEventListener("click", () => { navigator.clipboard?.writeText(url); window.notify?.("Address copied", "success"); });
+    main.querySelector("[data-ws-open]").addEventListener("click", () =>
+      import("/js/app/modules.js").then((m) => m.openWebsiteEntry({ url, name: s.title || s.name, open_mode: "internal", network: "direct" })));
     main.querySelectorAll("[data-t]").forEach((b) => b.addEventListener("click", () => openSite(name, b.dataset.t)));
     const pane = main.querySelector("[data-pane]");
     if (tab === "files" && s.kind === "proxy") {
