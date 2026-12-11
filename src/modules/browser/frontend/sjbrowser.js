@@ -247,6 +247,7 @@ class SjBrowser {
           <button class="fxb-ib fxb-ib-sm" data-a="star" title="Bookmark this page (Ctrl+D)">☆</button>
           <div class="fxb-sugg" hidden></div>
         </div>
+        <button class="fxb-ib" data-a="restart" title="Restart browser (new connection to the backend, all tabs reload)">⟲</button>
         <button class="fxb-ib" data-a="menu" title="Open application menu">☰</button>
       </div>
       <div class="fxb-marks"></div>
@@ -482,7 +483,7 @@ class SjBrowser {
       f.origin = info.origin;
       const hash = new URLSearchParams({ w: info.wisp, p: location.origin, u: t.url, n: t.network,
                                          x: (this.settings.cert_exceptions || []).join(",") });
-      if (this._restart) hash.set("r", "1");
+      if (this._restart) hash.set("r", "2");
       f.el.src = info.origin + info.path + "#" + hash.toString();
       clearTimeout(f.timer);
       f.timer = setTimeout(() => {
@@ -617,8 +618,16 @@ class SjBrowser {
     this.restartBrowser();
   }
 
-  // "Restart browser": new tickets + a new transport (Wisp connection), all tabs reload
-  restartBrowser() {
+  // "Restart browser" = full restart, not a page reload:
+  //   1. the backend closes all Wisp connections of this user (POST /restart)
+  //   2. all tab frames are removed, new tickets are fetched
+  //   3. the first new host page unregisters the service worker, registers it
+  //      again and creates a new transport (hash r=2), then the tabs reload
+  async restartBrowser() {
+    if (this._restarting) return;
+    this._restarting = true;
+    this.toast("🔄 Restarting browser …", 2500);
+    try { await bq("/restart", { method: "POST" }); } catch { /* still restart the client side */ }
     this.frameInfo.clear();
     for (const t of this.tabs) t._err = "";
     for (const [, f] of this.frames) { clearTimeout(f.timer); f.el.remove(); }
@@ -626,7 +635,7 @@ class SjBrowser {
     this.showMsg("");
     this._restart = true;
     this.renderChrome();
-    this.syncFrames().finally(() => { this._restart = false; });
+    try { await this.syncFrames(); } finally { this._restart = false; this._restarting = false; }
   }
 
   // favicons of bookmarks/new-tab tiles: remembered from tabs that showed the site
@@ -713,6 +722,7 @@ class SjBrowser {
       case "ident": this.identMenu(btn); break;
       case "star": this.starPopup(); break;
       case "menu": this.mainMenu(btn); break;
+      case "restart": this.restartBrowser(); break;
     }
   }
 

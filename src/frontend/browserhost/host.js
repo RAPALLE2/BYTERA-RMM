@@ -31,7 +31,8 @@
   var START = params.get("u") || "";
   var NET = params.get("n") || "direct";
   var EXC = (params.get("x") || "").split(",").map(function (h) { return h.trim().toLowerCase(); }).filter(Boolean).sort();
-  var FORCE = params.get("r") === "1";
+  var FORCE = params.get("r") === "1" || params.get("r") === "2";
+  var HARD = params.get("r") === "2";        // full restart: service worker too
   // keep the ticket out of the address (pages could read the parent location)
   try { history.replaceState(null, "", location.pathname); } catch (e) { /* ignore */ }
 
@@ -79,6 +80,15 @@
         },
       });
       await sj.init();
+      if (HARD) {
+        try {
+          var regs = await navigator.serviceWorker.getRegistrations();
+          for (var i = 0; i < regs.length; i++) {
+            if (regs[i].scope.indexOf(location.origin + "/browserhost/") === 0) await regs[i].unregister();
+          }
+        } catch (e) { /* ignore */ }
+        try { localStorage.removeItem("bytera-sj-transport"); } catch (e) { /* ignore */ }
+      }
       await navigator.serviceWorker.register("/browserhost/sw.js", { scope: "/browserhost/" });
       await navigator.serviceWorker.ready;
       await ensureTransport(FORCE);

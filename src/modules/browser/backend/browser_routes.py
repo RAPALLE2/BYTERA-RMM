@@ -8,6 +8,7 @@
 #
 #   GET    /api/browser/status                  rights, mode (isolated / same origin), statistics
 #   GET    /api/browser/frame?network=&parent=  address of the host page for a tab (+ ticket)
+#   POST   /api/browser/restart                 close all Wisp connections of the user ("Restart browser")
 #   GET    /api/browser/networks                networks (direct + agent accesses from the VPN module)
 #   GET    /api/browser/bookmarks               bookmarks {items, folders}
 #   POST   /api/browser/bookmarks               {title, url, folder}
@@ -81,6 +82,13 @@ async def wisp_ws(websocket: WebSocket, t: str = ""):
         await websocket.close(code=4403, reason="use the isolated browser hostname")
         return
     await sandbox.serve_wisp(websocket, t)
+
+
+@router.post("/restart")
+async def restart(user: dict = Depends(get_current_user)):
+    """"Restart browser": drop all Wisp connections of this user, the client reconnects."""
+    _need(user)
+    return {"ok": True, "closed": await wisp.close_user(user["id"])}
 
 
 @router.get("/networks")

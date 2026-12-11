@@ -38,6 +38,7 @@ R_INVALID, R_UNREACHABLE, R_TIMEOUT, R_REFUSED, R_BLOCKED = 0x41, 0x42, 0x43, 0x
 MAX_STREAMS = 512
 
 # small live statistics for the admin (status route)
+SESSIONS: set = set()        # open WispSession objects (for "Restart browser")
 STATS = {"sessions": 0, "streams": 0, "opened": 0, "blocked": 0, "errors": [], "bytes_up": 0, "bytes_down": 0}
 
 
@@ -111,6 +112,7 @@ class WispSession:
     # ------------------------------------------------------------ main loop
     async def run(self) -> None:
         STATS["sessions"] += 1
+        SESSIONS.add(self)
         try:
             await self.send(_pkt(CONTINUE, 0, struct.pack("<I", BUFFER)))
             while self.alive:
@@ -134,6 +136,7 @@ class WispSession:
                     await self.close_stream(sid, R_VOLUNTARY, notify=False)
         finally:
             self.alive = False
+            SESSIONS.discard(self)
             STATS["sessions"] = max(0, STATS["sessions"] - 1)
             for sid in list(self.streams):
                 await self.close_stream(sid, R_VOLUNTARY, notify=False)
@@ -271,6 +274,21 @@ class _WispFail(Exception):
         super().__init__(text)
         self.reason = reason
         self.text = text
+
+
+async def close_user(uid: str) -> int:
+    """Close every Wisp connection of a user ("Restart browser"); returns the count."""
+    n = 0
+    for sess in list(SESSIONS):
+        if str(sess.user.get("id")) != str(uid):
+            continue
+        sess.alive = False
+        try:
+            await sess.ws.close(code=1012, reason="browser restart")
+        except Exception:
+            pass
+        n += 1
+    return n
 
 
 def stats() -> dict:
