@@ -8,6 +8,7 @@ Endpoints:
   POST   /api/users        -> create a new user
                                (with a choice of "one-time password" vs.
                                "set a final password directly")
+  PUT    /api/users/{id}   -> edit master data (name, email, tenant)
   DELETE /api/users/{id}   -> delete a user
 """
 
@@ -32,8 +33,38 @@ class CreateUserBody(BaseModel):
     # the grants.
     role: str = "admin"
     email: str | None = None
+    tenant_id: str | None = None   # tenant (Mandant) the account belongs to, None = none
     password: str | None = None    # if None -> automatically generated one-time password
     one_time_password: bool = True  # True = user MUST set their own password at first login
+
+
+class UpdateUserBody(BaseModel):
+    display_name: str
+    email: str | None = None
+    tenant_id: str | None = None
+
+
+def _check_email(email: str | None, own_id: str | None = None) -> str | None:
+    """Validates + normalizes an email address (None/'' = no address)."""
+    email = (email or "").strip()
+    if not email:
+        return None
+    import re as _re
+    if not _re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise HTTPException(400, "Invalid email address")
+    existing = db.get_user_by_email(email)
+    if existing and existing["id"] != own_id:
+        raise HTTPException(400, "This email address is already in use")
+    return email
+
+
+def _check_tenant(tenant_id: str | None) -> str | None:
+    tenant_id = (tenant_id or "").strip()
+    if not tenant_id:
+        return None
+    if not db.tenant_exists(tenant_id):
+        raise HTTPException(400, "Unknown tenant")
+    return tenant_id
 
 
 def _generate_one_time_password(length: int = 12) -> str:
@@ -46,9 +77,12 @@ def _generate_one_time_password(length: int = 12) -> str:
 def get_users(user: dict = Depends(get_current_user)):
     require_perm(user, "see_permissions")
     users = db.list_users()
+    tenant_names = {t["id"]: t["name"] for t in db.list_tenants()}
     out = []
     for u in users:
         row = {k: v for k, v in u.items() if k != "password_hash"}
+        row["tenant_id"] = u.get("tenant_id") or None
+        row["tenant_name"] = tenant_names.get(row["tenant_id"]) if row["tenant_id"] else None
         # EFFECTIVE admin status: role 'admin' OR the right 'super_admin'
         # (also inherited via a group). The frontend then shows the ADMIN tag -
         # super_admin is thus equivalent to the role.
@@ -66,13 +100,8 @@ def create_user(body: CreateUserBody, user: dict = Depends(get_current_user)):
     if db.get_user_by_username(body.username):
         raise HTTPException(400, "Username already exists")
 
-    if body.email:
-        import re as _re
-        if not _re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", body.email.strip()):
-            raise HTTPException(400, "Invalid email address")
-        existing = db.get_user_by_email(body.email.strip())
-        if existing:
-            raise HTTPException(400, "This email address is already in use")
+    body.email = _check_email(body.email)
+    body.tenant_id = _check_tenant(body.tenant_id)
 
     # "api" = template "API user" (module "api" creates the matching group)
     if body.role not in ("admin", "support", "viewer", "api"):
@@ -90,7 +119,7 @@ def create_user(body: CreateUserBody, user: dict = Depends(get_current_user)):
         import secrets as _secrets
         new_user = db.create_user(username=body.username, password_hash=hash_password(_secrets.token_urlsafe(48)),
                                   display_name=body.display_name, role="api", must_change_pw=False,
-                                  email=body.email)
+                                  email=body.email, tenant_id=body.tenant_id)
         key = apikeys.generate(new_user)
         db.add_audit_entry(user["username"], "user.created", target=body.username, details="API account")
         return {"id": new_user["id"], "username": new_user["username"], "generated_password": None, "api_key": key}
@@ -114,6 +143,7 @@ def create_user(body: CreateUserBody, user: dict = Depends(get_current_user)):
         role=body.role,
         must_change_pw=body.one_time_password,
         email=body.email,
+        tenant_id=body.tenant_id,
     )
     db.add_audit_entry(user["username"], "user.created", target=body.username)
 
@@ -125,6 +155,22 @@ def create_user(body: CreateUserBody, user: dict = Depends(get_current_user)):
         "username": new_user["username"],
         "generated_password": plain_password if body.one_time_password or not body.password else None,
     }
+
+
+@router.put("/{user_id}")
+def edit_user(user_id: str, body: UpdateUserBody, user: dict = Depends(get_current_user)):
+    """Edit an account's master data: display name, email, tenant."""
+    require_perm(user, "create_users")
+    target = db.get_user_by_id(user_id)
+    if not target:
+        raise HTTPException(404, "User not found")
+    name = (body.display_name or "").strip() or target["username"]
+    email = _check_email(body.email, own_id=user_id)
+    tenant_id = _check_tenant(body.tenant_id)
+    db.update_user_master_data(user_id, name, email, tenant_id)
+    db.add_audit_entry(user["username"], "user.updated", target=target["username"],
+                       details=f"name={name}, email={email or '-'}, tenant={tenant_id or '-'}")
+    return {"ok": True}
 
 
 @router.delete("/{user_id}")

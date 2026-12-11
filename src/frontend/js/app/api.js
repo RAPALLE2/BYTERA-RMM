@@ -644,11 +644,17 @@ export const api = {
   // --- User management ---
   getUsers: () => request("/api/users"),
   createUser: (data) => request("/api/users", { method: "POST", body: JSON.stringify(data) }),
+  updateUser: (id, data) => request(`/api/users/${id}`, { method: "PUT", body: JSON.stringify(data) }),
   deleteUser: (id) => request(`/api/users/${id}`, { method: "DELETE" }),
 
   // --- Onboarding ---
-  createEnrollmentToken: (tenant_id, location_id, client_name) =>
-    request("/api/enrollment/tokens", { method: "POST", body: JSON.stringify({ tenant_id, location_id, client_name }) }),
+  // server: { mode: "internal" | "custom", url } - backend address the new agent uses
+  createEnrollmentToken: (tenant_id, location_id, client_name, server = null) =>
+    request("/api/enrollment/tokens", { method: "POST", body: JSON.stringify({
+      tenant_id, location_id, client_name,
+      server_mode: server?.mode || "internal", server_url: server?.url || null,
+    }) }),
+  publicBase: () => request("/api/public-base"),
   // List or build ready installer packages (.exe/.msi/.deb/.rpm/.run)
   listInstallers: () => request("/api/enrollment/installers"),
   buildInstallers: (targets = "auto", onJob) =>

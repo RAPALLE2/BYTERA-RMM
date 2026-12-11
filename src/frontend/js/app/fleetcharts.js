@@ -270,6 +270,17 @@ export function scaleToContainer(holder) {
     const raw = Math.min(availW / needW, availH / needH);
     const scale = raw > 1 ? Math.min(raw, 2.4) : raw;
     if (Math.abs(scale - 1) > 0.005) inner.style.transform = `scale(${scale.toFixed(3)})`;
+    // Scaling happens around the centre of the CONTENT. If the content was
+    // wider/taller than the cell it started at the left/top edge, so after
+    // shrinking it sat off-centre and was cut off on the right (narrow
+    // panels: gauges, donuts). Move it into the middle of the cell.
+    const hr = holder.getBoundingClientRect(), ir = inner.getBoundingClientRect();
+    const dx = (hr.left + hr.width / 2) - (ir.left + ir.width / 2);
+    const dy = (hr.top + hr.height / 2) - (ir.top + ir.height / 2);
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+      inner.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)` +
+        (Math.abs(scale - 1) > 0.005 ? ` scale(${scale.toFixed(3)})` : "");
+    }
   };
   const ro = new ResizeObserver(apply);
   ro.observe(holder);

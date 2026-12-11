@@ -19,6 +19,7 @@ import { scheduleSave } from "../app/persist.js";
 import { t } from "../app/i18n.js";
 import { getModuleApi } from "../app/modules.js";
 import { registerCleanup } from "../app/windowmanager.js";
+import { attachAutosave } from "../app/autosave.js";
 
 // Options for closing a relay automatically.
 const RELAY_AUTOCLOSE_BASE = [
@@ -233,19 +234,42 @@ export function renderExplorer(body, win) {
       const overlay = openOverlay(`
         <div style="display:flex;flex-direction:column;height:70vh">
           <div style="margin-bottom:8px;color:var(--subtext)">✏️ ${esc(entry.name)}</div>
-          <textarea id="exp-editor" style="flex:1;width:100%;font-family:monospace;resize:none"></textarea>
-          <div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end">
-            <button class="btn" id="exp-edit-cancel">${t("cancel")}</button>
+          <textarea id="exp-editor" spellcheck="false" style="flex:1;width:100%;font-family:monospace;resize:none"></textarea>
+          <div id="exp-edit-foot" style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end;align-items:center">
+            <button class="btn" id="exp-edit-cancel" style="margin-left:auto">${t("close")}</button>
             <button class="btn-primary" id="exp-edit-save">${t("save")}</button>
           </div>
         </div>`);
       const ta = overlay.querySelector("#exp-editor");
       ta.value = text;
-      overlay.querySelector("#exp-edit-cancel").addEventListener("click", closeOverlay);
+      const writeFile = async (txt) => {
+        const b64 = btoa(unescape(encodeURIComponent(txt)));
+        await fs.write(entry.path, b64);
+      };
+      // Autosave (switch + status in the footer, Ctrl+S saves immediately).
+      const autosave = attachAutosave(ta, { save: writeFile, mount: overlay.querySelector("#exp-edit-foot") });
+      let edited = false;
+      ta.addEventListener("input", () => { edited = true; }, { once: true });
+      // Closing via ✕ / backdrop / Close: with autosave on, pending changes are
+      // written first; with autosave off, unsaved changes are discarded only
+      // after confirmation (Close button).
+      overlayBeforeClose = () => {
+        if (autosave.isDirty() && autosave.enabled()) {
+          autosave.flush().then((ok) => { if (!ok) window.notify?.(t("exp_save_fail", { err: "autosave" }), "error"); else load(currentPath); });
+        } else if (edited) { load(currentPath); }
+        autosave.destroy();
+      };
+      overlay.querySelector("#exp-edit-cancel").addEventListener("click", async () => {
+        if (autosave.isDirty() && !autosave.enabled()
+            && !(await uiConfirm("Discard unsaved changes?", { okText: "Discard", danger: true }))) return;
+        if (autosave.isDirty() && !autosave.enabled()) autosave.setBaseline(ta.value);
+        closeOverlay();
+      });
       overlay.querySelector("#exp-edit-save").addEventListener("click", async () => {
         try {
-          const b64 = btoa(unescape(encodeURIComponent(ta.value)));
-          await fs.write(entry.path, b64);
+          await writeFile(ta.value);
+          autosave.setBaseline(ta.value);
+          edited = false;              // load() below refreshes the list once
           window.notify?.("Saved", "success");
           closeOverlay();
           load(currentPath);
@@ -488,6 +512,7 @@ export function renderExplorer(body, win) {
   }
 
   let overlayEl = null;
+  let overlayBeforeClose = null;   // e.g. the file editor flushes its autosave
   function openOverlay(html) {
     closeOverlay();
     overlayEl = document.createElement("div");
@@ -507,7 +532,10 @@ export function renderExplorer(body, win) {
     filesPane.appendChild(overlayEl);
     return inner;
   }
-  function closeOverlay() { if (overlayEl) { overlayEl.remove(); overlayEl = null; } }
+  function closeOverlay() {
+    if (overlayBeforeClose) { const h = overlayBeforeClose; overlayBeforeClose = null; try { h(); } catch { /* ignore */ } }
+    if (overlayEl) { overlayEl.remove(); overlayEl = null; }
+  }
 
   async function renderRelay() {
     if (!relayPane) return;

@@ -17,6 +17,8 @@ import { applyBaseStyle, runMetricsHooks } from "./styles.js";
 import { setLanguage, getLanguage, applyStaticTranslations } from "./i18n_apply.js";
 
 import { renderSidebar, setOnSelect, getExpandedIds, setExpandedIds, setOnTreeStateChanged, initFavorites, initSidebarNav } from "./sidebar.js";
+import { initWidgetFit } from "./widgetfit.js";
+import { runAutostart, clearAutostartDone } from "./autostart.js";
 import { renderMainContent } from "./panel.js";
 import { renderTaskbar, initTaskbar, consumeFreshStart } from "./taskbar.js";
 import { installGlobalContextGuard } from "./contextmenu.js";
@@ -314,6 +316,7 @@ async function startSession(user) {
   try { setStartMenuUser(user.username); } catch (e) { try { console.error(e); } catch {} }
   initFavorites(user.username);   // load the user's favorites
   initSidebarNav();               // wire up dashboard tab + favorites header
+  try { initWidgetFit(); } catch { /* widgets too narrow/short: shrink + scroll */ }
 
   // Load effective permissions FIRST - they are needed both for the restore
   // logic (permission 'restore_session') and for UI gating. Previously
@@ -433,6 +436,9 @@ async function startSession(user) {
     renderTaskbar();
   } catch (e) { try { console.error(e); } catch {} }
   if (solo) { openSolo(solo, soloParams); return; }
+
+  // "On login" (Profile): open the chosen apps / start music - once per tab session.
+  try { runAutostart(); } catch (e) { try { console.error("[startSession] autostart failed:", e); } catch {} }
 
   // Show unread chat messages as a notification on login
   // (only with the 'use_chat' permission; errors here are non-critical).
@@ -708,6 +714,7 @@ function initMenusAndButtons() {
   });
 
   document.getElementById("btn-logout").addEventListener("click", () => {
+    try { clearAutostartDone(); } catch { /* next login starts the autostart apps again */ }
     clearToken();
     location.reload();
   });

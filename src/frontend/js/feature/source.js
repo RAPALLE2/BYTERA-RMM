@@ -13,6 +13,7 @@ import { api, getToken } from "../app/api.js";
 import { helpDot } from "../app/help.js";
 import { state } from "../app/state.js";
 import { esc, formatBytes, uiConfirm, uiPrompt, uiConfirmTwice, downloadText, saveUrlAs } from "../app/utils.js";
+import { attachAutosave } from "../app/autosave.js";
 import { dashboardSocket } from "../app/socket.js";
 import { MiniTerm } from "./terminalemu.js";
 import { t } from "../app/i18n.js";
@@ -238,8 +239,8 @@ async function renderExplorer(panel) {
         <div id="src-entries"></div>
       </div>
       <div style="flex:1;min-width:0;border:1px solid var(--border);border-radius:8px;display:flex;flex-direction:column;max-height:440px">
-        <div id="src-file-bar" style="padding:6px 8px;border-bottom:1px solid var(--border);font-size:12px;display:flex;align-items:center;gap:8px">
-          <span id="src-file-name" style="flex:1;color:var(--subtext)">${t("src_no_file")}</span>
+        <div id="src-file-bar" style="padding:6px 8px;border-bottom:1px solid var(--border);font-size:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span id="src-file-name" style="flex:1 1 160px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--subtext)">${t("src_no_file")}</span>
           <button class="btn-primary" id="src-file-save" style="display:none">${t("save")}</button>
         </div>
         <textarea id="src-file-content" spellcheck="false"
@@ -255,6 +256,17 @@ async function renderExplorer(panel) {
   const contentEl = panel.querySelector("#src-file-content");
   let openPath = null;
   let curDir = "src/backend";   // currently opened folder (for the ZIP target)
+  // Autosave: writes the open file shortly after typing (switch in the file bar).
+  // The path is bound when the file is loaded, so a pending save never lands
+  // in the next file.
+  let editPath = null;
+  const autosave = attachAutosave(contentEl, {
+    save: async (text) => { if (editPath) await api.sourceWrite(editPath, text); },
+    mount: panel.querySelector("#src-file-bar"),
+  });
+  autosave.setActive(false);
+  // the switch sits right of the file name
+  panel.querySelector("#src-file-bar").insertBefore(autosave.el, saveBtn);
 
   // --- empty dist/ ---
   // The built agent installation packages collect there: every build stores
@@ -402,7 +414,7 @@ async function renderExplorer(panel) {
           try {
             await api.sourceDelete(target);
             window.notify?.(t("src_deleted", { path: target }), "success");
-            if (openPath === target) { openPath = null; nameEl.textContent = t("src_no_file"); contentEl.value = ""; saveBtn.style.display = "none"; }
+            if (openPath === target) { openPath = null; editPath = null; autosave.setActive(false); nameEl.textContent = t("src_no_file"); contentEl.value = ""; saveBtn.style.display = "none"; }
             loadDir(curDir);
           } catch (e) { window.notify?.(t("src_delete_fail", { err: e.message }), "error"); }
         }));
@@ -412,13 +424,23 @@ async function renderExplorer(panel) {
   }
 
   async function openFile(path) {
+    // Unsaved changes of the current file: autosave on -> write them first,
+    // autosave off -> ask before discarding.
+    if (autosave.isDirty()) {
+      if (autosave.enabled()) await autosave.flush();
+      else if (!(await uiConfirm("Discard unsaved changes?", { okText: "Discard", danger: true }))) return;
+    }
     try {
       const f = await api.sourceRead(path);
       openPath = path;
       nameEl.textContent = "/" + path;
+      const editable = !f.too_large && !f.binary;
       if (f.too_large) { contentEl.value = `[${t("src_too_large", { size: formatBytes(f.size) })}]`; saveBtn.style.display = "none"; }
       else if (f.binary) { contentEl.value = `[${t("src_binary")}]`; saveBtn.style.display = "none"; }
       else { contentEl.value = f.content; saveBtn.style.display = ""; }
+      editPath = editable ? path : null;
+      autosave.setActive(editable);
+      autosave.setBaseline(contentEl.value);
     } catch (e) {
       nameEl.textContent = t("error") + ": " + e.message;
     }
@@ -428,6 +450,7 @@ async function renderExplorer(panel) {
     if (!openPath) return;
     try {
       await api.sourceWrite(openPath, contentEl.value);
+      autosave.setBaseline(contentEl.value);
       window.notify?.(t("src_file_saved", { path: openPath }), "success");
     } catch (e) { window.notify?.(t("src_save_fail", { err: e.message }), "error"); }
   });

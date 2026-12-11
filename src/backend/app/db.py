@@ -998,6 +998,10 @@ def init_db() -> None:
     _migrate_add_column("users", "silent_screen", "INTEGER DEFAULT 0")
     _migrate_add_column("users", "ui_prefs", "TEXT")
     _migrate_add_column("users", "email", "TEXT")
+    # Tenant (Mandant) the account belongs to - '' / NULL = none (internal staff).
+    # Pure master data for now (shown in user management, filterable); it does
+    # NOT restrict rights - those still come from groups and grants.
+    _migrate_add_column("users", "tenant_id", "TEXT")
     # UI design per user: '' = installation default (setting "default_design"),
     # 'futuristic' = desktop with windows, 'standard' = classic (fixed
     # navigation on the left, content as tabs).
@@ -1059,6 +1063,8 @@ def init_db() -> None:
         )""")
     _conn.commit()
     _migrate_add_column("enrollment_tokens", "client_name", "TEXT")  # optional desired name during onboarding
+    # Backend address chosen in "Add client" (custom URL); NULL = internal/automatic.
+    _migrate_add_column("enrollment_tokens", "server_url", "TEXT")
     _migrate_add_column("users", "accent", "TEXT DEFAULT 'teal'")  # personal color palette
     _migrate_add_column("users", "auth_realm", "TEXT")  # NULL = local user, else realm ID (AD)
     _migrate_add_column("users", "relay_password", "TEXT")  # (old, unused) - former one-time password
@@ -2148,15 +2154,16 @@ def _default_user_language() -> str:
         return "en"
 
 
-def create_user(username: str, password_hash: str, display_name: str, role: str, must_change_pw: bool, email: str | None = None) -> dict:
+def create_user(username: str, password_hash: str, display_name: str, role: str, must_change_pw: bool,
+                email: str | None = None, tenant_id: str | None = None) -> dict:
     user_id = _new_id()
     _conn.execute(
         """
-        INSERT INTO users (id, username, password_hash, display_name, role, must_change_pw, created_at, email, language)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO users (id, username, password_hash, display_name, role, must_change_pw, created_at, email, language, tenant_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (user_id, username, password_hash, display_name, role, int(must_change_pw), _now_ms(),
-         (email or "").strip() or None, _default_user_language()),
+         (email or "").strip() or None, _default_user_language(), (tenant_id or "").strip() or None),
     )
     _conn.commit()
     # Assign the default groups immediately, so a fresh account is not left
@@ -2258,6 +2265,15 @@ def update_user_profile(user_id: str, display_name: str | None = None, language:
     _conn.commit()
 
 
+def update_user_master_data(user_id: str, display_name: str, email: str | None, tenant_id: str | None) -> None:
+    """Admin edit of an account's master data: name, email, tenant."""
+    _conn.execute(
+        "UPDATE users SET display_name = ?, email = ?, tenant_id = ? WHERE id = ?",
+        (display_name, (email or "").strip() or None, (tenant_id or "").strip() or None, user_id),
+    )
+    _conn.commit()
+
+
 def set_user_email(user_id: str, email: str | None) -> None:
     _conn.execute("UPDATE users SET email = ? WHERE id = ?", ((email or "").strip() or None, user_id))
     _conn.commit()
@@ -2281,6 +2297,11 @@ def delete_user(user_id: str) -> None:
 
 def list_tenants() -> list[dict]:
     return [dict(r) for r in _conn.execute("SELECT * FROM tenants ORDER BY name").fetchall()]
+
+
+def tenant_exists(tenant_id: str) -> bool:
+    return bool(tenant_id) and _conn.execute(
+        "SELECT 1 FROM tenants WHERE id = ?", (tenant_id,)).fetchone() is not None
 
 
 def create_tenant(name: str, color: str = "#2dd4bf") -> dict:
@@ -2399,6 +2420,8 @@ def delete_tenant(tenant_id: str) -> dict:
         (tenant_id,),
     )
     _conn.execute("DELETE FROM locations WHERE tenant_id = ?", (tenant_id,))
+    # Accounts of the tenant keep existing, they just no longer belong to one.
+    _conn.execute("UPDATE users SET tenant_id = NULL WHERE tenant_id = ?", (tenant_id,))
     _conn.execute("DELETE FROM tenants WHERE id = ?", (tenant_id,))
     _conn.commit()
     return {"moved_clients": moved}
@@ -2920,12 +2943,14 @@ def cleanup_old_audit_entries(max_age_days: int = 30) -> None:
 # ENROLLMENT TOKENS (client onboarding)
 # ------------------------------------------------------------------
 
-def create_enrollment_token(tenant_id: str | None, location_id: str | None, client_name: str | None = None) -> str:
-    """Creates a new, random onboarding token."""
+def create_enrollment_token(tenant_id: str | None, location_id: str | None, client_name: str | None = None,
+                            server_url: str | None = None) -> str:
+    """Creates a new, random onboarding token.
+    server_url: backend address the new agent should use (None = automatic)."""
     token = uuid.uuid4().hex  # e.g. "3f9a2b1c..." - long enough to be unguessable
     _conn.execute(
-        "INSERT INTO enrollment_tokens (token, tenant_id, location_id, client_name, created_at) VALUES (?, ?, ?, ?, ?)",
-        (token, tenant_id, location_id, client_name, _now_ms()),
+        "INSERT INTO enrollment_tokens (token, tenant_id, location_id, client_name, created_at, server_url) VALUES (?, ?, ?, ?, ?, ?)",
+        (token, tenant_id, location_id, client_name, _now_ms(), (server_url or "").strip() or None),
     )
     _conn.commit()
     return token

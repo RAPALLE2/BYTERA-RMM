@@ -12,6 +12,7 @@
 import { getToken } from "/js/app/api.js";
 import { withBackground, resolveJob } from "/js/app/bgjobs.js";
 import { esc, uiConfirm, uiPrompt, uiChoice, saveUrlAs, uiModal } from "/js/app/utils.js";
+import { attachAutosave } from "/js/app/autosave.js";
 
 // ------------------------------------------------------------------ HTTP
 export async function sreq(path, opts = {}) {
@@ -463,11 +464,27 @@ export async function renderSpacesBrowser(root, opts = {}) {
       const text = await res.text();
       const m = modal(e.name, `<textarea data-t spellcheck="false" style="width:100%;height:55vh;font-family:ui-monospace,monospace"
           ${info.writable ? "" : "readonly"}></textarea>
-        ${info.writable ? `<div style="margin-top:8px"><button class="btn-primary" data-save>Save</button></div>` : ""}`, { wide: true });
-      m.el.querySelector("[data-t]").value = text;
-      m.el.querySelector("[data-save]")?.addEventListener("click", async () => {
-        try { await sreq("/fs/write", { method: "POST", body: JSON.stringify({ path: p, text: m.el.querySelector("[data-t]").value }) });
-          window.notify?.("Saved", "success"); m.close(); go(path, false); }
+        ${info.writable ? `<div data-foot style="margin-top:8px;display:flex;gap:8px;align-items:center;justify-content:flex-end">
+          <button class="btn-primary" data-save>Save</button></div>` : ""}`, { wide: true });
+      const ta = m.el.querySelector("[data-t]");
+      ta.value = text;
+      if (!info.writable) return;
+      const write = (txt) => sreq("/fs/write", { method: "POST", body: JSON.stringify({ path: p, text: txt }) });
+      // Autosave (switch + status next to "Save"; Ctrl+S saves immediately).
+      const autosave = attachAutosave(ta, { save: write, mount: m.el.querySelector("[data-foot]") });
+      let changed = false;
+      ta.addEventListener("input", () => { changed = true; }, { once: true });
+      // Closing the dialog (✕, Esc, backdrop): write pending changes first when
+      // autosave is on, then refresh the listing (size/date).
+      m.overlay.addEventListener("ui-modal-close", () => {
+        if (autosave.isDirty() && autosave.enabled()) {
+          autosave.flush().then((ok) => { if (!ok) window.notify?.("Autosave failed – changes not saved", "error"); go(path, false); });
+        } else if (changed) go(path, false);
+        autosave.destroy();
+      });
+      m.el.querySelector("[data-save]").addEventListener("click", async () => {
+        try { await write(ta.value); autosave.setBaseline(ta.value); changed = true;
+          window.notify?.("Saved", "success"); m.close(); }
         catch (x) { window.notify?.(x.message, "error"); }
       });
       return;

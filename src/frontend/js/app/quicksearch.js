@@ -13,6 +13,7 @@ import { state } from "./state.js";
 import { getCatalogApps, openMenuApp } from "./startmenu.js";
 import { getModules } from "./modules.js";
 import { esc } from "./utils.js";
+import { clientHasScreen } from "./deviceicons.js";
 
 const MAX_PER_GROUP = { app: 8, module: 6, client: 10 };
 
@@ -76,7 +77,7 @@ function collect(q) {
     out.push({ kind: "client", id: c.id, label: c.display_name || c.hostname || c.id,
                icon: c.online ? "🟢" : "⚪",
                sub: [c.ip, c.os || c.platform, c.online ? "online" : "offline"].filter(Boolean).join(" · "),
-               online: !!c.online, s: s - 2 });
+               online: !!c.online, screen: clientHasScreen(c), s: s - 2 });
   }
   // best hits first, a few per group
   out.sort((a, b) => b.s - a.s);
@@ -144,7 +145,7 @@ export function attachQuickSearch(panel, gridEl) {
       const head = r.kind !== lastKind ? `<div class="sm-search-group">${label[r.kind]}</div>` : "";
       lastKind = r.kind;
       const acts = r.kind === "client" ? `<span class="sm-search-acts">
-          <button class="btn btn-sm" data-act="vnc" title="Remote screen" ${r.online ? "" : "disabled"}>🖥️</button>
+          ${r.screen ? `<button class="btn btn-sm" data-act="vnc" title="Remote screen" ${r.online ? "" : "disabled"}>🖥️</button>` : ""}
           <button class="btn btn-sm" data-act="terminal" title="Terminal" ${r.online ? "" : "disabled"}>⌨️</button>
           <button class="btn btn-sm" data-act="explorer" title="Files" ${r.online ? "" : "disabled"}>📁</button>
         </span>` : "";

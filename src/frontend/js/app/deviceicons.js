@@ -185,6 +185,25 @@ export function clientIconType(c) {
   return "server";
 }
 
+/**
+ * Effective virtualization kind of a client: 'physical' | 'vm' | 'lxc'.
+ * A manually set device_type wins; otherwise what the agent DETECTED
+ * (detected_device_type) counts, even if nobody confirmed the question yet -
+ * an LXC container never has a screen, no matter if it was acknowledged.
+ */
+export function effectiveDeviceType(c) {
+  const dt = c?.device_type || "physical";
+  if (dt === "vm" || dt === "lxc") return dt;
+  if (c?.device_type_ack) return "physical";            // user said "keep as physical"
+  const det = c?.detected_device_type;
+  return det === "vm" || det === "lxc" ? det : "physical";
+}
+
+/** Remote screen makes sense? Not for LXC containers (no display, no GUI). */
+export function clientHasScreen(c) {
+  return effectiveDeviceType(c) !== "lxc";
+}
+
 export function clientIconSvg(c, size = 16, style = "") {
   const type = clientIconType(c);
   return deviceIconSvg(type, size, { title: TYPE_LABELS[type] || type, style });

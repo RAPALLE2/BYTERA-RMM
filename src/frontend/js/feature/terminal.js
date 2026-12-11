@@ -170,11 +170,26 @@ export function renderTerminal(body, win) {
   let gotAck = false;
   let agentOnline = false;
   let termLogBuffer = "";   // complete raw log of this session (for the export)
+  // "Command on open" (Profile -> Terminal, per OS): typed in once as soon as
+  // the shell answers for the first time. Not in "user login" mode - there the
+  // first output is the login prompt, the command would land in the user name.
+  let onOpenSent = false;
+  function sendOnOpenCommand() {
+    if (onOpenSent || loginMode === "user") return;
+    onOpenSent = true;
+    let cmd = "";
+    try { cmd = localStorage.getItem(isWindows ? "rmm_term_onopen_windows" : "rmm_term_onopen_linux") || ""; } catch { /* ignore */ }
+    cmd = cmd.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).join("\r");
+    if (!cmd) return;
+    // short pause: the prompt is usually printed in several chunks
+    setTimeout(() => dashboardSocket.emit("term-input", { clientId, session: sessionId, data: cmd + "\r" }), 400);
+  }
   function onOutput(p) {
     if (p.session !== sessionId || !term) return;
     gotOutput = true;
     termLogBuffer += p.data || "";
     term.write(p.data || "");
+    sendOnOpenCommand();
   }
   function onExit(p) {
     if (p.session !== sessionId || !term) return;
@@ -193,6 +208,7 @@ export function renderTerminal(body, win) {
   function openSession() {
     clearDiagTimers();   // drop timers from a previous session (restart / mode switch)
     gotOutput = false; gotAck = false; agentOnline = false;
+    onOpenSent = false;  // every new session runs the "command on open" again
     dashboardSocket.emit("term-open", {
       clientId, session: sessionId, shell: shellMode,
       mode: loginMode,

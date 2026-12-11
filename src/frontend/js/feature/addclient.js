@@ -35,6 +35,24 @@ export function renderAddClient(body, win) {
         ${tr("ac_uncat_hint")}
       </p>
 
+      <div class="form-row" style="margin-top:14px">
+        <label>Server URL for the agent</label>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <label style="display:flex;gap:8px;align-items:center;font-weight:normal;cursor:pointer">
+            <input type="radio" name="ac-srv" value="internal" checked />
+            <span>Internal <span id="ac-srv-internal" style="color:var(--subtext);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px">…</span></span>
+          </label>
+          <label style="display:flex;gap:8px;align-items:center;font-weight:normal;cursor:pointer">
+            <input type="radio" name="ac-srv" value="custom" />
+            <span>Custom</span>
+          </label>
+          <input type="text" id="ac-srv-url" placeholder="https://rmm.company.com" style="display:none" />
+        </div>
+      </div>
+      <p id="ac-srv-hint" style="color:var(--subtext);font-size:12px;margin:4px 0 0">
+        The address the new agent connects to. Use "Custom" e.g. for an external domain, a VPN address or a reverse proxy.
+      </p>
+
       <button class="btn-primary" id="ac-generate" style="margin-top:12px">${tr("ac_make_link")}</button>
 
       <div id="ac-result" style="margin-top:20px"></div>
@@ -69,16 +87,35 @@ export function renderAddClient(body, win) {
         .join("");
   });
 
+  // Server URL: internal (automatic address of this server) or custom.
+  const srvUrlEl = body.querySelector("#ac-srv-url");
+  const srvMode = () => body.querySelector('input[name="ac-srv"]:checked')?.value || "internal";
+  body.querySelectorAll('input[name="ac-srv"]').forEach((r) => r.addEventListener("change", () => {
+    srvUrlEl.style.display = srvMode() === "custom" ? "" : "none";
+    if (srvMode() === "custom") srvUrlEl.focus();
+  }));
+  api.publicBase().then((pb) => {
+    const el = body.querySelector("#ac-srv-internal");
+    if (el) el.textContent = `(${pb.base_url})`;
+    if (!srvUrlEl.value) srvUrlEl.placeholder = pb.base_url || srvUrlEl.placeholder;
+  }).catch(() => { const el = body.querySelector("#ac-srv-internal"); if (el) el.textContent = ""; });
+
   body.querySelector("#ac-generate").addEventListener("click", async () => {
     const resultEl = body.querySelector("#ac-result");
     const clientName = body.querySelector("#ac-name").value.trim() || null;
+    const server = { mode: srvMode(), url: srvUrlEl.value.trim() || null };
+    if (server.mode === "custom" && !server.url) {
+      resultEl.innerHTML = `<span style="color:var(--danger)">Please enter the custom server URL.</span>`;
+      srvUrlEl.focus();
+      return;
+    }
     resultEl.innerHTML = `<span style="color:var(--subtext)">Creating token...</span>`;
     try {
-      const res = await api.createEnrollmentToken(tenantSel.value || null, locationSel.value || null, clientName);
+      const res = await api.createEnrollmentToken(tenantSel.value || null, locationSel.value || null, clientName, server);
       // The backend now returns ABSOLUTE URLs (from the server settings) -
       // so "localhost" never stands in the link any more, no matter how the dashboard
       // was opened. Fallback for old backends: prepend origin.
-      const abs = (u) => (u && u.startsWith("http") ? u : window.location.origin + u);
+      const abs = (u) => (u && u.startsWith("http") ? u : (res.base_url || window.location.origin) + u);
       const landingUrl = abs(res.landing_url);
       const installShUrl = abs(res.install_sh_url);
       const installPs1Url = abs(res.install_ps1_url);
@@ -96,7 +133,11 @@ export function renderAddClient(body, win) {
         `iwr ${installPs1Url} -UseBasicParsing | iex`,
       ];
 
+      const customUrl = res.server_mode === "custom" ? res.base_url : "";
       resultEl.innerHTML = `
+        <p style="font-size:12px;margin:0 0 10px;color:var(--subtext)">
+          Agent connects to: <b style="color:var(--text);font-family:ui-monospace,Menlo,Consolas,monospace">${esc(res.base_url)}</b>
+          ${customUrl ? "(custom)" : "(internal)"}</p>
         <h3 style="font-size:13px">${tr("ac_way1")}</h3>
         ${copyRow(copyTexts[0], 0)}
 
@@ -119,7 +160,7 @@ export function renderAddClient(body, win) {
 
       // Load way 4: ready .exe/.msi/.deb/.rpm/.run from the dist folder.
       renderInstallers(resultEl.querySelector("#ac-installers"), res.token, abs,
-                       res.base_url || window.location.origin);
+                       res.base_url || window.location.origin, customUrl);
 
       // Copy handler (navigator.clipboard needs HTTPS/localhost -> fallback
       // via a hidden textarea + execCommand for HTTP setups)
@@ -167,23 +208,26 @@ function fmtSize(bytes) {
 
 // Matching call command per package kind - including the onboarding token so that the
 // device lands directly in the chosen tenant/location.
-function installHint(name, token, backendUrl) {
+// customUrl: address chosen in the dialog -> passed explicitly, because the
+// packages carry the address they were BUILT with.
+function installHint(name, token, backendUrl, customUrl = "") {
   const n = name.toLowerCase();
-  if (n.endsWith(".exe")) return `ByteraRmmAgent-Setup.exe /S /TOKEN=${token}`;
+  const env = customUrl ? `RMM_BACKEND_URL=${customUrl} ` : "";
+  if (n.endsWith(".exe")) return `ByteraRmmAgent-Setup.exe /S ${customUrl ? `/URL=${customUrl} ` : ""}/TOKEN=${token}`;
   // MSI: the Windows Installer does not pass own properties on to the
   // (deferred) action -> the device lands in "Uncategorized".
-  if (n.endsWith(".msi")) return `msiexec /i ${name} /qn   (→ Uncategorized)`;
-  if (n.endsWith(".bat")) return `${name} ${backendUrl} ${token}`;
-  if (n.endsWith(".ps1")) return `powershell -ExecutionPolicy Bypass -File ${name} -Token ${token}`;
-  if (n.endsWith(".pkg.tar.xz")) return `sudo RMM_ENROLLMENT_TOKEN=${token} pacman -U ${name}`;
-  if (n.endsWith(".deb")) return `sudo RMM_ENROLLMENT_TOKEN=${token} apt install ./${name}`;
-  if (n.endsWith(".rpm")) return `sudo RMM_ENROLLMENT_TOKEN=${token} dnf install ./${name}`;
+  if (n.endsWith(".msi")) return `msiexec /i ${name} /qn   (→ Uncategorized${customUrl ? ", custom URL not possible - use the .exe" : ""})`;
+  if (n.endsWith(".bat")) return `${name} ${customUrl || backendUrl} ${token}`;
+  if (n.endsWith(".ps1")) return `powershell -ExecutionPolicy Bypass -File ${name} ${customUrl ? `-BackendUrl ${customUrl} ` : ""}-Token ${token}`;
+  if (n.endsWith(".pkg.tar.xz")) return `sudo ${env}RMM_ENROLLMENT_TOKEN=${token} pacman -U ${name}`;
+  if (n.endsWith(".deb")) return `sudo ${env}RMM_ENROLLMENT_TOKEN=${token} apt install ./${name}`;
+  if (n.endsWith(".rpm")) return `sudo ${env}RMM_ENROLLMENT_TOKEN=${token} dnf install ./${name}`;
   if (n.endsWith(".tar.gz") || n.endsWith(".tgz"))
-    return `tar xzf ${name} && cd */ && sudo RMM_ENROLLMENT_TOKEN=${token} ./install.sh`;
-  return `sudo RMM_ENROLLMENT_TOKEN=${token} ./${name}`;
+    return `tar xzf ${name} && cd */ && sudo ${env}RMM_ENROLLMENT_TOKEN=${token} ./install.sh`;
+  return `sudo ${env}RMM_ENROLLMENT_TOKEN=${token} ./${name}`;
 }
 
-async function renderInstallers(host, token, abs, backendUrl) {
+async function renderInstallers(host, token, abs, backendUrl, customUrl = "") {
   if (!host) return;
   let info;
   try {
@@ -196,7 +240,7 @@ async function renderInstallers(host, token, abs, backendUrl) {
   const list = info.installers || [];
   const rows = list.map((p) => {
     const url = abs(`/enroll/${token}/installer/${encodeURIComponent(p.name)}`);
-    const hint = installHint(p.name, token, backendUrl);
+    const hint = installHint(p.name, token, backendUrl, customUrl);
     return `
       <div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border)">
         <span style="font-size:16px">${p.icon || "📦"}</span>
@@ -235,7 +279,7 @@ async function renderInstallers(host, token, abs, backendUrl) {
       const r = await api.buildInstallers("auto");
       logEl.textContent = r.log || tr("ac_no_output");
       // Rebuild the list fresh afterwards - the build log stays below it.
-      await renderInstallers(host, token, abs, backendUrl);
+      await renderInstallers(host, token, abs, backendUrl, customUrl);
       const again = host.querySelector("#ac-build-log");
       if (again) { again.style.display = "block"; again.textContent = r.log || ""; }
     } catch (e) {

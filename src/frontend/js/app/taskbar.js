@@ -6,11 +6,14 @@
 //   if it is already active -> minimize (one click is enough, no hover menu).
 // - With MANY open windows the bar switches to icon mode automatically:
 //   only the symbol, the title appears on hover.
+// - With even more windows (or when the symbols no longer fit) windows of
+//   the SAME app are combined into one "folder" button with a counter;
+//   a click lists them (bring to front, minimize all, close all).
 
 import { runWindowsHooks } from "./styles.js";
 import { state } from "./state.js";
 import { focusWindow, toggleMinimize, toggleMaximize, togglePin, closeWindow, minimizeAll, openWindow, snapWindowTo } from "./windowmanager.js";
-import { bindContextMenu } from "./contextmenu.js";
+import { bindContextMenu, showContextMenu } from "./contextmenu.js";
 import { esc } from "./utils.js";
 
 // Symbol per app. The keys match the appId values from openWindow()
@@ -67,6 +70,10 @@ export const appIcon = (appId) => APP_ICON[appId] || "◻";
 // so the bar stays usable on narrow screens too.
 const ICON_ONLY_FROM = 7;
 const MIN_LABEL_WIDTH = 108;   // px a button with text needs at least
+// Stage 2: group windows by app type from this many windows on - or as soon
+// as the square icon buttons would not fit side by side either.
+const GROUP_FROM = 12;
+const ICON_BTN_WIDTH = 40;     // 34 px button + 6 px gap
 
 // Buttons already built: window key -> button element.
 // So the bar is NOT rebuilt completely on every click. Previously
@@ -93,8 +100,28 @@ export function renderTaskbar() {
   const modeChanged = container.classList.contains("icons-only") !== iconOnly;
   container.classList.toggle("icons-only", iconOnly);
 
-  // Remove buttons of windows that no longer exist.
-  const alive = new Set(visible.map((w) => w.key));
+  // Stage 2: combine windows of the same app ("folder" per type).
+  const perApp = new Map();
+  for (const w of visible) perApp.set(w.appId, (perApp.get(w.appId) || 0) + 1);
+  const grouped = iconOnly
+    && (count >= GROUP_FROM || (avail > 0 && count * ICON_BTN_WIDTH > avail))
+    && [...perApp.values()].some((n) => n >= 2);
+  container.classList.toggle("grouped", grouped);
+  // Entries in display order: a group sits where its first window was.
+  const entries = [];
+  const seenGroups = new Set();
+  for (const w of visible) {
+    if (grouped && perApp.get(w.appId) >= 2) {
+      if (seenGroups.has(w.appId)) continue;
+      seenGroups.add(w.appId);
+      entries.push({ group: w.appId, key: "grp:" + w.appId, wins: visible.filter((x) => x.appId === w.appId) });
+    } else {
+      entries.push({ win: w, key: w.key });
+    }
+  }
+
+  // Remove buttons of windows/groups that no longer exist.
+  const alive = new Set(entries.map((e) => e.key));
   for (const [key, btn] of [..._btnCache]) {
     if (!alive.has(key)) {
       btn.remove();
@@ -102,7 +129,9 @@ export function renderTaskbar() {
     }
   }
 
-  visible.forEach((win, index) => {
+  entries.forEach((entry, index) => {
+    if (entry.group) { renderGroupButton(container, entry, index, activeKey, modeChanged); return; }
+    const win = entry.win;
     const isActive = win.key === activeKey && !win.minimized;
     let btn = _btnCache.get(win.key);
 
@@ -158,6 +187,76 @@ export function renderTaskbar() {
     const at = container.children[index];
     if (at !== btn) container.insertBefore(btn, at || null);
   });
+}
+
+// ------------------------------------------------------------------
+// "Folder" button for several windows of the same app (stage 2).
+// ------------------------------------------------------------------
+function groupTitle(entry) {
+  const name = (entry.wins[0]?.title || entry.group).split(" — ")[0];
+  return `${name} (${entry.wins.length})`;
+}
+
+function groupMenu(appId) {
+  const wins = state.windows.filter((w) => !w.parked && w.appId === appId);
+  if (!wins.length) return null;
+  const topKey = state.focusOrder[state.focusOrder.length - 1];
+  const items = [{ header: groupTitle({ group: appId, wins }) }];
+  for (const w of wins) {
+    items.push({
+      label: w.title + (w.minimized ? "  (minimized)" : ""),
+      icon: w.key === topKey && !w.minimized ? "●" : appIcon(appId),
+      onClick: () => { if (w.minimized) toggleMinimize(w.key); focusWindow(w.key); renderTaskbar(); },
+    });
+  }
+  items.push({ separator: true });
+  items.push({ label: "Show all", icon: "🔼", onClick: () => {
+    for (const w of wins) { if (w.minimized) toggleMinimize(w.key); focusWindow(w.key); }
+    renderTaskbar();
+  } });
+  items.push({ label: "Minimize all", icon: "🔽", onClick: () => {
+    for (const w of wins) if (!w.minimized) toggleMinimize(w.key);
+    renderTaskbar();
+  } });
+  items.push({ separator: true });
+  items.push({ label: `Close all (${wins.length})`, icon: "✖️", danger: true, onClick: () => {
+    for (const w of wins) closeWindow(w.key);
+    renderTaskbar();
+  } });
+  return items;
+}
+
+function renderGroupButton(container, entry, index, activeKey, modeChanged) {
+  let btn = _btnCache.get(entry.key);
+  if (!btn) {
+    btn = document.createElement("button");
+    btn.className = "taskbar-window-btn tb-group";
+    btn.dataset.group = entry.group;
+    btn.addEventListener("click", () => {
+      const r = btn.getBoundingClientRect();
+      hideTaskbarTip();
+      const menu = showContextMenu(r.left, r.top, groupMenu(entry.group));
+      if (menu) {
+        // open ABOVE the taskbar (the generic placement would run off the bottom edge)
+        const h = menu.offsetHeight, w = menu.offsetWidth;
+        menu.style.top = `${Math.max(6, r.top - h - 6)}px`;
+        menu.style.left = `${Math.max(6, Math.min(r.left, window.innerWidth - w - 6))}px`;
+      }
+    });
+    bindTaskbarTip(btn, groupTitle(entry));
+    bindContextMenu(btn, () => groupMenu(entry.group));
+    _btnCache.set(entry.key, btn);
+    btn.classList.add("is-new");
+    setTimeout(() => btn.classList.remove("is-new"), 250);
+  }
+  const html = `<span class="tb-icon">${appIcon(entry.group)}</span><span class="tb-count">${entry.wins.length}</span>`;
+  if (btn._html !== html || modeChanged) { btn.innerHTML = html; btn._html = html; }
+  const title = groupTitle(entry);
+  if (btn._tipText !== title) { btn.title = title; btn.setAttribute("aria-label", title); btn._tipText = title; }
+  btn.classList.toggle("active", entry.wins.some((w) => w.key === activeKey && !w.minimized));
+  btn.classList.toggle("minimized", entry.wins.every((w) => w.minimized));
+  const at = container.children[index];
+  if (at !== btn) container.insertBefore(btn, at || null);
 }
 
 // ------------------------------------------------------------------

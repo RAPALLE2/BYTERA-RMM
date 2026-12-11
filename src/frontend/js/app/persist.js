@@ -133,6 +133,7 @@ const SYNC_PREFIXES = [
   "rmm_notifications", // Benachrichtigungs-Center
   "rmm_bars:",         // auto-hide header bar/taskbar (bars.js)
   "rmm_pve_never:",    // Proxmox sorting: "Do not ask again" (module proxmox)
+  "rmm_autostart:",    // "On login": apps + music to start (autostart.js)
 ];
 // These deliberately stay ONLY in the browser (security / device-bound).
 const NEVER_SYNC = new Set([

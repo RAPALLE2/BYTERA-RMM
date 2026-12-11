@@ -23,7 +23,7 @@ import { favStarHtml, favState, cycleFav } from "./sidebar.js";
 import { renderClientLayout } from "./dashlayout.js";
 import { hideFleetTip, showFleetTip, attachHoverTip, scaleToContainer } from "./fleetcharts.js";
 import { renderMainByStyle } from "./styles.js";
-import { clientIconSvg, batteryHtml } from "./deviceicons.js";
+import { clientIconSvg, batteryHtml, clientHasScreen } from "./deviceicons.js";
 
 // Row hover (like dashboard/clientmetrics): highlight the row + tooltip
 // with the label + the FULL value of exactly this row.
@@ -301,7 +301,7 @@ export function renderActionsPart(target, client) {
   box.innerHTML = `
     ${hasClientPerm(client.id, "c_explorer_view") ? `<button class="action-btn" data-action="explorer" ${client.online ? "" : "disabled"}>📁 ${t("file_explorer")}</button>` : ""}
     ${hasClientPerm(client.id, "c_terminal_console") ? `<button class="action-btn" data-action="terminal" ${client.online ? "" : "disabled"}>⌨️ ${t("terminal")}</button>` : ""}
-    ${hasClientPerm(client.id, "c_screen_view") ? `<button class="action-btn" data-action="vnc" ${client.online ? "" : "disabled"}>🖥️ ${t("remote_screen")}${hasClientPerm(client.id, "c_screen") ? "" : " 👁️"}</button>` : ""}
+    ${hasClientPerm(client.id, "c_screen_view") && clientHasScreen(client) ? `<button class="action-btn" data-action="vnc" ${client.online ? "" : "disabled"}>🖥️ ${t("remote_screen")}${hasClientPerm(client.id, "c_screen") ? "" : " 👁️"}</button>` : ""}
     ${isModuleOn("guacamole") && hasClientPerm(client.id, "c_guacamole") ? `<button class="action-btn" data-action="guacamole">🕹️ Guacamole</button>` : ""}
     ${hasClientPerm(client.id, "c_taskmanager_view") ? `<button class="action-btn" data-action="taskmanager" ${client.online ? "" : "disabled"}>📋 ${t("task_manager")}</button>` : ""}
     <button class="action-btn" data-action="copylink" title="Copy a bytera:// link to this device">🔗 ${t("copy_link")}</button>
@@ -1234,6 +1234,10 @@ export function handleAction(action, client, ev, { forceWeb = false, params = nu
     openWindow({ key: `terminal-${client.id}`, appId: "terminal", title, props, ...colorProps });
   }
   else if (action === "explorer") openWindow({ key: `explorer-${client.id}`, appId: "explorer", title: `${t("file_explorer")} — ${client.hostname}`, props, ...colorProps });
+  else if (action === "vnc" && !clientHasScreen(client)) {
+    // LXC containers have no display - links/favourites/URLs end up here too.
+    window.notify?.("LXC containers have no screen - use the terminal instead.", "warning", 6000);
+  }
   else if (action === "vnc") openWindow({ key: `vnc-${client.id}`, appId: "vnc", title: `${t("remote_screen")} — ${client.hostname}`, props, ...colorProps, w: 800, h: 600 });
   else if (action === "guacamole") openWindow({
     key: `guac-${client.id}`, appId: "guacamole",

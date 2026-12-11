@@ -10,7 +10,7 @@
 // rights via their groups (e.g. group "Auditor" with the "audit" permission).
 
 import { api } from "../app/api.js";
-import { esc, uiConfirm } from "../app/utils.js";
+import { esc, uiConfirm, uiModal } from "../app/utils.js";
 import { condenseHints } from "../app/help.js";
 import { buildSubTabs } from "../app/subtabs.js";
 import { t } from "../app/i18n.js";
@@ -1014,6 +1014,7 @@ export function renderSettings(body, win) {
         <div class="form-row"><label>${t("username")}</label><input type="text" id="su-username" /></div>
         <div class="form-row"><label>${t("set_display_name")}</label><input type="text" id="su-display" /></div>
         <div class="form-row"><label>E-mail</label><input type="email" id="su-email" placeholder="name@company.com" /></div>
+        <div class="form-row"><label>Tenant</label><select id="su-tenant"><option value="">— No tenant —</option></select></div>
         <div class="form-row">
           <label>${t("set_default_role")}</label>
           <select id="su-role">
@@ -1044,16 +1045,32 @@ export function renderSettings(body, win) {
         <div id="su-result" style="margin-top:14px"></div>
 
         <h3 style="margin-top:26px">${t("set_existing_users")}</h3>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
+          <input type="search" id="su-search" placeholder="Search name, username, email…" style="flex:1;min-width:180px" />
+          <select id="su-tenant-filter" title="Filter by tenant"><option value="*">All tenants</option><option value="">No tenant</option></select>
+        </div>
+        <div style="overflow-x:auto">
         <table class="data-table">
-          <thead><tr><th>${t("username")}</th><th>${t("name")}</th><th>${t("set_role")}</th><th>${t("pm_groups")}</th><th></th></tr></thead>
-          <tbody id="su-list"><tr><td colspan="5" style="color:var(--subtext)">${t("loading")}</td></tr></tbody>
+          <thead><tr><th>${t("username")}</th><th>${t("name")}</th><th>E-mail</th><th>Tenant</th><th>${t("set_role")}</th><th>${t("pm_groups")}</th><th></th><th></th></tr></thead>
+          <tbody id="su-list"><tr><td colspan="8" style="color:var(--subtext)">${t("loading")}</td></tr></tbody>
         </table>
+        </div>
       </div>
     `;
 
     const pwMode = root.querySelector("#su-pwmode");
     const pwRow = root.querySelector("#su-pw-row");
     pwMode.addEventListener("change", () => pwRow.classList.toggle("hidden", pwMode.value !== "fixed"));
+
+    // Tenants (Mandanten) for the create form, the filter and the edit dialog.
+    let tenants = [];
+    const tenantOptions = (sel) => tenants.map((tn) =>
+      `<option value="${esc(tn.id)}"${tn.id === sel ? " selected" : ""}>${esc(tn.name)}</option>`).join("");
+    const tenantsReady = api.getHierarchy().then((h) => {
+      tenants = (h && h.tenants) || [];
+      root.querySelector("#su-tenant").insertAdjacentHTML("beforeend", tenantOptions(""));
+      root.querySelector("#su-tenant-filter").insertAdjacentHTML("beforeend", tenantOptions(""));
+    }).catch(() => {});
 
     // Groups pre-selected via "Add groups" while creating a user.
     let pendingGroups = [];
@@ -1072,21 +1089,50 @@ export function renderSettings(body, win) {
         ? t("set_groups_picked", { n: picked.length }) : t("u_keine_ausgewahlt");
     });
 
+    let allUsers = [];
+    let allGroups = [];
+    const searchEl = root.querySelector("#su-search");
+    const tenantFilterEl = root.querySelector("#su-tenant-filter");
+    searchEl.addEventListener("input", () => drawUsers());
+    tenantFilterEl.addEventListener("change", () => drawUsers());
+
     async function loadUsers() {
       const list = root.querySelector("#su-list");
       try {
-        const [users, groups] = await Promise.all([api.getUsers(), api.getGroups().catch(() => [])]);
-        list.innerHTML = "";
+        [allUsers, allGroups] = await Promise.all([api.getUsers(), api.getGroups().catch(() => [])]);
+        drawUsers();
+      } catch (e) {
+        list.innerHTML = `<tr><td colspan="8" style="color:var(--danger)">${esc(e.message)}</td></tr>`;
+      }
+    }
+
+    function drawUsers() {
+      const list = root.querySelector("#su-list");
+      const groups = allGroups;
+      const q = searchEl.value.trim().toLowerCase();
+      const tf = tenantFilterEl.value;
+      const users = allUsers.filter((u) => {
+        if (tf !== "*" && (u.tenant_id || "") !== tf) return false;
+        if (!q) return true;
+        return [u.username, u.display_name, u.email, u.tenant_name]
+          .some((v) => String(v || "").toLowerCase().includes(q));
+      });
+      {
+        list.innerHTML = users.length ? ""
+          : `<tr><td colspan="8" style="color:var(--subtext)">No matching users</td></tr>`;
         for (const u of users) {
           const tr = document.createElement("tr");
           tr.innerHTML = `
             <td>${esc(u.username)}</td>
             <td>${esc(u.display_name)}</td>
+            <td>${u.email ? esc(u.email) : `<span style="color:var(--subtext)">—</span>`}</td>
+            <td>${u.tenant_name ? esc(u.tenant_name) : `<span style="color:var(--subtext)">—</span>`}</td>
             <td>${esc(u.role)}${(u.is_admin && u.admin_via === "permission")
                 ? ` <span style="color:var(--warn);font-size:10px" title="${t("set_admin_via_perm")}">ADMIN*</span>` : ""}${
                 u.role === "api" ? ` <span style="color:var(--subtext)">(API account, key instead of password)</span>`
                 : u.must_change_pw ? ` <span style="color:var(--warn)">(${t("set_pw_change_pending")})</span>` : ""}</td>
             <td><button class="btn" data-groups="${u.id}">${t("pm_groups")}…</button></td>
+            <td><button class="btn" data-edit="${u.id}">${t("edit")}</button></td>
             <td><button class="btn btn-danger" data-del="${u.id}">${t("delete")}</button></td>`;
           list.appendChild(tr);
         }
@@ -1100,9 +1146,39 @@ export function renderSettings(body, win) {
         list.querySelectorAll("[data-groups]").forEach((btn) =>
           btn.addEventListener("click", () => editUserGroups(btn.dataset.groups, groups))
         );
-      } catch (e) {
-        list.innerHTML = `<tr><td colspan="5" style="color:var(--danger)">${esc(e.message)}</td></tr>`;
+        list.querySelectorAll("[data-edit]").forEach((btn) =>
+          btn.addEventListener("click", () => editUserMaster(allUsers.find((x) => x.id === btn.dataset.edit)))
+        );
       }
+    }
+
+    // Edit name, email and tenant of an existing account.
+    async function editUserMaster(u) {
+      if (!u) return;
+      await tenantsReady;
+      const m = uiModal(`${t("edit")}: ${esc(u.username)}`, `
+        <div class="form-row"><label>${t("name")}</label><input type="text" id="eu-name" value="${esc(u.display_name || "")}" /></div>
+        <div class="form-row"><label>E-mail</label><input type="email" id="eu-email" value="${esc(u.email || "")}" placeholder="name@company.com" /></div>
+        <div class="form-row"><label>Tenant</label><select id="eu-tenant"><option value="">— No tenant —</option>${tenantOptions(u.tenant_id || "")}</select></div>
+        <div id="eu-error" class="form-error hidden"></div>
+        <div class="ui-modal-foot"><button class="btn" data-cancel>${t("cancel")}</button>
+          <button class="btn-primary" data-ok>${t("save")}</button></div>`, { width: 460 });
+      m.el.querySelector("[data-ok]").addEventListener("click", async () => {
+        const err = m.el.querySelector("#eu-error");
+        err.classList.add("hidden");
+        try {
+          await api.updateUser(u.id, {
+            display_name: m.el.querySelector("#eu-name").value.trim() || u.username,
+            email: m.el.querySelector("#eu-email").value.trim() || null,
+            tenant_id: m.el.querySelector("#eu-tenant").value || null,
+          });
+          m.close();
+          window.notify?.("User updated", "success");
+          loadUsers();
+        } catch (e) {
+          err.textContent = e.message; err.classList.remove("hidden");
+        }
+      });
     }
 
     async function editUserGroups(userId, groups) {
@@ -1137,6 +1213,7 @@ export function renderSettings(body, win) {
         username,
         display_name: root.querySelector("#su-display").value.trim() || username,
         email: root.querySelector("#su-email").value.trim() || null,
+        tenant_id: root.querySelector("#su-tenant").value || null,
         role,
         one_time_password: !isFixed,
         password: isFixed ? root.querySelector("#su-password").value : null,
@@ -1170,6 +1247,8 @@ export function renderSettings(body, win) {
         }
         root.querySelector("#su-username").value = "";
         root.querySelector("#su-display").value = "";
+        root.querySelector("#su-email").value = "";
+        root.querySelector("#su-tenant").value = "";
         pendingGroups = [];
         groupsInfo.textContent = t("u_keine_ausgewahlt");
         loadUsers();

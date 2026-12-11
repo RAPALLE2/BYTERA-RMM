@@ -12,6 +12,7 @@ import { esc } from "./utils.js";
 import { t } from "./i18n.js";
 import { api } from "./api.js";
 import { clientIconSvg, batteryHtml, displayName, osIcon, tagChips } from "./deviceicons.js";
+import { initClientHover } from "./clienthover.js";
 
 // Set by app.js to update the main panel on selection
 let onSelectCallback = null;
@@ -706,6 +707,8 @@ function renderFavorites() {
 // Wire the favourites header (expand/collapse) + dashboard tab. Called once
 // by app.js.
 export function initSidebarNav() {
+  // Hover card (OS, IP, CPU, RAM, disks, notes) for client rows.
+  try { initClientHover(); } catch { /* never block the sidebar */ }
   // Global, delegated handler for ALL favourite stars (bind only once).
   if (!window.__favStarBound) {
     window.__favStarBound = true;

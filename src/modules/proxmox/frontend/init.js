@@ -8,6 +8,7 @@ import { registerClientAction, registerModuleApi } from "/js/app/modules.js";
 import { renderMainContent } from "/js/app/panel.js";
 import { hasClientPerm, state } from "/js/app/state.js";
 import { openWindow } from "/js/app/windowmanager.js";
+import { effectiveDeviceType } from "/js/app/deviceicons.js";
 import { preq } from "./common.js";
 import { openConnectionDialog } from "./connect.js";
 import "./console.js";      // console buttons in the guest view (event "rmm-pve-guest")
@@ -54,7 +55,9 @@ export function init() {
     label(client) {
       const g = guestMap[client.id];
       if (g && g.can_open) return "Open in Proxmox";
-      if ((client.device_type || "physical") !== "physical") return null;
+      // VMs and LXC containers are never Proxmox hosts themselves - also when the
+      // agent only DETECTED the kind and nobody confirmed it yet.
+      if (effectiveDeviceType(client) !== "physical") return null;
       if (connected.has(client.id) && hasClientPerm(client.id, "pve_access")) return "Proxmox";
       if (!connected.has(client.id) && hasClientPerm(client.id, "pve_manage")) return "Connect Proxmox";
       return null;

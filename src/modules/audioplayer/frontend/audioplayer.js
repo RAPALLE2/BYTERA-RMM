@@ -1118,6 +1118,25 @@ export function renderAudioPlayer(body, win) {
     }, 1000);
   }
 
+  // play() with autoplay fallback: browsers block sound until the user has
+  // clicked on the page (e.g. music "on login" after a reload with a saved
+  // session). Then playback starts with the first click/key press anywhere.
+  function playOrWait(el, restoreSub) {
+    el.play().catch((e) => {
+      if (!e || e.name !== "NotAllowedError") { subEl.textContent = "⚠ " + (e?.message || e); return; }
+      subEl.textContent = "▶ Click anywhere to start playback";
+      const go = () => {
+        document.removeEventListener("pointerdown", go, true);
+        document.removeEventListener("keydown", go, true);
+        if (!el.isConnected && el !== audio && el !== mediaEl) return;   // player switched meanwhile
+        el.play().then(() => { subEl.textContent = restoreSub ?? ""; })
+          .catch((err) => { subEl.textContent = "⚠ " + err.message; });
+      };
+      document.addEventListener("pointerdown", go, true);
+      document.addEventListener("keydown", go, true);
+    });
+  }
+
   // ---------------- radio / direct stream ----------------
   function playStream(url, title, sub) {
     cleanup();
@@ -1125,7 +1144,7 @@ export function renderAudioPlayer(body, win) {
     audio = document.createElement("audio");
     audio.src = url;
     audio.volume = (+volEl.value) / 100;
-    audio.play().catch((e) => { subEl.textContent = "⚠ " + e.message; });
+    playOrWait(audio, sub || "");
     stage.innerHTML = `
       <div style="text-align:center">
         <div style="width:190px;height:190px;border-radius:50%;margin:0 auto 16px;display:flex;align-items:center;
@@ -1205,7 +1224,7 @@ export function renderAudioPlayer(body, win) {
     }
     mediaEl.src = url;
     mediaEl.volume = (+volEl.value) / 100;
-    mediaEl.play().catch((e) => { subEl.textContent = "⚠ " + e.message; });
+    playOrWait(mediaEl, sub || "");
     titleEl.textContent = title;
     subEl.textContent = sub || "";
     controls.style.display = "flex";

@@ -142,6 +142,8 @@ export function renderProfile(body, win) {
         </label>
       </div>
 
+      <div id="pr-autostart"></div>
+
       <h3 style="margin-top:26px" ${maySilent ? "" : "hidden"}>${t("remote_screen")}</h3>
       <style>
         /* Toggle switch for the silent mode */
@@ -178,6 +180,19 @@ export function renderProfile(body, win) {
       </div>
       <p style="color:var(--subtext);font-size:12px;max-width:520px;margin-top:2px">
         ${t("pr_shortcuts_hint")}
+      </p>
+      <div class="form-row">
+        <label>Command on open (Linux / macOS)</label>
+        <input type="text" id="pr-term-onopen-linux" placeholder="e.g. fastfetch" spellcheck="false"
+               style="font-family:ui-monospace,Menlo,Consolas,monospace" />
+      </div>
+      <div class="form-row">
+        <label>Command on open (Windows)</label>
+        <input type="text" id="pr-term-onopen-windows" placeholder="e.g. Get-ComputerInfo | Select OsName, CsName" spellcheck="false"
+               style="font-family:ui-monospace,Menlo,Consolas,monospace" />
+      </div>
+      <p style="color:var(--subtext);font-size:12px;max-width:520px;margin-top:2px">
+        Runs automatically in every new terminal session (not in "user login" mode). Several commands: separate with ";" (Linux: also "&&").
       </p>
 
       <h3 style="margin-top:26px">${t("pr_change_pw")}</h3>
@@ -224,6 +239,21 @@ export function renderProfile(body, win) {
       window.notify?.(termRc.value === "menu"
         ? t("u_terminal_rechtsklick_kontextmenu")
         : t("u_terminal_rechtsklick_direkt_kopier"), "success", 2500);
+    });
+  }
+
+  // ---- Terminal: command on open (per OS; synced to the server via the rmm_term_ prefix) ----
+  for (const os of ["linux", "windows"]) {
+    const el = body.querySelector(`#pr-term-onopen-${os}`);
+    if (!el) continue;
+    const key = `rmm_term_onopen_${os}`;
+    try { el.value = localStorage.getItem(key) || ""; } catch { /* ignore */ }
+    el.addEventListener("change", () => {
+      try {
+        localStorage.setItem(key, el.value.trim());   // "" instead of removing: the server copy must be overwritten too
+      } catch { /* ignore */ }
+      import("../app/persist.js").then((m) => m.syncToServerSoon()).catch(() => {});
+      window.notify?.("Saved", "success", 1800);
     });
   }
 
@@ -396,6 +426,10 @@ export function renderProfile(body, win) {
   _wireRestore("#pr-restore-client", "client");
   _wireRestore("#pr-restore-folder", "folder");
   _wireRestore("#pr-restore-apps", "apps");
+
+  // "On login": apps + music to start automatically (autostart.js)
+  import("../app/autostart.js").then((m) => m.renderAutostartSection(body.querySelector("#pr-autostart")))
+    .catch(() => {});
 
   // Auto-hide bars: apply at once + save (per user, server sync)
   const _wireBar = (id, mode, bar) => {

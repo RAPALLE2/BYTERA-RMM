@@ -94,8 +94,12 @@ body {
 
 .login-box label { display: block; font-size: 12px; color: var(--subtext); margin: 12px 0 4px; }
 .login-box input, .login-box select {
-  width: 100%; padding: 9px 10px; border-radius: 6px;
-  border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
+  width: 100%; border-radius: 6px;
+  /* fixed height + vertical padding 0: the global field height (ui.css,
+     var(--ui-h)) plus the old 9px padding left too little room and cut the
+     text of the realm dropdown ("Sign in via") in half. */
+  height: 38px; padding: 0 10px; line-height: normal;
+  border: 1px solid var(--border); background-color: var(--panel-2); color: var(--text);
 }
 /* Dropdown: own rendering so that the text does not sit half in the background.
    (the native <select> partly took over the translucent login surface.) */
@@ -1555,3 +1559,146 @@ body.solo-mode .rmm-window-titlebar .win-controls { display: none !important; }
 }
 /* Too short: the window content gets a vertical scrollbar. */
 .rmm-window-body { overflow: auto; min-height: 0; }
+
+/* ---- Client hover card in the sidebar (js/app/clienthover.js) ---- */
+.client-hovercard {
+  position: fixed; z-index: 99990; display: none; width: 300px; max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px); overflow-y: auto;
+  background: var(--panel, #111827); color: var(--text, #e5e7eb);
+  border: 1px solid var(--border, rgba(255,255,255,0.12)); border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0,0,0,0.45); padding: 10px 12px; font-size: 12px; line-height: 1.35;
+  pointer-events: auto;
+}
+.client-hovercard .ch-head { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; }
+.client-hovercard .ch-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.client-hovercard .ch-title { font-weight: 600; font-size: 13px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.client-hovercard .ch-state { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--subtext); }
+.client-hovercard .ch-sec { border-top: 1px solid var(--border, rgba(255,255,255,0.1)); padding-top: 6px; margin-top: 6px; }
+.client-hovercard .ch-h { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--subtext); margin-bottom: 4px; }
+.client-hovercard .ch-row { display: flex; align-items: center; gap: 8px; margin: 2px 0; }
+.client-hovercard .ch-k { flex: 0 0 72px; color: var(--subtext); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.client-hovercard .ch-v { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.client-hovercard .ch-v b { flex: none; min-width: 34px; text-align: right; font-weight: 600; }
+.client-hovercard .ch-sub { margin: -1px 0 4px 80px; color: var(--subtext); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.client-hovercard .ch-bar { flex: 1; height: 6px; border-radius: 3px; background: rgba(127,127,127,0.25); overflow: hidden; }
+.client-hovercard .ch-bar > span { display: block; height: 100%; border-radius: 3px; }
+.client-hovercard .ch-muted { color: var(--subtext); }
+.client-hovercard .ch-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.client-hovercard .ch-note { background: rgba(127,127,127,0.12); border-radius: 6px; padding: 4px 6px; margin: 3px 0; white-space: normal; overflow-wrap: anywhere; }
+.client-hovercard .ch-stale { margin-top: 4px; font-style: italic; }
+
+/* ---- Sidebar tree: hierarchy lines like the Windows "tree" command ----
+   ├─ for every child, └─ for the last one, │ continues past open sub-trees.
+   Drawn with pseudo elements per node, so it follows expand/collapse and
+   every row height (--tree-mid = vertical centre of the first row). */
+#sidebar-tree { --tree-line: color-mix(in srgb, var(--subtext, #94a3b8) 45%, transparent); --tree-mid: 13px; --tree-indent: 14px; --tree-x: 12px; }
+#sidebar-tree .tree-children { margin-left: var(--tree-x); padding-left: var(--tree-indent); border-left: none; }
+#sidebar-tree .tree-children > .tree-node { position: relative; }
+#sidebar-tree .tree-children > .tree-node::before {        /* vertical │ */
+  content: ""; position: absolute; left: calc(-1 * var(--tree-indent)); top: 0; bottom: 0;
+  border-left: 1px solid var(--tree-line); pointer-events: none;
+}
+#sidebar-tree .tree-children > .tree-node:last-child::before { bottom: auto; height: var(--tree-mid); }  /* └ */
+#sidebar-tree .tree-children > .tree-node::after {         /* horizontal ─ */
+  content: ""; position: absolute; left: calc(-1 * var(--tree-indent)); top: var(--tree-mid);
+  width: calc(var(--tree-indent) + 4px);   /* reaches into the row padding up to the caret */ border-top: 1px solid var(--tree-line); pointer-events: none;
+}
+body.design-standard #sidebar-tree { --tree-mid: 11px; --tree-indent: 12px; --tree-x: 10px; }
+
+/* ---- Autosave switch + status in text editors (js/app/autosave.js) ---- */
+.autosave-box { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--subtext); margin-right: auto; white-space: nowrap; }
+.autosave-toggle { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; user-select: none; }
+.autosave-toggle input { margin: 0; }
+.autosave-state[data-kind="dirty"] { color: var(--warn, #f59e0b); }
+.autosave-state[data-kind="saving"] { color: var(--subtext); }
+.autosave-state[data-kind="ok"] { color: var(--ok, #22c55e); }
+.autosave-state[data-kind="err"] { color: var(--danger, #ef4444); cursor: help; }
+
+/* ---- Pinned footer of sub-tabbed pages (subtabs.js, e.g. Settings → General
+   "Save"): stays visible at the bottom of the window while the page scrolls,
+   instead of only appearing (half cut off) after scrolling to the end. */
+.sub-foot {
+  position: sticky; bottom: 0; z-index: 3;
+  background: var(--panel);
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  box-shadow: 0 -8px 16px -12px rgba(0,0,0,0.5);
+}
+.sub-foot > .btn-primary, .sub-foot > .btn { margin-top: 0 !important; }
+.sub-foot > .form-error { flex: 1 1 100%; order: -1; margin: 0; }
+.sub-foot > .form-error.hidden { display: none; }
+
+/* ---- Widgets/panels that are too narrow or too short (js/app/widgetfit.js) ----
+   data-wfit="s"/"xs": smaller header text and tool buttons, no wrapping of the
+   buttons under the title. data-wscroll="1": the body scrolls vertically
+   instead of cutting off the rest. */
+.dash-w[data-wfit] > .dash-w-head, .dash-lp[data-wfit] > .dash-lp-head { flex-wrap: nowrap; gap: 4px; }
+.dash-w[data-wfit] .dash-w-title, .dash-lp[data-wfit] .dash-lp-title { flex: 1 1 auto; min-width: 0; }
+.dash-w[data-wfit] .dash-w-tools, .dash-lp[data-wfit] .dash-lp-tools { flex-wrap: nowrap; gap: 2px; flex-shrink: 0; }
+.dash-w[data-wfit="s"] .dash-w-title, .dash-lp[data-wfit="s"] .dash-lp-title { font-size: 11px; }
+.dash-w[data-wfit="xs"] .dash-w-title, .dash-lp[data-wfit="xs"] .dash-lp-title { font-size: 10px; letter-spacing: 0; }
+.dash-w[data-wfit="s"] > .dash-w-head, .dash-lp[data-wfit="s"] > .dash-lp-head { padding-left: 10px; padding-right: 8px; }
+.dash-w[data-wfit="xs"] > .dash-w-head, .dash-lp[data-wfit="xs"] > .dash-lp-head { padding-left: 8px; padding-right: 6px; }
+.dash-w[data-wfit] .dash-w-btn, .dash-lp[data-wfit] .dash-lp-btn { min-width: 20px; height: 20px; padding: 0 3px; font-size: 11px; }
+.dash-w[data-wfit="xs"] .dash-w-btn, .dash-lp[data-wfit="xs"] .dash-lp-btn { min-width: 17px; height: 17px; padding: 0 2px; font-size: 10px; }
+.dash-w[data-wfit] .dash-w-kind { font-size: 10px; padding: 1px 3px; max-width: 70px; }
+.dash-w-body[data-wscroll="1"], .dash-lp-body[data-wscroll="1"],
+.dash-grid-layout .dash-w .dash-w-body[data-wscroll="1"] {
+  overflow-y: auto !important; overflow-x: auto !important;
+  justify-content: flex-start; scrollbar-width: thin;
+}
+@media (pointer: coarse) {
+  /* phones keep the bigger touch targets of mobile.css */
+  .dash-w[data-wfit] .dash-w-btn, .dash-lp[data-wfit] .dash-lp-btn { min-width: 30px; height: 30px; }
+}
+
+/* ---- Taskbar stage 2: one "folder" button per app type (taskbar.js) ---- */
+.taskbar-window-btn.tb-group { position: relative; }
+.taskbar-window-btn.tb-group::after {          /* stacked look = several windows */
+  content: ""; position: absolute; left: 4px; right: 4px; bottom: -3px; height: 3px;
+  border-radius: 0 0 4px 4px; background: rgba(255,255,255,0.12); pointer-events: none;
+}
+.taskbar-window-btn .tb-count {
+  position: absolute; top: -4px; right: -4px; min-width: 15px; height: 15px; padding: 0 4px;
+  border-radius: 8px; background: var(--accent); color: var(--bg, #0b1220);
+  font-size: 10px; font-weight: 700; line-height: 15px; text-align: center;
+  box-shadow: 0 0 0 1.5px var(--panel); pointer-events: none;
+}
+.taskbar-windows.grouped { overflow: visible; }
+
+/* ---- Context menu (js/app/contextmenu.js) ----
+   Moved here from css/app.css: that file was only loaded by the old
+   login.js, so since the new boot.js all right-click menus (taskbar,
+   terminal, sidebar, ...) appeared unstyled at the bottom of the page. */
+.ctx-menu {
+  position: fixed; z-index: 100000; min-width: 210px; max-width: 320px;
+  background: var(--panel, #121c2e); color: var(--text, #e6edf6);
+  border: 1px solid var(--border, #243249); border-radius: 10px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, .45); padding: 5px;
+  font-size: 13px; user-select: none; animation: ctx-in .09s ease;
+}
+@keyframes ctx-in { from { opacity: 0; transform: translateY(-3px) scale(.98); } to { opacity: 1; transform: none; } }
+.ctx-item {
+  display: flex; align-items: center; gap: 9px; padding: 7px 10px;
+  border-radius: 7px; cursor: pointer; line-height: 1.2; white-space: nowrap;
+}
+.ctx-item:hover { background: color-mix(in srgb, var(--accent, #2dd4bf) 18%, transparent); }
+.ctx-item.disabled { opacity: .45; cursor: default; }
+.ctx-item.disabled:hover { background: transparent; }
+.ctx-item.danger { color: var(--danger, #f87171); }
+.ctx-item.danger:hover { background: color-mix(in srgb, var(--danger, #f87171) 18%, transparent); }
+.ctx-ic { width: 18px; text-align: center; flex: 0 0 auto; }
+.ctx-label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.ctx-arrow { opacity: .6; font-size: 11px; }
+.ctx-sep { height: 1px; background: var(--border, #243249); margin: 5px 6px; }
+.ctx-header {
+  padding: 5px 10px 4px; font-size: 11.5px; font-weight: 700; color: var(--subtext, #8fa1ba);
+  text-overflow: ellipsis; overflow: hidden; white-space: nowrap; max-width: 300px;
+}
+.ctx-preview { padding: 4px 6px 6px; }
+.ctx-win-preview {
+  position: relative; overflow: hidden; border: 1px solid var(--border, #243249);
+  border-radius: 8px; background: var(--bg, #0b1220); cursor: pointer;
+}
+.ctx-win-preview:hover { border-color: var(--accent, #2dd4bf); }
+.ctx-win-preview .is-preview-clone { box-shadow: none !important; border-radius: 0 !important; }
+.ctx-sub { animation: ctx-in .08s ease; }

@@ -49,6 +49,34 @@ class CreateEnrollmentBody(BaseModel):
     tenant_id: str | None = None
     location_id: str | None = None
     client_name: str | None = None
+    # Address the new agent connects to: "internal" = the automatically
+    # determined address of this server (settings / request), "custom" =
+    # server_url as entered in the "Add client" dialog.
+    server_mode: str = "internal"
+    server_url: str | None = None
+
+
+def _clean_custom_url(raw: str | None) -> str:
+    """Validates a custom backend address from the "Add client" dialog.
+    Without a scheme: https for a domain, http for a bare IP."""
+    url = (raw or "").strip()
+    if url and "://" not in url:
+        host = url.split("/")[0].rsplit(":", 1)[0].strip("[]")
+        url = ("http://" if _is_ip_literal(host) else "https://") + url
+    url = _ensure_scheme(url)
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise HTTPException(400, "Invalid server URL - expected e.g. https://rmm.company.com")
+    if parts.query or parts.fragment:
+        raise HTTPException(400, "The server URL must not contain ? or #")
+    return urlunsplit((parts.scheme, parts.netloc, parts.path.rstrip("/"), "", ""))
+
+
+def _token_backend_url(request: Request, row: dict | None) -> str:
+    """Backend address for everything generated for ONE onboarding token:
+    the custom address chosen in "Add client", otherwise the automatic one."""
+    custom = ((row or {}).get("server_url") or "").strip()
+    return custom.rstrip("/") if custom else _backend_url(request)
 
 
 @router.post("/api/enrollment/tokens")
@@ -64,11 +92,14 @@ def create_enrollment_token(body: CreateEnrollmentBody, request: Request, user: 
     # Own permission instead of forced admin: 'add_client' allows adding new
     # clients without granting other admin privileges.
     require_perm(user, "add_client")
-    token = db.create_enrollment_token(body.tenant_id, body.location_id, body.client_name)
-    base = _backend_url(request)
+    custom = _clean_custom_url(body.server_url) if body.server_mode == "custom" else None
+    token = db.create_enrollment_token(body.tenant_id, body.location_id, body.client_name,
+                                       server_url=custom)
+    base = custom or _backend_url(request)
     return {
         "token": token,
         "base_url": base,
+        "server_mode": "custom" if custom else "internal",
         "landing_url": f"{base}/enroll/{token}",
         "install_sh_url": f"{base}/enroll/{token}/install.sh",
         "install_ps1_url": f"{base}/enroll/{token}/install.ps1",
@@ -272,8 +303,8 @@ def enrollment_landing_page(token: str, request: Request):
     The actual download page: shows a download button AND the step-by-step
     commands for Linux/Windows right next to it.
     """
-    _require_valid_token(token)
-    backend_url = _backend_url(request)
+    row = _require_valid_token(token)
+    backend_url = _token_backend_url(request, row)
 
     # Also offer ready-made installer packages (if built locally) directly -
     # the new machine has no access to the dashboard.
@@ -281,7 +312,8 @@ def enrollment_landing_page(token: str, request: Request):
     if pkgs:
         rows = []
         for p in pkgs:
-            hint = _installer_hint(p["name"], token, backend_url)
+            hint = _installer_hint(p["name"], token, backend_url,
+                                   custom_url=(row.get("server_url") or "").strip())
             rows.append(
                 f'<p><a class="btn" href="/enroll/{token}/installer/{p["name"]}">'
                 f'{p["icon"]} {p["label"]} ({p["size"] // 1024} KB)</a><br>'
@@ -398,8 +430,8 @@ def _build_agent_zip_bytes(backend_url: str, enrollment_token: str = "") -> io.B
 @router.get("/enroll/{token}/agent.zip")
 async def download_agent_zip(token: str, request: Request):
     """Packs the agent folder incl. a pre-filled .env file into a ZIP."""
-    _require_valid_token(token)
-    buffer = _build_agent_zip_bytes(_backend_url(request), token)
+    row = _require_valid_token(token)
+    buffer = _build_agent_zip_bytes(_token_backend_url(request, row), token)
     return StreamingResponse(
         buffer,
         media_type="application/zip",
@@ -410,8 +442,8 @@ async def download_agent_zip(token: str, request: Request):
 @router.get("/enroll/{token}/install.sh", response_class=PlainTextResponse)
 def install_script_linux(token: str, request: Request, lang: str = ""):
     """Ready-made bash one-liner: installs the agent incl. systemd autostart (Linux)."""
-    _require_valid_token(token)
-    backend_url = _backend_url(request)
+    row = _require_valid_token(token)
+    backend_url = _token_backend_url(request, row)
 
     # Language of this script: ?lang=de|en, otherwise the server language.
     _L = _lang(lang) if lang else server_lang()
@@ -596,8 +628,8 @@ exit $FAIL
 @router.get("/enroll/{token}/install.ps1", response_class=PlainTextResponse)
 def install_script_windows(token: str, request: Request, lang: str = ""):
     """Ready-made PowerShell script: installs the agent incl. autostart (Windows)."""
-    _require_valid_token(token)
-    backend_url = _backend_url(request)
+    row = _require_valid_token(token)
+    backend_url = _token_backend_url(request, row)
 
     # Language of this script: ?lang=de|en, otherwise the server language.
     _L = _lang(lang) if lang else server_lang()
@@ -1562,32 +1594,36 @@ if (Test-Path $InstallDir) {
 # Without a token the device lands in "Uncategorized" and can be assigned later.
 # ==========================================================================
 
-def _installer_hint(name: str, token: str, backend_url: str = "") -> str:
+def _installer_hint(name: str, token: str, backend_url: str = "", custom_url: str = "") -> str:
     """
     Matching call command per package kind - with the REAL values of this
     installation (backend address, onboarding token). The command can thus be
     copied unchanged; nobody has to replace placeholders anymore.
+    custom_url: address chosen in "Add client" -> passed to the installer
+    explicitly (the packages carry the address they were BUILT with).
     """
     n = name.lower()
+    env = f"RMM_BACKEND_URL={custom_url} " if custom_url else ""
     if n.endswith(".exe"):
-        return f"ByteraRmmAgent-Setup.exe /S /TOKEN={token}"
+        return f"ByteraRmmAgent-Setup.exe /S {'/URL=' + custom_url + ' ' if custom_url else ''}/TOKEN={token}"
     if n.endswith(".msi"):
         # The Windows Installer does not pass custom properties to the
         # (deferred) action -> the device lands in "Uncategorized".
-        return f"msiexec /i {name} /qn"
+        return f"msiexec /i {name} /qn" + ("   (custom URL not possible - use the .exe)" if custom_url else "")
     if n.endswith(".bat"):
-        return f"{name} {backend_url} {token}"
+        return f"{name} {custom_url or backend_url} {token}"
     if n.endswith(".ps1"):
-        return f"powershell -ExecutionPolicy Bypass -File {name} -Token {token}"
+        return (f"powershell -ExecutionPolicy Bypass -File {name} "
+                f"{'-BackendUrl ' + custom_url + ' ' if custom_url else ''}-Token {token}")
     if n.endswith(".pkg.tar.xz"):
-        return f"sudo RMM_ENROLLMENT_TOKEN={token} pacman -U {name}"
+        return f"sudo {env}RMM_ENROLLMENT_TOKEN={token} pacman -U {name}"
     if n.endswith(".deb"):
-        return f"sudo RMM_ENROLLMENT_TOKEN={token} apt install ./{name}"
+        return f"sudo {env}RMM_ENROLLMENT_TOKEN={token} apt install ./{name}"
     if n.endswith(".rpm"):
-        return f"sudo RMM_ENROLLMENT_TOKEN={token} dnf install ./{name}"
+        return f"sudo {env}RMM_ENROLLMENT_TOKEN={token} dnf install ./{name}"
     if n.endswith((".tar.gz", ".tgz")):
-        return f"tar xzf {name} && cd */ && sudo RMM_ENROLLMENT_TOKEN={token} ./install.sh"
-    return f"sudo RMM_ENROLLMENT_TOKEN={token} ./{name}"
+        return f"tar xzf {name} && cd */ && sudo {env}RMM_ENROLLMENT_TOKEN={token} ./install.sh"
+    return f"sudo {env}RMM_ENROLLMENT_TOKEN={token} ./{name}"
 
 
 PROJECT_ROOT_DIR = _PROJ_ROOT
