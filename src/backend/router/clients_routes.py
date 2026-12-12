@@ -1292,6 +1292,7 @@ async def send_client_message(client_id: str, body: MessageBody, user: dict = De
     else:
         pass
     return out
+<<<<<<< HEAD
 
 
 # ------------------------------------------------------------------
@@ -1531,6 +1532,8 @@ async def clear_client_usage(client_id: str, user: dict = Depends(get_current_us
     usage_track.clear_data(client_id)
     db.add_audit_entry(user["username"], "client.usage.cleared", target=client_id)
     return _usage_view(client_id, 7)
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
 
 
 class KillBody(BaseModel):

@@ -2287,9 +2287,13 @@ async def on_term_output(sid, payload):
         else:
             pass
         meta["buf"] = buf
+<<<<<<< HEAD
         await _term_emit(meta, "term-output", payload)
     else:
         pass                                      # unknown session: nobody may see it
+=======
+    await sio.emit("term-output", payload, namespace="/dashboard")
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
 
 
 @sio.on("term-exit", namespace="/agent")
@@ -2460,8 +2464,11 @@ async def dashboard_disconnect(sid):
         if _meta.get("sid") == sid:
             _meta["detached"] = marker = _t.time()
             asyncio.create_task(_term_reap_detached(_sess, marker))
+<<<<<<< HEAD
         elif sid in (_meta.get("peers") or {}):
             _meta["peers"].pop(sid, None)         # a participant left (tab closed)
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
         else:
             pass
     for k in [k for k in _input_perm if k[0] == sid]:
@@ -3148,7 +3155,10 @@ async def dashboard_term_open(sid, data):
         }, to=sid, namespace="/dashboard")
         await sio.emit("term-exit", {"id": client_id, "session": session}, to=sid, namespace="/dashboard")
         return
+<<<<<<< HEAD
     data = {**data, "username": tuser["username"]}
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
     # Re-attach: the session still runs on the agent (page reloaded, connection
     # lost, window restored after login) - hand back the kept output instead of
     # starting a second shell. Only the same user on the same client.
@@ -3162,10 +3172,13 @@ async def dashboard_term_open(sid, data):
             meta["detached"] = None
             await sio.emit("term-ack", {"session": session, "agent_online": True, "reattached": True},
                            to=sid, namespace="/dashboard")
+<<<<<<< HEAD
             if meta.get("shared"):
                 await _term_peers_changed(session, meta)
             else:
                 pass
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
             buf = meta.get("buf", "")
             if meta.get("buf_cut"):
                 # cut in the middle of a line/escape sequence: start at a line
@@ -3221,9 +3234,12 @@ async def dashboard_term_open(sid, data):
             "sid": sid,
             "detached": None,
             "buf": "",
+<<<<<<< HEAD
             "shared": False,   # single user until the owner shares it
             "write": False,    # participants may type (only when shared)
             "peers": {},       # sid -> username of the participants
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
         }
     else:
         await sio.emit("term-output", {

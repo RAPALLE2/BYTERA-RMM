@@ -3367,8 +3367,11 @@ CLIENT_ONLY_PERM_KEYS = [
     "c_services_view",      # list the system services of the device
     "c_services_watch",     # choose which services are watched (alarm on stop/failure)
     "c_proc_watch",         # process watchdog rules (end processes running amok)
+<<<<<<< HEAD
     "c_temp_admin",         # temporary admin rights on the device (grant, revoke, approve requests)
     "c_usage",              # software usage analysis (which programs are open, how long)
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
     "c_message",            # show a message on the screen of the device
     "c_relay", "c_relay_unlimited",
     "c_vpn", "c_vpn_unlimited",     # issue VPN tunnels to this client

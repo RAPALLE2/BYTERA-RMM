@@ -39,8 +39,11 @@ TRIGGERS = {
     "service_up":        {"label": "Watched service running again",    "cooldown": 0,     "params": []},
     "process_killed":    {"label": "Process ended by the watchdog",    "cooldown": 0,     "params": []},
     "process_alert":     {"label": "Process over its CPU/RAM limit",   "cooldown": 300,   "params": []},
+<<<<<<< HEAD
     "temp_admin_request": {"label": "Temporary admin rights requested", "cooldown": 0,    "params": []},
     "script_output_match": {"label": "Automation output rule matched", "cooldown": 0,    "params": []},
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
 }
 
 CHANNELS = ("email", "webhook", "dashboard")

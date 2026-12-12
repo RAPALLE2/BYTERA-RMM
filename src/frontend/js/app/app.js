@@ -94,8 +94,11 @@ const FEATURE_MODULES = {
   clienteventlog: ["../feature/clienteventlog.js", "renderClientEventlog"],
   clientservices: ["../feature/clientservices.js", "renderClientServices"],
   clientmessage: ["../feature/clientmessage.js", "renderClientMessage"],
+<<<<<<< HEAD
   clienttempadmin: ["../feature/clienttempadmin.js", "renderClientTempAdmin"],
   clientusage: ["../feature/clientusage.js", "renderClientUsage"],
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
   clientprocwatch: ["../feature/clientprocwatch.js", "renderClientProcWatch"],
   clientlogtail: ["../feature/clientlogtail.js", "renderClientLogtail"],
   vnc:           ["../feature/vnc.js", "renderVnc"],

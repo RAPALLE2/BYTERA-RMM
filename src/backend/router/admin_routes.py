@@ -220,8 +220,11 @@ PERM_LABELS = {
     "c_services_watch": "Watch services (alarm on stop)",
     "c_message": "Send messages to the device",
     "c_proc_watch": "Process watchdog (end processes running amok)",
+<<<<<<< HEAD
     "c_temp_admin": "Temporary admin rights on the device (grant, revoke, approve requests)",
     "c_usage": "Software usage analysis (switch on, view, delete)",
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
     "c_relay": "Start relay",
     "c_relay_unlimited": "Relay unlimited",
     "c_vpn": "Issue VPN tunnel",

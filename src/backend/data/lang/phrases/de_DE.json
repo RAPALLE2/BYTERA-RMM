@@ -79,6 +79,7 @@
  "24 hours": "24 Stunden",
  "2FA code (if enabled)": "2FA-Code (falls aktiviert)",
  "30 days": "30 Tage",
+<<<<<<< HEAD
  "30 minutes": "30 Minuten",
  "30 seconds": "30 Sekunden",
  "4 hours": "4 Stunden",
@@ -86,6 +87,11 @@
  "7 days": "7 Tage",
  "8 hours": "8 Stunden",
  "90 days": "90 Tage",
+=======
+ "30 seconds": "30 Sekunden",
+ "5 minutes": "5 Minuten",
+ "7 days": "7 Tage",
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
  "<b>Settings</b> → <b>Redirect URIs</b>: paste the URI(s) above, click <b>Add</b> for each and do not forget <b>Save</b> at the bottom – without saving, Spotify reports „No redirect URI configured“.": "<b>Settings</b> → <b>Redirect URIs</b>: obige URI(s) einfügen, jeweils auf <b>Add</b> klicken und unten <b>Save</b> nicht vergessen – ohne Speichern meldet Spotify „No redirect URI configured“.",
  "<b>The entire content of this instance will be replaced.</b> The current state is automatically backed up to <code>backend/backup-vor-migration-&lt;timestamp&gt;/</code> first. The backend restarts afterwards.": "<b>Der gesamte Bestand dieser Instanz wird ersetzt.</b> Der bisherige Stand wird vorher automatisch nach <code>backend/backup-vor-migration-&lt;Zeitstempel&gt;/</code> gesichert. Das Backend startet danach neu.",
  "<b>without signing in</b>. Only enable this if there is nothing confidential in the folder.": "<b>ohne Anmeldung</b>. Nur einschalten, wenn im Ordner nichts Vertrauliches liegt.",
@@ -738,7 +744,10 @@
  "Enter exactly this address under “Map network drive” or “Add network location”.": "In „Netzlaufwerk verbinden“ bzw. „Netzwerkadresse hinzufügen“ genau diese Adresse eintragen.",
  "Enter the 6-digit code shown here": "Gib den hier angezeigten 6-stelligen Code ein",
  "Enter the <b>client ID</b> from the app under <b>Settings → General → Spotify</b>.": "Die <b>Client ID</b> aus der App in <b>Einstellungen → Allgemein → Spotify</b> eintragen.",
+<<<<<<< HEAD
  "Enter the account.": "Bitte das Konto angeben.",
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
  "Enter the full path of a log file.": "Vollständigen Pfad einer Log-Datei eingeben.",
  "Entries": "Einträge",
  "Erasure completed": "Löschung ausgeführt",
@@ -754,7 +763,10 @@
  "Event loop: longest block": "Ereignisschleife: längste Blockade",
  "Every access to another person's data is recorded in the audit log. Only provide information on an actual request by the data subject – this is not a general right of inspection.": "Jeder Zugriff auf fremde Daten wird im Audit-Log festgehalten. Auskunft nur auf tatsächliches Verlangen der betroffenen Person erteilen – sie ist kein allgemeines Einsichtsrecht.",
  "Every agent restarts briefly and then connects to the new server. Check first: is the migration": "Jeder Agent startet kurz neu und verbindet sich danach mit dem neuen Server. Vorher prüfen: Ist die Migration",
+<<<<<<< HEAD
  "Every few minutes the open programs of the signed-in users are read. Only the program name and the minutes per day are kept - no window titles, no content, no user names. Inform the users of the device before switching this on.": "Alle paar Minuten werden die geöffneten Programme der angemeldeten Benutzer gelesen. Gespeichert werden nur Programmname und Minuten pro Tag – keine Fenstertitel, keine Inhalte, keine Benutzernamen. Informiere die Benutzer des Geräts, bevor du das einschaltest.",
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
  "Every rule needs a process name and a CPU or RAM limit.": "Jede Regel braucht einen Prozessnamen und ein CPU- oder RAM-Limit.",
  "Everyone": "Alle",
  "Everything": "Alles",
@@ -804,7 +816,10 @@
  "Filter by tenant": "Nach Mandant filtern",
  "Filter devices …": "Geräte filtern …",
  "Filter this folder (Ctrl+F)": "Diesen Ordner filtern (Strg+F)",
+<<<<<<< HEAD
  "Filter…": "Filter…",
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
  "Final warning – the table and all its data will be gone irreversibly.": "Letzte Warnung – die Tabelle und alle Daten sind danach unwiderruflich weg.",
  "Finish editing": "Bearbeiten beenden",
  "Fleet": "Flotte",
@@ -898,7 +913,10 @@
  "How do the agents reach the new backend?": "Wie erreichen die Agents das neue Backend?",
  "How long?": "Wie lange?",
  "How often to read new lines": "Wie oft neue Zeilen gelesen werden",
+<<<<<<< HEAD
  "I have compared the fingerprint and trust this device": "Ich habe den Fingerabdruck verglichen und vertraue diesem Gerät",
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
  "IP address": "IP-Adresse",
  "IP address (e.g. 192.168.1.10)": "IP-Adresse (z.B. 192.168.1.10)",
  "IP address per client": "IP-Adresse je Client",
@@ -985,7 +1003,10 @@
  "Jump to the end of the output": "Zum Ende der Ausgabe springen",
  "Just reload": "Nur neu laden",
  "Keep as physical": "Als physisch behalten",
+<<<<<<< HEAD
  "Keep data for": "Daten aufbewahren für",
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
  "Kernel": "Kernel",
  "Key file": "Schlüsseldatei",
  "Key passphrase": "Schlüssel-Passphrase",
@@ -1346,7 +1367,10 @@
  "No scripts saved yet.": "Noch keine Skripte gespeichert.",
  "No services for this filter.": "Keine Dienste für diesen Filter.",
  "No services.": "Keine Dienste.",
+<<<<<<< HEAD
  "No shared sessions on this device.": "Keine geteilten Sitzungen auf diesem Gerät.",
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
  "No sign-ins for this filter": "Keine Anmeldungen für diesen Filter",
  "No sign-ins recorded on this device": "Auf diesem Gerät sind keine Anmeldungen aufgezeichnet",
  "No state reported yet. Enable Blackbox in the settings (General); the agent then reports in the configured interval.": "Noch kein Stand gemeldet. Aktiviere die Blackbox in den Einstellungen (Allgemein); der Agent meldet dann im eingestellten Intervall.",
@@ -1367,7 +1391,10 @@
  "No widget.": "Kein Widget.",
  "Nobody assigned (only admins + the creator see this ticket)": "Niemand zugewiesen (nur Admins + Ersteller sehen dieses Ticket)",
  "Nobody is signed in on the device.": "Auf dem Gerät ist niemand angemeldet.",
+<<<<<<< HEAD
  "Nobody joined yet": "Noch niemand beigetreten",
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
  "Node - {0}": "Node – {0}",
  "Node is being removed": "Node wird entfernt",
  "Node part of '{0}' is larger than 4 MB": "Node-Teil von „{0}“ ist größer als 4 MB",
@@ -1549,7 +1576,10 @@
  "Ping to Google (8.8.8.8)": "Ping zu Google (8.8.8.8)",
  "Playlists": "Playlists",
  "Please call IT": "Bitte IT anrufen",
+<<<<<<< HEAD
  "Please check the host key first": "Bitte zuerst den Host-Schlüssel prüfen",
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
  "Please choose a ZIP file first.": "Bitte zuerst eine ZIP-Datei auswählen.",
  "Please choose a client": "Bitte Client wählen",
  "Please choose a release": "Bitte ein Release wählen",
@@ -1658,6 +1688,7 @@
  "Reachable again – reloading …": "Wieder erreichbar – lade neu …",
  "Read and edit the client registry (Windows)": "Registry des Clients lesen und bearbeiten (Windows)",
  "Read module folders again": "Modulordner neu einlesen",
+<<<<<<< HEAD
  "Read the accounts of the device": "Konten des Geräts auslesen",
  "Read the log again every 30 seconds": "Protokoll alle 30 Sekunden neu lesen",
  "Read the log from the device again": "Protokoll erneut vom Gerät lesen",
@@ -1667,6 +1698,14 @@
  "Reading the event log from the device …": "Lese das Ereignisprotokoll vom Gerät …",
  "Reading the login history from the device": "Anmelde-Verlauf wird vom Gerät gelesen",
  "Reading the open programs…": "Lese geöffnete Programme…",
+=======
+ "Read the log again every 30 seconds": "Protokoll alle 30 Sekunden neu lesen",
+ "Read the log from the device again": "Protokoll erneut vom Gerät lesen",
+ "Read the login history from the device again": "Anmelde-Verlauf erneut vom Gerät lesen",
+ "Read the services from the device again": "Dienste erneut vom Gerät lesen",
+ "Reading the event log from the device …": "Lese das Ereignisprotokoll vom Gerät …",
+ "Reading the login history from the device": "Anmelde-Verlauf wird vom Gerät gelesen",
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
  "Reading the services from the device …": "Lese die Dienste vom Gerät …",
  "Really STOP the backend?": "Backend wirklich STOPPEN?",
  "Really delete COMPLETELY?": "Wirklich VOLLSTÄNDIG löschen?",
@@ -1842,7 +1881,10 @@
  "Saved": "Gespeichert",
  "Saved as organisation-wide default.": "Als organisationsweiter Standard gespeichert.",
  "Saved – {0} invalid rule(s) were dropped.": "Gespeichert – {0} ungültige Regel(n) wurden verworfen.",
+<<<<<<< HEAD
  "Saved.": "Gespeichert.",
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
  "Saved. Takes effect after the next restart.": "Gespeichert. Wirkt nach dem nächsten Neustart.",
  "Saved. The change only takes effect after a restart — please ask an administrator to restart the RMM.": "Gespeichert. Die Änderung wirkt erst nach einem Neustart — bitte einen Administrator, das RMM neu zu starten.",
  "Saving failed": "Speichern fehlgeschlagen",
@@ -2084,8 +2126,11 @@
  "Temperature": "Temperatur",
  "Temperatures (all sensors)": "Temperaturen (alle Sensoren)",
  "Templates:": "Vorlagen:",
+<<<<<<< HEAD
  "Temporary admin rights on the device (grant, revoke, approve requests)": "Temporäre Admin-Rechte auf dem Gerät (vergeben, entziehen, Anfragen genehmigen)",
  "Temporary admin rights requested": "Temporäre Admin-Rechte angefragt",
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
  "Tenant": "Mandant",
  "Tenant (optional)": "Mandant (optional)",
  "Tenant (select in the sidebar)": "Tenant (in Seitenleiste auswählen)",
@@ -2144,7 +2189,10 @@
  "The dashboard and all agent connections go offline until the backend is started again manually. (If it runs under systemd with auto-restart, it will come back immediately.)": "Das Dashboard und alle Agent-Verbindungen gehen offline, bis das Backend manuell wieder gestartet wird. (Läuft es unter systemd mit Auto-Restart, startet es sofort wieder.)",
  "The dashboard disconnects briefly and reconnects automatically afterwards.": "Das Dashboard trennt sich kurz und verbindet sich danach automatisch wieder.",
  "The default location 'Uncategorized/Default' cannot be deleted": "Der Standard-Standort „Uncategorized/Default“ kann nicht gelöscht werden",
+<<<<<<< HEAD
  "The device is offline - the device removes the right itself when the time is up.": "Das Gerät ist offline – es entzieht das Recht nach Ablauf selbst.",
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
  "The device is offline.": "Das Gerät ist offline.",
  "The device is offline. The action goes into its queue and runs as soon as it is back online.": "Das Gerät ist offline. Die Aktion kommt in seine Warteschlange und läuft, sobald es wieder online ist.",
  "The device is offline. The update goes into its queue and runs as soon as it is back online.": "Das Gerät ist offline. Das Update kommt in seine Warteschlange und läuft, sobald es wieder online ist.",
@@ -2444,7 +2492,10 @@
  "Watched service stopped or failed": "Überwachter Dienst gestoppt oder ausgefallen",
  "Watched services are checked every minute. You may not change the watch list.": "Überwachte Dienste werden jede Minute geprüft. Du darfst die Überwachungsliste nicht ändern.",
  "Watched state since": "Überwachter Zustand seit",
+<<<<<<< HEAD
  "Watching:": "Schauen zu:",
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
  "Wayland session detected – screen capture needs X11. On Ubuntu, pick „Ubuntu on Xorg\" via the gear icon at the login screen. A shell will be opened instead.": "Wayland-Sitzung erkannt – die Bildschirmaufnahme benötigt X11. Bei Ubuntu am Anmeldebildschirm über das Zahnrad „Ubuntu auf Xorg\" wählen. Es wird stattdessen eine Shell geöffnet.",
  "Web UI ▾": "Weboberfläche ▾",
  "WebDAV as a network drive": "WebDAV als Netzlaufwerk",
@@ -2917,7 +2968,10 @@
  "{0} pending": "{0} ausstehend",
  "{0} pending ({1} security)": "{0} ausstehend ({1} Sicherheit)",
  "{0} processes · sorted by {1} {2}": "{0} Prozesse · sortiert nach {1} {2}",
+<<<<<<< HEAD
  "{0} programs": "{0} Programme",
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
  "{0} selected": "{0} ausgewählt",
  "{0} selected · {1}": "{0} ausgewählt · {1}",
  "{0} task(s) running": "{0} Aufgabe(n) laufen",
@@ -3007,7 +3061,10 @@
  "▶ Click anywhere to start playback": "▶ Irgendwo klicken, um die Wiedergabe zu starten",
  "▶ Enable": "▶ Aktivieren",
  "▶ Follow": "▶ Mitlesen",
+<<<<<<< HEAD
  "▶ Run": "▶ Ausführen",
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
  "▶ Run automation now": "▶ Automatik jetzt durchlaufen",
  "▶ View recording": "▶ Aufzeichnung ansehen",
  "▶ running": "▶ läuft",
@@ -3055,7 +3112,10 @@
  "✕ Exit fullscreen": "✕ Vollbild beenden",
  "✖ Clear selection": "✖ Auswahl aufheben",
  "❌ Could not end": "❌ Konnte nicht beenden",
+<<<<<<< HEAD
  "❌ Deny": "❌ Ablehnen",
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
  "❌ Process killed": "❌ Prozess beendet",
  "❌ denied": "❌ abgelehnt",
  "❌ failed": "❌ fehlgeschlagen",
@@ -3147,7 +3207,10 @@
  "🔁 Automation executed": "🔁 Automation ausgeführt",
  "🔁 daily": "🔁 täglich",
  "🔁 recurring (tick off again each day)": "🔁 wiederkehrend (jeden Tag neu abhaken)",
+<<<<<<< HEAD
  "🔄 Check now": "🔄 Jetzt prüfen",
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
  "🔄 Measure now": "🔄 Jetzt messen",
  "🔄 Restart": "🔄 Neu starten",
  "🔄 Restart backend": "🔄 Backend neu starten",

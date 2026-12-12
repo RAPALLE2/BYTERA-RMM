@@ -99,7 +99,11 @@ const _PERM_KEY = {
   c_eventlog_view: "perm_c_eventlog_view",
   c_services_view: "perm_c_services_view",
   c_services_watch: "perm_c_services_watch",
+<<<<<<< HEAD
   c_message: "perm_c_message", c_proc_watch: "perm_c_proc_watch", c_temp_admin: "perm_c_temp_admin", c_usage: "perm_c_usage",
+=======
+  c_message: "perm_c_message", c_proc_watch: "perm_c_proc_watch",
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
   c_power: "perm_c_power",
   c_registry: "perm_c_registry",
   c_win_update: "perm_c_win_update",
@@ -974,6 +978,7 @@ export const api = {
   getProcWatch: (id) => request(`/api/clients/${encodeURIComponent(id)}/procwatch`),
   setProcWatch: (id, rules) => request(`/api/clients/${encodeURIComponent(id)}/procwatch`, { method: "PUT", body: JSON.stringify({ rules }) }),
   checkProcWatch: (id) => request(`/api/clients/${encodeURIComponent(id)}/procwatch/check`, { method: "POST" }),
+<<<<<<< HEAD
   getUsage: (clientId, days = 7) => request(`/api/clients/${encodeURIComponent(clientId)}/usage?days=${days}`),
   setUsageConfig: (clientId, cfg) => request(`/api/clients/${encodeURIComponent(clientId)}/usage/config`, { method: "PUT", body: JSON.stringify(cfg), noJob: true }),
   sampleUsage: (clientId) => request(`/api/clients/${encodeURIComponent(clientId)}/usage/sample`, { method: "POST", noJob: true, timeoutMs: 60000 }),
@@ -984,6 +989,8 @@ export const api = {
   revokeTempAdmin: (id, gid) => request(`/api/clients/${encodeURIComponent(id)}/temp-admin/${encodeURIComponent(gid)}/revoke`, { method: "POST", noJob: true, timeoutMs: 90000 }),
   requestTempAdmin: (id, body) => request(`/api/clients/${encodeURIComponent(id)}/temp-admin/requests`, { method: "POST", noJob: true, body: JSON.stringify(body) }),
   decideTempAdmin: (id, rid, approve) => request(`/api/clients/${encodeURIComponent(id)}/temp-admin/requests/${encodeURIComponent(rid)}`, { method: "POST", noJob: true, body: JSON.stringify({ approve }), timeoutMs: 120000 }),
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
   sendClientMessage: (id, body) => request(`/api/clients/${encodeURIComponent(id)}/message`, { method: "POST", body: JSON.stringify(body) }),
   getClientServices: (id) => request(`/api/clients/${encodeURIComponent(id)}/services`),
   getClientServiceWatch: (id) => request(`/api/clients/${encodeURIComponent(id)}/services/watch`),

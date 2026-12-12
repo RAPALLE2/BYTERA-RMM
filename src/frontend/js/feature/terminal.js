@@ -42,12 +42,18 @@ export function renderTerminal(body, win) {
   // lost connection, or the window being restored after login) the backend
   // re-attaches to the still running shell and sends its output back,
   // instead of starting a new one. Closing the window ends the session.
+<<<<<<< HEAD
   const joined = !!win.props?.joinSession;
   const sessionId = joined ? win.props.joinSession : (win.props?.termSession || (window.crypto?.randomUUID?.() ||
     `term-${Date.now()}-${Math.random().toString(36).slice(2)}`));
   if (win.props && !joined) win.props.termSession = sessionId;
   let canWrite = !joined;        // participants only with "with input" sharing
   const T = (s) => window.__rmmTranslate?.(s) || s;
+=======
+  const sessionId = win.props?.termSession || (window.crypto?.randomUUID?.() ||
+    `term-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  if (win.props) win.props.termSession = sessionId;
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
 
   let shellMode = isWindows ? "cmd" : "auto";
   let loginMode = "admin";       // "admin" = direct root/system shell, "user" = login prompt
@@ -313,12 +319,21 @@ export function renderTerminal(body, win) {
     termLogBuffer = p.data || "";
     term.write("\x1b[2J\x1b[3J\x1b[H" + (p.data || ""));
     term.write("\r\n\x1b[2m[" + t("term_reattached") + "]\x1b[0m\r\n");
+<<<<<<< HEAD
     if (!joined) dashboardSocket.emit("term-input", { clientId, session: sessionId, data: "" });
     statusEl.textContent = joined ? `${T("Joined the session of")} ${win.props?.joinOwner || ""}` : t("term_reattached");
   }
   dashboardSocket.on("term-history", onHistory);
   // After a lost connection to the server: attach again (same session id).
   function onReconnect() { if (term && gotAck) { if (joined) joinSession(); else openSession(); } }
+=======
+    dashboardSocket.emit("term-input", { clientId, session: sessionId, data: "" });
+    statusEl.textContent = t("term_reattached");
+  }
+  dashboardSocket.on("term-history", onHistory);
+  // After a lost connection to the server: attach again (same session id).
+  function onReconnect() { if (term && gotAck) openSession(); }
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
   dashboardSocket.on("connect", onReconnect);
   dashboardSocket.on("term-output", onOutput);
   dashboardSocket.on("term-exit", onExit);
@@ -391,8 +406,13 @@ export function renderTerminal(body, win) {
   term = new Term(host, {
     windows: isWindows,
     winBuild,
+<<<<<<< HEAD
     onData: (data) => { if (canWrite) dashboardSocket.emit("term-input", { clientId, session: sessionId, data }); },
     onResize: (cols, rows) => { if (!joined) dashboardSocket.emit("term-resize", { clientId, session: sessionId, cols, rows }); },
+=======
+    onData: (data) => dashboardSocket.emit("term-input", { clientId, session: sessionId, data }),
+    onResize: (cols, rows) => dashboardSocket.emit("term-resize", { clientId, session: sessionId, cols, rows }),
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
   });
 
   // Fit again when the window size changes.
@@ -637,11 +657,14 @@ export function renderTerminal(body, win) {
     dashboardSocket.off("term-ack", onAck);
     dashboardSocket.off("term-history", onHistory);
     dashboardSocket.off("connect", onReconnect);
+<<<<<<< HEAD
     dashboardSocket.off("term-list", onTermList);
     dashboardSocket.off("term-peers", onPeers);
     dashboardSocket.off("term-kicked", onKicked);
     dashboardSocket.off("term-join-denied", onJoinDenied);
     document.removeEventListener("click", closeJoinMenu);
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
     dashboardSocket.off("agent-console-history", onAgentConsoleHistory);
     dashboardSocket.off("agent-console", onAgentConsoleLine);
     dashboardSocket.off("agent-console-ack", onAgentConsoleAck);

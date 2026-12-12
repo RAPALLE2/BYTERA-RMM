@@ -309,8 +309,11 @@ export function renderActionsPart(target, client) {
     ${hasClientPerm(client.id, "c_services_view") ? `<button class="action-btn" data-action="clientservices">🛎️ ${t("client_services")}</button>` : ""}
     ${hasClientPerm(client.id, "c_message") ? `<button class="action-btn" data-action="clientmessage" ${client.online ? "" : "disabled"}>💬 ${t("client_message")}</button>` : ""}
     ${hasClientPerm(client.id, "c_proc_watch") ? `<button class="action-btn" data-action="clientprocwatch">🐕 ${t("client_proc_watch")}</button>` : ""}
+<<<<<<< HEAD
     <button class="action-btn" data-action="clienttempadmin">🛡️ ${t("client_temp_admin")}</button>
     ${hasClientPerm(client.id, "c_usage") ? `<button class="action-btn" data-action="clientusage">📊 ${t("client_usage")}</button>` : ""}
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
     ${hasClientPerm(client.id, "c_explorer_view") ? `<button class="action-btn" data-action="clientlogtail" ${client.online ? "" : "disabled"}>📃 ${t("client_logtail")}</button>` : ""}
     <button class="action-btn" data-action="copylink" title="Copy a bytera:// link to this device">🔗 ${t("copy_link")}</button>
     ${(isModuleOn("temp-usb") && (isAdmin() || hasGlobalPerm("manage_temp_usb"))) ? `<button class="action-btn" data-action="tempusb" ${client.online ? "" : "disabled"} title="${t("tu_attach_dev_title")}">💾 ${t("tu_attach_dev")}</button>` : ""}`;
@@ -1290,8 +1293,11 @@ export function handleAction(action, client, ev, { forceWeb = false, params = nu
   else if (action === "clienteventlog") openWindow({ key: `eventlog-${client.id}`, appId: "clienteventlog", title: `${t("client_eventlog")} — ${client.hostname}`, props, ...colorProps, w: 960, h: 580 });
   else if (action === "clientlogtail") openWindow({ key: `logtail-${client.id}`, appId: "clientlogtail", title: `${t("client_logtail")} — ${client.hostname}`, props, ...colorProps, w: 980, h: 620 });
   else if (action === "clientprocwatch") openWindow({ key: `procwatch-${client.id}`, appId: "clientprocwatch", title: `${t("client_proc_watch")} — ${client.hostname}`, props, ...colorProps, w: 760, h: 620 });
+<<<<<<< HEAD
   else if (action === "clienttempadmin") openWindow({ key: `tempadmin-${client.id}`, appId: "clienttempadmin", title: `${t("client_temp_admin")} — ${client.hostname}`, props, ...colorProps, w: 720, h: 640 });
   else if (action === "clientusage") openWindow({ key: `usage-${client.id}`, appId: "clientusage", title: `${t("client_usage")} — ${client.hostname}`, props, ...colorProps, w: 820, h: 640 });
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
   else if (action === "clientmessage") openWindow({ key: `message-${client.id}`, appId: "clientmessage", title: `${t("client_message")} — ${client.hostname}`, props, ...colorProps, w: 560, h: 560 });
   else if (action === "clientservices") openWindow({ key: `services-${client.id}`, appId: "clientservices", title: `${t("client_services")} — ${client.hostname}`, props, ...colorProps, w: 980, h: 600 });
 }

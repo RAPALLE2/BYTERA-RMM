@@ -649,12 +649,15 @@ async def _start_background_tasks():
     # Process watchdog per client (CPU/RAM over a limit too long -> end or report).
     from app import proc_watch as _proc_watch
     _supervise("proc-watch", _proc_watch.watch_loop)
+<<<<<<< HEAD
     # Temporary admin rights: remove expired grants (backup for the job on the device).
     from app import temp_admin as _temp_admin
     _supervise("temp-admin", _temp_admin.watch_loop)
     # Software usage analysis (opt-in per device): sample open programs.
     from app import usage_track as _usage_track
     _supervise("usage-track", _usage_track.watch_loop)
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
 
 
     # Previously vpn.start() was kicked off here (wireguard-go + TUN device).

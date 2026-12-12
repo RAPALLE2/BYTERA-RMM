@@ -30,8 +30,11 @@ export const APP_ICON = {
   clienteventlog: "📜",
   clientservices: "🛎️",
   clientmessage: "💬",
+<<<<<<< HEAD
   clienttempadmin: "🛡️",
   clientusage: "📊",
+=======
+>>>>>>> 934a4f6a1e016d2bc946dd4a0ed95579f5d8a61d
   clientprocwatch: "🐕",
   clientlogtail: "📃",
   panelpart: "🧩",
