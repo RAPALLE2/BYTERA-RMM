@@ -95,6 +95,11 @@ const _PERM_KEY = {
   c_explorer_edit: "perm_c_explorer_edit",
   c_taskmanager_view: "perm_c_taskmanager_view",
   c_taskmanager_kill: "perm_c_taskmanager_kill",
+  c_logins_view: "perm_c_logins_view",
+  c_eventlog_view: "perm_c_eventlog_view",
+  c_services_view: "perm_c_services_view",
+  c_services_watch: "perm_c_services_watch",
+  c_message: "perm_c_message", c_proc_watch: "perm_c_proc_watch", c_temp_admin: "perm_c_temp_admin", c_usage: "perm_c_usage",
   c_power: "perm_c_power",
   c_registry: "perm_c_registry",
   c_win_update: "perm_c_win_update",
@@ -420,12 +425,16 @@ export const api = {
   getScreenHistory: (id) => request(`/api/clients/${encodeURIComponent(id)}/screen-history`),
   updateClient: (id, fields) => request(`/api/clients/${id}`, { method: "PUT", body: JSON.stringify(fields) }),
   deleteClient: (id) => request(`/api/clients/${id}`, { method: "DELETE" }),
-  execOnClient: (id, command, session, shell = "auto", elevated = false) =>
-    jobRequest(`/api/clients/${id}/exec`, { method: "POST", body: JSON.stringify({ command, session, shell, elevated }) }),
+  execOnClient: (id, command, session, shell = "auto", elevated = false, secrets = {}) =>
+    jobRequest(`/api/clients/${id}/exec`, { method: "POST", body: JSON.stringify({ command, session, shell, elevated, secrets }) }),
   // offline targets go into their offline queue (run when they come back)
-  bulkExec: (client_ids, command, onJob, queueOffline = true) => jobRequest("/api/clients/bulk-exec", { method: "POST", body: JSON.stringify({ client_ids, command, queue_offline: queueOffline }), onJob }),
+  bulkExec: (client_ids, command, onJob, queueOffline = true, secrets = {}) => jobRequest("/api/clients/bulk-exec", { method: "POST", body: JSON.stringify({ client_ids, command, queue_offline: queueOffline, secrets }), onJob }),
+  getClientLastState: (id) => request(`/api/clients/${encodeURIComponent(id)}/last-state`),
+  getClientScriptVars: (id) => request(`/api/clients/${encodeURIComponent(id)}/script-vars`),
   listClientFs: (id, path) => request(`/api/clients/${id}/fs?path=${encodeURIComponent(path)}`),
-  listProcesses: (id) => request(`/api/clients/${id}/processes`),
+  // opts.view = window id, opts.delta = only the changes since the last call of that window
+  listProcesses: (id, opts = {}) => request(`/api/clients/${id}/processes`
+    + (opts.view ? `?view=${encodeURIComponent(opts.view)}&delta=${opts.delta ? 1 : 0}` : "")),
   killProcess: (id, pid) => request(`/api/clients/${id}/processes/kill`, { method: "POST", body: JSON.stringify({ pid }) }),
   readClientFile: (id, path) => request(`/api/clients/${id}/fs/read?path=${encodeURIComponent(path)}`),
   writeClientFile: (id, path, data) => request(`/api/clients/${id}/fs/write`, { method: "POST", body: JSON.stringify({ path, data }) }),
@@ -532,6 +541,9 @@ export const api = {
   patchSelftest: (id) => jobRequest(`/api/patches/client/${id}/selftest`, { method: "POST" }),
   applyPatches: (id, items) => request(`/api/patches/client/${id}/apply?queue=1`, {
     method: "POST", body: JSON.stringify({ items: items || [] }) }),
+  // OS full upgrade: all Windows Updates / apt full-upgrade & co. at once.
+  patchFullUpgrade: (id, opts) => request(`/api/patches/client/${id}/fullupgrade`, {
+    method: "POST", body: JSON.stringify(opts || {}) }),
   excludePatch: (patchId, excluded) => request(`/api/patches/${patchId}/exclude`, {
     method: "POST", body: JSON.stringify({ excluded }) }),
   getPatchRules: () => request("/api/patches/rules"),
@@ -655,6 +667,12 @@ export const api = {
       server_mode: server?.mode || "internal", server_url: server?.url || null,
     }) }),
   publicBase: () => request("/api/public-base"),
+  // Install through an SSH login: 1. host key, 2. start (credentials never stored), 3. live log
+  sshInstallProbe: (host, port) =>
+    request("/api/enrollment/ssh/probe", { method: "POST", noJob: true, body: JSON.stringify({ host, port }) }),
+  sshInstallStart: (body) =>
+    request("/api/enrollment/ssh/install", { method: "POST", noJob: true, body: JSON.stringify(body) }),
+  sshInstallStatus: (job) => request(`/api/enrollment/ssh/jobs/${encodeURIComponent(job)}`),
   // List or build ready installer packages (.exe/.msi/.deb/.rpm/.run)
   listInstallers: () => request("/api/enrollment/installers"),
   buildInstallers: (targets = "auto", onJob) =>
@@ -690,7 +708,7 @@ export const api = {
   updateAgentStatus: (clientId) => request(`/api/clients/${clientId}/update-agent/status`),
   updateAllAgents: (opts = {}) => request("/api/clients/update-all-agents?background=1", { noWait: true,
     method: "POST", body: JSON.stringify({ include_offline: !!opts.include_offline }) }),
-  uninstallAgent: (clientId, onJob) => jobRequest(`/api/clients/${clientId}/uninstall-agent`, { method: "POST", onJob }),
+  uninstallAgent: (clientId, onJob, { shred = false } = {}) => jobRequest(`/api/clients/${clientId}/uninstall-agent${shred ? "?shred=true" : ""}`, { method: "POST", onJob }),
 
   // --- Effective permissions of the logged-in user (frontend gating) ---
   getEffectivePermissions: () => request("/api/auth/effective"),
@@ -950,6 +968,26 @@ export const api = {
 
   // --- Permissions / groups ---
   getSettings: () => request("/api/admin/settings"),  updateSettings: (data) => request("/api/admin/settings", { method: "PUT", body: JSON.stringify(data) }),
+  getClientLogins: (id) => request(`/api/clients/${encodeURIComponent(id)}/logins`),
+  getClientEventlog: (id, q = {}) => request(`/api/clients/${encodeURIComponent(id)}/eventlog?` + new URLSearchParams(q)),
+  getClientLogtail: (id, path, offset = -1) => request(`/api/clients/${encodeURIComponent(id)}/logtail?` + new URLSearchParams({ path, offset })),
+  getProcWatch: (id) => request(`/api/clients/${encodeURIComponent(id)}/procwatch`),
+  setProcWatch: (id, rules) => request(`/api/clients/${encodeURIComponent(id)}/procwatch`, { method: "PUT", body: JSON.stringify({ rules }) }),
+  checkProcWatch: (id) => request(`/api/clients/${encodeURIComponent(id)}/procwatch/check`, { method: "POST" }),
+  getUsage: (clientId, days = 7) => request(`/api/clients/${encodeURIComponent(clientId)}/usage?days=${days}`),
+  setUsageConfig: (clientId, cfg) => request(`/api/clients/${encodeURIComponent(clientId)}/usage/config`, { method: "PUT", body: JSON.stringify(cfg), noJob: true }),
+  sampleUsage: (clientId) => request(`/api/clients/${encodeURIComponent(clientId)}/usage/sample`, { method: "POST", noJob: true, timeoutMs: 60000 }),
+  clearUsage: (clientId) => request(`/api/clients/${encodeURIComponent(clientId)}/usage`, { method: "DELETE", noJob: true }),
+  getTempAdmin: (id) => request(`/api/clients/${encodeURIComponent(id)}/temp-admin`),
+  getTempAdminAccounts: (id) => request(`/api/clients/${encodeURIComponent(id)}/temp-admin/accounts`),
+  grantTempAdmin: (id, body) => request(`/api/clients/${encodeURIComponent(id)}/temp-admin`, { method: "POST", noJob: true, body: JSON.stringify(body), timeoutMs: 120000 }),
+  revokeTempAdmin: (id, gid) => request(`/api/clients/${encodeURIComponent(id)}/temp-admin/${encodeURIComponent(gid)}/revoke`, { method: "POST", noJob: true, timeoutMs: 90000 }),
+  requestTempAdmin: (id, body) => request(`/api/clients/${encodeURIComponent(id)}/temp-admin/requests`, { method: "POST", noJob: true, body: JSON.stringify(body) }),
+  decideTempAdmin: (id, rid, approve) => request(`/api/clients/${encodeURIComponent(id)}/temp-admin/requests/${encodeURIComponent(rid)}`, { method: "POST", noJob: true, body: JSON.stringify({ approve }), timeoutMs: 120000 }),
+  sendClientMessage: (id, body) => request(`/api/clients/${encodeURIComponent(id)}/message`, { method: "POST", body: JSON.stringify(body) }),
+  getClientServices: (id) => request(`/api/clients/${encodeURIComponent(id)}/services`),
+  getClientServiceWatch: (id) => request(`/api/clients/${encodeURIComponent(id)}/services/watch`),
+  setClientServiceWatch: (id, names) => request(`/api/clients/${encodeURIComponent(id)}/services/watch`, { method: "PUT", body: JSON.stringify({ names }) }),
   getServerUpdateInfo: () => request("/api/admin/update/info"),
   setServerUpdateRepo: (url) => request("/api/admin/update/repo", { method: "PUT", body: JSON.stringify({ url }) }),
   // Server update as a backend job: immediate response, progress in the task tray
@@ -1022,6 +1060,8 @@ export const api = {
   toggleAutomation: (id) => request(`/api/admin/automations/${id}/toggle`, { method: "POST" }),
   deleteAutomation: (id) => request(`/api/admin/automations/${id}`, { method: "DELETE" }),
   getAutomationRuns: (id) => request(`/api/admin/automations/${id}/runs`),
+  getAutomationOutputRules: (id) => request(`/api/admin/automations/${encodeURIComponent(id)}/output-rules`),
+  setAutomationOutputRules: (id, rules) => request(`/api/admin/automations/${encodeURIComponent(id)}/output-rules`, { method: "PUT", body: JSON.stringify({ rules }) }),
 };
 
 export function saveToken(token) {

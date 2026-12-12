@@ -30,7 +30,7 @@ from fastapi.routing import APIRoute
 from app import db
 from app.auth import get_current_user, require_perm
 
-from . import bridge, keys, security, store
+from . import bridge, keys, security, store, webhooks
 
 API_VERSION = "1.0"
 
@@ -238,6 +238,61 @@ for _p, _m, _d, _s in SHORTCUTS:
         router.add_api_route(_p, _make_shortcut(_d), methods=[_meth], summary=_s, name=f"v1 {_meth} {_p}")
 
 
+@router.post("/hook/{hook_id}")
+async def call_webhook(hook_id: str, request: Request, secret: str = ""):
+    """Incoming webhook: runs the stored action as the webhook's owner (see api/webhooks.py).
+    Secret via header X-Webhook-Secret (or ?secret=). Independent of the operating mode."""
+    ip = security.client_ip(request)
+    request.state.api_mode = "webhook"
+    request.state.api_login_name = f"webhook:{hook_id[:16]}"
+    if not store.ip_allowed(ip):
+        raise HTTPException(403, f"Access from {ip} is not allowed")
+    else:
+        pass
+    hook = webhooks.get_hook(hook_id)
+    given = request.headers.get("x-webhook-secret") or secret
+    # same answer for "unknown" and "wrong secret": nothing to probe for
+    if not hook or not webhooks.check_secret(hook, given):
+        raise HTTPException(401, "Unknown webhook or wrong secret")
+    elif not hook["enabled"]:
+        raise HTTPException(423, "Webhook is disabled")
+    elif not webhooks.rate_ok(hook_id):
+        raise HTTPException(429, "Too many calls - at most 30 per minute")
+    else:
+        pass
+    owner = db.get_user_by_id(hook["owner_id"])
+    request.state.api_user = owner or {}
+    if not owner or not security.may_use_api(owner):
+        webhooks.record_call(hook_id, 403, ip)
+        raise HTTPException(403, "The owner of the webhook may not use the API (any more)")
+    else:
+        pass
+    raw = await request.body()
+    payload = {}
+    if raw:
+        try:
+            payload = json.loads(raw)
+        except ValueError:
+            if hook["pass_body"] or "{{" in (hook["body"] or "") + hook["path"]:
+                webhooks.record_call(hook_id, 400, ip)
+                raise HTTPException(400, "The body is no valid JSON")
+            else:
+                payload = {}
+    else:
+        pass
+    path = webhooks.render_path(hook["path"], payload)
+    if hook["pass_body"]:
+        body = raw
+    elif (hook["body"] or "").strip():
+        body = webhooks.render_body(hook["body"], payload)
+    else:
+        body = b""
+    resp = await bridge.forward(request, owner, hook["method"], path, "", body=body,
+                                content_type="application/json" if body else None)
+    webhooks.record_call(hook_id, resp.status_code, ip)
+    return resp
+
+
 @router.api_route("/call/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
 async def call(rest: str, request: Request, user: dict = Depends(api_user)):
     """General bridge: /api/v1/call/<rest>  ==  dashboard route /api/<rest>."""
@@ -355,4 +410,60 @@ def clear_log(user: dict = Depends(get_current_user)):
     db._conn.execute("DELETE FROM api_log")
     db._conn.commit()
     db.add_audit_entry(user["username"], "api.log_cleared")
+    return {"ok": True}
+
+
+# --- Webhooks (incoming control, see api/webhooks.py) -------------------
+@admin_router.get("/webhooks")
+def list_webhooks(request: Request, user: dict = Depends(get_current_user)):
+    _manage(user)
+    return {"webhooks": webhooks.list_hooks(), "owners": webhooks.owners(), "methods": list(webhooks.METHODS),
+            "base": str(request.base_url).rstrip("/") + "/api/v1/hook/"}
+
+
+@admin_router.post("/webhooks")
+def create_webhook(body: dict, user: dict = Depends(get_current_user)):
+    _manage(user)
+    try:
+        hook, secret = webhooks.create(body, user["username"])
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    db.add_audit_entry(user["username"], "api.webhook_created", target=hook["id"],
+                       details=f"{hook['name']}: {hook['method']} {hook['path']} as {hook['owner']}")
+    return {"webhook": hook, "secret": secret}
+
+
+@admin_router.put("/webhooks/{hook_id}")
+def update_webhook(hook_id: str, body: dict, user: dict = Depends(get_current_user)):
+    _manage(user)
+    try:
+        hook = webhooks.update(hook_id, body)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    db.add_audit_entry(user["username"], "api.webhook_changed", target=hook_id,
+                       details=f"{hook['name']}: {hook['method']} {hook['path']} as {hook['owner']}, enabled={hook['enabled']}")
+    return {"webhook": hook}
+
+
+@admin_router.post("/webhooks/{hook_id}/rotate")
+def rotate_webhook(hook_id: str, user: dict = Depends(get_current_user)):
+    _manage(user)
+    try:
+        secret = webhooks.rotate(hook_id)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    db.add_audit_entry(user["username"], "api.webhook_secret_rotated", target=hook_id)
+    return {"secret": secret}
+
+
+@admin_router.delete("/webhooks/{hook_id}")
+def delete_webhook(hook_id: str, user: dict = Depends(get_current_user)):
+    _manage(user)
+    if not webhooks.delete(hook_id):
+        raise HTTPException(404, "Webhook not found")
+    else:
+        pass
+    db.add_audit_entry(user["username"], "api.webhook_deleted", target=hook_id)
     return {"ok": True}

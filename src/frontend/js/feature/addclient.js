@@ -53,8 +53,12 @@ export function renderAddClient(body, win) {
         The address the new agent connects to. Use "Custom" e.g. for an external domain, a VPN address or a reverse proxy.
       </p>
 
-      <button class="btn-primary" id="ac-generate" style="margin-top:12px">${tr("ac_make_link")}</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+        <button class="btn-primary" id="ac-generate">${tr("ac_make_link")}</button>
+        <button class="btn" id="ac-ssh-open">🔑 <span>Install via SSH</span></button>
+      </div>
 
+      <div id="ac-ssh" style="display:none;margin-top:16px"></div>
       <div id="ac-result" style="margin-top:20px"></div>
     </div>
   `;
@@ -99,6 +103,20 @@ export function renderAddClient(body, win) {
     if (el) el.textContent = `(${pb.base_url})`;
     if (!srvUrlEl.value) srvUrlEl.placeholder = pb.base_url || srvUrlEl.placeholder;
   }).catch(() => { const el = body.querySelector("#ac-srv-internal"); if (el) el.textContent = ""; });
+
+  body.querySelector("#ac-ssh-open").addEventListener("click", () => {
+    const box = body.querySelector("#ac-ssh");
+    if (box.style.display === "none") {
+      box.style.display = "";
+      renderSshInstall(box, () => ({
+        tenant_id: tenantSel.value || null, location_id: locationSel.value || null,
+        client_name: body.querySelector("#ac-name").value.trim() || null,
+        server_mode: srvMode(), server_url: srvUrlEl.value.trim() || null,
+      }));
+    } else {
+      box.style.display = "none";
+    }
+  });
 
   body.querySelector("#ac-generate").addEventListener("click", async () => {
     const resultEl = body.querySelector("#ac-result");
@@ -287,5 +305,124 @@ async function renderInstallers(host, token, abs, backendUrl, customUrl = "") {
       btn.disabled = false;
       btn.textContent = "🔨 Build packages now";
     }
+  });
+}
+
+
+// ---------------------------------------------------------------
+// Way 5: install through an SSH login. Step 1 shows the host key (no login yet),
+// step 2 logs in with the credentials (only sent now, never stored) and runs the
+// normal onboarding script. The log is polled live.
+// ---------------------------------------------------------------
+function renderSshInstall(box, target) {
+  const T = (s) => window.__rmmTranslate?.(s) || s;
+  box.innerHTML = `
+    <div style="border:1px solid var(--border);border-radius:8px;padding:12px">
+      <h3 style="font-size:13px;margin:0 0 4px">🔑 <span>Install via SSH</span></h3>
+      <p style="color:var(--subtext);font-size:12px;margin:0 0 10px"><span>Logs in to the device by SSH and runs the onboarding script (Linux with root/sudo, Windows OpenSSH with an administrator).</span>
+        <span>The credentials are only used for this run and never stored.</span></p>
+      <div style="display:grid;grid-template-columns:1fr 90px;gap:8px">
+        <input type="text" data-k="host" data-no-i18n autocomplete="off">
+        <input type="number" data-k="port" value="22" min="1" max="65535">
+      </div>
+      <button class="btn" data-probe style="margin-top:8px"><span>Check host key</span></button>
+      <div data-step2 style="display:none;margin-top:10px">
+        <div data-fp style="font-size:12px;background:var(--panel-2);border-radius:6px;padding:8px;margin-bottom:8px"></div>
+        <label style="display:flex;gap:6px;align-items:center;font-size:12px;margin-bottom:8px"><input type="checkbox" data-trust>
+          <span>I have compared the fingerprint and trust this device</span></label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <input type="text" data-k="username" autocomplete="off" data-no-i18n>
+          <input type="password" data-k="password" autocomplete="new-password" data-no-i18n>
+        </div>
+        <details style="margin-top:8px;font-size:12px"><summary><span>Private key / sudo password</span></summary>
+          <textarea data-k="private_key" rows="4" style="width:100%;margin-top:6px;font-family:ui-monospace,monospace;font-size:11px" data-no-i18n></textarea>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px">
+            <input type="password" data-k="passphrase" autocomplete="new-password" data-no-i18n>
+            <input type="password" data-k="sudo_password" autocomplete="new-password" data-no-i18n>
+          </div>
+        </details>
+        <button class="btn-primary" data-run style="margin-top:10px" disabled><span>Install agent</span></button>
+      </div>
+      <div data-state style="font-size:12px;margin-top:8px"></div>
+      <pre data-log style="display:none;margin-top:8px;max-height:280px;overflow:auto;background:var(--panel-2);padding:8px;border-radius:6px;font-size:11px;white-space:pre-wrap"></pre>
+    </div>`;
+  const $ = (sel) => box.querySelector(sel);
+  const ph = { host: "Host or IP address", username: "SSH user", password: "Password",
+               private_key: "Private key (OpenSSH/PEM, optional instead of the password)",
+               passphrase: "Key passphrase", sudo_password: "sudo password (empty = login password)" };
+  Object.entries(ph).forEach(([k, v]) => { const el = $(`[data-k="${k}"]`); if (el) el.placeholder = T(v); });
+  const stateEl = $("[data-state]");
+  const say = (text, color = "var(--subtext)") => { stateEl.style.color = color; stateEl.textContent = T(text); };
+  let fp = null;
+
+  $("[data-probe]").addEventListener("click", async () => {
+    const host = $('[data-k="host"]').value.trim();
+    if (!host) { say("Please enter the host.", "var(--danger)"); return; }
+    $("[data-probe]").disabled = true;
+    say("Connecting …");
+    try {
+      const r = await api.sshInstallProbe(host, Number($('[data-k="port"]').value) || 22);
+      fp = r.fingerprint;
+      $("[data-fp]").innerHTML = `<div style="color:var(--subtext)"><span>Host key of</span> <b data-no-i18n>${esc(r.host)}:${r.port}</b> (${esc(r.key_type)})</div>
+        <code style="font-size:12px;word-break:break-all" data-no-i18n>${esc(r.fingerprint)}</code>`;
+      $("[data-trust]").checked = false;
+      $("[data-run]").disabled = true;
+      $("[data-step2]").style.display = "";
+      say("");
+    } catch (e) {
+      say(e.message, "var(--danger)");
+    } finally {
+      $("[data-probe]").disabled = false;
+    }
+  });
+  // a changed host/port invalidates the checked key
+  ["host", "port"].forEach((k) => $(`[data-k="${k}"]`).addEventListener("input", () => {
+    fp = null; $("[data-step2]").style.display = "none";
+  }));
+  $("[data-trust]").addEventListener("change", (e) => { $("[data-run]").disabled = !e.target.checked; });
+
+  $("[data-run]").addEventListener("click", async () => {
+    if (!fp) return;
+    const v = (k) => $(`[data-k="${k}"]`).value;
+    if (!v("username").trim()) { say("Please enter the SSH user.", "var(--danger)"); return; }
+    if (!v("password") && !v("private_key").trim()) { say("Please enter a password or a private key.", "var(--danger)"); return; }
+    const t = target();
+    if (t.server_mode === "custom" && !t.server_url) { say("Please enter the custom server URL.", "var(--danger)"); return; }
+    $("[data-run]").disabled = true;
+    $("[data-probe]").disabled = true;
+    const logEl = $("[data-log]");
+    logEl.style.display = "block";
+    logEl.textContent = "";
+    say("Installation running …");
+    let job;
+    try {
+      job = (await api.sshInstallStart({ ...t, host: v("host").trim(), port: Number(v("port")) || 22, fingerprint: fp,
+        username: v("username").trim(), password: v("password"), private_key: v("private_key"),
+        passphrase: v("passphrase"), sudo_password: v("sudo_password") })).job;
+    } catch (e) {
+      say(e.message, "var(--danger)");
+      $("[data-run]").disabled = false; $("[data-probe]").disabled = false;
+      return;
+    }
+    // the secrets are not needed in the page any more
+    ["password", "passphrase", "sudo_password", "private_key"].forEach((k) => { $(`[data-k="${k}"]`).value = ""; });
+    let misses = 0;
+    const poll = async () => {
+      if (!document.body.contains(box)) return;          // window closed
+      let st;
+      try { st = await api.sshInstallStatus(job); misses = 0; }
+      catch (e) {
+        if (++misses > 5) { say(e.message, "var(--danger)"); $("[data-probe]").disabled = false; return; }
+        setTimeout(poll, 2000); return;
+      }
+      logEl.textContent = st.log || "";
+      logEl.scrollTop = logEl.scrollHeight;
+      if (st.state === "running") { setTimeout(poll, 1200); return; }
+      if (st.state === "ok") say("Done – the device appears in the list as soon as the agent connects.", "var(--accent)");
+      else say(st.error || "Failed", "var(--danger)");
+      $("[data-probe]").disabled = false;
+      $("[data-run]").disabled = !$("[data-trust]").checked;
+    };
+    poll();
   });
 }

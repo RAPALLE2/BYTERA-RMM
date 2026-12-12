@@ -855,8 +855,17 @@ export function renderSettings(body, win) {
           : `<option value="">${t("set_no_releases")}</option>`;
         upInfoLoaded = true;
         loading.classList.add("hidden"); content.classList.remove("hidden");
+        // GitHub failed but an older result exists: show it with the reason.
+        // Own text nodes so autotrans.js can translate both sentences.
+        const upErr = root.querySelector("#up-error");
+        if (info.stale) {
+          upErr.innerHTML = `<span>Showing the last known state from GitHub.</span> <span>${esc(info.stale_reason || "")}</span>`;
+          upErr.classList.remove("hidden");
+        } else {
+          upErr.classList.add("hidden");
+        }
       } catch (e) {
-        loading.textContent = `${t("error")}: ${e.message}`;
+        loading.innerHTML = `${esc(t("error"))}: <span>${esc(e.message)}</span>`;
       }
     }
 

@@ -22,6 +22,13 @@ export function renderScripts(body, win) {
         <div class="form-row">
           <label>${t("sc_command")}</label>
           <textarea id="sc-cmd" style="min-height:70px;font-family:monospace" placeholder="apt update && apt upgrade -y"></textarea>
+          <details style="font-size:11px;color:var(--subtext);margin-top:4px"><summary>Variables in scripts</summary>
+            <div style="line-height:1.7;margin-top:4px">
+              <div><code data-no-i18n>{{ask:Name}}</code> / <code data-no-i18n>{{ask:Name=default}}</code> – asked before the run</div>
+              <div><code data-no-i18n>{{secret:Name}}</code> – asked as a password (or from the password manager), never logged</div>
+              <div><code data-no-i18n>{{client.hostname}}</code> – filled in per device: hostname, ip, os, arch, release, tenant, location, tags, id</div>
+              <div>Automations use the default value; values are inserted as they are – put quotes around them where needed.</div>
+            </div></details>
         </div>
         <div class="form-row">
           <label>Operating system</label>
@@ -157,13 +164,17 @@ export function renderScripts(body, win) {
           const resultEl = listEl.querySelector(`[data-result="${scriptId}"]`);
           const clientId = targetSel.value;
           if (!clientId) { resultEl.textContent = t("u_bitte_client_wahlen"); return; }
+          // Ask for {{ask:..}} / {{secret:..}} first ({{client.*}} is filled in by the backend).
+          const { askScriptVars } = await import("/js/app/scriptvars.js");
+          const prep = await askScriptVars(script.command, { title: script.name, clientId });
+          if (!prep) return;
           resultEl.textContent = t("u_lauft_3");
           try {
             // offline device: offer the offline queue (runs when it is back)
             const { runOrQueue } = await import("/js/app/offlinequeue.js");
             const { findClient } = await import("/js/app/state.js");
             const target = findClient(clientId) || { id: clientId, online: true, hostname: clientId };
-            const res = await runOrQueue(target, script.command, { label: script.name });
+            const res = await runOrQueue(target, prep.command, { label: script.name, secrets: prep.secrets });
             if (!res) { resultEl.textContent = ""; return; }
             if (res.queued) {
               resultEl.innerHTML = `<span style="color:var(--subtext)">⏳ Queued – runs when ${esc(target.hostname)} is back online</span>`;

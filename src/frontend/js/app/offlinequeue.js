@@ -83,8 +83,10 @@ export function openQueueDialog(client) {
 }
 
 /** Run a command now; if the device is offline, offer to queue it. */
-export async function runOrQueue(client, command, { elevated = false, label = "" } = {}) {
-  if (client.online) return api.execOnClient(client.id, command, undefined, "auto", elevated);
+export async function runOrQueue(client, command, { elevated = false, label = "", secrets = {} } = {}) {
+  if (client.online) return api.execOnClient(client.id, command, undefined, "auto", elevated, secrets);
+  // Secrets are never stored in the queue (see app/scriptvars.py).
+  if (Object.keys(secrets || {}).length) throw new Error("Commands with secrets are not queued - run them when the device is online.");
   if (!(await uiConfirm(`${client.hostname || "Device"} is offline`, {
     description: `Queue ${label ? `"${label}"` : "the command"} and run it as soon as the device is back online?`,
     okText: "Queue" }))) return null;

@@ -17,12 +17,19 @@
 //               prompt via PAM, exactly like on an SSH/TTY console.
 // On Windows there is only the system shell (a real user login is
 // technically not cleanly possible there without an own SSH server).
+//
+// Single user / shared: a session is private to the user who opened it (the
+// server sends its output only to that window). Via "👥" the owner can share it -
+// read-only or with input - and other users with the terminal right join it
+// from their own terminal window ("Shared sessions"). A joined window
+// (props.joinSession) never starts or closes the shell, it only leaves.
 
 import { esc, mapKeyboardText } from "../app/utils.js";
 import { exportLogText } from "./source.js";
 import { state } from "../app/state.js";
 import { dashboardSocket } from "../app/socket.js";
-import { registerCleanup } from "../app/windowmanager.js";
+import { registerCleanup, openWindow } from "../app/windowmanager.js";
+import { getToken } from "../app/api.js";
 import { Term } from "./terminalemu.js";
 import { t } from "../app/i18n.js";
 
@@ -31,8 +38,16 @@ export function renderTerminal(body, win) {
   const client = state.clients?.find((c) => c.id === clientId);
   const isWindows = (client?.platform || "").toLowerCase().includes("win");
 
-  const sessionId = (window.crypto?.randomUUID?.() ||
-    `term-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  // The session id is kept in the window props: after a page reload (or a
+  // lost connection, or the window being restored after login) the backend
+  // re-attaches to the still running shell and sends its output back,
+  // instead of starting a new one. Closing the window ends the session.
+  const joined = !!win.props?.joinSession;
+  const sessionId = joined ? win.props.joinSession : (win.props?.termSession || (window.crypto?.randomUUID?.() ||
+    `term-${Date.now()}-${Math.random().toString(36).slice(2)}`));
+  if (win.props && !joined) win.props.termSession = sessionId;
+  let canWrite = !joined;        // participants only with "with input" sharing
+  const T = (s) => window.__rmmTranslate?.(s) || s;
 
   let shellMode = isWindows ? "cmd" : "auto";
   let loginMode = "admin";       // "admin" = direct root/system shell, "user" = login prompt
@@ -130,6 +145,87 @@ export function renderTerminal(body, win) {
     </div>
   `;
 
+  // ---- sharing (owner) / shared sessions (join) / participants -------------
+  const fsBtnEl = body.querySelector(".term-fs-btn");
+  const shareBox = document.createElement("span");
+  shareBox.style.cssText = "display:inline-flex;gap:6px;align-items:center;position:relative";
+  shareBox.innerHTML = `
+    ${joined ? "" : `<select class="input-sm" data-share title="${esc(T("Share this terminal session with other users"))}">
+      <option value="off">🔒 ${esc(T("Only me"))}</option>
+      <option value="read">👥 ${esc(T("Shared: read only"))}</option>
+      <option value="write">👥 ${esc(T("Shared: with input"))}</option></select>`}
+    <button class="btn" data-joinlist title="${esc(T("Shared sessions of this device"))}">👥 ${esc(T("Shared sessions"))}</button>
+    <div data-joinmenu class="hidden" style="position:absolute;top:calc(100% + 4px);left:0;z-index:60;min-width:260px;padding:6px;background:var(--panel);border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,0.4);font-size:12px"></div>
+    <span data-peers style="font-size:11px;color:var(--subtext)"></span>`;
+  fsBtnEl?.after(shareBox);
+  const peersEl = shareBox.querySelector("[data-peers]");
+  const joinMenu = shareBox.querySelector("[data-joinmenu]");
+  if (joined) {
+    // a participant never changes the shell itself
+    body.querySelectorAll(`#term-mode-${win.key}, #term-shell-${win.key}, #term-restart-${win.key}`).forEach((el) => { el.style.display = "none"; });
+  }
+  shareBox.querySelector("[data-share]")?.addEventListener("change", (e) => {
+    const v = e.target.value;
+    dashboardSocket.emit("term-share", { clientId, session: sessionId, shared: v !== "off", write: v === "write" });
+  });
+  shareBox.querySelector("[data-joinlist]").addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!joinMenu.classList.contains("hidden")) { joinMenu.classList.add("hidden"); return; }
+    joinMenu.textContent = T("Loading …");
+    joinMenu.classList.remove("hidden");
+    dashboardSocket.emit("term-list", { clientId, token: getToken() });
+  });
+  const closeJoinMenu = (e) => {
+    if (!document.body.contains(shareBox)) { document.removeEventListener("click", closeJoinMenu); return; }
+    if (!shareBox.contains(e.target)) joinMenu.classList.add("hidden");
+  };
+  document.addEventListener("click", closeJoinMenu);
+  function onTermList(p) {
+    if (p.clientId !== clientId || joinMenu.classList.contains("hidden")) return;
+    const list = (p.sessions || []).filter((x) => x.session !== sessionId);
+    if (!list.length) { joinMenu.textContent = T("No shared sessions on this device."); return; }
+    joinMenu.innerHTML = list.map((x) => `
+      <div style="display:flex;gap:8px;align-items:center;padding:4px 2px">
+        <div style="flex:1"><b>${esc(x.owner)}</b> <span style="color:var(--subtext)">${esc(x.shell || "")}</span>
+          <div style="color:var(--subtext)">${esc(T(x.write ? "with input" : "read only"))} · ${x.peers} ${esc(T("participants"))}</div></div>
+        <button class="btn btn-sm" data-join="${esc(x.session)}" data-owner="${esc(x.owner)}">${esc(T("Join"))}</button></div>`).join("");
+    joinMenu.querySelectorAll("[data-join]").forEach((b) => b.addEventListener("click", () => {
+      joinMenu.classList.add("hidden");
+      openWindow({ key: `terminal-join-${b.dataset.join}`, appId: "terminal", newInstance: false,
+        title: `${t("terminal")} — ${clientName || "Client"} (${b.dataset.owner})`,
+        props: { clientId, clientName, platform: win.props?.platform, joinSession: b.dataset.join, joinOwner: b.dataset.owner } });
+    }));
+  }
+  function onPeers(p) {
+    if (p.session !== sessionId) return;
+    const names = (p.peers || []).filter((n) => n !== state.user?.username);
+    if (joined) {
+      canWrite = !!p.write && p.shared;
+      peersEl.textContent = `${T("Shared by")} ${p.owner} · ${T(canWrite ? "with input" : "read only")}`
+        + (names.length ? ` · ${names.join(", ")}` : "");
+    } else {
+      const sel = shareBox.querySelector("[data-share]");
+      if (sel) sel.value = !p.shared ? "off" : (p.write ? "write" : "read");
+      peersEl.textContent = p.shared ? (names.length ? `${T("Watching:")} ${names.join(", ")}` : T("Nobody joined yet")) : "";
+    }
+  }
+  function onKicked(p) {
+    if (p.session !== sessionId || !joined || !term) return;
+    canWrite = false;
+    term.write("\r\n\x1b[33m[" + T("The owner stopped sharing this session") + "]\x1b[0m\r\n");
+    statusEl.textContent = T("The owner stopped sharing this session");
+    peersEl.textContent = "";
+  }
+  function onJoinDenied(p) {
+    if (p.session !== sessionId || !joined || !term) return;
+    term.write("\r\n\x1b[31m[" + T("This session is not shared (any more) or you lack the terminal right.") + "]\x1b[0m\r\n");
+    statusEl.textContent = T("Joining not possible");
+  }
+  dashboardSocket.on("term-list", onTermList);
+  dashboardSocket.on("term-peers", onPeers);
+  dashboardSocket.on("term-kicked", onKicked);
+  dashboardSocket.on("term-join-denied", onJoinDenied);
+
   // ---- browser full screen (like remote screen / Guacamole): button toggles ----
   const fsBtnT = body.querySelector(".term-fs-btn");
   if (fsBtnT) {
@@ -143,6 +239,14 @@ export function renderTerminal(body, win) {
     const onFsChange = () => {
       if (!document.body.contains(fsBtnT)) { document.removeEventListener("fullscreenchange", onFsChange); return; }
       fsLabel();
+      // In full screen the browser hands Ctrl+W/T/N, Esc, Alt+... to the page
+      // when the keyboard is locked (Chromium/Edge) - so nano/vim/mc get every
+      // key. Holding Esc for a moment still leaves full screen.
+      try {
+        if (document.fullscreenElement && document.fullscreenElement.contains(body)) navigator.keyboard?.lock?.().catch(() => {});
+        else navigator.keyboard?.unlock?.();
+      } catch { /* not supported (Firefox/Safari) */ }
+      setTimeout(() => { try { term?.fit(); term?.focus(); } catch { /* never mind */ } }, 60);
     };
     document.addEventListener("fullscreenchange", onFsChange);
     fsLabel();
@@ -175,7 +279,7 @@ export function renderTerminal(body, win) {
   // first output is the login prompt, the command would land in the user name.
   let onOpenSent = false;
   function sendOnOpenCommand() {
-    if (onOpenSent || loginMode === "user") return;
+    if (onOpenSent || loginMode === "user" || joined) return;
     onOpenSent = true;
     let cmd = "";
     try { cmd = localStorage.getItem(isWindows ? "rmm_term_onopen_windows" : "rmm_term_onopen_linux") || ""; } catch { /* ignore */ }
@@ -201,11 +305,33 @@ export function renderTerminal(body, win) {
     gotAck = true;
     agentOnline = !!p.agent_online;
   }
+  // Re-attached to a running session: the backend sends the kept output.
+  function onHistory(p) {
+    if (p.session !== sessionId || !term) return;
+    gotOutput = true;
+    onOpenSent = true;                       // the shell ran the command already
+    termLogBuffer = p.data || "";
+    term.write("\x1b[2J\x1b[3J\x1b[H" + (p.data || ""));
+    term.write("\r\n\x1b[2m[" + t("term_reattached") + "]\x1b[0m\r\n");
+    if (!joined) dashboardSocket.emit("term-input", { clientId, session: sessionId, data: "" });
+    statusEl.textContent = joined ? `${T("Joined the session of")} ${win.props?.joinOwner || ""}` : t("term_reattached");
+  }
+  dashboardSocket.on("term-history", onHistory);
+  // After a lost connection to the server: attach again (same session id).
+  function onReconnect() { if (term && gotAck) { if (joined) joinSession(); else openSession(); } }
+  dashboardSocket.on("connect", onReconnect);
   dashboardSocket.on("term-output", onOutput);
   dashboardSocket.on("term-exit", onExit);
   dashboardSocket.on("term-ack", onAck);
 
+  function joinSession() {
+    gotAck = false;
+    dashboardSocket.emit("term-join", { clientId, session: sessionId, token: getToken() });
+    statusEl.textContent = T("Joining …");
+  }
+
   function openSession() {
+    if (joined) { joinSession(); return; }
     clearDiagTimers();   // drop timers from a previous session (restart / mode switch)
     gotOutput = false; gotAck = false; agentOnline = false;
     onOpenSent = false;  // every new session runs the "command on open" again
@@ -213,7 +339,7 @@ export function renderTerminal(body, win) {
       clientId, session: sessionId, shell: shellMode,
       mode: loginMode,
       cols: term.cols, rows: term.rows,
-      username: state.user?.username || "unknown",
+      token: getToken(),
     });
     const modeLabel = loginMode === "user" ? "user login" : (isWindows ? shellMode : "root shell");
     statusEl.textContent = `${t("vnc_connected")} (${modeLabel}). ${t("term_click_hint")}`;
@@ -256,9 +382,17 @@ export function renderTerminal(body, win) {
   }
 
   // Build the terminal emulator (xterm.js, bundled locally - see terminalemu.js).
+  // Windows build number (e.g. "10.0.26200") lets xterm.js pick the right
+  // ConPTY reflow behaviour; without it a safe default is used.
+  const winBuild = (() => {
+    try { const m = JSON.stringify(client || {}).match(/10\.0\.(\d{5})/); return m ? m[1] : ""; }
+    catch { return ""; }
+  })();
   term = new Term(host, {
-    onData: (data) => dashboardSocket.emit("term-input", { clientId, session: sessionId, data }),
-    onResize: (cols, rows) => dashboardSocket.emit("term-resize", { clientId, session: sessionId, cols, rows }),
+    windows: isWindows,
+    winBuild,
+    onData: (data) => { if (canWrite) dashboardSocket.emit("term-input", { clientId, session: sessionId, data }); },
+    onResize: (cols, rows) => { if (!joined) dashboardSocket.emit("term-resize", { clientId, session: sessionId, cols, rows }); },
   });
 
   // Fit again when the window size changes.
@@ -432,10 +566,24 @@ export function renderTerminal(body, win) {
     }
   });
 
-  function runSelectedScript() {
+  async function runSelectedScript() {
     const sc = selectedScript;
     if (!sc) { scriptBtn?.click(); return; }   // nothing chosen yet -> open the menu
-    const lines = String(sc.command || "").replace(/\r\n/g, "\n").split("\n").filter((l) => l.trim() !== "");
+    let cmd = String(sc.command || "");
+    if (cmd.includes("{{")) {
+      // Script variables: asked here; secrets go straight into the shell (typed input anyway).
+      const sv = await import("../app/scriptvars.js");
+      const prep = await sv.askScriptVars(cmd, { title: sc.name, clientId, inlineSecrets: true });
+      if (!prep) return;
+      cmd = prep.command;
+      if (/\{\{\s*client\s*[:.]/i.test(cmd)) {
+        try {
+          const { api } = await import("../app/api.js");
+          cmd = sv.fillClientVars(cmd, (await api.getClientScriptVars(clientId)).values);
+        } catch { /* placeholders stay visible in the shell */ }
+      }
+    }
+    const lines = cmd.replace(/\r\n/g, "\n").split("\n").filter((l) => l.trim() !== "");
     for (const line of lines) {
       dashboardSocket.emit("term-input", { clientId, session: sessionId, data: line + "\r" });
     }
@@ -487,13 +635,21 @@ export function renderTerminal(body, win) {
     dashboardSocket.off("term-output", onOutput);
     dashboardSocket.off("term-exit", onExit);
     dashboardSocket.off("term-ack", onAck);
+    dashboardSocket.off("term-history", onHistory);
+    dashboardSocket.off("connect", onReconnect);
+    dashboardSocket.off("term-list", onTermList);
+    dashboardSocket.off("term-peers", onPeers);
+    dashboardSocket.off("term-kicked", onKicked);
+    dashboardSocket.off("term-join-denied", onJoinDenied);
+    document.removeEventListener("click", closeJoinMenu);
     dashboardSocket.off("agent-console-history", onAgentConsoleHistory);
     dashboardSocket.off("agent-console", onAgentConsoleLine);
     dashboardSocket.off("agent-console-ack", onAgentConsoleAck);
     if (agentView) dashboardSocket.emit("agent-console-close", { clientId });
     try { roAgent.disconnect(); } catch {}
     try { agentTerm?.dispose(); } catch {}
-    dashboardSocket.emit("term-close", { clientId, session: sessionId });
+    if (joined) dashboardSocket.emit("term-leave", { clientId, session: sessionId });
+    else dashboardSocket.emit("term-close", { clientId, session: sessionId });
     try { win._termRo?.disconnect(); } catch {}
     try { term?.dispose(); } catch {}
   });

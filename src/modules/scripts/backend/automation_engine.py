@@ -10,6 +10,8 @@ import uuid as _uuid
 from app import bgjobs, db
 from app.sockets import request_exec as _request_exec
 
+from . import output_rules
+
 
 async def _run_automation(job, auto: dict) -> dict:
     client_ids = [c for c in (auto["client_ids"] or "").split(",") if c]
@@ -21,19 +23,29 @@ async def _run_automation(job, auto: dict) -> dict:
             job.log("Cancelled - remaining clients are skipped")
             break
         hostname = None
+        c = None
         try:
             c = await db.call(db.get_client, cid)
             hostname = c["hostname"] if c else None
         except Exception:
             pass
         try:
-            res = await _request_exec(cid, auto["command"], timeout_seconds=60)
+            from app import scriptvars
+            # {{client.*}} per device, {{ask:...}} -> default (nobody is asked here)
+            cmd = scriptvars.prepare(auto["command"], c if isinstance(c, dict) else None)
+            res = await _request_exec(cid, cmd, timeout_seconds=60)
             await db.call(db.record_automation_result,
                           run_id, auto["id"], cid, hostname,
                           res.get("stdout", ""), res.get("stderr", ""),
                           res.get("code"), ok=True)
             ok_n += 1
             job.log(f"{hostname or cid}: Exit {res.get('code')}")
+            # Output rules: self-repair / alert on what the script printed.
+            try:
+                await output_rules.apply(auto, run_id, c, cid, hostname, res.get("stdout", ""),
+                                         res.get("stderr", ""), res.get("code"), _request_exec, job)
+            except Exception as e:
+                job.log(f"{hostname or cid}: output rules failed: {e}")
         except Exception as e:
             print(f"[automation] '{auto['name']}' on {cid} failed: {e}")
             await db.call(db.record_automation_result,

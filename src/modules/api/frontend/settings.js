@@ -1,6 +1,6 @@
 // settings.js (module "api") - management of the REST API
 // ---------------------------------------------------
-// Tabs: overview (quick guide) | settings | API accounts | logins | log
+// Tabs: overview (quick guide) | settings | API accounts | webhooks | logins | log
 // Backend: /api/modules/api/settings (settings), /api/apimod/* (tokens, log)
 
 import { getToken } from "/js/app/api.js";
@@ -27,6 +27,7 @@ export async function renderSettings(root) {
       <button class="tab-btn active" data-t="ov">Overview</button>
       <button class="tab-btn" data-t="set">Settings</button>
       <button class="tab-btn" data-t="acc">API accounts</button>
+      <button class="tab-btn" data-t="hook">Webhooks</button>
       <button class="tab-btn" data-t="tok">Logins</button>
       <button class="tab-btn" data-t="log">Log</button>
     </div>
@@ -34,7 +35,7 @@ export async function renderSettings(root) {
   const pane = root.querySelector("[data-pane]");
   const show = (t) => {
     root.querySelectorAll("[data-t]").forEach((b) => b.classList.toggle("active", b.dataset.t === t));
-    ({ ov: drawOverview, set: drawSettings, acc: drawAccounts, tok: drawTokens, log: drawLog })[t]();
+    ({ ov: drawOverview, set: drawSettings, acc: drawAccounts, hook: drawHooks, tok: drawTokens, log: drawLog })[t]();
   };
   root.querySelectorAll("[data-t]").forEach((b) => b.addEventListener("click", () => show(b.dataset.t)));
 
@@ -156,6 +157,112 @@ curl -b jar.txt ${b}/clients`
     pane.querySelectorAll("[data-blk]").forEach((b) => b.addEventListener("click", async () => {
       if (!(await uiConfirm(`Block the key of “${b.dataset.name}”?`, { description: "The account can only use the API again after “New key”.", okText: "Block", danger: true }))) return;
       await req(`/api/apimod/accounts/${encodeURIComponent(b.dataset.blk)}/revoke`, { method: "POST" }); drawAccounts();
+    }));
+  }
+
+  // ---------------------------------------------------------------- webhooks
+  // Templates for the editor: target route + body. {{field}} = value from the caller's JSON.
+  const HOOK_PRESETS = [
+    { label: "Run command on a client", method: "POST", path: "/api/clients/{{client}}/exec",
+      body: '{"command": {{command}}, "shell": "powershell"}' },
+    { label: "Run command on several clients", method: "POST", path: "/api/clients/bulk-exec",
+      body: '{"client_ids": {{clients}}, "command": {{command}}}' },
+    { label: "Reboot client", method: "POST", path: "/api/clients/{{client}}/power", body: '{"action": "reboot"}' },
+    { label: "List clients", method: "GET", path: "/api/clients", body: "" },
+  ];
+
+  function showSecret(hook, secret, base) {
+    const url = base + hook.id;
+    const example = `curl -X POST "${url}" -H "X-Webhook-Secret: ${secret}" \\
+  -H "Content-Type: application/json" -d '{"client":"<client-id>"}'`;
+    const ov = modalFromHtml(`<b><span>Webhook secret</span> – ${esc(hook.name)}</b>
+      <p style="color:var(--subtext);margin:0 0 10px">Shown only now. Send it with every call in the header X-Webhook-Secret (or as ?secret=).</p>
+      <textarea readonly rows="2" style="width:100%;font-family:ui-monospace,monospace" data-sec>${esc(secret)}</textarea>
+      <div style="font-size:12px;color:var(--subtext);margin:8px 0 4px">Example</div>
+      <pre style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:8px;overflow:auto;font-size:12px;margin:0">${esc(example)}</pre>
+      <div class="ui-modal-foot"><button class="btn" data-x>Close</button><button class="btn-primary" data-c>Copy</button></div>`, { width: 680 });
+    ov.querySelector("[data-c]").addEventListener("click", () => { navigator.clipboard?.writeText(secret); window.notify?.("Copied", "success"); });
+  }
+
+  function editHook(hook, data, onSaved) {
+    const h = hook || { name: "", method: "POST", path: "", body: "", pass_body: false, enabled: true,
+      owner_id: (data.owners[0] || {}).id || "" };
+    const ov = modalFromHtml(`<b>${hook ? "Edit webhook" : "New webhook"}</b>
+      <div class="form-row"><label>Name</label><input type="text" data-k="name" maxlength="80" value="${esc(h.name)}"></div>
+      <div class="form-row"><label>Runs as</label><select data-k="owner_id">${data.owners.map((o) => `<option value="${esc(o.id)}" ${o.id === h.owner_id ? "selected" : ""}>${esc(o.username)}${o.api_account ? " (API)" : ""}</option>`).join("")}</select></div>
+      <div class="form-row"><label>Template</label><select data-preset><option value="">–</option>${HOOK_PRESETS.map((p, i) => `<option value="${i}">${esc(p.label)}</option>`).join("")}</select></div>
+      <div class="form-row"><label>Method</label><select data-k="method">${data.methods.map((m) => `<option ${m === h.method ? "selected" : ""}>${m}</option>`).join("")}</select></div>
+      <div class="form-row"><label>Dashboard route</label><input type="text" data-k="path" value="${esc(h.path)}" placeholder="/api/clients/{{client}}/exec" data-no-i18n></div>
+      <div class="form-row"><label>Body (JSON)</label><textarea data-k="body" rows="4" style="font-family:ui-monospace,monospace" placeholder='{"command": {{command}}}' data-no-i18n>${esc(h.body || "")}</textarea></div>
+      <label style="display:flex;gap:6px;align-items:center;margin:4px 0"><input type="checkbox" data-k="pass_body" ${h.pass_body ? "checked" : ""}><span>Pass the incoming body through unchanged</span></label>
+      <label style="display:flex;gap:6px;align-items:center;margin:4px 0"><input type="checkbox" data-k="enabled" ${h.enabled ? "checked" : ""}><span>Enabled</span></label>
+      <p style="color:var(--subtext);font-size:12px;margin:8px 0 0"><span>{{field}} is replaced by the value of that field from the JSON the caller sends (also nested: {{alert.host}}).</span>
+        <span>The call runs with the rights of the chosen account – without the matching right it is rejected.</span></p>
+      <div class="ui-modal-foot"><button class="btn" data-x>Cancel</button><button class="btn-primary" data-save>Save</button></div>`, { width: 640 });
+    if (!data.owners.length) {
+      ov.querySelector("[data-save]").disabled = true;
+      window.notify?.("No account has the right “Use REST API”.", "warn");
+    }
+    ov.querySelector("[data-preset]").addEventListener("change", (e) => {
+      const p = HOOK_PRESETS[Number(e.target.value)];
+      if (!p) return;
+      ov.querySelector('[data-k="method"]').value = p.method;
+      ov.querySelector('[data-k="path"]').value = p.path;
+      ov.querySelector('[data-k="body"]').value = p.body;
+      if (!ov.querySelector('[data-k="name"]').value.trim()) ov.querySelector('[data-k="name"]').value = window.__rmmTranslate?.(p.label) || p.label;
+    });
+    ov.querySelector("[data-save]").addEventListener("click", async () => {
+      const out = {};
+      ov.querySelectorAll("[data-k]").forEach((el) => { out[el.dataset.k] = el.type === "checkbox" ? el.checked : el.value; });
+      try {
+        const res = hook
+          ? await req(`/api/apimod/webhooks/${encodeURIComponent(hook.id)}`, { method: "PUT", body: JSON.stringify(out) })
+          : await req("/api/apimod/webhooks", { method: "POST", body: JSON.stringify(out) });
+        ov.querySelector("[data-x]").click();
+        if (res.secret) showSecret(res.webhook, res.secret, data.base);
+        window.notify?.("Saved", "success");
+        onSaved();
+      } catch (e) { window.notify?.(e.message, "error"); }
+    });
+  }
+
+  async function drawHooks() {
+    pane.innerHTML = "Loading …";
+    let r;
+    try { r = await req("/api/apimod/webhooks"); } catch (e) { pane.innerHTML = `<div style="color:var(--danger)">${esc(e.message)}</div>`; return; }
+    pane.innerHTML = `
+      <div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:10px">
+        <p style="color:var(--subtext);margin:0;flex:1"><span>A webhook triggers ONE fixed action from outside (monitoring, ticket system, CI …).</span>
+          <span>It runs as an account with the right “Use REST API” and only with that account's rights.</span>
+          <code>POST ${esc(r.base)}&lt;id&gt;</code></p>
+        <button class="btn-primary" data-new>+ New webhook</button>
+      </div>
+      ${r.webhooks.length ? `<table class="data-table" style="width:100%"><thead><tr>
+        <th style="text-align:left">Name</th><th style="text-align:left">Action</th><th>Runs as</th><th>Last call</th><th>Calls</th><th></th></tr></thead>
+        <tbody>${r.webhooks.map((h) => `<tr style="${h.enabled ? "" : "opacity:.55"}">
+          <td><b>${esc(h.name)}</b><div style="font-size:11px;color:var(--subtext)" data-no-i18n>${esc(h.id)}</div></td>
+          <td><code>${esc(h.method)} ${esc(h.path)}</code></td><td>${esc(h.owner)}</td>
+          <td>${ts(h.last_used)}${h.last_status ? ` <span style="color:${h.last_status >= 400 ? "var(--danger)" : "var(--accent)"}">${h.last_status}</span>` : ""}</td>
+          <td>${h.calls || 0}</td>
+          <td style="text-align:right;white-space:nowrap">
+            <button class="btn btn-sm" data-ed="${esc(h.id)}">Edit</button>
+            <button class="btn btn-sm" data-sec="${esc(h.id)}">New secret</button>
+            <button class="btn btn-sm btn-danger" data-del="${esc(h.id)}">Delete</button></td></tr>`).join("")}
+        </tbody></table>` : `<div style="color:var(--subtext)">No webhooks yet.</div>`}`;
+    const byId = Object.fromEntries(r.webhooks.map((h) => [h.id, h]));
+    pane.querySelector("[data-new]").addEventListener("click", () => editHook(null, r, drawHooks));
+    pane.querySelectorAll("[data-ed]").forEach((b) => b.addEventListener("click", () => editHook(byId[b.dataset.ed], r, drawHooks)));
+    pane.querySelectorAll("[data-sec]").forEach((b) => b.addEventListener("click", async () => {
+      const h = byId[b.dataset.sec];
+      if (!(await uiConfirm(`Generate a new secret for “${h.name}”?`, { description: "Callers with the old secret are rejected afterwards.", okText: "New secret", danger: true }))) return;
+      try { const res = await req(`/api/apimod/webhooks/${encodeURIComponent(h.id)}/rotate`, { method: "POST" }); showSecret(h, res.secret, r.base); }
+      catch (e) { window.notify?.(e.message, "error"); }
+    }));
+    pane.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
+      const h = byId[b.dataset.del];
+      if (!(await uiConfirm(`Delete webhook “${h.name}”?`, { okText: "Delete", danger: true }))) return;
+      try { await req(`/api/apimod/webhooks/${encodeURIComponent(h.id)}`, { method: "DELETE" }); drawHooks(); }
+      catch (e) { window.notify?.(e.message, "error"); }
     }));
   }
 

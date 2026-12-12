@@ -233,6 +233,40 @@ async def apply_patches(client_id: str, body: ApplyBody, queue: bool = False,
     return {"started": True, "count": len(items), "job": patching.job(client_id), "bgjob": bj.public()}
 
 
+# ------------------------------------------------------------------
+# OS full upgrade (everything at once, no selection)
+# ------------------------------------------------------------------
+
+class FullUpgradeBody(BaseModel):
+    reboot: bool = False      # restart automatically when the OS needs it
+    winget: bool = False      # Windows: also update all applications via winget
+    drivers: bool = False     # Windows: also install driver updates
+
+
+@router.post("/client/{client_id}/fullupgrade")
+async def full_upgrade(client_id: str, body: FullUpgradeBody, user: dict = Depends(get_current_user)):
+    """
+    Installs EVERYTHING the operating system offers: all Windows Updates or
+    apt full-upgrade / dnf upgrade / zypper / pacman / apk. Runs detached on
+    the client (no agent update needed); progress and log via /job.
+    """
+    require_perm(user, "patching")
+    client = _visible_client(user, client_id)
+    if not patching.capabilities(client_id).get("online"):
+        raise HTTPException(409, "The client is not connected.")
+    elif patching.job_running(client_id):
+        raise HTTPException(409, "A job is already running for this client.")
+    else:
+        pass
+    os_ = "windows" if "win" in str(client.get("platform") or "").lower() else "linux"
+    host = client.get("hostname") or ""
+    patching.job_start(client_id, "fullupgrade", user.get("username", ""))
+    bj = patching.start_bg("fullupgrade", client_id, user, lambda: patching.run_full_upgrade(
+        client_id, user.get("username", ""), os_, reboot=body.reboot, winget=body.winget,
+        drivers=body.drivers, hostname=host), host)
+    return {"started": True, "os": os_, "job": patching.job(client_id), "bgjob": bj.public()}
+
+
 class ExcludeBody(BaseModel):
     excluded: bool = True
 

@@ -77,6 +77,29 @@ ENCODING = "utf-8"
 # data connection).
 _pending_data: dict[str, list] = {}
 
+# Several FTP sessions from the SAME IP (several users behind one NAT/router, or
+# one FTP program with parallel transfers) used to announce data connections at
+# the same time. The incoming connections were then handed out in FIFO order -
+# and a session could get the data connection of ANOTHER session (wrong
+# listings, a download into the wrong upload ...). Therefore only ONE
+# announcement per IP may be open at a time: the next PASV/EPSV from that IP
+# waits until the previous data connection has arrived (normally milliseconds).
+_ip_gates: dict[str, asyncio.Lock] = {}
+PASV_GATE_WAIT_S = 20.0     # max. wait of a session for the gate of its IP
+PASV_GATE_HOLD_S = 10.0     # max. time a session may hold the gate without connecting
+
+
+def _gate(peer_ip: str) -> asyncio.Lock:
+    """The lock that serializes data-connection announcements of one IP."""
+    key = peer_ip or ""
+    lock = _ip_gates.get(key)
+    if lock is None:
+        lock = asyncio.Lock()
+        _ip_gates[key] = lock
+    else:
+        pass
+    return lock
+
 
 def arm_data(peer_ip: str) -> asyncio.Queue:
     """Announces that a data connection from this IP is about to come."""
@@ -188,6 +211,8 @@ class FTPSession:
         self.pending_user = ""
         self.cwd = "/"                # virtual path as in WebDAV: /<client>/...
         self.pasv_queue = None        # waits for the announced data connection
+        self._gate_held = None        # announcement gate of our IP while we hold it
+        self._gate_timer = None       # releases the gate if no data connection comes
         self.rename_from = None
         self.peer = ""
         self.peer_ip = ""
@@ -301,12 +326,54 @@ class FTPSession:
         """
         Prepare passive mode: NO own port anymore, but an announcement
         at the switch. Returned is the normal dashboard port.
+        Waits until no other session of the same IP has an open announcement
+        (see _ip_gates) - so data connections can never be mixed up.
         """
         await self._close_pasv()
+        gate = _gate(self.peer_ip)
+        try:
+            await asyncio.wait_for(gate.acquire(), PASV_GATE_WAIT_S)
+        except asyncio.TimeoutError:
+            raise RuntimeError("Too many parallel transfers from this address - please try again")
+        else:
+            self._gate_held = gate
         self.pasv_queue = arm_data(self.peer_ip)
+        # Safety net: a client that announces but never connects must not block
+        # the other sessions of its IP for long.
+        queue = self.pasv_queue
+        self._gate_timer = asyncio.get_event_loop().call_later(
+            PASV_GATE_HOLD_S, self._gate_expired, queue)
         return self.port
 
+    def _release_gate(self) -> None:
+        """Free the announcement gate of this IP (idempotent)."""
+        timer = getattr(self, "_gate_timer", None)
+        if timer is not None:
+            timer.cancel()
+            self._gate_timer = None
+        else:
+            pass
+        gate = getattr(self, "_gate_held", None)
+        if gate is not None:
+            self._gate_held = None
+            if gate.locked():
+                gate.release()
+            else:
+                pass
+        else:
+            pass
+
+    def _gate_expired(self, queue) -> None:
+        """Hold time over without a data connection: withdraw and free the gate."""
+        if self.pasv_queue is queue and queue is not None and queue.empty():
+            disarm_data(self.peer_ip, queue)
+        else:
+            pass
+        self._gate_timer = None
+        self._release_gate()
+
     async def _close_pasv(self) -> None:
+        self._release_gate()
         if self.pasv_queue is not None:
             disarm_data(self.peer_ip, self.pasv_queue)
             # Close a connection that was delivered but never used.
@@ -327,9 +394,15 @@ class FTPSession:
         if self.pasv_queue is None:
             raise RuntimeError("Send PASV/EPSV first")
         try:
-            return await asyncio.wait_for(self.pasv_queue.get(), timeout)
+            conn = await asyncio.wait_for(self.pasv_queue.get(), timeout)
         except asyncio.TimeoutError:
             raise RuntimeError("The data connection did not come about")
+        else:
+            return conn
+        finally:
+            # The connection arrived (or never will): the next session of this
+            # IP may announce its data connection now.
+            self._release_gate()
 
     # ---------------- Hauptschleife ----------------
 

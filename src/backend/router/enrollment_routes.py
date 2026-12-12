@@ -107,6 +107,87 @@ def create_enrollment_token(body: CreateEnrollmentBody, request: Request, user: 
     }
 
 
+# --- Way 5: install through an SSH login (app/ssh_install.py) -------------------
+class SshProbeBody(BaseModel):
+    host: str
+    port: int = 22
+
+
+class SshInstallBody(BaseModel):
+    host: str
+    port: int = 22
+    fingerprint: str                    # host key accepted by the user in step 1
+    username: str
+    password: str = ""
+    private_key: str = ""
+    passphrase: str = ""
+    sudo_password: str = ""             # empty = the login password
+    tenant_id: str | None = None
+    location_id: str | None = None
+    client_name: str | None = None
+    server_mode: str = "internal"
+    server_url: str | None = None
+
+
+@router.post("/api/enrollment/ssh/probe")
+async def ssh_probe(body: SshProbeBody, user: dict = Depends(get_current_user)):
+    """Step 1: host key of the device - no login, nothing secret is sent."""
+    require_perm(user, "add_client")
+    import asyncio
+    from app import ssh_install
+    try:
+        return await asyncio.to_thread(ssh_install.probe, body.host, body.port)
+    except ssh_install.SshInstallError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.post("/api/enrollment/ssh/install")
+async def ssh_install_start(body: SshInstallBody, request: Request, user: dict = Depends(get_current_user)):
+    """Step 2: log in with the given credentials (never stored) and run the
+    onboarding script of a fresh token. Returns a job id for /ssh/jobs/{id}."""
+    require_perm(user, "add_client")
+    import asyncio
+    from app import ssh_install
+    try:
+        host, port = ssh_install.clean_host(body.host), ssh_install.clean_port(body.port)
+    except ssh_install.SshInstallError as e:
+        raise HTTPException(400, str(e))
+    username = (body.username or "").strip()
+    if not username or len(username) > 128 or any(c.isspace() for c in username):
+        raise HTTPException(400, "Please enter the SSH user")
+    elif not body.password and not body.private_key.strip():
+        raise HTTPException(400, "Please enter a password or a private key")
+    elif not (body.fingerprint or "").startswith("SHA256:"):
+        raise HTTPException(400, "Please check the host key first")
+    else:
+        pass
+    custom = _clean_custom_url(body.server_url) if body.server_mode == "custom" else None
+    token = db.create_enrollment_token(body.tenant_id, body.location_id, body.client_name, server_url=custom)
+    base = custom or _backend_url(request)
+    lang = server_lang()
+    job = ssh_install.new_job(user["username"], host, port)
+    db.add_audit_entry(user["username"], "client.ssh_install", target=f"{username}@{host}:{port}",
+                       details=f"host key {body.fingerprint}")
+    asyncio.get_running_loop().run_in_executor(None, lambda: ssh_install.run_job(
+        job, fingerprint_expected=body.fingerprint.strip(), username=username, password=body.password,
+        private_key=body.private_key, passphrase=body.passphrase, sudo_password=body.sudo_password,
+        url_sh=f"{base}/enroll/{token}/install.sh?lang={lang}",
+        url_ps1=f"{base}/enroll/{token}/install.ps1?lang={lang}"))
+    return {"job": job["id"]}
+
+
+@router.get("/api/enrollment/ssh/jobs/{job_id}")
+def ssh_install_status(job_id: str, user: dict = Depends(get_current_user)):
+    require_perm(user, "add_client")
+    from app import ssh_install
+    from app.auth import is_super_admin
+    st = ssh_install.status(job_id, user["username"], is_super_admin(user))
+    if st is None:
+        raise HTTPException(404, "Unknown job")
+    else:
+        return st
+
+
 def _require_valid_token(token: str) -> dict:
     row = db.get_enrollment_token(token)
     if not row:
@@ -1422,12 +1503,16 @@ Write-Host "Check with:  schtasks /query /tn ByteraRmmUninstall"
 
 
 @router.get("/agent-dist/uninstall.sh", response_class=PlainTextResponse)
-def agent_uninstall_sh(request: Request, lang: str = ""):
+def agent_uninstall_sh(request: Request, lang: str = "", shred: str = ""):
     """
     Uninstalls the agent (Linux) SYNCHRONOUSLY: stop/remove the service, kill
     processes, then delete the program folder. Runs in its own systemd scope
     (see agent.py), so the script survives the stop of its own service and
     really deletes the files. NO background job.
+
+    Data shredder: if the marker file <install>/.shred exists (set by the
+    dashboard before the uninstall order) or ?shred=1 is given (manual run),
+    every agent file is overwritten before it is deleted.
     """
     # Language of this script: ?lang=de|en, otherwise the server language.
     _L = _lang(lang) if lang else server_lang()
@@ -1440,6 +1525,32 @@ def agent_uninstall_sh(request: Request, lang: str = ""):
 # of its own service. Order: stop/remove the service -> kill processes ->
 # delete the program folder (with retries).
 INSTALL_DIR="/opt/bytera-rmm-agent"
+LEGACY_DIR="/opt/rapalle-rmm-agent"
+
+# Data shredder: armed by the marker file (dashboard) or ?shred=1 (manual).
+SHRED=0
+[ -f "$INSTALL_DIR/.shred" ] && SHRED=1
+__SHRED_FORCE__
+
+# Overwrites every regular file below $1 before deleting it. The Python venv
+# and caches are skipped: they only hold public packages and are deleted
+# normally afterwards. Uses shred(1) when available, otherwise dd.
+SHREDDED=0
+shred_tree() {
+  [ -d "$1" ] || return 0
+  while IFS= read -r -d '' f; do
+    if command -v shred >/dev/null 2>&1; then
+      sudo shred -f -z -n 1 "$f" 2>/dev/null || true
+    else
+      sz=$(stat -c %s "$f" 2>/dev/null || echo 0)
+      if [ "$sz" -gt 0 ] 2>/dev/null; then
+        sudo dd if=/dev/urandom of="$f" bs=65536 count=$(( (sz + 65535) / 65536 )) conv=notrunc,fsync status=none 2>/dev/null || true
+      fi
+    fi
+    sudo rm -f "$f" 2>/dev/null || true
+    SHREDDED=$((SHREDDED + 1))
+  done < <(sudo find "$1" -xdev -type f -not -path "*/venv/*" -not -path "*/__pycache__/*" -print0 2>/dev/null)
+}
 
 echo "1) Stopping and removing the agent service..."
 sudo systemctl stop bytera-agent 2>/dev/null || true
@@ -1449,13 +1560,13 @@ sudo rm -f /etc/systemd/system/bytera-agent.service
 sudo systemctl daemon-reload 2>/dev/null || true
 sudo systemctl reset-failed bytera-agent 2>/dev/null || true
 # Remove an install under the old name (RAPALLE.net RMM) as well
-LEGACY_DIR="/opt/rapalle-rmm-agent"
 for u in rapalle-agent rapalle-node; do
   sudo systemctl disable --now "$u" 2>/dev/null || true
   sudo rm -f "/etc/systemd/system/$u.service"
 done
 sudo systemctl daemon-reload 2>/dev/null || true
 sudo pkill -9 -f "$LEGACY_DIR" 2>/dev/null || true
+[ "$SHRED" = 1 ] && shred_tree "$LEGACY_DIR"
 sudo rm -rf "$LEGACY_DIR" 2>/dev/null || true
 
 echo "2) Ending agent processes..."
@@ -1469,29 +1580,51 @@ for i in 1 2 3; do
   if ! pgrep -f "$INSTALL_DIR/agent.py" >/dev/null 2>&1; then break; fi
 done
 
-echo "3) Deleting all agent data..."
+# Leftovers of updates (backup / failed copy), update logs and temp data
+# belong to the agent too - a full uninstall removes them as well.
+EXTRA_DIRS="$INSTALL_DIR.bak $INSTALL_DIR.failed /tmp/rmm-vdisplay"
+EXTRA_FILES="/var/log/bytera-agent-update.log /tmp/bytera-agent-update.log"
+
+if [ "$SHRED" = 1 ]; then
+  echo "3) Data shredder: overwriting all agent data before deleting..."
+  for d in "$INSTALL_DIR" $EXTRA_DIRS; do shred_tree "$d"; done
+  for f in $EXTRA_FILES; do
+    [ -f "$f" ] && { sudo shred -f -z -n 1 "$f" 2>/dev/null || true; SHREDDED=$((SHREDDED + 1)); }
+  done
+  echo "   $SHREDDED file(s) overwritten."
+fi
+
+echo "4) Deleting all agent data..."
 # Up to 5 attempts in case a file is still briefly held.
 for i in 1 2 3 4 5; do
   sudo rm -rf "$INSTALL_DIR" 2>/dev/null || true
   [ ! -e "$INSTALL_DIR" ] && break
   sleep 1
 done
+for d in $EXTRA_DIRS; do sudo rm -rf "$d" 2>/dev/null || true; done
+for f in $EXTRA_FILES; do sudo rm -f "$f" 2>/dev/null || true; done
 
 if [ -e "$INSTALL_DIR" ]; then
   echo "WARNING: $INSTALL_DIR could not be removed completely."
+elif [ "$SHRED" = 1 ]; then
+  echo "Agent uninstalled - all data overwritten and removed."
 else
   echo "Agent uninstalled - all data removed."
 fi
 """
+    force = "SHRED=1" if str(shred).strip().lower() in ("1", "true", "yes") else ""
+    script = script.replace("__SHRED_FORCE__", force)
     return PlainTextResponse(script, media_type="text/x-sh")
 
 
 @router.get("/agent-dist/uninstall.ps1", response_class=PlainTextResponse)
-def agent_uninstall_ps1(request: Request, lang: str = ""):
+def agent_uninstall_ps1(request: Request, lang: str = "", shred: str = ""):
     """
     Uninstalls the agent (Windows) SYNCHRONOUSLY: remove the task, kill
     processes, then delete the program folder (no Start-Job that would be
     aborted when the shell exits).
+
+    Data shredder: like uninstall.sh - marker file <install>\\.shred or ?shred=1.
     """
     # Language of this script: ?lang=de|en, otherwise the server language.
     _L = _lang(lang) if lang else server_lang()
@@ -1503,6 +1636,43 @@ def agent_uninstall_ps1(request: Request, lang: str = ""):
 # remove autostart -> hard-kill processes -> delete all data.
 $ErrorActionPreference = "SilentlyContinue"
 $InstallDir = "C:\\Program Files\\ByteraRmmAgent"
+$BackupDir  = "C:\\Program Files\\ByteraRmmAgent.bak"
+
+# Data shredder: armed by the marker file (dashboard) or ?shred=1 (manual).
+$Shred = (Test-Path -LiteralPath "$InstallDir\\.shred") -or __SHRED_FORCE__
+$script:Shredded = 0
+
+# Overwrites every file below $Dir with random data (flushed to disk) and
+# deletes it. The Python venv and caches are skipped: they only hold public
+# packages and are deleted normally afterwards.
+function Invoke-Shred([string]$Dir) {
+    if (-not (Test-Path -LiteralPath $Dir)) { return }
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    $buf = New-Object byte[] 65536
+    $files = @(Get-ChildItem -LiteralPath $Dir -Recurse -Force -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -notlike "*\\venv\\*" -and $_.FullName -notlike "*\\__pycache__\\*" })
+    foreach ($f in $files) {
+        try {
+            $f.Attributes = 'Normal'
+            $left = [int64]$f.Length
+            $fs = [System.IO.File]::Open($f.FullName, 'Open', 'Write', 'None')
+            try {
+                while ($left -gt 0) {
+                    $rng.GetBytes($buf)
+                    $c = [int][Math]::Min([int64]$buf.Length, $left)
+                    $fs.Write($buf, 0, $c)
+                    $left -= $c
+                }
+                $fs.Flush($true)
+            } finally { $fs.Close() }
+            Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
+            $script:Shredded++
+        } catch {
+            Write-Host "   could not overwrite: $($f.FullName)"
+        }
+    }
+    $rng.Dispose()
+}
 
 # Admin rights: restart via UAC if needed. As a SYSTEM task the script already
 # runs elevated anyway - then this block does not apply.
@@ -1532,6 +1702,7 @@ foreach ($t in @("RapalleRmmAgent", "RapalleNode")) {
 Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*RapalleRmmAgent*" } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-Sleep -Seconds 1
+if ($Shred) { Invoke-Shred $LegacyDir }
 Remove-Item -LiteralPath $LegacyDir -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host "2) Ending agent processes..."
@@ -1552,7 +1723,26 @@ for ($i = 0; $i -lt 4; $i++) {
 }
 Start-Sleep -Seconds 2
 
-Write-Host "3) Deleting all agent data..."
+# Screen-helper logs in the users' TEMP folders belong to the agent as well.
+$HelperLogs = @(Get-ChildItem -Path "C:\\Users\\*\\AppData\\Local\\Temp\\rmm-screen-helper*.log" -Force -ErrorAction SilentlyContinue)
+
+if ($Shred) {
+    Write-Host "3) Data shredder: overwriting all agent data before deleting..."
+    Invoke-Shred $InstallDir
+    Invoke-Shred $BackupDir
+    foreach ($l in $HelperLogs) {
+        $tmp = Join-Path $env:TEMP ("bytera-shred-" + [guid]::NewGuid().ToString("N"))
+        New-Item -ItemType Directory -Path $tmp -Force | Out-Null
+        Move-Item -LiteralPath $l.FullName -Destination $tmp -Force -ErrorAction SilentlyContinue
+        Invoke-Shred $tmp
+        Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    Write-Host "   $($script:Shredded) file(s) overwritten."
+}
+
+Write-Host "4) Deleting all agent data..."
+foreach ($l in $HelperLogs) { Remove-Item -LiteralPath $l.FullName -Force -ErrorAction SilentlyContinue }
+Remove-Item -LiteralPath $BackupDir -Recurse -Force -ErrorAction SilentlyContinue
 for ($i = 0; $i -lt 6; $i++) {
     if (-not (Test-Path $InstallDir)) { break }
     # Remove read-only/attributes, then delete using two methods.
@@ -1572,10 +1762,14 @@ try { Remove-EventLog -Source "RapalleRMM" -ErrorAction SilentlyContinue } catch
 
 if (Test-Path $InstallDir) {
     Write-Host "WARNING: $InstallDir could not be removed completely (a file may still be locked). Try again after a reboot."
+} elseif ($Shred) {
+    Write-Host "Agent uninstalled - all data overwritten and removed."
 } else {
     Write-Host "Agent uninstalled - all data removed."
 }
 """
+    force = "$true" if str(shred).strip().lower() in ("1", "true", "yes") else "$false"
+    script = script.replace("__SHRED_FORCE__", force)
     return PlainTextResponse(script, media_type="text/plain")
 
 

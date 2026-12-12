@@ -98,11 +98,15 @@ export function renderBulk(body, win) {
 
       if (!selected.length) { resultsEl.innerHTML = `<span style="color:var(--warn)">${t("bk_none_selected")}</span>`; return; }
       if (!command) { resultsEl.innerHTML = `<span style="color:var(--warn)">${t("bk_no_command")}</span>`; return; }
+      // {{ask:..}} / {{secret:..}} are asked once for all devices; {{client.*}} is filled per device by the backend.
+      const { askScriptVars } = await import("/js/app/scriptvars.js");
+      const prep = await askScriptVars(command, { title: "Bulk command" });
+      if (!prep) return;
 
       resultsEl.innerHTML = `<span style="color:var(--subtext)">${t("bk_running", { n: selected.length })}</span>`;
       try {
         // Runs as a BACKEND JOB: progress live, the result stays visible after reloading
-        const results = await api.bulkExec(selected, command, (job) => showProgress(job, resultsEl));
+        const results = await api.bulkExec(selected, prep.command, (job) => showProgress(job, resultsEl), true, prep.secrets);
         renderResults(results, resultsEl);
       } catch (e) {
         resultsEl.innerHTML = `<span style="color:var(--danger)">${esc(e.message)}</span>`;

@@ -13,7 +13,7 @@ import { api, getToken } from "../app/api.js";
 import { helpDot } from "../app/help.js";
 import { state } from "../app/state.js";
 import { esc, formatBytes, uiConfirm, uiPrompt, uiConfirmTwice, downloadText, saveUrlAs } from "../app/utils.js";
-import { attachAutosave } from "../app/autosave.js";
+import { createFileView } from "../app/fileview.js";
 import { dashboardSocket } from "../app/socket.js";
 import { MiniTerm } from "./terminalemu.js";
 import { t } from "../app/i18n.js";
@@ -223,87 +223,31 @@ export function exportLogText(raw, baseName, fmt) {
 // 2) File explorer
 // ---------------------------------------------------------------
 async function renderExplorer(panel) {
+  // The list is the shared file view (app/fileview.js) - the same as the
+  // client explorer, relay explorer and spaces. Special here: project roots,
+  // ZIP upload (also by drag & drop) and emptying dist/.
   panel.innerHTML = `
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px" id="src-roots"></div>
-    <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+      <span id="src-roots" style="display:flex;gap:6px;flex-wrap:wrap"></span>
+      <span style="flex:1"></span>
       <input type="file" id="src-zip-input" accept=".zip" style="display:none" />
       <button class="btn" id="src-zip-btn" title="${t("src_zip_tip")}">${t("src_zip_btn")}</button>
-      <button class="btn" id="src-new-dir" title="${t("src_newdir_tip")}">${t("src_newdir_btn")}</button>
-      <button class="btn" id="src-new-file" title="${t("src_newfile_tip")}">${t("src_newfile_btn")}</button>
       <button class="btn" id="src-clear-dist" title="${t("src_dist_tip")}">${t("src_dist_btn")}</button>
       <span id="src-zip-status" style="font-size:12px;color:var(--subtext)"></span>
     </div>
-    <div style="display:flex;gap:10px;min-height:0">
-      <div style="flex:0 0 300px;border:1px solid var(--border);border-radius:8px;overflow:auto;max-height:440px">
-        <div id="src-path" style="padding:6px 8px;border-bottom:1px solid var(--border);font-size:11px;color:var(--subtext);word-break:break-all"></div>
-        <div id="src-entries"></div>
-      </div>
-      <div style="flex:1;min-width:0;border:1px solid var(--border);border-radius:8px;display:flex;flex-direction:column;max-height:440px">
-        <div id="src-file-bar" style="padding:6px 8px;border-bottom:1px solid var(--border);font-size:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <span id="src-file-name" style="flex:1 1 160px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--subtext)">${t("src_no_file")}</span>
-          <button class="btn-primary" id="src-file-save" style="display:none">${t("save")}</button>
-        </div>
-        <textarea id="src-file-content" spellcheck="false"
-          style="flex:1;min-height:360px;border:0;background:#0b0f14;color:#e6edf3;font-family:monospace;font-size:12px;padding:10px;resize:none;outline:none" placeholder="${t("src_pick_file")}"></textarea>
-      </div>
-    </div>
+    <div id="src-view" style="height:520px;border:1px solid var(--border);border-radius:8px;position:relative;overflow:hidden"></div>
   `;
   const rootsEl = panel.querySelector("#src-roots");
-  const entriesEl = panel.querySelector("#src-entries");
-  const pathEl = panel.querySelector("#src-path");
-  const nameEl = panel.querySelector("#src-file-name");
-  const saveBtn = panel.querySelector("#src-file-save");
-  const contentEl = panel.querySelector("#src-file-content");
-  let openPath = null;
-  let curDir = "src/backend";   // currently opened folder (for the ZIP target)
-  // Autosave: writes the open file shortly after typing (switch in the file bar).
-  // The path is bound when the file is loaded, so a pending save never lands
-  // in the next file.
-  let editPath = null;
-  const autosave = attachAutosave(contentEl, {
-    save: async (text) => { if (editPath) await api.sourceWrite(editPath, text); },
-    mount: panel.querySelector("#src-file-bar"),
-  });
-  autosave.setActive(false);
-  // the switch sits right of the file name
-  panel.querySelector("#src-file-bar").insertBefore(autosave.el, saveBtn);
-
-  // --- empty dist/ ---
-  // The built agent installation packages collect there: every build stores
-  // new files, old versions stay.
-  panel.querySelector("#src-clear-dist").addEventListener("click", async () => {
-    if (!(await uiConfirm(t("src_dist_confirm"), { danger: true }))) return;
-    const status = panel.querySelector("#src-zip-status");
-    status.textContent = "…";
-    try {
-      const r = await api.sourceClearDist();
-      const kb = Math.round((r.freed || 0) / 1024);
-      status.textContent = r.note
-        ? r.note
-        : t("src_dist_cleared", { n: r.removed, kb }) +
-          (r.errors && r.errors.length ? ` — ${r.errors.length} ${t("errors")}` : "");
-      // Refresh the view if dist is open right now.
-      if (curDir === "dist" || String(curDir).startsWith("dist/")) loadDir(curDir);
-    } catch (e) {
-      status.textContent = e.message;
-    }
-    setTimeout(() => { status.textContent = ""; }, 6000);
-  });
-
-  // --- ZIP-Upload ---
-  const zipInput = panel.querySelector("#src-zip-input");
   const zipStatus = panel.querySelector("#src-zip-status");
-  panel.querySelector("#src-zip-btn").addEventListener("click", () => zipInput.click());
-  zipInput.addEventListener("change", async () => {
-    const f = zipInput.files && zipInput.files[0];
-    if (!f) return;
+  const zipInput = panel.querySelector("#src-zip-input");
+
+  async function uploadZip(f, dir) {
     zipStatus.textContent = t("src_extracting", { name: f.name });
     try {
-      const res = await api.sourceUploadZip(f, curDir);
+      const res = await api.sourceUploadZip(f, dir);
       const where = res.project_update ? t("src_project_root") : ("/" + (res.dest || ""));
       zipStatus.textContent = t("src_extracted", { n: res.count, where });
       window.notify?.(t("src_extracted_from", { n: res.count, name: f.name, where }) + (res.skipped?.length ? ` (${t("src_skipped", { n: res.skipped.length })})` : ""), "success", 8000);
-      loadDir(curDir);   // refresh the view
       if (res.modules_reloaded?.length)
         window.notify?.(`Module code reloaded: ${res.modules_reloaded.join(", ")}`, "success", 6000);
       for (const [mid, err] of Object.entries(res.module_errors || {}))
@@ -318,144 +262,99 @@ async function renderExplorer(panel) {
       }
     } catch (e) {
       zipStatus.textContent = "";
-      window.notify?.(t("src_zip_fail", { err: e.message }), "error", 10000);
-    } finally {
-      zipInput.value = "";   // make the same file selectable again
+      throw new Error(t("src_zip_fail", { err: e.message }));
     }
-  });
+  }
 
+  const adapter = {
+    rootLabel: "📦 Project",
+    sep: "/",
+    columns: ["size", "mtime"],
+    async list(p) {
+      const d = await api.sourceList(p);
+      const base = d.path || "";
+      return {
+        path: base,
+        parent: typeof d.parent === "string" ? d.parent : undefined,
+        writable: true,
+        entries: (d.entries || []).map((e) => ({
+          name: e.name, path: joinPath(base, e.name), isDir: e.type === "dir", size: e.size || 0, mtime: e.mtime || 0,
+        })),
+      };
+    },
+    async readText(e) {
+      const f = await api.sourceRead(e.path);
+      if (f.too_large) return { tooLarge: true, text: "" };
+      if (f.binary) return { binary: true, text: `[${t("src_binary")}]` };
+      return { text: f.content || "" };
+    },
+    writeText: (p, text) => api.sourceWrite(p, text),
+    newFile: (p) => api.sourceNewFile(p),
+    mkdir: (p) => api.sourceMkdir(p),
+    rename: (e, dst) => api.sourceRename(e.path, dst),
+    remove: (e) => api.sourceDelete(e.path),
+    // Folders are deleted recursively -> double confirmation.
+    async confirmRemove(items) {
+      if (items.some((e) => e.isDir)) {
+        return uiConfirmTwice(t("src_folder_del_q", { path: items.map((e) => e.path).join(", ") }), {
+          description: t("src_folder_del_desc"), okText: t("src_folder_del") });
+      }
+      return uiConfirm(t("src_file_del_q", { path: items.map((e) => e.path).join(", ") }), { okText: t("delete"), danger: true });
+    },
+    // Upload = ZIP archives (extracted into the open folder).
+    async upload(dir, files) {
+      const zips = files.filter((f) => /\.zip$/i.test(f.name));
+      if (zips.length !== files.length) throw new Error("Only .zip archives can be uploaded here - they are extracted into the open folder");
+      for (const f of zips) await uploadZip(f, dir);
+    },
+    footer: () => "⬆ .zip = extract here",
+  };
 
-  // --- new folder / new file in the current directory ---
-  panel.querySelector("#src-new-dir").addEventListener("click", async () => {
-    const name = await uiPrompt(t("src_newdir"), {
-      description: t("src_foldername", { path: curDir || t("src_root") }),
-      placeholder: "e.g. scripts" });
-    if (!name || !name.trim()) return;
-    try {
-      await api.sourceMkdir(joinPath(curDir, name.trim()));
-      window.notify?.(t("src_dir_created", { name: name.trim() }), "success");
-      loadDir(curDir);
-    } catch (e) { window.notify?.(t("src_dir_create_fail", { err: e.message }), "error"); }
-  });
-  panel.querySelector("#src-new-file").addEventListener("click", async () => {
-    const name = await uiPrompt(t("src_newfile"), {
-      description: t("src_filename", { path: curDir || t("src_root") }),
-      placeholder: "e.g. notes.txt" });
-    if (!name || !name.trim()) return;
-    try {
-      const p = joinPath(curDir, name.trim());
-      await api.sourceNewFile(p);
-      window.notify?.(t("src_file_created", { name: name.trim() }), "success");
-      await loadDir(curDir);
-      openFile(p);   // open directly in the editor
-    } catch (e) { window.notify?.(t("src_file_create_fail", { err: e.message }), "error"); }
-  });
-
+  let view = null;
   try {
     const r = await api.sourceRoots();
-    rootsEl.innerHTML = r.roots.map((x) =>
-      `<button class="btn" data-root="${esc(x.path)}">${esc(x.name)}</button>`).join("");
-    rootsEl.querySelectorAll("[data-root]").forEach((b) =>
-      b.addEventListener("click", () => loadDir(b.dataset.root)));
+    for (const x of r.roots || []) {
+      const b = document.createElement("button");
+      b.className = "btn";
+      b.textContent = x.name;
+      b.addEventListener("click", () => view?.go(x.path));
+      rootsEl.appendChild(b);
+    }
   } catch (e) {
     rootsEl.innerHTML = `<span style="color:var(--danger)">${esc(e.message)}</span>`;
-    return;
   }
+  view = createFileView(panel.querySelector("#src-view"), adapter, { path: "src/backend" });
 
-  async function loadDir(path) {
-    try {
-      const d = await api.sourceList(path);
-      curDir = d.path || "";     // remember the current folder for the ZIP upload
-      pathEl.textContent = "/" + (d.path || "");
-      const up = d.path ? `<div class="src-row" data-dir="${esc(d.parent)}" style="padding:6px 8px;cursor:pointer;font-size:12px">📁 ..</div>` : "";
-      entriesEl.innerHTML = up + d.entries.map((e) => {
-        const icon = e.type === "dir" ? "📁" : "📄";
-        const full = joinPath(d.path, e.name);
-        const sub = e.type === "file" ? `<span style="color:var(--subtext);font-size:10px">${formatBytes(e.size)}</span>` : "";
-        const attr = e.type === "dir" ? `data-dir="${esc(full)}"` : `data-file="${esc(full)}"`;
-        return `<div class="src-row" ${attr} style="padding:6px 8px;cursor:pointer;font-size:12px;border-top:1px solid var(--border);display:flex;align-items:center;gap:6px">
-          <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${icon} ${esc(e.name)}</span>
-          ${sub}
-          <button class="btn btn-sm" data-ren="${esc(full)}" title="Rename / move">✏️</button>
-          <button class="btn btn-danger btn-sm" data-del="${esc(full)}" data-isdir="${e.type === "dir" ? "1" : ""}" title="${t("delete")}">🗑</button>
-        </div>`;
-      }).join("");
-      entriesEl.querySelectorAll("[data-dir]").forEach((el) =>
-        el.addEventListener("click", () => loadDir(el.dataset.dir)));
-      entriesEl.querySelectorAll("[data-file]").forEach((el) =>
-        el.addEventListener("click", () => openFile(el.dataset.file)));
-      // Rename / move (path relative to the project is editable)
-      entriesEl.querySelectorAll("[data-ren]").forEach((btn) =>
-        btn.addEventListener("click", async (ev) => {
-          ev.stopPropagation();
-          const src = btn.dataset.ren;
-          const dst = await uiPrompt("Rename / move", {
-            description: "New path (relative to the project root):", value: src });
-          if (!dst || dst.trim() === "" || dst.trim() === src) return;
-          try {
-            await api.sourceRename(src, dst.trim());
-            window.notify?.("Renamed: " + src + " → " + dst.trim(), "success");
-            if (openPath === src) { openPath = dst.trim(); nameEl.textContent = "/" + openPath; }
-            loadDir(curDir);
-          } catch (e) { window.notify?.(t("src_rename_fail", { err: e.message }), "error"); }
-        }));
-      // Delete (folders recursively -> double confirmation)
-      entriesEl.querySelectorAll("[data-del]").forEach((btn) =>
-        btn.addEventListener("click", async (ev) => {
-          ev.stopPropagation();
-          const target = btn.dataset.del;
-          const isDir = btn.dataset.isdir === "1";
-          const ok = isDir
-            ? await uiConfirmTwice(t("src_folder_del_q", { path: target }), {
-                description: t("src_folder_del_desc"),
-                okText: t("src_folder_del") })
-            : await uiConfirm(t("src_file_del_q", { path: target }), { okText: t("delete"), danger: true });
-          if (!ok) return;
-          try {
-            await api.sourceDelete(target);
-            window.notify?.(t("src_deleted", { path: target }), "success");
-            if (openPath === target) { openPath = null; editPath = null; autosave.setActive(false); nameEl.textContent = t("src_no_file"); contentEl.value = ""; saveBtn.style.display = "none"; }
-            loadDir(curDir);
-          } catch (e) { window.notify?.(t("src_delete_fail", { err: e.message }), "error"); }
-        }));
-    } catch (e) {
-      entriesEl.innerHTML = `<div style="padding:8px;color:var(--danger)">${esc(e.message)}</div>`;
-    }
-  }
-
-  async function openFile(path) {
-    // Unsaved changes of the current file: autosave on -> write them first,
-    // autosave off -> ask before discarding.
-    if (autosave.isDirty()) {
-      if (autosave.enabled()) await autosave.flush();
-      else if (!(await uiConfirm("Discard unsaved changes?", { okText: "Discard", danger: true }))) return;
-    }
-    try {
-      const f = await api.sourceRead(path);
-      openPath = path;
-      nameEl.textContent = "/" + path;
-      const editable = !f.too_large && !f.binary;
-      if (f.too_large) { contentEl.value = `[${t("src_too_large", { size: formatBytes(f.size) })}]`; saveBtn.style.display = "none"; }
-      else if (f.binary) { contentEl.value = `[${t("src_binary")}]`; saveBtn.style.display = "none"; }
-      else { contentEl.value = f.content; saveBtn.style.display = ""; }
-      editPath = editable ? path : null;
-      autosave.setActive(editable);
-      autosave.setBaseline(contentEl.value);
-    } catch (e) {
-      nameEl.textContent = t("error") + ": " + e.message;
-    }
-  }
-
-  saveBtn.addEventListener("click", async () => {
-    if (!openPath) return;
-    try {
-      await api.sourceWrite(openPath, contentEl.value);
-      autosave.setBaseline(contentEl.value);
-      window.notify?.(t("src_file_saved", { path: openPath }), "success");
-    } catch (e) { window.notify?.(t("src_save_fail", { err: e.message }), "error"); }
+  panel.querySelector("#src-zip-btn").addEventListener("click", () => zipInput.click());
+  zipInput.addEventListener("change", async () => {
+    const f = zipInput.files && zipInput.files[0];
+    zipInput.value = "";   // make the same file selectable again
+    if (!f) return;
+    try { await uploadZip(f, view.path()); }
+    catch (e) { window.notify?.(e.message, "error", 10000); }
+    view.refresh();
   });
 
-  loadDir("src/backend");
+  // --- empty dist/ ---
+  // The built agent installation packages collect there: every build stores
+  // new files, old versions stay.
+  panel.querySelector("#src-clear-dist").addEventListener("click", async () => {
+    if (!(await uiConfirm(t("src_dist_confirm"), { danger: true }))) return;
+    zipStatus.textContent = "…";
+    try {
+      const r = await api.sourceClearDist();
+      const kb = Math.round((r.freed || 0) / 1024);
+      zipStatus.textContent = r.note
+        ? r.note
+        : t("src_dist_cleared", { n: r.removed, kb }) +
+          (r.errors && r.errors.length ? ` — ${r.errors.length} ${t("errors")}` : "");
+      const cur = view.path();
+      if (cur === "dist" || String(cur).startsWith("dist/")) view.refresh();
+    } catch (e) {
+      zipStatus.textContent = e.message;
+    }
+    setTimeout(() => { zipStatus.textContent = ""; }, 6000);
+  });
 }
 
 function joinPath(dir, name) { return dir ? `${dir}/${name}` : name; }

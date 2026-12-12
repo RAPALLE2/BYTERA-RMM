@@ -417,7 +417,7 @@ export function uiChoice(title, options = [], opts = {}) {
       <div style="background:var(--panel,#131c2b);color:var(--text,#e8eef7);border:1px solid var(--border,#2a3648);
         border-radius:12px;min-width:320px;max-width:420px;padding:18px;box-shadow:0 16px 48px rgba(0,0,0,0.5)">
         <div style="font-size:14px;font-weight:600;margin-bottom:8px">${esc(title)}</div>
-        ${opts.description ? `<div style="font-size:12px;color:var(--subtext,#8fa3bd);margin-bottom:12px">${esc(opts.description)}</div>` : ""}
+        ${opts.description ? `<div style="font-size:12px;color:var(--subtext,#8fa3bd);margin-bottom:12px;white-space:pre-wrap">${esc(opts.description)}</div>` : ""}
         <div style="display:flex;flex-direction:column;gap:7px">${btns}</div>
         <div style="display:flex;justify-content:flex-end;margin-top:14px">
           <button class="uic-cancel btn">${esc(opts.cancelText || tr("cancel"))}</button>

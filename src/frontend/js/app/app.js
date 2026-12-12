@@ -9,7 +9,7 @@
 //      window (renderWindowContent)
 
 import { state } from "./state.js";
-import { hasAnyClientPerm, hasGlobalPerm, isAdmin } from "./state.js";
+import { hasAnyClientPerm, hasClientPerm, hasGlobalPerm, isAdmin } from "./state.js";
 import { api, saveToken, clearToken } from "./api.js";
 import { dashboardSocket } from "./socket.js";
 import { applyTheme, applyAccent } from "./theme.js";
@@ -90,6 +90,14 @@ const FEATURE_MODULES = {
   terminal:      ["../feature/terminal.js", "renderTerminal"],
   explorer:      ["../feature/explorer.js", "renderExplorer"],
   taskmanager:   ["../feature/taskmanager.js", "renderTaskManager"],
+  clientlogins:  ["../feature/clientlogins.js", "renderClientLogins"],
+  clienteventlog: ["../feature/clienteventlog.js", "renderClientEventlog"],
+  clientservices: ["../feature/clientservices.js", "renderClientServices"],
+  clientmessage: ["../feature/clientmessage.js", "renderClientMessage"],
+  clienttempadmin: ["../feature/clienttempadmin.js", "renderClientTempAdmin"],
+  clientusage: ["../feature/clientusage.js", "renderClientUsage"],
+  clientprocwatch: ["../feature/clientprocwatch.js", "renderClientProcWatch"],
+  clientlogtail: ["../feature/clientlogtail.js", "renderClientLogtail"],
   vnc:           ["../feature/vnc.js", "renderVnc"],
   "edit-client": ["../feature/editclient.js", "renderEditClient"],
   "add-client":  ["../feature/addclient.js", "renderAddClient"],
@@ -981,6 +989,7 @@ function initLiveUpdates() {
     const iconBefore = client ? clientIconType(client) : null;
     if (client) {
       client.metrics = metrics;
+      client.frozen = undefined;
       client.online = true;
     }
     recordMetrics(id, metrics);
@@ -1037,9 +1046,22 @@ function initLiveUpdates() {
     } catch {}
   });
 
+  // "Make me admin" request: only users who may approve it see the hint.
+  dashboardSocket.on("tempadmin:request", ({ client_id, requested_by }) => {
+    try {
+      if (!hasClientPerm(client_id, "c_temp_admin")) return;
+      const c = state.clients.find((x) => x.id === client_id);
+      window.notify?.(`🛡️ ${requested_by || "?"} asks for admin rights on ${c ? c.hostname : client_id}.`, "warn", 12000);
+    } catch {}
+  });
+
   dashboardSocket.on("client:offline", ({ id }) => {
     const client = state.clients.find((c) => c.id === id);
-    if (client) { client.online = false; client.metrics = null; client.power_state = null; }
+    if (client) {
+      // Freeze the last state; the panel shows it greyed while the device is offline.
+      if (client.metrics) client.frozen = { ts: client.metrics.ts || Date.now(), metrics: client.metrics };
+      client.online = false; client.metrics = null; client.power_state = null;
+    }
     renderSidebar();
     renderMainContent();
   });

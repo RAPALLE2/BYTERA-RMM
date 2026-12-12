@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "id": "toolbox",
+  "name": "Toolbox",
+  "version": "1.0.0",
+  "description": "Collection of useful admin websites: ISO downloads (\"ISO grabber\"), boot and rescue media, drivers, diagnostics, network, security and reference pages. Built-in list plus shared entries (right \"manage_toolbox\") and personal entries per user. Pages open in a new tab or in the dashboard browser (module \"browser\").",
+  "author": "BYTERA",
+  "category": "Werkzeuge",
+  "icon": "🧰",
+  "requires": [],
+  "pip": [],
+  "entry": "module",
+  "routers": [
+    "toolbox_routes"
+  ],
+  "hooks": {
+    "startup": "on_startup"
+  },
+  "apps": [
+    {
+      "id": "toolbox",
+      "label": "Toolbox",
+      "icon": "🧰",
+      "title": "Toolbox",
+      "entry": "toolbox.js",
+      "export": "renderToolbox",
+      "w": 980,
+      "h": 660
+    }
+  ]
+}

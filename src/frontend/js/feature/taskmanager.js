@@ -27,7 +27,7 @@ export function renderTaskManager(body, win) {
         <label style="color:var(--subtext);font-size:12px;display:flex;align-items:center;gap:4px">
           <input type="checkbox" id="tm-auto-${win.key}" checked /> Auto
         </label>
-        <button class="btn" id="tm-refresh-${win.key}">🔄</button>
+        <button class="btn" id="tm-refresh-${win.key}" title="Reload the complete process list">🔄</button>
       </div>
       <div style="padding:6px 10px;font-size:12px;color:var(--subtext)" id="tm-summary-${win.key}"></div>
       <div style="flex:1;overflow:auto">
@@ -56,6 +56,10 @@ export function renderTaskManager(body, win) {
   let sortKey = "mem";
   let sortDesc = true;
   let processes = [];
+  // Delta mode: the auto refresh only fetches what changed since the last call
+  // (new/changed processes + removed PIDs). The 🔄 button fetches everything.
+  const byPid = new Map();
+  let lastChanges = null;      // number of changes of the last delta, null = full load
 
   function renderTable() {
     // Apply the search filter (process name, case-insensitive)
@@ -88,9 +92,10 @@ export function renderTaskManager(body, win) {
       </tr>
     `).join("") || `<tr><td colspan="5" style="color:var(--subtext)">No matches.</td></tr>`;
 
-    summary.textContent = query
+    summary.textContent = (query
       ? `${sorted.length} of ${processes.length} processes (filtered)`
-      : `${processes.length} processes · sorted by ${sortKey.toUpperCase()} ${sortDesc ? "↓" : "↑"}`;
+      : `${processes.length} processes · sorted by ${sortKey.toUpperCase()} ${sortDesc ? "↓" : "↑"}`)
+      + (lastChanges === null ? "" : ` · Δ ${lastChanges}`);
 
     // highlight the active sort button
     body.querySelectorAll(".tm-sort-btn").forEach((b) =>
@@ -102,16 +107,27 @@ export function renderTaskManager(body, win) {
         if (!(await uiConfirm(`End process "${btn.dataset.name}" (PID ${btn.dataset.kill})?`, { okText: "End", danger: true }))) return;
         try {
           await api.killProcess(clientId, parseInt(btn.dataset.kill));
-          load();
+          load(true);
         } catch (e) { window.notify?.(t("u_fehler_2") + e.message, "error"); }
       })
     );
   }
 
-  async function load() {
+  // full = true: complete list (first load, 🔄, after a kill); otherwise delta.
+  async function load(full = true) {
     try {
-      const res = await api.listProcesses(clientId);
-      processes = res.processes;
+      const res = await api.listProcesses(clientId, { view: win.key, delta: !full });
+      if (res.delta) {
+        for (const pid of res.removed || []) byPid.delete(pid);
+        for (const p of res.processes || []) byPid.set(p.pid, p);
+        lastChanges = (res.processes || []).length + (res.removed || []).length;
+      } else {
+        // Full answer (also from older agents that do not know delta).
+        byPid.clear();
+        for (const p of res.processes || []) byPid.set(p.pid, p);
+        lastChanges = null;
+      }
+      processes = [...byPid.values()];
       renderTable();
     } catch (e) {
       tbody.innerHTML = `<tr><td colspan="5" style="color:var(--danger)">${esc(e.message)}</td></tr>`;
@@ -141,11 +157,11 @@ export function renderTaskManager(body, win) {
   // Search field: filters live (no reload needed, works on the loaded data)
   searchInput.addEventListener("input", renderTable);
 
-  refreshBtn.addEventListener("click", load);
+  refreshBtn.addEventListener("click", () => load(true));
 
-  // Automatic refresh every 3 seconds
+  // Automatic refresh every 3 seconds - only the changes (delta)
   const interval = setInterval(() => {
-    if (autoToggle.checked) load();
+    if (autoToggle.checked) load(false);
   }, 3000);
   registerCleanup(win.key, () => clearInterval(interval));
 

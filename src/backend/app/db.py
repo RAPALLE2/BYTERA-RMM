@@ -1678,6 +1678,117 @@ def _backfill_default_groups() -> None:
         auto_assign_groups(u["id"], u["role"])
 
 
+def _default_repair_scripts() -> list[tuple[str, str, str, str]]:
+    """Standard self-repair and analysis scripts (name, os, folder, command).
+    Windows scripts run in cmd (batch) and call PowerShell where needed;
+    Linux scripts run in sh. All of them only print and fix - nothing reboots."""
+    f = "Repair & analysis"
+    ps = "powershell -NoProfile -ExecutionPolicy Bypass -Command "
+    return [
+        ("Analysis: system overview (Windows)", "windows", f,
+         "REM Short health report: OS, uptime, CPU/RAM, disks, top processes, recent errors.\n"
+         + ps + "\"$o=Get-CimInstance Win32_OperatingSystem; "
+         "'== System =='; '{0} {1} (build {2})' -f $o.Caption,$o.OSArchitecture,$o.BuildNumber; "
+         "'Uptime: ' + ((Get-Date)-$o.LastBootUpTime).ToString('d\\.hh\\:mm'); "
+         "'RAM free: {0:N1} of {1:N1} GB' -f ($o.FreePhysicalMemory/1MB),($o.TotalVisibleMemorySize/1MB); "
+         "''; '== Disks =='; Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | "
+         "ForEach-Object { '{0} {1:N1} GB free of {2:N1} GB' -f $_.DeviceID,($_.FreeSpace/1GB),($_.Size/1GB) }; "
+         "''; '== Top 10 processes (CPU time) =='; Get-Process | Sort-Object CPU -Descending | Select-Object -First 10 "
+         "Name,Id,@{n='CPU s';e={[int]$_.CPU}},@{n='RAM MB';e={[int]($_.WorkingSet64/1MB)}} | Format-Table -AutoSize | Out-String -Width 200; "
+         "'== Stopped automatic services =='; Get-CimInstance Win32_Service | Where-Object { $_.StartMode -eq 'Auto' -and $_.State -ne 'Running' } | "
+         "Select-Object -ExpandProperty Name; "
+         "''; '== Errors in the System log (24 h) =='; "
+         "Get-WinEvent -FilterHashtable @{LogName='System';Level=1,2;StartTime=(Get-Date).AddHours(-24)} -MaxEvents 15 -ErrorAction SilentlyContinue | "
+         "ForEach-Object { '{0:g} {1} {2}' -f $_.TimeCreated,$_.ProviderName,($_.Message -split [Environment]::NewLine)[0] }\""),
+        ("Analysis: disk health (Windows)", "windows", f,
+         "REM SMART/reliability data of the physical disks (wear, errors, temperature).\n"
+         + ps + "\"Get-PhysicalDisk | ForEach-Object { $r = $_ | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue; "
+         "[pscustomobject]@{Disk=$_.FriendlyName; Media=$_.MediaType; Health=$_.HealthStatus; Status=$_.OperationalStatus; "
+         "'Wear (percent)'=$r.Wear; 'Temp C'=$r.Temperature; 'Read errors'=$r.ReadErrorsTotal; 'Write errors'=$r.WriteErrorsTotal; "
+         "'Power-on h'=$r.PowerOnHours} } | Format-List\""),
+        ("Repair: system files (DISM + SFC)", "windows", f,
+         "REM Repairs the Windows component store, then the system files. Takes 10-30 minutes.\n"
+         "REM Needs administrator rights (the agent runs as SYSTEM).\n"
+         "DISM /Online /Cleanup-Image /RestoreHealth\n"
+         "sfc /scannow\n"
+         "echo Done. Details: C:\\Windows\\Logs\\CBS\\CBS.log"),
+        ("Repair: network (DNS, Winsock, IP stack)", "windows", f,
+         "REM Flushes DNS, re-registers it and resets Winsock and the IP stack.\n"
+         "REM The resets take effect after the next reboot (nothing reboots here).\n"
+         "ipconfig /flushdns\n"
+         "ipconfig /registerdns\n"
+         "netsh winsock reset\n"
+         "netsh int ip reset\n"
+         "echo Done. Please reboot the device so the Winsock/IP reset takes effect."),
+        ("Repair: Windows Update components", "windows", f,
+         "REM Stops the update services, renames the caches and starts them again.\n"
+         "net stop wuauserv\n"
+         "net stop bits\n"
+         "net stop cryptsvc\n"
+         "if exist %SystemRoot%\\SoftwareDistribution.old rd /s /q %SystemRoot%\\SoftwareDistribution.old\n"
+         "if exist %SystemRoot%\\System32\\catroot2.old rd /s /q %SystemRoot%\\System32\\catroot2.old\n"
+         "ren %SystemRoot%\\SoftwareDistribution SoftwareDistribution.old\n"
+         "ren %SystemRoot%\\System32\\catroot2 catroot2.old\n"
+         "net start cryptsvc\n"
+         "net start bits\n"
+         "net start wuauserv\n"
+         "echo Done. Windows Update rebuilds its cache on the next search."),
+        ("Repair: print spooler (clear queue)", "windows", f,
+         "REM Stops the spooler, deletes stuck print jobs and starts it again.\n"
+         "net stop spooler\n"
+         "del /q /f %SystemRoot%\\System32\\spool\\PRINTERS\\*.*\n"
+         "net start spooler\n"
+         "echo Print queue cleared."),
+        ("Cleanup: temp files (Windows)", "windows", f,
+         "REM Deletes temp files older than 7 days and cleans up the component store.\n"
+         + ps + "\"$cut=(Get-Date).AddDays(-7); $n=0; foreach($d in @($env:TEMP,(Join-Path $env:SystemRoot 'Temp'))) { "
+         "Get-ChildItem -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue | Where-Object { -not $_.PSIsContainer -and $_.LastWriteTime -lt $cut } | "
+         "ForEach-Object { try { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop; $n++ } catch {} } }; "
+         "'Deleted temp files: ' + $n\"\n"
+         "DISM /Online /Cleanup-Image /StartComponentCleanup"),
+        ("Analysis: system overview (Linux)", "linux", f,
+         "# Short health report: OS, uptime, load, RAM, disks, top processes, failed units, recent errors.\n"
+         "echo '== System =='; (. /etc/os-release 2>/dev/null && echo \"$PRETTY_NAME\"); uname -r; uptime\n"
+         "echo; echo '== RAM =='; free -h\n"
+         "echo; echo '== Disks =='; df -hT -x tmpfs -x devtmpfs -x squashfs -x overlay 2>/dev/null || df -h\n"
+         "echo; echo '== Top 10 processes (CPU) =='; ps -eo pid,user,%cpu,%mem,comm --sort=-%cpu | head -n 11\n"
+         "if command -v systemctl >/dev/null 2>&1; then echo; echo '== Failed units =='; systemctl --failed --no-legend --no-pager; fi\n"
+         "if command -v journalctl >/dev/null 2>&1; then echo; echo '== Errors (24 h) =='; journalctl -p err -S -24h -n 20 --no-pager -q; fi"),
+        ("Analysis: biggest folders (Linux)", "linux", f,
+         "# The 20 biggest folders on the root file system (stays on one file system).\n"
+         "du -xh / 2>/dev/null | sort -rh | head -n 20"),
+        ("Repair: package manager (Linux)", "linux", f,
+         "# Finishes interrupted installs and repairs broken dependencies.\n"
+         "export DEBIAN_FRONTEND=noninteractive\n"
+         "if command -v dpkg >/dev/null 2>&1; then dpkg --configure -a; apt-get -f install -y; apt-get update\n"
+         "elif command -v dnf >/dev/null 2>&1; then dnf clean all; dnf check; dnf makecache\n"
+         "elif command -v yum >/dev/null 2>&1; then yum clean all; yum makecache\n"
+         "elif command -v pacman >/dev/null 2>&1; then rm -f /var/lib/pacman/db.lck; pacman -Syy --noconfirm\n"
+         "elif command -v zypper >/dev/null 2>&1; then zypper --non-interactive clean; zypper --non-interactive refresh; zypper --non-interactive verify\n"
+         "else echo 'No known package manager found'; exit 1; fi"),
+        ("Repair: restart failed services (Linux)", "linux", f,
+         "# Restarts every systemd unit that is in the state 'failed' and shows the result.\n"
+         "command -v systemctl >/dev/null 2>&1 || { echo 'No systemd on this device'; exit 1; }\n"
+         "units=$(systemctl --failed --no-legend --plain --no-pager | awk '{print $1}')\n"
+         "[ -z \"$units\" ] && { echo 'No failed units.'; exit 0; }\n"
+         "for u in $units; do echo \"Restarting $u\"; systemctl reset-failed \"$u\"; systemctl restart \"$u\" && echo '  ok' || echo '  still failing'; done\n"
+         "systemctl --failed --no-legend --no-pager"),
+        ("Repair: DNS cache (Linux)", "linux", f,
+         "# Flushes the DNS cache and checks name resolution.\n"
+         "if command -v resolvectl >/dev/null 2>&1; then resolvectl flush-caches && echo 'systemd-resolved cache flushed'; fi\n"
+         "if command -v nscd >/dev/null 2>&1; then nscd -i hosts && echo 'nscd cache flushed'; fi\n"
+         "getent hosts example.com >/dev/null && echo 'Name resolution OK' || echo 'Name resolution FAILED'"),
+        ("Cleanup: logs and caches (Linux)", "linux", f,
+         "# Shrinks the journal to 14 days, cleans package caches and old files in /tmp.\n"
+         "command -v journalctl >/dev/null 2>&1 && journalctl --vacuum-time=14d\n"
+         "if command -v apt-get >/dev/null 2>&1; then apt-get clean; apt-get autoremove -y\n"
+         "elif command -v dnf >/dev/null 2>&1; then dnf clean all; dnf autoremove -y\n"
+         "elif command -v pacman >/dev/null 2>&1; then pacman -Sc --noconfirm; fi\n"
+         "find /tmp /var/tmp -xdev -type f -atime +7 -delete 2>/dev/null\n"
+         "df -h /"),
+    ]
+
+
 def _seed_default_scripts() -> None:
     """
     Creates the bundled default scripts ONCE (settings flag
@@ -1697,7 +1808,7 @@ def _seed_default_scripts() -> None:
         "SELECT value FROM settings WHERE key = 'default_scripts_seeded'"
     ).fetchone()
     seed_version = row["value"] if row else None
-    if seed_version == "2":
+    if seed_version == "3":
         return
 
     # (name, os, folder, command)
@@ -1765,6 +1876,13 @@ def _seed_default_scripts() -> None:
         "ping -c 4 1.1.1.1 || ping -n 4 1.1.1.1",
     ))
 
+    # Seed version 3: standard self-repair and analysis scripts (folder
+    # "Repair & analysis"). Installations on version 1/2 get exactly these
+    # added once; scripts the user deleted earlier stay deleted.
+    repair = _default_repair_scripts()
+    defaults.extend(repair)
+    new_in_v3 = {name for name, _os, _folder, _cmd in repair}
+
     existing = {r["name"]: r for r in _conn.execute("SELECT * FROM scripts").fetchall()}
     created = updated = 0
     for name, os_target, folder, command in defaults:
@@ -1776,15 +1894,17 @@ def _seed_default_scripts() -> None:
                               (folder, existing[name]["id"]))
                 updated += 1
             continue
-        if seed_version == "1" and name != "Ping test (1.1.1.1)":
-            continue   # on upgrade only add the NEW script (deleted ones stay gone)
+        if seed_version == "1" and name != "Ping test (1.1.1.1)" and name not in new_in_v3:
+            continue   # on upgrade only add the NEW scripts (deleted ones stay gone)
+        if seed_version == "2" and name not in new_in_v3:
+            continue
         _conn.execute(
             "INSERT INTO scripts (id, name, command, os, folder, created_at) VALUES (?, ?, ?, ?, ?, ?)",
             (_new_id(), name, command, os_target, folder, _now_ms()),
         )
         created += 1
     _conn.execute(
-        "INSERT INTO settings (key, value) VALUES ('default_scripts_seeded', '2') "
+        "INSERT INTO settings (key, value) VALUES ('default_scripts_seeded', '3') "
         "ON CONFLICT(key) DO UPDATE SET value = excluded.value"
     )
     _conn.commit()
@@ -2764,6 +2884,17 @@ def delete_client(client_id: str) -> None:
     # Also clean up client-scoped permission grants (avoid orphaned entries).
     _conn.execute("DELETE FROM permission_grants WHERE scope = ?", (client_id,))
     _conn.commit()
+    # Software usage data of the device (app/usage_track.py) goes with it.
+    try:
+        from app import usage_track
+        usage_track.clear_data(client_id)
+        cfg = json.loads(get_setting("usage_track", "{}") or "{}")
+        if isinstance(cfg, dict) and cfg.pop(client_id, None) is not None:
+            set_setting("usage_track", json.dumps(cfg))
+        else:
+            pass
+    except Exception as e:
+        print(f"[db] usage data of {client_id} not removed: {e}")
 
 
 # ------------------------------------------------------------------
@@ -3164,6 +3295,7 @@ GLOBAL_PERM_KEYS = [
     "manage_dist",
     "manage_temp_usb",
     "use_browser",
+    "manage_toolbox",  # module "toolbox": shared links, hide built-in entries
     # module "console": use the RMM console (SSH, dashboard, client app) - per command additionally the matching right
     "use_console",
     "create_users",
@@ -3230,6 +3362,14 @@ CLIENT_ONLY_PERM_KEYS = [
     "c_power",              # shut down/restart
     "c_explorer_view", "c_explorer_edit",
     "c_taskmanager_view", "c_taskmanager_kill",
+    "c_logins_view",        # login history of the device (who signed in, when, from where)
+    "c_eventlog_view",      # event log of the device (Windows event viewer / Linux journal)
+    "c_services_view",      # list the system services of the device
+    "c_services_watch",     # choose which services are watched (alarm on stop/failure)
+    "c_proc_watch",         # process watchdog rules (end processes running amok)
+    "c_temp_admin",         # temporary admin rights on the device (grant, revoke, approve requests)
+    "c_usage",              # software usage analysis (which programs are open, how long)
+    "c_message",            # show a message on the screen of the device
     "c_relay", "c_relay_unlimited",
     "c_vpn", "c_vpn_unlimited",     # issue VPN tunnels to this client
     # Manage this client's node: install/remove/update, install Docker,
@@ -3927,6 +4067,21 @@ def get_metrics_history(client_id: str, since_ts: int | None = None,
                 pass
         out.append(d)
     return out
+
+
+def get_last_metrics_snapshot(client_id: str) -> dict | None:
+    """Newest stored full metric snapshot of a client ({"ts", "metrics"}) or
+    None - the "last known state" of an offline device after a backend restart."""
+    row = _conn.execute(
+        "SELECT ts, extra FROM metrics_history WHERE client_id = ? AND extra IS NOT NULL "
+        "ORDER BY ts DESC LIMIT 1", (client_id,)).fetchone()
+    if not row:
+        return None
+    try:
+        snap = json.loads(row["extra"])
+    except (ValueError, TypeError):
+        return None
+    return {"ts": int(row["ts"]), "metrics": snap} if isinstance(snap, dict) else None
 
 
 def prune_metrics_history(older_than_ts: int) -> None:

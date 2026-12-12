@@ -304,6 +304,14 @@ export function renderActionsPart(target, client) {
     ${hasClientPerm(client.id, "c_screen_view") && clientHasScreen(client) ? `<button class="action-btn" data-action="vnc" ${client.online ? "" : "disabled"}>🖥️ ${t("remote_screen")}${hasClientPerm(client.id, "c_screen") ? "" : " 👁️"}</button>` : ""}
     ${isModuleOn("guacamole") && hasClientPerm(client.id, "c_guacamole") ? `<button class="action-btn" data-action="guacamole">🕹️ Guacamole</button>` : ""}
     ${hasClientPerm(client.id, "c_taskmanager_view") ? `<button class="action-btn" data-action="taskmanager" ${client.online ? "" : "disabled"}>📋 ${t("task_manager")}</button>` : ""}
+    ${hasClientPerm(client.id, "c_logins_view") ? `<button class="action-btn" data-action="clientlogins" ${client.online ? "" : "disabled"}>🔐 ${t("client_logins")}</button>` : ""}
+    ${hasClientPerm(client.id, "c_eventlog_view") ? `<button class="action-btn" data-action="clienteventlog" ${client.online ? "" : "disabled"}>📜 ${t("client_eventlog")}</button>` : ""}
+    ${hasClientPerm(client.id, "c_services_view") ? `<button class="action-btn" data-action="clientservices">🛎️ ${t("client_services")}</button>` : ""}
+    ${hasClientPerm(client.id, "c_message") ? `<button class="action-btn" data-action="clientmessage" ${client.online ? "" : "disabled"}>💬 ${t("client_message")}</button>` : ""}
+    ${hasClientPerm(client.id, "c_proc_watch") ? `<button class="action-btn" data-action="clientprocwatch">🐕 ${t("client_proc_watch")}</button>` : ""}
+    <button class="action-btn" data-action="clienttempadmin">🛡️ ${t("client_temp_admin")}</button>
+    ${hasClientPerm(client.id, "c_usage") ? `<button class="action-btn" data-action="clientusage">📊 ${t("client_usage")}</button>` : ""}
+    ${hasClientPerm(client.id, "c_explorer_view") ? `<button class="action-btn" data-action="clientlogtail" ${client.online ? "" : "disabled"}>📃 ${t("client_logtail")}</button>` : ""}
     <button class="action-btn" data-action="copylink" title="Copy a bytera:// link to this device">🔗 ${t("copy_link")}</button>
     ${(isModuleOn("temp-usb") && (isAdmin() || hasGlobalPerm("manage_temp_usb"))) ? `<button class="action-btn" data-action="tempusb" ${client.online ? "" : "disabled"} title="${t("tu_attach_dev_title")}">💾 ${t("tu_attach_dev")}</button>` : ""}`;
   // Buttons of active modules (registerClientAction in modules.js), e.g. "🖧 Proxmox"
@@ -947,6 +955,30 @@ export function renderOverviewSub(target, client, tab, rerender) {
 
   if (tab === "notes") return renderNotesPart(target, client);
 
+  if (!m && !client.online) {
+    // Offline: show the FROZEN last known state (greyed) instead of nothing.
+    const fz = client.frozen;
+    if (fz && fz.metrics) {
+      const banner = document.createElement("div");
+      banner.className = "frozen-banner";
+      banner.style.cssText = "font-size:12px;color:var(--subtext);padding:6px 10px;margin-bottom:8px;border:1px dashed var(--border);border-radius:8px";
+      banner.innerHTML = `❄️ ${esc(t("frozen_state", { time: fz.ts ? new Date(fz.ts).toLocaleString() : "?" }))}`;
+      const inner = document.createElement("div");
+      inner.style.cssText = "opacity:0.6;filter:grayscale(0.6)";
+      target.append(banner, inner);
+      renderOverviewSub(inner, { ...client, metrics: fz.metrics }, tab, rerender);
+      return;
+    }
+    if (fz === undefined) {
+      client.frozen = null;                 // ask the backend only once per client object
+      api.getClientLastState(client.id).then((r) => {
+        if (!r || !r.metrics || client.online) return;
+        client.frozen = { ts: r.ts, metrics: r.metrics };
+        if (state.selection && state.selection.type === "client" && state.selection.id === client.id) rerender?.();
+      }).catch(() => {});
+    }
+  }
+
   if (!m) { target.innerHTML = `<div style="color:var(--subtext);padding:20px 0">${t("no_live_data")}</div>`; return; }
 
   if (tab === "disk") {
@@ -1195,12 +1227,20 @@ export async function handleQuickAction(action, client) {
     return;
   }
   if (action === "uninstall") {
-    if (!(await uiConfirm(t("agent_uninstall_q", { host: client.hostname }), {
-      description: t("agent_uninstall_desc"),
-      okText: t("agent_uninstall_ok"), danger: true }))) return;
-    window.notify?.(t("agent_uninstall_run", { host: client.hostname }), "info", 60000, { tag: "agent-uninstall:" + client.id });
+    // Normal uninstall or uninstall with the data shredder (overwrites all
+    // agent data on the client before deleting it).
+    const mode = await uiChoice(t("agent_uninstall_q", { host: client.hostname }), [
+      { label: "🗑️ " + t("agent_uninstall_ok"), value: "normal" },
+      { label: "🔥 " + t("agent_uninstall_shred_ok"), value: "shred" },
+    ], { description: t("agent_uninstall_desc") + "\n\n" + t("agent_uninstall_shred_desc") });
+    if (mode !== "normal" && mode !== "shred") return;
+    const shred = mode === "shred";
+    if (shred && !(await uiConfirm(t("agent_uninstall_shred_q", { host: client.hostname }), {
+      description: t("agent_uninstall_shred_desc"),
+      okText: t("agent_uninstall_shred_ok"), danger: true }))) return;
+    window.notify?.(t(shred ? "agent_uninstall_shred_run" : "agent_uninstall_run", { host: client.hostname }), "info", 60000, { tag: "agent-uninstall:" + client.id });
     try {
-      const res = await api.uninstallAgent(client.id);
+      const res = await api.uninstallAgent(client.id, undefined, { shred });
       if (res && res.removed) {
         // Removed from the dashboard. Clear the selection if this client was selected.
         if (state.selection && state.selection.type === "client" && state.selection.id === client.id) {
@@ -1246,6 +1286,14 @@ export function handleAction(action, client, ev, { forceWeb = false, params = nu
     ...colorProps, w: 900, h: 640,
   });
   else if (action === "taskmanager") openWindow({ key: `task-${client.id}`, appId: "taskmanager", title: `${t("task_manager")} — ${client.hostname}`, props, ...colorProps });
+  else if (action === "clientlogins") openWindow({ key: `logins-${client.id}`, appId: "clientlogins", title: `${t("client_logins")} — ${client.hostname}`, props, ...colorProps, w: 820, h: 520 });
+  else if (action === "clienteventlog") openWindow({ key: `eventlog-${client.id}`, appId: "clienteventlog", title: `${t("client_eventlog")} — ${client.hostname}`, props, ...colorProps, w: 960, h: 580 });
+  else if (action === "clientlogtail") openWindow({ key: `logtail-${client.id}`, appId: "clientlogtail", title: `${t("client_logtail")} — ${client.hostname}`, props, ...colorProps, w: 980, h: 620 });
+  else if (action === "clientprocwatch") openWindow({ key: `procwatch-${client.id}`, appId: "clientprocwatch", title: `${t("client_proc_watch")} — ${client.hostname}`, props, ...colorProps, w: 760, h: 620 });
+  else if (action === "clienttempadmin") openWindow({ key: `tempadmin-${client.id}`, appId: "clienttempadmin", title: `${t("client_temp_admin")} — ${client.hostname}`, props, ...colorProps, w: 720, h: 640 });
+  else if (action === "clientusage") openWindow({ key: `usage-${client.id}`, appId: "clientusage", title: `${t("client_usage")} — ${client.hostname}`, props, ...colorProps, w: 820, h: 640 });
+  else if (action === "clientmessage") openWindow({ key: `message-${client.id}`, appId: "clientmessage", title: `${t("client_message")} — ${client.hostname}`, props, ...colorProps, w: 560, h: 560 });
+  else if (action === "clientservices") openWindow({ key: `services-${client.id}`, appId: "clientservices", title: `${t("client_services")} — ${client.hostname}`, props, ...colorProps, w: 980, h: 600 });
 }
 
 // -----------------------------------------------------------------

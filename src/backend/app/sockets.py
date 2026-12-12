@@ -490,6 +490,8 @@ class ConnectionState:
         self.client_id_to_sid: dict[str, str] = {}   # client ID -> Socket.IO session ID
         self.sid_to_client_id: dict[str, str] = {}   # reverse mapping (for disconnect)
         self.live_metrics: dict[str, dict] = {}      # client ID -> last reported metrics
+        # client ID -> {"ts", "metrics"}: frozen last state of devices that went offline
+        self.frozen_metrics: dict[str, dict] = {}
         self.last_metric_save: dict[str, int] = {}   # client ID -> timestamp of the last stored point
         self.pending_requests: dict[str, asyncio.Future] = {}  # request_id -> waiting future
         # client ID -> time (monotonic) at which the agent freshly registered
@@ -912,7 +914,19 @@ async def request_fs_list(client_id: str, path: str, timeout_seconds: float = 15
 
 
 async def request_proc_list(client_id: str, timeout_seconds: float = 15.0) -> list[dict]:
-    """Requests the running process list of a client (for the task manager)."""
+    """Requests the running process list of a client (full list, e.g. console)."""
+    res = await request_proc_view(client_id, timeout_seconds=timeout_seconds)
+    return res.get("processes", [])
+
+
+async def request_proc_view(client_id: str, timeout_seconds: float = 15.0,
+                            view: str = "", delta: bool = False) -> dict:
+    """
+    Requests the process list for one task-manager window.
+    Returns {"processes": [...], "delta": bool, "removed": [...]}. With view +
+    delta the agent sends only the changes of that window; older agents ignore
+    both and always answer with the full list (delta False).
+    """
     sid = state.client_id_to_sid.get(client_id)
     if not sid:
         raise RuntimeError("Client is offline")
@@ -921,7 +935,8 @@ async def request_proc_list(client_id: str, timeout_seconds: float = 15.0) -> li
     future: asyncio.Future = asyncio.get_event_loop().create_future()
     state.pending_requests[request_id] = future
 
-    await sio.emit("proc-list", {"requestId": request_id}, to=sid, namespace="/agent")
+    await sio.emit("proc-list", {"requestId": request_id, "view": view, "delta": bool(delta)},
+                   to=sid, namespace="/agent")
 
     try:
         payload = await asyncio.wait_for(future, timeout=timeout_seconds)
@@ -930,7 +945,10 @@ async def request_proc_list(client_id: str, timeout_seconds: float = 15.0) -> li
 
     if payload.get("error"):
         raise RuntimeError(payload["error"])
-    return payload.get("processes", [])
+    else:
+        return {"processes": payload.get("processes", []),
+                "delta": bool(payload.get("delta")),
+                "removed": payload.get("removed", []) if payload.get("delta") else []}
 
 
 async def request_proc_kill(client_id: str, pid: int, timeout_seconds: float = 10.0) -> dict:
@@ -1741,6 +1759,7 @@ async def _handle_heartbeat(client_id, payload):
     now_ms = int(time.time() * 1000)
     metrics["ts"] = now_ms
     state.live_metrics[client_id] = metrics
+    state.frozen_metrics.pop(client_id, None)
 
     # --- Persistence: store at most one point every metrics_interval_seconds ---
     # (Heartbeats come every few seconds, but are stored only at the configured
@@ -2145,15 +2164,103 @@ async def on_screen_mode(sid, payload):
     await sio.emit("screen-mode", payload, namespace="/dashboard")
 
 
+@sio.on("screen-status", namespace="/agent")
+async def on_screen_status(sid, payload):
+    """
+    Interim capture state of a running stream ('paused' on a lock screen/UAC,
+    'live' when frames flow again, 'stopped' when the agent has no stream
+    anymore). Previously this event was sent by the agent but never forwarded,
+    so the dashboard showed a frozen image without any explanation.
+    """
+    if not isinstance(payload, dict):
+        return
+    cid = payload.get("id")
+    watchers = _screen_watchers.get(cid)
+    if watchers:
+        for w in list(watchers):
+            await sio.emit("screen-status", payload, to=w, namespace="/dashboard")
+    else:
+        await sio.emit("screen-status", payload, namespace="/dashboard")
+
+
 # --- Interactive terminal: forward agent -> dashboard ---
 # Running terminal sessions: session_id -> history buffer (for ONE audit log
 # per session with the full history, instead of per command).
 _term_sessions: dict = {}
 
 
+# Terminal history: output kept per session for re-attaching (page reload,
+# lost connection). A session nobody re-attaches to is closed after
+# TERM_DETACH_S - the recording (replay) keeps the complete session anyway.
+TERM_HISTORY_CHARS = 256 * 1024
+TERM_DETACH_S = 15 * 60
+
+
+async def _term_reap_detached(session: str, marker: float) -> None:
+    """Closes a detached terminal session once nobody re-attached in time."""
+    try:
+        await asyncio.sleep(TERM_DETACH_S)
+    except asyncio.CancelledError:
+        return
+    meta = _term_sessions.get(session)
+    if not meta or meta.get("detached") != marker:
+        return                                    # re-attached or already closed
+    try:
+        await send_to_agent(meta["client_id"], "term-close", {"session": session})
+    except Exception:
+        pass
+    await _finalize_term_session(session)
+
+
 # Terminal sessions whose output does NOT go to the dashboards, but to a
 # specific recipient (e.g. the RMM console via SSH/web): session -> {"output": async fn(str), "exit": async fn()}
 term_listeners: dict[str, dict] = {}
+
+
+# Single-user vs. shared terminal
+# --------------------------------
+# A session belongs to the user who opened it (meta["username"], socket meta["sid"]).
+# Its output goes ONLY to that socket and to the sockets that joined it - never to
+# every dashboard. The owner can share a session ("term-share"): other users with
+# the right "use_terminal" on that client may then join ("term-join"), read-only or
+# with input (meta["write"]). Every terminal event identifies the user by the JWT
+# ("token") - not by a user name the browser claims.
+def _term_targets(meta: dict) -> list[str]:
+    out = [meta["sid"]] if meta.get("sid") and not meta.get("detached") else []
+    out.extend(p for p in (meta.get("peers") or {}) if p not in out)
+    return out
+
+
+async def _term_emit(meta: dict, event: str, payload: dict) -> None:
+    for target in _term_targets(meta):
+        try:
+            await sio.emit(event, payload, to=target, namespace="/dashboard")
+        except Exception:
+            pass
+
+
+async def _term_user(data: dict) -> dict | None:
+    """Verified user of a terminal event (JWT in data["token"]) or None."""
+    token = (data or {}).get("token") or ""
+    if not token:
+        return None
+    else:
+        pass
+    try:
+        from app.auth import decode_access_token
+        from app import db as _db
+        payload = decode_access_token(token)
+        return await _db.call(_db.get_user_by_id, payload.get("sub"))
+    except Exception:
+        return None
+
+
+async def _term_peers_changed(session: str, meta: dict) -> None:
+    """Tells everybody in the session who is watching (names + write flag)."""
+    await _term_emit(meta, "term-peers", {
+        "session": session, "owner": meta["username"], "shared": bool(meta.get("shared")),
+        "write": bool(meta.get("write")), "peers": sorted(set((meta.get("peers") or {}).values())),
+    })
 
 
 @sio.on("term-output", namespace="/agent")
@@ -2168,9 +2275,21 @@ async def on_term_output(sid, payload):
         except Exception:
             pass
         return
-    if session in _term_sessions:
+    meta = _term_sessions.get(session)
+    if meta is not None:
         recording.record_term_data(session, payload.get("data", ""))
-    await sio.emit("term-output", payload, namespace="/dashboard")
+        # Keep the latest output of the session: a dashboard that re-attaches
+        # (page reload, connection lost) gets the screen content back.
+        buf = meta.get("buf", "") + (payload.get("data", "") or "")
+        if len(buf) > TERM_HISTORY_CHARS:
+            buf = buf[-TERM_HISTORY_CHARS:]
+            meta["buf_cut"] = True
+        else:
+            pass
+        meta["buf"] = buf
+        await _term_emit(meta, "term-output", payload)
+    else:
+        pass                                      # unknown session: nobody may see it
 
 
 @sio.on("term-exit", namespace="/agent")
@@ -2182,7 +2301,11 @@ async def on_term_exit(sid, payload):
         except Exception:
             pass
         return
-    await sio.emit("term-exit", payload, namespace="/dashboard")
+    meta = _term_sessions.get(payload.get("session"))
+    if meta is not None:
+        await _term_emit(meta, "term-exit", payload)
+    else:
+        pass
     await _finalize_term_session(payload.get("session"))
 
 
@@ -2268,7 +2391,12 @@ async def _deferred_offline(client_id: str, delay: float | None = None) -> None:
         return
     state.last_disconnect.pop(client_id, None)
     state._offline_tasks.pop(client_id, None)
-    state.live_metrics.pop(client_id, None)
+    _last = state.live_metrics.pop(client_id, None)
+    if _last:
+        # Freeze the last state: the panel keeps showing it (greyed) while offline.
+        state.frozen_metrics[client_id] = {"ts": int(_last.get("ts") or time.time() * 1000), "metrics": _last}
+    else:
+        pass
     try:
         await sio.emit("client:offline", {"id": client_id}, namespace="/dashboard")
         _emit_clients_changed_soon()
@@ -2325,6 +2453,17 @@ async def dashboard_connect(sid, environ, auth):
 @sio.on("disconnect", namespace="/dashboard")
 async def dashboard_disconnect(sid):
     _unwatch_screen(None, sid)
+    # Terminal sessions of this browser keep running for TERM_DETACH_S so a
+    # reload can re-attach (with the output kept in the meantime).
+    import time as _t
+    for _sess, _meta in list(_term_sessions.items()):
+        if _meta.get("sid") == sid:
+            _meta["detached"] = marker = _t.time()
+            asyncio.create_task(_term_reap_detached(_sess, marker))
+        elif sid in (_meta.get("peers") or {}):
+            _meta["peers"].pop(sid, None)         # a participant left (tab closed)
+        else:
+            pass
     for k in [k for k in _input_perm if k[0] == sid]:
         _input_perm.pop(k, None)
     # If this client had subscribed to the backend output, unsubscribe.
@@ -3000,13 +3139,49 @@ async def dashboard_term_open(sid, data):
     # "user" = the agent starts /bin/login in the PTY (username/password like SSH).
     mode = data.get("mode") if data.get("mode") in ("admin", "user") else "admin"
     session = data.get("session")
-    if not await _ws_user_may(data.get("username"), "use_terminal", client_id):
+    from app.auth import user_has_permission
+    tuser = await _term_user(data)
+    if not session or not tuser or not user_has_permission(tuser, "use_terminal", client_id):
         await sio.emit("term-output", {
             "id": client_id, "session": session,
             "data": "\r\n\x1b[31mNo permission for the terminal of this client.\x1b[0m\r\n",
-        }, namespace="/dashboard")
-        await sio.emit("term-exit", {"id": client_id, "session": session}, namespace="/dashboard")
+        }, to=sid, namespace="/dashboard")
+        await sio.emit("term-exit", {"id": client_id, "session": session}, to=sid, namespace="/dashboard")
         return
+    data = {**data, "username": tuser["username"]}
+    # Re-attach: the session still runs on the agent (page reloaded, connection
+    # lost, window restored after login) - hand back the kept output instead of
+    # starting a second shell. Only the same user on the same client.
+    meta = _term_sessions.get(session) if session else None
+    if meta and meta.get("client_id") == client_id and meta.get("username") == data.get("username", "unknown"):
+        alive = await send_to_agent(client_id, "term-resize", {
+            "session": session, "cols": data.get("cols", 80), "rows": data.get("rows", 24),
+        })
+        if alive:
+            meta["sid"] = sid
+            meta["detached"] = None
+            await sio.emit("term-ack", {"session": session, "agent_online": True, "reattached": True},
+                           to=sid, namespace="/dashboard")
+            if meta.get("shared"):
+                await _term_peers_changed(session, meta)
+            else:
+                pass
+            buf = meta.get("buf", "")
+            if meta.get("buf_cut"):
+                # cut in the middle of a line/escape sequence: start at a line
+                cut = buf.find("\n")
+                buf = buf[cut + 1:] if cut >= 0 else buf
+            else:
+                pass
+            await sio.emit("term-history", {"id": client_id, "session": session, "data": buf},
+                           to=sid, namespace="/dashboard")
+            return
+        else:
+            await _finalize_term_session(session)  # agent gone - start fresh below
+    elif meta:
+        return                                    # someone else's session id - ignore
+    else:
+        pass
     ok = await send_to_agent(client_id, "term-open", {
         "session": session,
         "shell": shell,
@@ -3020,7 +3195,7 @@ async def dashboard_term_open(sid, data):
     # restarted; ack with agent_online=false = client offline; ack but no output
     # = agent outdated (no PTY).
     await sio.emit("term-ack", {"session": session, "agent_online": bool(ok)},
-                   namespace="/dashboard")
+                   to=sid, namespace="/dashboard")
     if ok:
         # Create the session + start recording: the entire session is recorded
         # as a terminal replay (like the screen recorder), instead of logging
@@ -3043,37 +3218,145 @@ async def dashboard_term_open(sid, data):
             "mode": mode,
             "started": _t.time(),
             "rec_id": rec_id,
+            "sid": sid,
+            "detached": None,
+            "buf": "",
+            "shared": False,   # single user until the owner shares it
+            "write": False,    # participants may type (only when shared)
+            "peers": {},       # sid -> username of the participants
         }
     else:
         await sio.emit("term-output", {
             "id": client_id, "session": session,
             "data": "\r\n\x1b[31mClient is offline.\x1b[0m\r\n",
-        }, namespace="/dashboard")
+        }, to=sid, namespace="/dashboard")
         await sio.emit("term-exit", {"id": client_id, "session": session},
-                       namespace="/dashboard")
+                       to=sid, namespace="/dashboard")
+
+
+def _term_owned(sid: str, data: dict) -> dict | None:
+    """Session meta if THIS socket is the owner of the session, else None."""
+    meta = _term_sessions.get((data or {}).get("session"))
+    return meta if meta and meta.get("sid") == sid else None
 
 
 @sio.on("term-input", namespace="/dashboard")
 async def dashboard_term_input(sid, data):
-    await send_to_agent(data.get("clientId"), "term-input", {
-        "session": data.get("session"), "data": data.get("data", ""),
-    })
+    meta = _term_sessions.get(data.get("session"))
+    if not meta:
+        return
+    elif meta.get("sid") == sid or (meta.get("shared") and meta.get("write") and sid in (meta.get("peers") or {})):
+        await send_to_agent(meta["client_id"], "term-input", {
+            "session": data.get("session"), "data": data.get("data", ""),
+        })
+    else:
+        pass                                      # neither owner nor writing participant
 
 
 @sio.on("term-resize", namespace="/dashboard")
 async def dashboard_term_resize(sid, data):
-    await send_to_agent(data.get("clientId"), "term-resize", {
-        "session": data.get("session"),
-        "cols": data.get("cols", 80), "rows": data.get("rows", 24),
-    })
+    meta = _term_owned(sid, data)
+    if meta:                                      # the owner's window decides the size
+        await send_to_agent(meta["client_id"], "term-resize", {
+            "session": data.get("session"),
+            "cols": data.get("cols", 80), "rows": data.get("rows", 24),
+        })
+    else:
+        pass
 
 
 @sio.on("term-close", namespace="/dashboard")
 async def dashboard_term_close(sid, data):
-    await send_to_agent(data.get("clientId"), "term-close", {
+    meta = _term_owned(sid, data)
+    if not meta:
+        return
+    else:
+        pass
+    await send_to_agent(meta["client_id"], "term-close", {
         "session": data.get("session"),
     })
+    for peer in list((meta.get("peers") or {})):
+        await sio.emit("term-exit", {"id": meta["client_id"], "session": data.get("session")},
+                       to=peer, namespace="/dashboard")
     await _finalize_term_session(data.get("session"))
+
+
+@sio.on("term-share", namespace="/dashboard")
+async def dashboard_term_share(sid, data):
+    """Owner shares / unshares the session. Unsharing removes every participant."""
+    meta = _term_owned(sid, data)
+    if not meta:
+        return
+    else:
+        pass
+    session = data.get("session")
+    meta["shared"] = bool(data.get("shared"))
+    meta["write"] = bool(data.get("write")) and meta["shared"]
+    if not meta["shared"]:
+        for peer in list((meta.get("peers") or {})):
+            await sio.emit("term-kicked", {"session": session}, to=peer, namespace="/dashboard")
+        meta["peers"] = {}
+    else:
+        pass
+    from app import db as _db
+    await _db.call(_db.add_audit_entry, meta["username"], "terminal.share", target=meta["client_id"],
+                   details=f"session:{session} shared:{meta['shared']} write:{meta['write']}")
+    await _term_peers_changed(session, meta)
+
+
+@sio.on("term-list", namespace="/dashboard")
+async def dashboard_term_list(sid, data):
+    """Shared sessions of a client that this user may join."""
+    from app.auth import user_has_permission
+    client_id = data.get("clientId")
+    user = await _term_user(data)
+    out = []
+    if user and user_has_permission(user, "use_terminal", client_id):
+        for sess, meta in _term_sessions.items():
+            if meta.get("client_id") == client_id and meta.get("shared") and meta.get("sid") != sid:
+                out.append({"session": sess, "owner": meta["username"], "write": bool(meta.get("write")),
+                            "started": meta.get("started"), "shell": meta.get("shell"),
+                            "peers": len(meta.get("peers") or {})})
+            else:
+                pass
+    else:
+        pass
+    await sio.emit("term-list", {"clientId": client_id, "sessions": out}, to=sid, namespace="/dashboard")
+
+
+@sio.on("term-join", namespace="/dashboard")
+async def dashboard_term_join(sid, data):
+    """Join a shared session: the kept screen content first, then live output."""
+    from app.auth import user_has_permission
+    session = data.get("session")
+    meta = _term_sessions.get(session)
+    user = await _term_user(data)
+    if (not meta or not meta.get("shared") or not user
+            or not user_has_permission(user, "use_terminal", meta["client_id"])):
+        await sio.emit("term-join-denied", {"session": session}, to=sid, namespace="/dashboard")
+        return
+    else:
+        pass
+    meta.setdefault("peers", {})[sid] = user["username"]
+    await sio.emit("term-ack", {"session": session, "agent_online": True, "joined": True,
+                                "write": bool(meta.get("write")), "owner": meta["username"]},
+                   to=sid, namespace="/dashboard")
+    await sio.emit("term-history", {"id": meta["client_id"], "session": session, "data": meta.get("buf", "")},
+                   to=sid, namespace="/dashboard")
+    from app import db as _db
+    await _db.call(_db.add_audit_entry, user["username"], "terminal.join", target=meta["client_id"],
+                   details=f"session:{session} owner:{meta['username']}")
+    await _term_peers_changed(session, meta)
+
+
+@sio.on("term-leave", namespace="/dashboard")
+async def dashboard_term_leave(sid, data):
+    meta = _term_sessions.get(data.get("session"))
+    if meta and sid in (meta.get("peers") or {}):
+        meta["peers"].pop(sid, None)
+        await _term_peers_changed(data.get("session"), meta)
+    else:
+        pass
 
 
 async def _finalize_term_session(session: str) -> None:

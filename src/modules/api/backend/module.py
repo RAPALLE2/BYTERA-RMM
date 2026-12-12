@@ -46,15 +46,17 @@ async def _housekeeping():
 
 
 def on_startup(ctx):
-    from api import keys, store
+    from api import keys, store, webhooks
     store.ensure_tables()
     keys.ensure_table()
+    webhooks.ensure_table()
     _ensure_group(ctx)
     ctx.spawn("cleanup", _housekeeping)
 
 
 def on_enable(ctx):
-    from api import keys, store
+    from api import keys, store, webhooks
     store.ensure_tables()
     keys.ensure_table()
+    webhooks.ensure_table()
     _ensure_group(ctx)

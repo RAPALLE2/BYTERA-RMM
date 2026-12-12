@@ -50,6 +50,14 @@ Full docs with a Python example: `docs/REST-API.md`, `docs/examples/rmm_api_clie
 
 Not via REST: live features that run over the live connection in the dashboard (terminal, live screen).
 
+## Webhooks (control from outside)
+Module app → tab **Webhooks**: each webhook is ONE fixed action (method + dashboard route + JSON body template).
+Call: `POST /api/v1/hook/<id>` with header `X-Webhook-Secret: rmmwh_…` (or `?secret=`), independent of the mode.
+- runs through the bridge **as the owner** (an account with `use_api`) – same per-call rights as in the dashboard
+- `{{field}}` / `{{a.b}}` in the body = JSON value from the caller's body (always JSON-encoded); in the path only simple ids
+- secret shown once, only its SHA-256 is stored (table `api_webhooks`); 30 calls/minute per webhook; IP allowlist applies
+- every call lands in the API log as `webhook:<id>`
+
 ## Structure
 `security.py` (modes, codes, sessions) · `bridge.py` (bridge, same permission check as the dashboard) ·
-`store.py` (tables `api_tokens`, `api_log`, settings, IP allowlist) · `routes.py` (`/api/v1`, `/api/apimod`).
+`store.py` (tables `api_tokens`, `api_log`, settings, IP allowlist) · `routes.py` (`/api/v1`, `/api/apimod`) · `webhooks.py` (incoming webhooks).

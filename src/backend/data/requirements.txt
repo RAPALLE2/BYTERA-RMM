@@ -24,6 +24,7 @@ pydantic>=2.9.0          # data validation for the API
 psutil>=6.0.0            # drive listing for "this server" in the file explorer
 cryptography>=42.0.0    # encrypts the account password for the explorer relay (Digest/WebDAV)
 Pillow>=10.0.0         # image processing for the (optional) server-side screen capture
+paramiko>=3.4          # "Add client" -> install the agent through an SSH login
 # ldap3 (LDAP/Active Directory) now belongs to the module "sso" and is installed
 # when the module is enabled (src/modules/sso/module.json).
 

@@ -669,6 +669,8 @@ export function renderVnc(body, win) {
     try { stopScreen(); } catch {}
     clearInterval(statusTimer);
     dashboardSocket.off("connect", reattach);
+    dashboardSocket.off("disconnect", onSockDown);
+    dashboardSocket.off("screen-status", onStatus);
     dashboardSocket.off("screen-frame", onFrame);
     dashboardSocket.off("screen-error", onError);
     dashboardSocket.off("screen-mode", onMode);
@@ -732,6 +734,8 @@ export function renderVnc(body, win) {
     if (!data.image) return;
     lastFrameAt = performance.now();
     frameTimes.push(lastFrameAt);
+    reattachTries = 0; restartTries = 0; remotePaused = false; awaitingConsent = false;
+    if (gaveUp) { gaveUp = false; }
     showFrame(data);
     const sizeChanged = (remoteWidth !== data.width || remoteHeight !== data.height);
     remoteWidth = data.width;
@@ -776,7 +780,13 @@ export function renderVnc(body, win) {
       decoding = false;
       if (pendingFrame) { const p = pendingFrame; pendingFrame = null; showFrame(p); }
     };
-    if (pre.decode) pre.decode().then(done, done); else pre.onload = pre.onerror = done;
+    // Guard: a decode that never settles (seen with broken/huge JPEGs) used to
+    // leave decoding=true forever -> every later frame was only parked and the
+    // image froze although frames kept arriving.
+    let settled = false;
+    const once = () => { if (settled) return; settled = true; clearTimeout(guard); done(); };
+    const guard = setTimeout(once, 3000);
+    if (pre.decode) pre.decode().then(once, once); else pre.onload = pre.onerror = once;
   }
   function liveFps() {
     const now = performance.now();
@@ -791,21 +801,102 @@ export function renderVnc(body, win) {
   // Keep the fps display current on a still screen (no frames = 0 fps), and
   // re-attach after a dashboard reconnect (new socket id -> the backend must
   // learn it, otherwise the frames go elsewhere).
+  //
+  // Escalation when no frames come:
+  //   6 s  -> re-attach (screen-watch: new socket id + fresh frame)
+  //   3 re-attaches without a frame -> restart the stream (screen-start)
+  //   2 restarts without a frame -> give up and say so (button to retry)
+  // The counters reset with every frame that arrives.
   let lastReattach = 0;
+  let reattachTries = 0;
+  let restartTries = 0;
+  let startedAt = performance.now();
+  let startRequested = false;    // false while the user picker is still open
+  let remotePaused = false;      // agent reported 'paused' (lock screen, UAC ...)
+  let awaitingConsent = false;   // the device is asking its user right now
+  let gaveUp = false;
+  let socketDown = false;
+  const MAX_REATTACH = 3, MAX_RESTART = 2;
+
+  function setStatus(text, color) {
+    statusEl.innerHTML = "";
+    const sp = document.createElement("span");
+    sp.textContent = text;
+    statusEl.appendChild(sp);
+    statusEl.style.color = color || "var(--subtext)";
+  }
+  function restartStream(reason) {
+    restartTries++;
+    reattachTries = 0;
+    lastReattach = performance.now();
+    startedAt = performance.now();
+    console.warn("[screen] restarting the stream:", reason);
+    setStatus(t("vnc_connecting"), "var(--subtext)");
+    try { startScreen(chosenSession); } catch (e) { console.warn("[screen] restart failed", e); }
+  }
+  function giveUp() {
+    if (gaveUp) return;
+    gaveUp = true;
+    setStatus("No picture from the device", "var(--danger)");
+    const retry = document.createElement("button");
+    retry.className = "btn";
+    retry.style.cssText = "margin-left:8px;padding:2px 8px";
+    retry.textContent = "🔄 Reconnect";
+    retry.addEventListener("click", () => { gaveUp = false; restartTries = 0; restartStream("manual"); });
+    statusEl.appendChild(retry);
+  }
   const statusTimer = setInterval(() => {
-    if (!framesReceived || shellActive) return;
+    if (shellActive || gaveUp || socketDown || awaitingConsent) return;
+    const now = performance.now();
+    if (!framesReceived) {
+      if (!startRequested) return;
+      // Never got a first frame: the start request (or its answer) got lost.
+      if (now - startedAt > 20000 && !body.querySelector(`#rdp-offer-${win.key}`)) {
+        if (restartTries < MAX_RESTART) restartStream("no first frame"); else giveUp();
+      }
+      return;
+    }
+    if (remotePaused) return;
     updateStatus();
     // The agent sends a heartbeat frame every 3 s even on a still screen. No
-    // frame for 6 s = the stream got lost somewhere -> re-attach and request
-    // a fresh frame instead of showing a frozen image.
-    const now = performance.now();
-    if (now - lastFrameAt > 6000 && now - lastReattach > 6000) { lastReattach = now; reattach(); }
+    // frame for 6 s = the stream got lost somewhere.
+    if (now - lastFrameAt > 6000 && now - lastReattach > 6000) {
+      lastReattach = now;
+      if (reattachTries < MAX_REATTACH) { reattachTries++; reattach(); }
+      else if (restartTries < MAX_RESTART) restartStream("stalled");
+      else giveUp();
+    }
   }, 1000);
   const reattach = () => {
+    socketDown = false;
     if (shellActive || !framesReceived) return;
     try { dashboardSocket.emit("screen-watch", { clientId, username: _me() }); } catch { /* never mind */ }
   };
+  const onSockDown = () => {
+    if (shellActive) return;
+    socketDown = true;
+    setStatus("Connection to the server lost - reconnecting", "var(--warning, #e0af68)");
+  };
+  // Capture state reported by the agent while the stream runs.
+  function onStatus(d) {
+    if (!d || d.id !== clientId || shellActive) return;
+    if (d.state === "paused") {
+      remotePaused = true;
+      setStatus("Paused on the device (lock screen or admin prompt) - waiting", "var(--warning, #e0af68)");
+    } else if (d.state === "live") {
+      remotePaused = false;
+      reattachTries = 0;
+    } else if (d.state === "stopped") {
+      // The agent has no stream anymore (agent restarted, session ended).
+      remotePaused = false;
+      if (restartTries < MAX_RESTART) restartStream("agent reports stopped"); else giveUp();
+    } else {
+      // unknown state from a newer agent: ignore
+    }
+  }
   dashboardSocket.on("connect", reattach);
+  dashboardSocket.on("disconnect", onSockDown);
+  dashboardSocket.on("screen-status", onStatus);
 
   // Since the language rework the agent no longer sends just finished text,
   // but additionally `code` (translation key) and `params`. Translation
@@ -822,6 +913,8 @@ export function renderVnc(body, win) {
     if (data.id !== clientId) return;
     // Raw error text only to the console - the UI stays friendly.
     console.warn("[screen] error from agent:", data.error);
+    awaitingConsent = false;
+    gaveUp = true;            // a real error: no automatic restarts
     if (data.consent_denied) {
       // The user at the device did not consent - this is NOT a technical
       // error, so show it without offering alternatives.
@@ -839,7 +932,9 @@ export function renderVnc(body, win) {
     if (data.id !== clientId) return;
     if (data.mode === "shell") switchToShell(agentText(data));
     if (data.mode === "consent") {
-      // Consent is currently being requested at the device.
+      // Consent is currently being requested at the device - the user there
+      // may take long, so the start watchdog must not restart meanwhile.
+      awaitingConsent = true;
       statusEl.textContent = t("u_warte_auf_bestatigung_am_gerat");
       statusEl.style.color = "var(--subtext)";
     }
@@ -919,6 +1014,8 @@ export function renderVnc(body, win) {
 
   function startScreen(session) {
     chosenSession = session ?? null;
+    startRequested = true;
+    startedAt = performance.now();
     const payload = { clientId, username: state.user?.username || "unknown" };
     if (chosenSession !== null && chosenSession !== undefined) payload.session = chosenSession;
     dashboardSocket.emit("screen-start", payload);
