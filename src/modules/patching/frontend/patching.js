@@ -208,14 +208,30 @@ export function renderPatching(body, win) {
       <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:10px;
            padding:11px 14px;margin-bottom:12px">
         <div style="font-size:12px;margin-bottom:7px">
-          <strong>${job.kind === "apply" ? t("patch_job_apply") : t("patch_job_scan")}</strong>
+          <strong>${job.kind === "fullupgrade" ? "OS full upgrade" : job.kind === "apply" ? t("patch_job_apply") : t("patch_job_scan")}</strong>
           – ${esc(phase)}${detail}${pct !== null ? ` (${job.done}/${job.total})` : ""}
         </div>
         <div style="height:6px;background:var(--panel);border-radius:99px;overflow:hidden">
           <div style="height:100%;background:#4da6ff;width:${pct === null ? 100 : pct}%;
                ${pct === null ? "opacity:.35" : ""}"></div>
         </div>
+        ${job.kind === "fullupgrade" ? logPre(job.log, 14) : ""}
       </div>`;
+  }
+
+  // Log of an OS full upgrade (last lines; the whole log after the end).
+  function logPre(lines, max) {
+    const l = (lines || []).slice(-max);
+    if (!l.length) return "";
+    return `<pre data-no-i18n style="margin:8px 0 0;max-height:${max > 20 ? 320 : 220}px;overflow:auto;font-size:11px;
+      line-height:1.4;background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:6px 8px;white-space:pre-wrap">${esc(l.join("\n"))}</pre>`;
+  }
+
+  function fullLogBox(job) {
+    if (!job || job.running || job.kind !== "fullupgrade" || !(job.log || []).length) return "";
+    return `<details style="margin-bottom:12px"><summary style="cursor:pointer;font-size:12px">
+      ${job.error ? "⚠️" : "✅"} <span>Log of the last OS full upgrade</span> <span data-no-i18n>(${esc(job.detail || job.error || "")})</span></summary>
+      ${logPre(job.log, 400)}</details>`;
   }
 
   // Breakdown per source - the real gain compared to before.
@@ -266,6 +282,8 @@ export function renderPatching(body, win) {
           window.notify?.(t("patch_found", { n: job.found ?? 0 }), "success", 4000);
         } else if (job.kind === "apply") {
           window.notify?.(job.detail || t("patch_done"), "success", 6000);
+        } else if (job.kind === "fullupgrade") {
+          window.notify?.(`${job.detail || t("patch_done")} – search for updates again to refresh the list.`, "success", 9000);
         }
         draw();
         return;
@@ -276,7 +294,8 @@ export function renderPatching(body, win) {
         const el = view.querySelector("#pt-job");
         if (el) el.outerHTML = `<div id="pt-job">${jobBox(job)}</div>`;
       }
-      if (Date.now() - started > 1800000) { setBusy(""); draw(); return; }
+      const limit = job?.kind === "fullupgrade" ? 7 * 3600000 : 1800000;
+      if (Date.now() - started > limit) { setBusy(""); draw(); return; }
       pollTimer = setTimeout(tick, 2000);
     };
     // Wait briefly: the background task needs a blink of an eye
@@ -311,13 +330,27 @@ export function renderPatching(body, win) {
         <button class="btn" id="pt-scan" ${canRun || canQueue ? "" : "disabled"} ${canQueue ? `title="Offline – queued, runs when the device is back"` : ""}>${t("patch_scan_btn")}${canQueue ? " ⏳" : ""}</button>
         <button class="btn-primary" id="pt-all" 
           ${(canRun || canQueue) && patches.length ? "" : "disabled"}>${t("patch_install_all")}${canQueue ? " ⏳" : ""}</button>
+        <button class="btn" id="pt-full" ${c.online && !job.running ? "" : "disabled"}
+          title="Install everything the operating system offers (Windows Update / apt full-upgrade, dnf, zypper, pacman, apk)">🚀 OS full upgrade</button>
         <button class="btn" id="pt-test" ${c.online ? "" : "disabled"}>${t("patch_selftest")}</button>
         <span style="font-size:11px;color:var(--subtext)">
           ${t("patch_lastscan", { date: fmtTs(c.patch_last_scan) })}${c.online ? "" : t("patch_offline")}</span>
       </div>
 
+      <div id="pt-full-box" style="display:none;background:var(--panel-2);border:1px solid var(--border);border-radius:10px;padding:11px 14px;margin-bottom:12px;font-size:12px">
+        <div style="margin-bottom:8px"><strong>OS full upgrade</strong> – <span>installs all available operating system updates at once, without a selection.</span></div>
+        <label style="display:flex;gap:6px;align-items:center;margin:4px 0"><input type="checkbox" id="pt-full-reboot"> <span>Restart automatically if needed (after 60 s)</span></label>
+        ${/win/i.test(c.platform || "") ? `
+        <label style="display:flex;gap:6px;align-items:center;margin:4px 0"><input type="checkbox" id="pt-full-winget"> <span>Also update all applications (winget)</span></label>
+        <label style="display:flex;gap:6px;align-items:center;margin:4px 0"><input type="checkbox" id="pt-full-drivers"> <span>Also install driver updates</span></label>` : ""}
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button class="btn-primary" id="pt-full-go">▶ Start</button>
+          <button class="btn" id="pt-full-cancel">Cancel</button>
+        </div>
+      </div>
       ${readinessBanner(ready)}
       <div id="pt-job">${jobBox(job)}</div>
+      ${fullLogBox(job)}
 
       ${c.patch_reboot ? banner(t("patch_reboot_warn"), "#f5a524") : ""}
 
@@ -382,6 +415,30 @@ export function renderPatching(body, win) {
         return uiConfirm(t("patch_cannot_scan"), { description: e.message, okText: "OK" });
       }
       pollJob(id);
+    });
+
+    const fullBox = view.querySelector("#pt-full-box");
+    view.querySelector("#pt-full")?.addEventListener("click", () => {
+      fullBox.style.display = fullBox.style.display === "none" ? "" : "none";
+    });
+    view.querySelector("#pt-full-cancel")?.addEventListener("click", () => { fullBox.style.display = "none"; });
+    view.querySelector("#pt-full-go")?.addEventListener("click", async () => {
+      const opts = {
+        reboot: !!view.querySelector("#pt-full-reboot")?.checked,
+        winget: !!view.querySelector("#pt-full-winget")?.checked,
+        drivers: !!view.querySelector("#pt-full-drivers")?.checked,
+      };
+      if (!await uiConfirm(`OS full upgrade: ${c.hostname}?`, {
+        description: opts.reboot ? "All available updates are installed. The device restarts automatically if needed."
+          : "All available updates are installed. The device does not restart by itself." })) return;
+      fullBox.style.display = "none";
+      setBusy("OS full upgrade started");
+      try { await api.patchFullUpgrade(currentClient, opts); }
+      catch (e) {
+        setBusy("");
+        return uiConfirm("OS full upgrade", { description: e.message, okText: "OK" });
+      }
+      pollJob(currentClient);
     });
 
     view.querySelector("#pt-test")?.addEventListener("click", async () => {

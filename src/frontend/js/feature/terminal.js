@@ -31,8 +31,13 @@ export function renderTerminal(body, win) {
   const client = state.clients?.find((c) => c.id === clientId);
   const isWindows = (client?.platform || "").toLowerCase().includes("win");
 
-  const sessionId = (window.crypto?.randomUUID?.() ||
+  // The session id is kept in the window props: after a page reload (or a
+  // lost connection, or the window being restored after login) the backend
+  // re-attaches to the still running shell and sends its output back,
+  // instead of starting a new one. Closing the window ends the session.
+  const sessionId = win.props?.termSession || (window.crypto?.randomUUID?.() ||
     `term-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  if (win.props) win.props.termSession = sessionId;
 
   let shellMode = isWindows ? "cmd" : "auto";
   let loginMode = "admin";       // "admin" = direct root/system shell, "user" = login prompt
@@ -143,6 +148,14 @@ export function renderTerminal(body, win) {
     const onFsChange = () => {
       if (!document.body.contains(fsBtnT)) { document.removeEventListener("fullscreenchange", onFsChange); return; }
       fsLabel();
+      // In full screen the browser hands Ctrl+W/T/N, Esc, Alt+... to the page
+      // when the keyboard is locked (Chromium/Edge) - so nano/vim/mc get every
+      // key. Holding Esc for a moment still leaves full screen.
+      try {
+        if (document.fullscreenElement && document.fullscreenElement.contains(body)) navigator.keyboard?.lock?.().catch(() => {});
+        else navigator.keyboard?.unlock?.();
+      } catch { /* not supported (Firefox/Safari) */ }
+      setTimeout(() => { try { term?.fit(); term?.focus(); } catch { /* never mind */ } }, 60);
     };
     document.addEventListener("fullscreenchange", onFsChange);
     fsLabel();
@@ -201,6 +214,21 @@ export function renderTerminal(body, win) {
     gotAck = true;
     agentOnline = !!p.agent_online;
   }
+  // Re-attached to a running session: the backend sends the kept output.
+  function onHistory(p) {
+    if (p.session !== sessionId || !term) return;
+    gotOutput = true;
+    onOpenSent = true;                       // the shell ran the command already
+    termLogBuffer = p.data || "";
+    term.write("\x1b[2J\x1b[3J\x1b[H" + (p.data || ""));
+    term.write("\r\n\x1b[2m[" + t("term_reattached") + "]\x1b[0m\r\n");
+    dashboardSocket.emit("term-input", { clientId, session: sessionId, data: "" });
+    statusEl.textContent = t("term_reattached");
+  }
+  dashboardSocket.on("term-history", onHistory);
+  // After a lost connection to the server: attach again (same session id).
+  function onReconnect() { if (term && gotAck) openSession(); }
+  dashboardSocket.on("connect", onReconnect);
   dashboardSocket.on("term-output", onOutput);
   dashboardSocket.on("term-exit", onExit);
   dashboardSocket.on("term-ack", onAck);
@@ -256,7 +284,15 @@ export function renderTerminal(body, win) {
   }
 
   // Build the terminal emulator (xterm.js, bundled locally - see terminalemu.js).
+  // Windows build number (e.g. "10.0.26200") lets xterm.js pick the right
+  // ConPTY reflow behaviour; without it a safe default is used.
+  const winBuild = (() => {
+    try { const m = JSON.stringify(client || {}).match(/10\.0\.(\d{5})/); return m ? m[1] : ""; }
+    catch { return ""; }
+  })();
   term = new Term(host, {
+    windows: isWindows,
+    winBuild,
     onData: (data) => dashboardSocket.emit("term-input", { clientId, session: sessionId, data }),
     onResize: (cols, rows) => dashboardSocket.emit("term-resize", { clientId, session: sessionId, cols, rows }),
   });
@@ -487,6 +523,8 @@ export function renderTerminal(body, win) {
     dashboardSocket.off("term-output", onOutput);
     dashboardSocket.off("term-exit", onExit);
     dashboardSocket.off("term-ack", onAck);
+    dashboardSocket.off("term-history", onHistory);
+    dashboardSocket.off("connect", onReconnect);
     dashboardSocket.off("agent-console-history", onAgentConsoleHistory);
     dashboardSocket.off("agent-console", onAgentConsoleLine);
     dashboardSocket.off("agent-console-ack", onAgentConsoleAck);

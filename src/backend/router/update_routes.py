@@ -34,6 +34,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 import urllib.request
 import urllib.error
 import zipfile
@@ -112,6 +113,42 @@ def _http_bytes(url: str) -> bytes:
         return resp.read()
 
 
+def _github_error(exc: Exception) -> HTTPException:
+    """
+    Turns a failed GitHub call into a clear HTTPException.
+
+    Without login GitHub allows only 60 API requests per hour and IP; after that
+    it answers 403/429. Before, every failure became "502 GitHub not reachable",
+    so the real cause (rate limit, private repo, no connection) was hidden.
+    """
+    if isinstance(exc, HTTPException):
+        return exc
+    elif isinstance(exc, urllib.error.HTTPError):
+        headers = exc.headers or {}
+        remaining = headers.get("X-RateLimit-Remaining")
+        if exc.code in (403, 429) and (remaining == "0" or exc.code == 429):
+            reset_at = ""
+            try:
+                reset_ts = int(headers.get("X-RateLimit-Reset") or 0)
+            except (TypeError, ValueError):
+                reset_ts = 0
+            if reset_ts > 0:
+                reset_at = time.strftime("%H:%M", time.localtime(reset_ts))
+            else:
+                reset_at = "?"
+            return HTTPException(429, f"GitHub rate limit reached (60 requests per hour without login). "
+                                      f"Please try again after {reset_at}.")
+        elif exc.code == 404:
+            return HTTPException(404, f"Repository not found on GitHub or it is private: {_read_repo_url()}")
+        else:
+            return HTTPException(502, f"GitHub answered with error {exc.code}")
+    elif isinstance(exc, (urllib.error.URLError, TimeoutError, OSError)):
+        reason = getattr(exc, "reason", None) or exc
+        return HTTPException(504, f"GitHub not reachable: {reason}")
+    else:
+        return HTTPException(502, f"GitHub not reachable: {exc}")
+
+
 def _is_alpha(release: dict) -> bool:
     tag = (release.get("tag_name") or "").lower()
     return bool(release.get("prerelease")) or "alpha" in tag or "beta" in tag or "rc" in tag
@@ -154,6 +191,41 @@ def _fetch_github_state() -> dict:
         "latest_full_tag": latest_full,
         "latest_any_tag": latest_any,
     }
+
+
+# Short cache for the GitHub state: every fetch costs 3 API requests and GitHub
+# allows only 60 per hour without login. Opening the settings a few times or
+# several admins at once would otherwise use up the limit quickly.
+_GH_CACHE_TTL_S = 300
+_gh_cache: dict = {"ts": 0.0, "repo": "", "data": None}
+
+
+def _github_state_cached(force: bool = False) -> dict:
+    """
+    Returns the GitHub state, at most _GH_CACHE_TTL_S seconds old.
+
+    If GitHub fails and an older result for the same repo exists, that result is
+    returned with "stale": True and the reason in "stale_reason", so the update
+    page still works. Without an older result a clear HTTPException is raised.
+    """
+    repo = _read_repo_url()
+    cached = _gh_cache["data"] if _gh_cache["repo"] == repo else None
+    age = time.time() - _gh_cache["ts"]
+    if cached is not None and not force and age < _GH_CACHE_TTL_S:
+        return dict(cached)
+    else:
+        pass
+    try:
+        data = _fetch_github_state()
+    except Exception as exc:
+        err = _github_error(exc)
+        if cached is not None:
+            return {**cached, "stale": True, "stale_reason": str(err.detail)}
+        else:
+            raise err from exc
+    else:
+        _gh_cache.update(ts=time.time(), repo=repo, data=data)
+        return dict(data)
 
 
 # ------------------------------------------------------------------
@@ -237,13 +309,24 @@ async def _run_update(target: str, tag: str | None, username: str | None, job=No
     loop = asyncio.get_event_loop()
     if job:
         job.update(phase="check", pct=5, detail="Querying the GitHub revision")
-    gh = await loop.run_in_executor(None, _fetch_github_state)
+    # Always ask GitHub fresh before applying - never update to a cached target.
+    gh = await loop.run_in_executor(None, lambda: _github_state_cached(force=True))
+    if gh.get("stale"):
+        raise HTTPException(503, f"Update not possible: {gh.get('stale_reason')}")
+    else:
+        pass
     ref, desc = _resolve_target(gh, target, tag)
     if job:
         job.log(f"Target: {desc} ({ref})")
         job.update(phase="download", pct=20, detail=f"{desc} is being loaded and applied")
 
-    await loop.run_in_executor(None, _apply_zip, ref, gh["owner"], gh["repo"])
+    try:
+        await loop.run_in_executor(None, _apply_zip, ref, gh["owner"], gh["repo"])
+    except (urllib.error.URLError, TimeoutError) as exc:
+        # Download from codeload.github.com failed - report the real cause.
+        raise _github_error(exc) from exc
+    else:
+        pass
 
     # Remember the applied revision (basis for the commit channel and against loops).
     db.set_setting("server_current_commit", ref)
@@ -277,12 +360,8 @@ class RunBody(BaseModel):
 async def update_info(user: dict = Depends(get_current_user)):
     require_perm(user, "admin_settings")
     loop = asyncio.get_event_loop()
-    try:
-        gh = await loop.run_in_executor(None, _fetch_github_state)
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(502, f"GitHub not reachable: {e}")
+    # Cached (5 min) and with clear error messages - see _github_state_cached().
+    gh = await loop.run_in_executor(None, _github_state_cached)
     return {
         "current_version": _current_version(),
         "current_commit": db.get_setting("server_current_commit", "") or "",
@@ -342,10 +421,20 @@ async def auto_update_tick() -> None:
 
     loop = asyncio.get_event_loop()
     try:
-        gh = await loop.run_in_executor(None, _fetch_github_state)
+        gh = await loop.run_in_executor(None, _github_state_cached)
+    except HTTPException as e:
+        print(f"[auto-update] {e.detail}")
+        return
     except Exception as e:
         print(f"[auto-update] GitHub not reachable: {e}")
         return
+    else:
+        if gh.get("stale"):
+            # Do not decide on an old state - try again at the next tick.
+            print(f"[auto-update] skipped: {gh.get('stale_reason')}")
+            return
+        else:
+            pass
 
     if channel == "commit":
         ref = (gh.get("latest_commit") or {}).get("sha") or ""

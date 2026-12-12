@@ -15,8 +15,11 @@ Endpoints:
 """
 
 import asyncio
-
+import base64
+import json
+import re
 import time
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import PlainTextResponse
@@ -27,7 +30,7 @@ from app.auth import (
     get_current_user, require_perm, can_access_client,
     visible_client_ids, user_has_permission,
 )
-from app.sockets import state, request_exec, request_fs_list, request_proc_list, request_proc_kill, request_fs_read, request_fs_op, send_to_agent, sio
+from app.sockets import state, request_exec, request_fs_list, request_proc_list, request_proc_view, request_proc_kill, request_fs_read, request_fs_op, send_to_agent, sio
 
 
 def _perm(user: dict, perm: str, client_id: str) -> None:
@@ -470,14 +473,771 @@ async def list_client_fs(client_id: str, path: str = "", user: dict = Depends(ge
 
 
 @router.get("/{client_id}/processes")
-async def list_client_processes(client_id: str, user: dict = Depends(get_current_user)):
-    """Returns the running process list of a client (task manager)."""
+async def list_client_processes(client_id: str, view: str = "", delta: bool = False,
+                                user: dict = Depends(get_current_user)):
+    """
+    Returns the running process list of a client (task manager).
+    view + delta=1: only the changes since the last call of this window
+    ({"delta": true, "processes": changed, "removed": [pids]}).
+    """
     _require_client_perm(user, client_id, "c_taskmanager_view")
+    # Separate views per user, so two admins never get each other's delta.
+    view_key = f"{user.get('username', '')}:{view}"[:80] if view else ""
     try:
-        processes = await request_proc_list(client_id)
+        return await request_proc_view(client_id, view=view_key, delta=delta)
     except Exception as e:
         raise HTTPException(504, str(e))
-    return {"processes": processes}
+
+
+# ------------------------------------------------------------------
+# Login history of a client (who signed in at the device, when, from where)
+# ------------------------------------------------------------------
+# Runs a fixed, read-only command through the normal exec path - so it also
+# works with agents that are already deployed (no agent update needed).
+#   Windows: Security event log, 4624 (logon) / 4625 (failed logon), only
+#            interactive kinds: 2 console, 7 unlock, 10 RDP, 11 cached.
+#   Linux:   last (wtmp, sessions) and lastb (btmp, failed - root only).
+
+_WIN_LOGIN_PS = r"""
+$xp = "*[System[(EventID=4624 or EventID=4625)]] and *[EventData[Data[@Name='LogonType']='2' or Data[@Name='LogonType']='7' or Data[@Name='LogonType']='10' or Data[@Name='LogonType']='11']]"
+try {
+  $ev = Get-WinEvent -LogName Security -FilterXPath $xp -MaxEvents 150 -ErrorAction Stop
+} catch {
+  if ($_.FullyQualifiedErrorId -like '*NoMatchingEventsFound*') { '[]'; exit 0 }
+  # Report the reason as JSON on stdout - stderr of PowerShell carries the whole script.
+  @{ error = $_.Exception.Message } | ConvertTo-Json -Compress; exit 0
+}
+$rows = foreach ($e in $ev) {
+  $x = [xml]$e.ToXml(); $d = @{}
+  foreach ($n in $x.Event.EventData.Data) { $d[$n.Name] = $n.'#text' }
+  [pscustomobject]@{ t = $e.TimeCreated.ToUniversalTime().ToString('o'); id = $e.Id;
+    user = $d.TargetUserName; domain = $d.TargetDomainName; type = $d.LogonType; ip = $d.IpAddress }
+}
+@($rows) | ConvertTo-Json -Compress
+"""
+
+_LINUX_LOGIN_SH = ("LC_ALL=C last -F -w -i -n 150 2>/dev/null; echo '@@BAD@@'; "
+                   "LC_ALL=C lastb -F -w -i -n 50 2>/dev/null; true")
+
+_WIN_LOGON_KIND = {"2": "console", "7": "unlock", "10": "remote", "11": "cached"}
+_LAST_RE = re.compile(
+    r"^(?P<user>\S+)\s+(?P<tty>\S+)\s+(?P<host>\S+)\s+"
+    r"(?P<start>\w{3} \w{3} +\d+ \d\d:\d\d:\d\d \d{4})\s*(?P<rest>.*)$")
+
+
+def _parse_windows_logins(stdout: str) -> list[dict]:
+    """Turns the JSON of _WIN_LOGIN_PS into uniform entries."""
+    try:
+        data = json.loads((stdout or "").strip() or "[]")
+    except ValueError:
+        return []
+    if isinstance(data, dict):
+        data = [data]            # ConvertTo-Json gives an object for a single event
+    else:
+        pass
+    out = []
+    for r in data if isinstance(data, list) else []:
+        if not isinstance(r, dict):
+            continue
+        user = str(r.get("user") or "")
+        # Skip technical accounts (computer accounts, window manager/font driver).
+        if not user or user.endswith("$") or user.upper().startswith(("DWM-", "UMFD-")):
+            continue
+        else:
+            pass
+        ip = str(r.get("ip") or "")
+        out.append({
+            "time": str(r.get("t") or ""),
+            "user": f"{r.get('domain')}\\{user}" if r.get("domain") else user,
+            "kind": _WIN_LOGON_KIND.get(str(r.get("type")), str(r.get("type") or "")),
+            "source": "" if ip in ("-", "::1", "127.0.0.1") else ip,
+            "ok": r.get("id") == 4624,
+            "end": "",
+        })
+    return out
+
+
+def _parse_last_time(text: str) -> str:
+    """'Fri Dec 12 10:00:01 2026' (local time of the client) -> ISO without zone."""
+    try:
+        return datetime.strptime(" ".join(text.split()), "%a %b %d %H:%M:%S %Y").isoformat()
+    except ValueError:
+        return ""
+
+
+def _parse_linux_logins(stdout: str) -> list[dict]:
+    """Parses the output of last/lastb (see _LINUX_LOGIN_SH)."""
+    good, _, bad = (stdout or "").partition("@@BAD@@")
+    out = []
+    for block, ok in ((good, True), (bad, False)):
+        for line in block.splitlines():
+            m = _LAST_RE.match(line.strip())
+            if not m or m.group("user") in ("reboot", "shutdown", "wtmp", "btmp"):
+                continue
+            else:
+                pass
+            rest = m.group("rest")
+            end = ""
+            if "still logged in" in rest:
+                end = "active"
+            elif rest.startswith("-"):
+                end = _parse_last_time(rest[1:].split("(")[0]) or rest[1:].split("(")[0].strip()
+            else:
+                pass
+            host = m.group("host")
+            out.append({
+                "time": _parse_last_time(m.group("start")),
+                "user": m.group("user"),
+                "kind": "remote" if host not in ("0.0.0.0", "-") else "console",
+                "source": "" if host in ("0.0.0.0", "-") else host,
+                "ok": ok,
+                "end": end,
+                "tty": m.group("tty"),
+            })
+    return out
+
+
+@router.get("/{client_id}/logins")
+async def list_client_logins(client_id: str, user: dict = Depends(get_current_user)):
+    """Login history of a client: successful and failed sign-ins at the device."""
+    _require_client_perm(user, client_id, "c_logins_view")
+    client = db.get_client(client_id) or {}
+    is_win = str(client.get("platform") or "").lower().startswith("win")
+    try:
+        if is_win:
+            res = await request_exec(client_id, _WIN_LOGIN_PS, timeout_seconds=40, shell="powershell")
+        else:
+            res = await request_exec(client_id, _LINUX_LOGIN_SH, timeout_seconds=30)
+    except Exception as e:
+        raise HTTPException(504, str(e))
+    else:
+        pass
+    stdout = (res or {}).get("stdout") or ""
+    if is_win:
+        try:
+            parsed = json.loads(stdout.strip() or "[]")
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, dict) and parsed.get("error"):
+            raise HTTPException(502, f"Could not read the Windows security log: {str(parsed['error'])[:200]}")
+        elif parsed is None and (res or {}).get("code") not in (0, None):
+            raise HTTPException(502, "Could not read the Windows security log "
+                                     "(the agent needs administrator/SYSTEM rights)")
+        else:
+            pass
+    else:
+        pass
+    entries = _parse_windows_logins(stdout) if is_win else _parse_linux_logins(stdout)
+    entries.sort(key=lambda e: e.get("time") or "", reverse=True)
+    db.add_audit_entry(user["username"], "client.logins_viewed", target=client_id)
+    return {"entries": entries[:200], "platform": "windows" if is_win else "linux"}
+
+
+# --- Event log of a client ----------------------------------------------
+# Windows: Get-WinEvent (System / Application / Security / Setup),
+# Linux:   journalctl -o json (whole journal, kernel only, or auth/authpriv).
+# Every parameter is whitelisted or clamped before it goes into the command.
+_EVT_WIN_LOGS = {"System", "Application", "Security", "Setup"}
+_EVT_LINUX_LOGS = {"system", "kernel", "auth"}
+# level -> Windows levels (1 critical, 2 error, 3 warning, 4/0 information)
+_EVT_WIN_LEVELS = {"error": "1,2", "warning": "1,2,3", "all": "0,1,2,3,4"}
+# level -> journald priority ceiling (0 emerg … 3 err, 4 warning, 6 info)
+_EVT_LINUX_PRIO = {"error": "3", "warning": "4", "all": "6"}
+
+_WIN_EVT_PS = r"""
+$lv = @(__LEVELS__)
+try {
+  $ev = Get-WinEvent -FilterHashtable @{ LogName = '__LOG__'; Level = $lv; StartTime = (Get-Date).AddHours(-__HOURS__) } -MaxEvents __LIMIT__ -ErrorAction Stop
+} catch {
+  if ($_.FullyQualifiedErrorId -like '*NoMatchingEventsFound*') { '[]'; exit 0 }
+  @{ error = $_.Exception.Message } | ConvertTo-Json -Compress; exit 0
+}
+$rows = foreach ($e in $ev) {
+  $m = $e.Message; if (-not $m) { $m = '' }
+  if ($m.Length -gt 2000) { $m = $m.Substring(0, 2000) + ' …' }
+  [pscustomobject]@{ t = $e.TimeCreated.ToUniversalTime().ToString('o'); id = $e.Id; lv = [int]$e.Level;
+    src = $e.ProviderName; msg = $m }
+}
+@($rows) | ConvertTo-Json -Compress
+"""
+
+
+def _evt_linux_cmd(log: str, prio: str, hours: int, limit: int) -> str:
+    sel = {"system": "", "kernel": "-k", "auth": "SYSLOG_FACILITY=4 SYSLOG_FACILITY=10"}[log]
+    return (f"if command -v journalctl >/dev/null 2>&1; then "
+            f"LC_ALL=C journalctl --no-pager -o json -p {prio} --since '-{hours}h' -n {limit} -r {sel} 2>/dev/null; "
+            f"else echo '@@NOJOURNAL@@'; tail -n {limit} /var/log/syslog /var/log/messages 2>/dev/null; fi; true")
+
+
+_EVT_LV_NAME = {1: "critical", 2: "error", 3: "warning", 4: "info", 0: "info", 5: "verbose"}
+
+
+def _parse_windows_events(stdout: str) -> list[dict]:
+    try:
+        data = json.loads(stdout.strip() or "[]")
+    except ValueError:
+        return []
+    if isinstance(data, dict):
+        data = [data]
+    else:
+        pass
+    out = []
+    for r in data if isinstance(data, list) else []:
+        if not isinstance(r, dict):
+            continue
+        out.append({"time": r.get("t") or "", "level": _EVT_LV_NAME.get(int(r.get("lv") or 4), "info"),
+                    "source": str(r.get("src") or ""), "id": r.get("id"),
+                    "message": str(r.get("msg") or "").strip()})
+    return out
+
+
+def _parse_linux_events(stdout: str) -> list[dict]:
+    out = []
+    if stdout.startswith("@@NOJOURNAL@@"):
+        # No systemd journal: plain syslog lines, newest last.
+        for line in stdout.splitlines()[1:]:
+            if line.strip() and not line.startswith("==>"):
+                out.append({"time": "", "level": "info", "source": "syslog", "id": None, "message": line.strip()})
+            else:
+                pass
+        return list(reversed(out))
+    else:
+        pass
+    for line in stdout.splitlines():
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        try:
+            from datetime import timezone as _tz
+            us = int(r.get("__REALTIME_TIMESTAMP") or 0)
+            ts = datetime.fromtimestamp(us / 1e6, _tz.utc).isoformat().replace("+00:00", "Z") if us else ""
+        except (TypeError, ValueError, OverflowError, OSError):
+            ts = ""
+        try:
+            prio = int(r.get("PRIORITY", 6))
+        except (TypeError, ValueError):
+            prio = 6
+        msg = r.get("MESSAGE", "")
+        if isinstance(msg, list):          # binary message: journald sends bytes
+            try:
+                msg = bytes(msg).decode("utf-8", "replace")
+            except (TypeError, ValueError):
+                msg = ""
+        else:
+            pass
+        level = "critical" if prio <= 2 else "error" if prio == 3 else "warning" if prio == 4 else "info"
+        out.append({"time": ts, "level": level,
+                    "source": str(r.get("SYSLOG_IDENTIFIER") or r.get("_SYSTEMD_UNIT") or r.get("_COMM") or ""),
+                    "id": r.get("_PID"), "message": str(msg)[:2000]})
+    return out
+
+
+@router.get("/{client_id}/eventlog")
+async def list_client_events(client_id: str, log: str = "", level: str = "warning",
+                             hours: int = 24, limit: int = 300,
+                             user: dict = Depends(get_current_user)):
+    """Event log of a client (Windows event viewer / Linux journal)."""
+    _require_client_perm(user, client_id, "c_eventlog_view")
+    client = db.get_client(client_id) or {}
+    is_win = str(client.get("platform") or "").lower().startswith("win")
+    hours = max(1, min(int(hours or 24), 24 * 30))
+    limit = max(20, min(int(limit or 300), 1000))
+    level = level if level in _EVT_WIN_LEVELS else "warning"
+    try:
+        if is_win:
+            log = log if log in _EVT_WIN_LOGS else "System"
+            script = (_WIN_EVT_PS.replace("__LEVELS__", _EVT_WIN_LEVELS[level]).replace("__LOG__", log)
+                      .replace("__HOURS__", str(hours)).replace("__LIMIT__", str(limit)))
+            res = await request_exec(client_id, script, timeout_seconds=60, shell="powershell")
+        else:
+            log = log if log in _EVT_LINUX_LOGS else "system"
+            res = await request_exec(client_id, _evt_linux_cmd(log, _EVT_LINUX_PRIO[level], hours, limit),
+                                     timeout_seconds=45)
+    except Exception as e:
+        raise HTTPException(504, str(e))
+    else:
+        pass
+    stdout = (res or {}).get("stdout") or ""
+    if is_win:
+        try:
+            parsed = json.loads(stdout.strip() or "[]")
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, dict) and parsed.get("error"):
+            raise HTTPException(502, f"Could not read the event log: {str(parsed['error'])[:200]}")
+        else:
+            pass
+        entries = _parse_windows_events(stdout)
+    else:
+        entries = _parse_linux_events(stdout)
+    db.add_audit_entry(user["username"], "client.eventlog_viewed", target=client_id, details=f"{log} {level} {hours}h")
+    return {"entries": entries[:limit], "log": log, "platform": "windows" if is_win else "linux",
+            "logs": sorted(_EVT_WIN_LOGS) if is_win else ["system", "kernel", "auth"]}
+
+
+# ------------------------------------------------------------------
+# System services + watch list (alarm when a watched service stops)
+# ------------------------------------------------------------------
+
+_WIN_SVC_PS = r"""
+$ErrorActionPreference = 'SilentlyContinue'
+$out = Get-Service | ForEach-Object {
+  [pscustomobject]@{ n = $_.Name; d = $_.DisplayName; s = [string]$_.Status; t = [string]$_.StartType }
+}
+ConvertTo-Json -Compress -InputObject @($out)
+"""
+
+_LINUX_SVC_CMD = (
+    "command -v systemctl >/dev/null 2>&1 || { echo @@NOSYSTEMD@@; exit 0; }; "
+    "systemctl list-units --type=service --all --no-legend --plain --no-pager 2>/dev/null; "
+    "echo @@FILES@@; "
+    "systemctl list-unit-files --type=service --no-legend --no-pager 2>/dev/null"
+)
+
+_SVC_WIN_STATE = {"running": "running", "stopped": "stopped", "paused": "stopped"}
+
+
+def _parse_windows_services(stdout: str) -> list:
+    try:
+        data = json.loads((stdout or "").strip() or "[]")
+    except ValueError:
+        return []
+    if isinstance(data, dict):
+        data = [data]
+    else:
+        pass
+    out = []
+    for r in data if isinstance(data, list) else []:
+        if not isinstance(r, dict) or not r.get("n"):
+            continue
+        raw = str(r.get("s") or "")
+        out.append({"name": str(r["n"]), "display": str(r.get("d") or ""),
+                    "state": _SVC_WIN_STATE.get(raw.lower(), "other"), "detail": raw,
+                    "start": str(r.get("t") or "").lower()})
+    return out
+
+
+def _parse_linux_services(stdout: str) -> list:
+    units_part, _, files_part = (stdout or "").partition("@@FILES@@")
+    start = {}
+    for line in files_part.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0].endswith(".service"):
+            start[parts[0][:-8]] = parts[1].lower()
+        else:
+            pass
+    out, seen = [], set()
+    for line in units_part.splitlines():
+        line = line.strip().lstrip("●*").strip()
+        parts = line.split(None, 4)
+        if len(parts) < 4 or not parts[0].endswith(".service"):
+            continue
+        name = parts[0][:-8]
+        active, sub = parts[2].lower(), parts[3].lower()
+        if active == "active":
+            state = "running"
+        elif active == "failed":
+            state = "failed"
+        elif active == "inactive":
+            state = "stopped"
+        else:
+            state = "other"
+        seen.add(name)
+        out.append({"name": name, "display": parts[4] if len(parts) > 4 else "",
+                    "state": state, "detail": f"{active} ({sub})", "start": start.get(name, "")})
+    # Installed but never loaded units (e.g. disabled ones) only show up in list-unit-files.
+    for name, st in start.items():
+        if name not in seen and not name.endswith("@"):
+            out.append({"name": name, "display": "", "state": "stopped", "detail": "inactive", "start": st})
+        else:
+            pass
+    return out
+
+
+def _svc_watch_info(client_id: str) -> dict:
+    from app import service_watch
+    return {"watched": service_watch.get_watch(client_id), "state": service_watch.get_state(client_id),
+            "interval": service_watch.CHECK_INTERVAL_S,
+            "can_watch": True}
+
+
+@router.get("/{client_id}/services")
+async def list_client_services(client_id: str, user: dict = Depends(get_current_user)):
+    """All system services of a client + its watch list."""
+    _require_client_perm(user, client_id, "c_services_view")
+    client = db.get_client(client_id) or {}
+    is_win = str(client.get("platform") or "").lower().startswith("win")
+    try:
+        if is_win:
+            res = await request_exec(client_id, _WIN_SVC_PS, timeout_seconds=60, shell="powershell")
+        else:
+            res = await request_exec(client_id, _LINUX_SVC_CMD, timeout_seconds=45)
+    except Exception as e:
+        raise HTTPException(504, str(e))
+    else:
+        pass
+    stdout = (res or {}).get("stdout") or ""
+    if not is_win and "@@NOSYSTEMD@@" in stdout:
+        raise HTTPException(501, "This device has no systemd - services cannot be listed.")
+    else:
+        pass
+    services = _parse_windows_services(stdout) if is_win else _parse_linux_services(stdout)
+    services.sort(key=lambda s: s["name"].lower())
+    info = _svc_watch_info(client_id)
+    info["can_watch"] = user_has_permission(user, "c_services_watch", client_id)
+    return {"services": services, "platform": "windows" if is_win else "linux", **info}
+
+
+@router.get("/{client_id}/services/watch")
+async def get_client_service_watch(client_id: str, user: dict = Depends(get_current_user)):
+    """Watch list + last known state (no device call)."""
+    _require_client_perm(user, client_id, "c_services_view")
+    info = _svc_watch_info(client_id)
+    info["can_watch"] = user_has_permission(user, "c_services_watch", client_id)
+    return info
+
+
+class ServiceWatchBody(BaseModel):
+    names: list[str] = []
+
+
+@router.put("/{client_id}/services/watch")
+async def set_client_service_watch(client_id: str, body: ServiceWatchBody, user: dict = Depends(get_current_user)):
+    """Sets which services of the client are watched; checks them right away."""
+    _require_client_perm(user, client_id, "c_services_watch")
+    from app import service_watch
+    before = set(service_watch.get_watch(client_id))
+    names = service_watch.set_watch(client_id, body.names)
+    added, removed = sorted(set(names) - before), sorted(before - set(names))
+    if added or removed:
+        db.add_audit_entry(user["username"], "client.services_watch", target=client_id,
+                           details=("+" + ",".join(added) if added else "") + (" -" + ",".join(removed) if removed else ""))
+    else:
+        pass
+    if names and client_id in state.client_id_to_sid:
+        try:
+            await service_watch.check_client(client_id)
+        except Exception as e:
+            print(f"[svc-watch] immediate check of {client_id} failed: {e}")
+    else:
+        pass
+    info = _svc_watch_info(client_id)
+    info["can_watch"] = True
+    return info
+
+
+# ------------------------------------------------------------------
+# Process watchdog (end or report processes running amok)
+# ------------------------------------------------------------------
+
+def _proc_watch_info(client_id: str) -> dict:
+    from app import proc_watch
+    return {"rules": proc_watch.get_rules(client_id), "matches": proc_watch.get_matches(client_id),
+            "log": list(reversed(proc_watch.get_log(client_id))), "interval": proc_watch.CHECK_INTERVAL_S,
+            "protected": sorted(proc_watch.PROTECTED), "online": client_id in state.client_id_to_sid}
+
+
+class ProcWatchBody(BaseModel):
+    rules: list[dict] = []
+
+
+@router.get("/{client_id}/procwatch")
+async def get_client_proc_watch(client_id: str, user: dict = Depends(get_current_user)):
+    """Rules, last measured matches and the action log of the process watchdog."""
+    _require_client_perm(user, client_id, "c_proc_watch")
+    return _proc_watch_info(client_id)
+
+
+@router.put("/{client_id}/procwatch")
+async def set_client_proc_watch(client_id: str, body: ProcWatchBody, user: dict = Depends(get_current_user)):
+    """Replaces the watchdog rules of the client (invalid rules are dropped)."""
+    _require_client_perm(user, client_id, "c_proc_watch")
+    from app import proc_watch
+    if len(body.rules) > proc_watch.MAX_RULES:
+        raise HTTPException(400, f"At most {proc_watch.MAX_RULES} rules.")
+    else:
+        pass
+    rules = proc_watch.set_rules(client_id, body.rules)
+    db.add_audit_entry(user["username"], "client.proc_watch_rules", target=client_id,
+                       details="; ".join(f"{r['name']} cpu>={r['cpu']}% ram>={r['mem_mb']}MB "
+                                         f"{r['minutes']}min {r['action']}" for r in rules) or "no rules")
+    return _proc_watch_info(client_id)
+
+
+@router.post("/{client_id}/procwatch/check")
+async def check_client_proc_watch(client_id: str, user: dict = Depends(get_current_user)):
+    """Takes a sample now (the CPU value needs two samples, so the first one
+    after a restart only shows memory)."""
+    _require_client_perm(user, client_id, "c_proc_watch")
+    if client_id not in state.client_id_to_sid:
+        raise HTTPException(409, "The device is offline.")
+    else:
+        pass
+    from app import proc_watch
+    try:
+        await proc_watch.check_client(client_id)
+    except Exception as e:
+        raise HTTPException(502, f"Process list could not be read: {e}")
+    else:
+        pass
+    return _proc_watch_info(client_id)
+
+
+# ------------------------------------------------------------------
+# Live log (tail -f) of a text file on the client
+# ------------------------------------------------------------------
+# The window polls every few seconds with the last offset; the device only
+# sends what was appended since then. Reads via the normal command execution
+# (no agent update needed). Permission: "c_explorer_view" (reading files).
+
+LOGTAIL_FIRST_BYTES = 32 * 1024     # first call: the end of the file
+LOGTAIL_MAX_BYTES = 256 * 1024      # per poll at most
+
+
+def _logtail_path_ok(path: str, is_win: bool) -> bool:
+    if not path or len(path) > 500 or any(ch in path for ch in "\r\n\0"):
+        return False
+    if is_win:
+        return bool(re.match(r"^[A-Za-z]:\\", path)) or path.startswith("\\\\")
+    return path.startswith("/")
+
+
+def _logtail_win_script(path: str, offset: int) -> str:
+    q = "'" + path.replace("'", "''") + "'"
+    return (
+        "$ErrorActionPreference='Stop'\n"
+        f"$f={q}\n"
+        "if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { '@@NOFILE@@'; exit 0 }\n"
+        "try { $fs=[IO.File]::Open($f,'Open','Read','ReadWrite,Delete') } catch { '@@NOREAD@@' + $_.Exception.Message; exit 0 }\n"
+        "try {\n"
+        "  $size=$fs.Length\n"
+        f"  $off={int(offset)}\n"
+        "  $reset=$false\n"
+        f"  if ($off -lt 0) {{ $off=[Math]::Max(0,$size-{LOGTAIL_FIRST_BYTES}) }}\n"
+        f"  elseif ($off -gt $size) {{ $off=[Math]::Max(0,$size-{LOGTAIL_FIRST_BYTES}); $reset=$true }}\n"
+        f"  $n=[int][Math]::Min({LOGTAIL_MAX_BYTES},$size-$off)\n"
+        "  $buf=New-Object byte[] $n\n"
+        "  [void]$fs.Seek($off,'Begin'); $got=0\n"
+        "  while ($got -lt $n) { $r=$fs.Read($buf,$got,$n-$got); if ($r -le 0) { break }; $got+=$r }\n"
+        "  '@@SIZE@@' + $size + ' ' + ($off+$got) + ' ' + $reset\n"
+        "  [Text.Encoding]::UTF8.GetString($buf,0,$got)\n"
+        "} finally { $fs.Close() }\n"
+    )
+
+
+def _logtail_linux_cmd(path: str, offset: int) -> str:
+    import shlex
+    q = shlex.quote(path)
+    off = int(offset)
+    return (
+        f"f={q}; [ -f \"$f\" ] || {{ echo @@NOFILE@@; exit 0; }}; [ -r \"$f\" ] || {{ echo @@NOREAD@@permission denied; exit 0; }}; "
+        "size=$(stat -c %s \"$f\" 2>/dev/null || wc -c < \"$f\"); off=" + str(off) + "; reset=False; "
+        f"if [ $off -lt 0 ]; then off=$((size>{LOGTAIL_FIRST_BYTES}?size-{LOGTAIL_FIRST_BYTES}:0)); "
+        f"elif [ $off -gt $size ]; then off=$((size>{LOGTAIL_FIRST_BYTES}?size-{LOGTAIL_FIRST_BYTES}:0)); reset=True; fi; "
+        f"n=$((size-off)); [ $n -gt {LOGTAIL_MAX_BYTES} ] && n={LOGTAIL_MAX_BYTES}; "
+        "echo \"@@SIZE@@$size $((off+n)) $reset\"; "
+        "[ $n -gt 0 ] && tail -c +$((off+1)) \"$f\" | head -c $n"
+    )
+
+
+def _parse_logtail(stdout: str) -> dict:
+    text = stdout or ""
+    if text.strip().startswith("@@NOFILE@@"):
+        return {"missing": True}
+    if text.strip().startswith("@@NOREAD@@"):
+        return {"error": text.strip()[10:][:300] or "cannot read the file"}
+    head, sep, rest = text.partition("\n")
+    m = re.match(r"^\s*@@SIZE@@(\d+) (\d+) (\w+)", head)
+    if not m:
+        return {"error": (text.strip().splitlines() or ["no answer"])[-1][:300]}
+    return {"size": int(m.group(1)), "offset": int(m.group(2)),
+            "reset": m.group(3).lower() == "true", "data": rest.replace("\r\n", "\n")}
+
+
+@router.get("/{client_id}/logtail")
+async def tail_client_log(client_id: str, path: str, offset: int = -1, user: dict = Depends(get_current_user)):
+    """Reads what was appended to a text file on the client since 'offset'
+    (offset < 0: the end of the file). Returns {size, offset, reset, data}."""
+    _require_client_perm(user, client_id, "c_explorer_view")
+    client = db.get_client(client_id) or {}
+    is_win = str(client.get("platform") or "").lower().startswith("win")
+    path = (path or "").strip()
+    if not _logtail_path_ok(path, is_win):
+        raise HTTPException(400, "Enter the full path of a file, e.g. " + ("C:\\Windows\\Logs\\CBS\\CBS.log" if is_win else "/var/log/syslog"))
+    else:
+        pass
+    try:
+        if is_win:
+            res = await request_exec(client_id, _logtail_win_script(path, offset), timeout_seconds=30, shell="powershell")
+        else:
+            res = await request_exec(client_id, _logtail_linux_cmd(path, offset), timeout_seconds=20)
+    except Exception as e:
+        raise HTTPException(504, str(e))
+    else:
+        pass
+    out = _parse_logtail((res or {}).get("stdout") or "")
+    if out.get("missing"):
+        raise HTTPException(404, f"File not found: {path}")
+    elif out.get("error"):
+        raise HTTPException(502, f"Could not read the file: {out['error']}")
+    else:
+        pass
+    data = out.get("data") or ""
+    if is_win and data.endswith("\n"):
+        data = data[:-1]                  # PowerShell adds one line break to its output
+    else:
+        pass
+    if (offset < 0 or out.get("reset")) and out.get("size", 0) > LOGTAIL_FIRST_BYTES and "\n" in data:
+        data = data.split("\n", 1)[1]    # the first line was cut in the middle
+    else:
+        pass
+    out["data"] = data
+    if offset < 0:
+        db.add_audit_entry(user["username"], "client.logtail", target=client_id, details=path[:300])
+    else:
+        pass
+    return {"path": path, "platform": "windows" if is_win else "linux", **out}
+
+
+# ------------------------------------------------------------------
+# Message on the screen of the device
+# ------------------------------------------------------------------
+# Windows: msg.exe to all sessions (Pro/Enterprise/Server). Without msg.exe
+# (Home editions) a one-time scheduled task shows a message box in the
+# session of the signed-in user. Linux: wall to all terminals plus a desktop
+# notification (notify-send) in every graphical session.
+# Runs via the normal command execution - no agent update needed.
+
+MSG_MAX_TITLE = 80
+MSG_MAX_TEXT = 1000
+
+
+class MessageBody(BaseModel):
+    title: str = "Message from IT"
+    text: str
+    timeout: int = 0          # seconds on screen, 0 = until closed
+    level: str = "info"       # info | warning
+
+
+def _msg_clean(value: str, limit: int) -> str:
+    # No control characters except line breaks; keeps the scripts quoting-safe.
+    text = "".join(ch for ch in str(value or "") if ch == "\n" or ord(ch) >= 32)
+    return text.replace("\r", "").strip()[:limit]
+
+
+def _msg_win_script(title: str, text: str, timeout: int, level: str) -> str:
+    def q(s: str) -> str:
+        return "'" + s.replace("'", "''") + "'"
+    icon = "Warning" if level == "warning" else "Information"
+    show = (  # runs in the user session (fallback without msg.exe)
+        "Add-Type -AssemblyName PresentationFramework\n"
+        f"[void][System.Windows.MessageBox]::Show({q(text)}, {q(title)}, 'OK', '{icon}')\n"
+    )
+    show_b64 = base64.b64encode(("\ufeff" + show).encode("utf-8")).decode()
+    return (
+        "$ErrorActionPreference='Continue'\n"
+        f"$title={q(title)}; $text={q(text)}; $sec={int(timeout)}\n"
+        "$msg = @(\"$env:SystemRoot\\Sysnative\\msg.exe\", \"$env:SystemRoot\\System32\\msg.exe\") | Where-Object { Test-Path $_ } | Select-Object -First 1\n"
+        "if ($msg) {\n"
+        "  $args2 = @('*'); if ($sec -gt 0) { $args2 += \"/TIME:$sec\" }\n"
+        # As an argument (Unicode-safe); Windows PowerShell 5.1 needs \" for quotes in native arguments.
+        "  $full = $title + [Environment]::NewLine + [Environment]::NewLine + $text\n"
+        "  $args2 += (($full -replace '(\\\\*)\"', '$1$1\\\"') -replace '(\\\\+)$', '$1$1')\n"
+        "  & $msg @args2 2>&1 | Out-Null\n"
+        "  if ($LASTEXITCODE -eq 0) { '@@SENT@@msg'; exit 0 } else { '@@WARN@@msg.exe ended with code ' + $LASTEXITCODE }\n"
+        "}\n"
+        "$user = (Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).UserName\n"
+        "if (-not $user) { '@@NOUSER@@'; exit 0 }\n"
+        "$dir = Join-Path $env:ProgramData 'BYTERA\\message'\n"
+        "New-Item -ItemType Directory -Force -Path $dir | Out-Null\n"
+        "$file = Join-Path $dir 'show.ps1'\n"
+        f"[IO.File]::WriteAllBytes($file, [Convert]::FromBase64String('{show_b64}'))\n"
+        "$tr = 'powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"' + $file + '\"'\n"
+        "schtasks /Create /TN 'BYTERA-Message' /SC ONCE /ST 23:59 /RU $user /IT /F /TR $tr 2>&1 | Out-Null\n"
+        "if ($LASTEXITCODE -ne 0) { '@@FAIL@@could not create the message task for ' + $user; exit 0 }\n"
+        "schtasks /Run /TN 'BYTERA-Message' 2>&1 | Out-Null\n"
+        "if ($LASTEXITCODE -eq 0) { '@@SENT@@task:' + $user } else { '@@FAIL@@could not start the message task' }\n"
+    )
+
+
+def _msg_linux_cmd(title: str, text: str, timeout: int, level: str) -> str:
+    import shlex
+    urgency = "critical" if level == "warning" else "normal"
+    ms = int(timeout) * 1000
+    return (
+        f"T={shlex.quote(title)}; M={shlex.quote(text)}; walls=0; gui=0\n"
+        "if command -v wall >/dev/null 2>&1; then printf '%s\\n\\n%s\\n' \"$T\" \"$M\" | wall 2>/dev/null && walls=1; fi\n"
+        "if command -v notify-send >/dev/null 2>&1; then\n"
+        "  for d in /run/user/*; do\n"
+        "    [ -S \"$d/bus\" ] || continue\n"
+        "    u=$(id -nu \"${d##*/}\" 2>/dev/null) || continue\n"
+        f"    set -- -u {urgency} -t {ms} -a BYTERA \"$T\" \"$M\"\n"
+        "    if [ \"$(id -u)\" = \"${d##*/}\" ]; then DBUS_SESSION_BUS_ADDRESS=\"unix:path=$d/bus\" notify-send \"$@\" && gui=$((gui+1))\n"
+        "    elif command -v runuser >/dev/null 2>&1; then runuser -u \"$u\" -- env DBUS_SESSION_BUS_ADDRESS=\"unix:path=$d/bus\" notify-send \"$@\" && gui=$((gui+1))\n"
+        "    elif command -v sudo >/dev/null 2>&1; then sudo -n -u \"$u\" env DBUS_SESSION_BUS_ADDRESS=\"unix:path=$d/bus\" notify-send \"$@\" && gui=$((gui+1)); fi\n"
+        "  done\n"
+        "fi\n"
+        "echo \"@@SENT@@wall=$walls gui=$gui\"\n"
+    )
+
+
+def _parse_msg_result(stdout: str) -> dict:
+    lines = [l.strip() for l in (stdout or "").splitlines() if l.strip()]
+    warn = [l[8:] for l in lines if l.startswith("@@WARN@@")]
+    for l in lines:
+        if l.startswith("@@SENT@@"):
+            how = l[8:]
+            m = re.match(r"wall=(\d+) gui=(\d+)", how)
+            if m:
+                walls, gui = int(m.group(1)), int(m.group(2))
+                if not walls and not gui:
+                    return {"ok": False, "error": "No terminal or desktop session could be reached on the device."}
+                else:
+                    return {"ok": True, "method": "linux", "terminals": bool(walls), "desktops": gui, "warnings": warn}
+            else:
+                return {"ok": True, "method": "msg" if how == "msg" else "task",
+                        "user": how[5:] if how.startswith("task:") else "", "warnings": warn}
+        elif l.startswith("@@NOUSER@@"):
+            return {"ok": False, "error": "Nobody is signed in on the device."}
+        elif l.startswith("@@FAIL@@"):
+            return {"ok": False, "error": l[8:]}
+        else:
+            pass
+    return {"ok": False, "error": (lines[-1] if lines else "no answer from the device")[:300]}
+
+
+@router.post("/{client_id}/message")
+async def send_client_message(client_id: str, body: MessageBody, user: dict = Depends(get_current_user)):
+    """Shows a message on the screen of the device (all signed-in sessions)."""
+    _require_client_perm(user, client_id, "c_message")
+    title = _msg_clean(body.title, MSG_MAX_TITLE).replace("\n", " ") or "Message from IT"
+    text = _msg_clean(body.text, MSG_MAX_TEXT)
+    if not text:
+        raise HTTPException(400, "The message is empty.")
+    else:
+        pass
+    timeout = max(0, min(int(body.timeout or 0), 86400))
+    level = "warning" if body.level == "warning" else "info"
+    client = db.get_client(client_id) or {}
+    is_win = str(client.get("platform") or "").lower().startswith("win")
+    try:
+        if is_win:
+            res = await request_exec(client_id, _msg_win_script(title, text, timeout, level), timeout_seconds=30, shell="powershell")
+        else:
+            res = await request_exec(client_id, _msg_linux_cmd(title, text, timeout, level), timeout_seconds=30)
+    except Exception as e:
+        raise HTTPException(504, f"The device did not answer: {e}")
+    else:
+        pass
+    out = _parse_msg_result((res or {}).get("stdout") or "")
+    db.add_audit_entry(user["username"], "client.message", target=client_id,
+                       details=(f"{title}: {text}"[:300] + ("" if out.get("ok") else f" (failed: {out.get('error')})")))
+    if not out.get("ok"):
+        raise HTTPException(502, out.get("error") or "The message could not be shown.")
+    else:
+        pass
+    return out
 
 
 class KillBody(BaseModel):

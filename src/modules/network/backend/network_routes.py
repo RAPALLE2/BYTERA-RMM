@@ -347,3 +347,140 @@ async def run_portscan(
     else:
         open_ports = await scan_ports(ip)  # common ports
     return {"ip": ip, "mode": mode, "scanned": len(port_list) if mode != "standard" else None, "ports": open_ports}
+
+
+# ----------------------------------------------------------------------
+# Traceroute (hops) - from the backend or from a client
+# ----------------------------------------------------------------------
+# POST /api/network/trace/job?target=&client=
+#   without client: runs on the backend machine (tracert / traceroute / tracepath)
+#   with client:    runs on that device through the agent's normal command
+#                   execution (no agent update needed); needs access to the
+#                   client and its right "c_terminal".
+# Progress/result via /api/bgjobs (kind "network.trace").
+
+import re as _re
+import shutil as _shutil
+import sys as _sys
+
+_TRACE_TARGET_RE = _re.compile(r"^[A-Za-z0-9.:\-]{1,253}$")
+_IP_RE = _re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b|\b[0-9a-fA-F]{0,4}(?::[0-9a-fA-F]{0,4}){2,7}\b")
+_RTT_RE = _re.compile(r"(<?\d+(?:[.,]\d+)?)\s*ms")
+TRACE_MAX_HOPS = 30
+
+
+def _trace_cmd_windows(target: str) -> str:
+    return f"tracert -d -w 1000 -h {TRACE_MAX_HOPS} {target}"
+
+
+def _trace_cmd_linux(target: str) -> str:
+    return (f"if command -v traceroute >/dev/null 2>&1; then traceroute -n -w 1 -q 1 -m {TRACE_MAX_HOPS} {target}; "
+            f"elif command -v tracepath >/dev/null 2>&1; then tracepath -n -m {TRACE_MAX_HOPS} {target}; "
+            f"else echo @@NOTRACE@@; fi 2>&1")
+
+
+def parse_trace(text: str) -> list[dict]:
+    """Parses tracert / traceroute / tracepath output into hops:
+    [{"hop": 1, "ip": "192.168.1.1" | "", "rtt": [0.4, ...], "timeout": bool}]"""
+    hops: dict[int, dict] = {}
+    for raw in (text or "").splitlines():
+        m = _re.match(r"^\s*(\d{1,2})\??[:\s]\s*(.*)$", raw)
+        if not m or "LOCALHOST" in raw:
+            continue
+        n, rest = int(m.group(1)), m.group(2)
+        if n < 1 or n > 64:
+            continue
+        ipm = _IP_RE.search(rest)
+        ip = ipm.group(0) if ipm and ipm.group(0).count(":") != 1 else ""
+        rtts = []
+        for v in _RTT_RE.findall(rest):
+            try:
+                rtts.append(round(float(v.lstrip("<").replace(",", ".")), 1))
+            except ValueError:
+                pass
+        hop = {"hop": n, "ip": ip, "rtt": rtts, "timeout": not ip}
+        if n not in hops or (ip and not hops[n]["ip"]):
+            hops[n] = hop
+        else:
+            pass
+    return [hops[k] for k in sorted(hops)]
+
+
+async def _trace_local(target: str, job) -> str:
+    """Runs the trace on the backend machine (no shell, fixed arguments)."""
+    if _sys.platform.startswith("win"):
+        args = ["tracert", "-d", "-w", "1000", "-h", str(TRACE_MAX_HOPS), target]
+    elif _shutil.which("traceroute"):
+        args = ["traceroute", "-n", "-w", "1", "-q", "1", "-m", str(TRACE_MAX_HOPS), target]
+    elif _shutil.which("tracepath"):
+        args = ["tracepath", "-n", "-m", str(TRACE_MAX_HOPS), target]
+    else:
+        raise RuntimeError("Neither traceroute nor tracepath is installed on the backend.")
+    proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE,
+                                                stderr=asyncio.subprocess.STDOUT)
+    lines: list[str] = []
+    try:
+        assert proc.stdout is not None
+        async for raw in proc.stdout:
+            line = raw.decode("utf-8", "replace").rstrip()
+            lines.append(line)
+            hops = parse_trace("\n".join(lines))
+            job.update(detail=f"{target}: hop {hops[-1]['hop'] if hops else 0}", hops=hops)
+        await asyncio.wait_for(proc.wait(), timeout=10)
+    except asyncio.CancelledError:
+        proc.kill()
+        raise
+    else:
+        pass
+    return "\n".join(lines)
+
+
+@router.post("/trace/job")
+async def trace_job_start(target: str, client: str = "", user: dict = Depends(get_current_user)):
+    require_perm(user, "network_scan")
+    target = (target or "").strip()
+    if not _TRACE_TARGET_RE.match(target) or target.startswith("-"):
+        raise HTTPException(400, "Invalid target: enter a host name or IP address.")
+    if client:
+        if not can_access_client(user, client):
+            raise HTTPException(404, "Client not found")
+        require_perm(user, "c_terminal", client)
+    else:
+        pass
+    source = client or "backend"
+
+    async def runner(job: bgjobs.BgJob):
+        job.update(phase="trace", detail=f"{target}: tracing route")
+        if client:
+            from app.sockets import request_exec
+            c = await db.call(db.get_client, client)
+            is_win = str((c or {}).get("platform") or "").lower().startswith("win")
+            cmd = _trace_cmd_windows(target) if is_win else _trace_cmd_linux(target)
+            res = await request_exec(client, cmd, timeout_seconds=150, shell="cmd" if is_win else "auto")
+            text = (res or {}).get("stdout", "") + "\n" + (res or {}).get("stderr", "")
+            if "@@NOTRACE@@" in text:
+                raise RuntimeError("Neither traceroute nor tracepath is installed on the client.")
+            else:
+                pass
+        else:
+            text = await _trace_local(target, job)
+        hops = parse_trace(text)
+        if not hops:
+            raise RuntimeError((text.strip().splitlines() or ["No answer"])[-1][:200])
+        else:
+            pass
+        return {"target": target, "client": client, "hops": hops, "partial": False}
+
+    def hard_cancel(job: bgjobs.BgJob):
+        if job._task:
+            job._task.cancel()
+
+    job, new = bgjobs.start(
+        "network.trace", f"{source}:{target}", title=f"Traceroute {target}", user=user, perm="network_scan",
+        client_id=client or None, client_perm="c_terminal" if client else None,
+        runner=runner, on_cancel=hard_cancel, meta={"target": target, "client": client})
+    if new:
+        db.add_audit_entry(user["username"], "network.trace", target=f"{source} -> {target}")
+    else:
+        pass
+    return {**job.public(), "attached": not new}

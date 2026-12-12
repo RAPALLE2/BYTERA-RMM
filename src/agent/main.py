@@ -644,44 +644,144 @@ def _ttl(key: str, ttl: float, fn):
     return val
 
 
+def _os_from_fastfetch() -> str:
+    """
+    Asks fastfetch (https://github.com/fastfetch-cli/fastfetch) for the OS name,
+    if it is installed. fastfetch knows far more distributions and editions than
+    our own detection (e.g. "Windows 11 Pro (24H2)", "Linux Mint 22",
+    "Proxmox VE 8.2"). Returns "" if fastfetch is missing or fails - it is optional.
+    """
+    exe = shutil.which("fastfetch")
+    if not exe:
+        return ""
+    else:
+        pass
+    try:
+        out = subprocess.run([exe, "--format", "json", "--structure", "OS"],
+                             capture_output=True, text=True, timeout=8,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        data = json.loads(out.stdout or "[]")
+    except Exception:
+        return ""
+    else:
+        for entry in data if isinstance(data, list) else []:
+            if isinstance(entry, dict) and entry.get("type") == "OS":
+                res = entry.get("result") or {}
+                name = str(res.get("prettyName") or "").strip()
+                if not name:
+                    name = f"{res.get('name') or ''} {res.get('version') or ''}".strip()
+                else:
+                    pass
+                return name[:120]
+            else:
+                continue
+        return ""
+
+
+def _windows_release() -> str:
+    """
+    Windows name from the registry, e.g. "Windows 11 Pro 24H2" or
+    "Windows Server 2022 Standard". Windows 11 still reports "Windows 10" as
+    ProductName - the build number (>= 22000) corrects that.
+    """
+    ver = platform.version()          # e.g. "10.0.22621"
+    try:
+        build = int(ver.split(".")[2])
+    except (IndexError, ValueError):
+        build = 0
+    product, display = "", ""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                            r"SOFTWARE\Microsoft\Windows NT\CurrentVersion") as key:
+            for name in ("ProductName", "DisplayVersion", "ReleaseId"):
+                try:
+                    val = str(winreg.QueryValueEx(key, name)[0]).strip()
+                except OSError:
+                    val = ""
+                if name == "ProductName":
+                    product = val
+                elif not display and val:
+                    display = val
+                else:
+                    pass
+    except Exception:
+        product = ""
+    if product:
+        if build >= 22000 and product.startswith("Windows 10"):
+            product = "Windows 11" + product[len("Windows 10"):]
+        else:
+            pass
+        if display and "server" not in product.lower():
+            return f"{product} {display}"
+        else:
+            return product
+    elif "server" in platform.release().lower():
+        return f"Windows Server ({ver})"
+    elif build >= 22000:
+        return "Windows 11"
+    elif build:
+        return "Windows 10"
+    else:
+        return f"Windows {platform.release()}"
+
+
+def _linux_release() -> str:
+    """Linux name from /etc/os-release, Proxmox VE recognized via pveversion."""
+    info = {}
+    try:
+        with open("/etc/os-release", "r", encoding="utf-8") as f:
+            for line in f:
+                if "=" in line:
+                    k, v = line.rstrip("\n").split("=", 1)
+                    info[k] = v.strip().strip('"')
+                else:
+                    continue
+    except OSError:
+        info = {}
+    base = info.get("PRETTY_NAME") or f"{info.get('NAME', '')} {info.get('VERSION_ID', '')}".strip()
+    # Proxmox VE runs on Debian and its os-release only says "Debian".
+    pve = shutil.which("pveversion")
+    if pve:
+        try:
+            out = subprocess.run([pve], capture_output=True, text=True, timeout=5).stdout
+            m = re.search(r"pve-manager/(\d+(?:\.\d+)*)", out or "")
+        except Exception:
+            m = None
+        if m:
+            return f"Proxmox VE {m.group(1)}" + (f" ({base})" if base else "")
+        else:
+            return "Proxmox VE" + (f" ({base})" if base else "")
+    else:
+        return base
+
+
 def get_os_release() -> str:
     """
     Determines a meaningful OS name:
-    - Linux: reads /etc/os-release and returns e.g. "Ubuntu 22.04" or
-      "Debian GNU/Linux 12" or "Proxmox VE" (instead of just the kernel version).
-    - Windows: returns e.g. "Windows 11" or "Windows Server 2022".
-    - Otherwise: platform.release() as a fallback.
+    1. fastfetch, if installed (most precise, many distributions/editions)
+    2. Windows: registry, e.g. "Windows 11 Pro 24H2" / "Windows Server 2022 Standard"
+    3. Linux: /etc/os-release, e.g. "Ubuntu 22.04.4 LTS"; Proxmox VE via pveversion
+    4. Otherwise: platform.release() as a fallback.
+    The result must keep containing "Windows" on Windows - the dashboard picks
+    the icon and the device kind (pc/server) from it.
     """
     try:
-        if IS_WINDOWS:
-            ver = platform.version()      # e.g. "10.0.22621"
-            release = platform.release()  # "10" / "11" / "Server..."
-            try:
-                build = int(ver.split(".")[2])
-                if "server" in release.lower():
-                    return f"Windows Server ({ver})"
-                if build >= 22000:
-                    return "Windows 11"
-                return "Windows 10"
-            except (IndexError, ValueError):
-                return f"Windows {release}"
+        name = _os_from_fastfetch()
+        if name and IS_WINDOWS and "windows" not in name.lower():
+            name = ""      # never lose the "Windows" marker the dashboard relies on
         else:
-            info = {}
-            try:
-                with open("/etc/os-release", "r", encoding="utf-8") as f:
-                    for line in f:
-                        if "=" in line:
-                            k, v = line.rstrip("\n").split("=", 1)
-                            info[k] = v.strip().strip('"')
-            except FileNotFoundError:
-                pass
-            if info.get("PRETTY_NAME"):
-                return info["PRETTY_NAME"]
-            if info.get("NAME"):
-                return f"{info['NAME']} {info.get('VERSION_ID', '')}".strip()
+            pass
+        if not name:
+            name = _windows_release() if IS_WINDOWS else _linux_release()
+        else:
+            pass
+        if name:
+            return name
+        else:
+            return platform.release()
     except Exception:
-        pass
-    return platform.release()
+        return platform.release()
 
 
 OS_RELEASE = get_os_release()
@@ -3703,6 +3803,21 @@ class _PosixTerminal:
         if self.pid == 0:
             # Child process: set the environment and start the shell.
             os.environ["TERM"] = "xterm-256color"
+            # The dashboard terminal (xterm.js) can do 24-bit colour - tell
+            # programs (vim, htop, bat, ls) so they do not fall back to 16 colours.
+            os.environ["COLORTERM"] = "truecolor"
+            # As a service the agent often runs without a locale: then bash/
+            # readline treat umlauts as raw bytes (line editing jumps, mc/htop
+            # draw ASCII frames). C.UTF-8 exists on every current distribution.
+            if "UTF-8" not in (os.environ.get("LC_ALL") or os.environ.get("LANG") or "").upper():
+                os.environ["LANG"] = "C.UTF-8"
+                os.environ.pop("LC_ALL", None)
+            else:
+                pass
+            if not os.environ.get("HOME"):
+                os.environ["HOME"] = "/root" if os.geteuid() == 0 else "/tmp"
+            else:
+                pass
             try:
                 os.execvp(argv[0], argv)
             except Exception:
@@ -3722,6 +3837,11 @@ class _PosixTerminal:
             pass
 
     def _read_loop(self):
+        # Incremental decoder: a read can end in the MIDDLE of a multi-byte
+        # UTF-8 character (umlauts, box-drawing characters of htop/mc, emoji).
+        # Decoding every chunk on its own turned those into "��".
+        import codecs
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         while self.alive:
             try:
                 data = os.read(self.fd, 65536)
@@ -3729,7 +3849,9 @@ class _PosixTerminal:
                 break
             if not data:
                 break
-            text = data.decode("utf-8", errors="replace")
+            text = decoder.decode(data)
+            if not text:
+                continue
             asyncio.run_coroutine_threadsafe(
                 sio.emit("term-output", {"id": DEVICE_ID, "session": self.session_id,
                                          "data": text}, namespace="/agent"),
@@ -5565,6 +5687,7 @@ async def on_term_open(data):
     rows = int(data.get("rows", 24))
     if not session_id:
         return
+    _terminals_gone.discard(session_id)      # the id is reused on restart
 
     if IS_WINDOWS and mode == "user":
         # Without our own SSH server there is no clean console login on
@@ -5666,6 +5789,26 @@ async def on_term_input(data):
     term = _terminals.get(data.get("session"))
     if term:
         term.write(data.get("data", ""))
+    elif data.get("session") and data.get("session") not in _terminals_gone:
+        # The shell is gone (agent restarted, process ended) but a dashboard
+        # still types into it - e.g. after re-attaching to a kept session.
+        # Report the end ONCE so the window shows "[Session ended]" instead of
+        # silently swallowing the keys.
+        _terminals_gone.add(data.get("session"))
+        if len(_terminals_gone) > 500:
+            _terminals_gone.clear()
+        else:
+            pass
+        try:
+            await sio.emit("term-exit", {"id": DEVICE_ID, "session": data.get("session")}, namespace="/agent")
+        except Exception:
+            pass
+    else:
+        pass
+
+
+# Session ids already reported as ended by on_term_input (report only once).
+_terminals_gone: set = set()
 
 
 @sio.on("term-resize", namespace="/agent")
@@ -6214,7 +6357,8 @@ def _collect_processes() -> list[dict]:
                 "pid": info["pid"],
                 "name": info["name"] or "?",
                 "username": info.get("username") or "",
-                "cpu": p.cpu_percent(interval=0),   # since the last call
+                # since the last call; rounded so the delta does not report noise
+                "cpu": round(p.cpu_percent(interval=0), 1),
                 "mem": round(info.get("memory_percent") or 0, 1),
             })
         except (psutil.NoSuchProcess, psutil.AccessDenied):
@@ -6224,14 +6368,58 @@ def _collect_processes() -> list[dict]:
     return procs[:60]  # limit to the top 60
 
 
+# Last process list sent per task-manager window ("view"), for delta answers:
+# view id -> (timestamp, {pid: entry}). Small and short-lived on purpose.
+_proc_views: dict = {}
+_PROC_VIEW_MAX = 20          # at most this many open task-manager windows
+_PROC_VIEW_TTL_S = 120       # a view not polled for this long is forgotten
+
+
+def _proc_delta(view: str, processes: list[dict], want_delta: bool) -> dict:
+    """
+    Builds the answer for one task-manager window.
+
+    want_delta and a known view -> only new/changed processes plus the PIDs that
+    disappeared ({"delta": True, "processes": [...], "removed": [...]}).
+    Otherwise the full list ({"delta": False, "processes": [...]}).
+    The new state is always remembered for the next call.
+    """
+    now = time.time()
+    current = {p["pid"]: p for p in processes}
+    for key in [k for k, (ts, _) in _proc_views.items() if now - ts > _PROC_VIEW_TTL_S]:
+        _proc_views.pop(key, None)
+    prev = _proc_views.get(view) if view else None
+    if view:
+        if view not in _proc_views and len(_proc_views) >= _PROC_VIEW_MAX:
+            oldest = min(_proc_views, key=lambda k: _proc_views[k][0])
+            _proc_views.pop(oldest, None)
+        else:
+            pass
+        _proc_views[view] = (now, current)
+    else:
+        pass
+    if want_delta and prev is not None:
+        old = prev[1]
+        changed = [p for pid, p in current.items() if old.get(pid) != p]
+        removed = [pid for pid in old if pid not in current]
+        return {"delta": True, "processes": changed, "removed": removed}
+    else:
+        return {"delta": False, "processes": processes}
+
+
 @sio.on("proc-list", namespace="/agent")
 async def on_proc_list(data):
-    """Returns the process list to the task manager in the dashboard."""
+    """
+    Returns the process list to the task manager in the dashboard.
+    With "view" + "delta": True only the changes since the last call of that
+    window are sent (see _proc_delta) - the reload button asks for everything.
+    """
     request_id = data.get("requestId")
     loop = asyncio.get_event_loop()
     try:
         processes = await loop.run_in_executor(None, _collect_processes)
-        await sio.emit("proc-result", {"requestId": request_id, "processes": processes}, namespace="/agent")
+        answer = _proc_delta(str(data.get("view") or "")[:80], processes, bool(data.get("delta")))
+        await sio.emit("proc-result", {"requestId": request_id, **answer}, namespace="/agent")
     except Exception as e:
         await sio.emit("proc-result", {"requestId": request_id, "error": str(e)}, namespace="/agent")
 
@@ -10199,8 +10387,29 @@ async def on_screen_refresh(data=None):
     _screen_stream["force"] = True
     _screen_stream["wake"].set()
     _FLOW.reset()                     # discard possibly lost acknowledgements
+    loop = asyncio.get_event_loop()
+    if not _screen_stream.get("active"):
+        # No stream here (agent restarted, session ended on the device ...):
+        # tell the dashboard instead of letting it wait for frames forever.
+        _screen_status(loop, "stopped", "agent_screen_stopped")
+        return
+    t = _screen_stream.get("thread")
+    if t is None or not t.is_alive():
+        # The session is granted but the capture thread died (crash in a
+        # capture backend): restart it - no new consent needed, the stream
+        # was never ended.
+        _print("[agent] screen-refresh: capture thread not running -> restarting it")
+        try:
+            _screen_stream["thread"] = threading.Thread(target=_screen_capture_loop, args=(loop,), daemon=True)
+            _screen_stream["thread"].start()
+        except Exception as e:
+            _print(f"[agent] restarting the capture thread failed: {e!r}")
+            _screen_status(loop, "stopped", "agent_screen_stopped", str(e))
+        return
+    else:
+        pass
     h = _screen_stream.get("helper")
-    if h is not None and h.alive and _screen_stream.get("active"):
+    if h is not None and h.alive:
         h.send({"cmd": "refresh"})
 
 

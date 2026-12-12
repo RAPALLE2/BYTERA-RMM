@@ -304,6 +304,12 @@ export function renderActionsPart(target, client) {
     ${hasClientPerm(client.id, "c_screen_view") && clientHasScreen(client) ? `<button class="action-btn" data-action="vnc" ${client.online ? "" : "disabled"}>🖥️ ${t("remote_screen")}${hasClientPerm(client.id, "c_screen") ? "" : " 👁️"}</button>` : ""}
     ${isModuleOn("guacamole") && hasClientPerm(client.id, "c_guacamole") ? `<button class="action-btn" data-action="guacamole">🕹️ Guacamole</button>` : ""}
     ${hasClientPerm(client.id, "c_taskmanager_view") ? `<button class="action-btn" data-action="taskmanager" ${client.online ? "" : "disabled"}>📋 ${t("task_manager")}</button>` : ""}
+    ${hasClientPerm(client.id, "c_logins_view") ? `<button class="action-btn" data-action="clientlogins" ${client.online ? "" : "disabled"}>🔐 ${t("client_logins")}</button>` : ""}
+    ${hasClientPerm(client.id, "c_eventlog_view") ? `<button class="action-btn" data-action="clienteventlog" ${client.online ? "" : "disabled"}>📜 ${t("client_eventlog")}</button>` : ""}
+    ${hasClientPerm(client.id, "c_services_view") ? `<button class="action-btn" data-action="clientservices">🛎️ ${t("client_services")}</button>` : ""}
+    ${hasClientPerm(client.id, "c_message") ? `<button class="action-btn" data-action="clientmessage" ${client.online ? "" : "disabled"}>💬 ${t("client_message")}</button>` : ""}
+    ${hasClientPerm(client.id, "c_proc_watch") ? `<button class="action-btn" data-action="clientprocwatch">🐕 ${t("client_proc_watch")}</button>` : ""}
+    ${hasClientPerm(client.id, "c_explorer_view") ? `<button class="action-btn" data-action="clientlogtail" ${client.online ? "" : "disabled"}>📃 ${t("client_logtail")}</button>` : ""}
     <button class="action-btn" data-action="copylink" title="Copy a bytera:// link to this device">🔗 ${t("copy_link")}</button>
     ${(isModuleOn("temp-usb") && (isAdmin() || hasGlobalPerm("manage_temp_usb"))) ? `<button class="action-btn" data-action="tempusb" ${client.online ? "" : "disabled"} title="${t("tu_attach_dev_title")}">💾 ${t("tu_attach_dev")}</button>` : ""}`;
   // Buttons of active modules (registerClientAction in modules.js), e.g. "🖧 Proxmox"
@@ -1246,6 +1252,12 @@ export function handleAction(action, client, ev, { forceWeb = false, params = nu
     ...colorProps, w: 900, h: 640,
   });
   else if (action === "taskmanager") openWindow({ key: `task-${client.id}`, appId: "taskmanager", title: `${t("task_manager")} — ${client.hostname}`, props, ...colorProps });
+  else if (action === "clientlogins") openWindow({ key: `logins-${client.id}`, appId: "clientlogins", title: `${t("client_logins")} — ${client.hostname}`, props, ...colorProps, w: 820, h: 520 });
+  else if (action === "clienteventlog") openWindow({ key: `eventlog-${client.id}`, appId: "clienteventlog", title: `${t("client_eventlog")} — ${client.hostname}`, props, ...colorProps, w: 960, h: 580 });
+  else if (action === "clientlogtail") openWindow({ key: `logtail-${client.id}`, appId: "clientlogtail", title: `${t("client_logtail")} — ${client.hostname}`, props, ...colorProps, w: 980, h: 620 });
+  else if (action === "clientprocwatch") openWindow({ key: `procwatch-${client.id}`, appId: "clientprocwatch", title: `${t("client_proc_watch")} — ${client.hostname}`, props, ...colorProps, w: 760, h: 620 });
+  else if (action === "clientmessage") openWindow({ key: `message-${client.id}`, appId: "clientmessage", title: `${t("client_message")} — ${client.hostname}`, props, ...colorProps, w: 560, h: 560 });
+  else if (action === "clientservices") openWindow({ key: `services-${client.id}`, appId: "clientservices", title: `${t("client_services")} — ${client.hostname}`, props, ...colorProps, w: 980, h: 600 });
 }
 
 // -----------------------------------------------------------------

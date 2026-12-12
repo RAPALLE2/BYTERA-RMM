@@ -35,6 +35,10 @@ TRIGGERS = {
     "agent_update":      {"label": "Agent was updated",                "cooldown": 0,     "params": []},
     "user_login":        {"label": "User login to the dashboard",      "cooldown": 0,     "params": []},
     "login_failed":      {"label": "Failed login",                     "cooldown": 60,    "params": []},
+    "service_down":      {"label": "Watched service stopped or failed", "cooldown": 0,    "params": []},
+    "service_up":        {"label": "Watched service running again",    "cooldown": 0,     "params": []},
+    "process_killed":    {"label": "Process ended by the watchdog",    "cooldown": 0,     "params": []},
+    "process_alert":     {"label": "Process over its CPU/RAM limit",   "cooldown": 300,   "params": []},
 }
 
 CHANNELS = ("email", "webhook", "dashboard")

@@ -912,7 +912,19 @@ async def request_fs_list(client_id: str, path: str, timeout_seconds: float = 15
 
 
 async def request_proc_list(client_id: str, timeout_seconds: float = 15.0) -> list[dict]:
-    """Requests the running process list of a client (for the task manager)."""
+    """Requests the running process list of a client (full list, e.g. console)."""
+    res = await request_proc_view(client_id, timeout_seconds=timeout_seconds)
+    return res.get("processes", [])
+
+
+async def request_proc_view(client_id: str, timeout_seconds: float = 15.0,
+                            view: str = "", delta: bool = False) -> dict:
+    """
+    Requests the process list for one task-manager window.
+    Returns {"processes": [...], "delta": bool, "removed": [...]}. With view +
+    delta the agent sends only the changes of that window; older agents ignore
+    both and always answer with the full list (delta False).
+    """
     sid = state.client_id_to_sid.get(client_id)
     if not sid:
         raise RuntimeError("Client is offline")
@@ -921,7 +933,8 @@ async def request_proc_list(client_id: str, timeout_seconds: float = 15.0) -> li
     future: asyncio.Future = asyncio.get_event_loop().create_future()
     state.pending_requests[request_id] = future
 
-    await sio.emit("proc-list", {"requestId": request_id}, to=sid, namespace="/agent")
+    await sio.emit("proc-list", {"requestId": request_id, "view": view, "delta": bool(delta)},
+                   to=sid, namespace="/agent")
 
     try:
         payload = await asyncio.wait_for(future, timeout=timeout_seconds)
@@ -930,7 +943,10 @@ async def request_proc_list(client_id: str, timeout_seconds: float = 15.0) -> li
 
     if payload.get("error"):
         raise RuntimeError(payload["error"])
-    return payload.get("processes", [])
+    else:
+        return {"processes": payload.get("processes", []),
+                "delta": bool(payload.get("delta")),
+                "removed": payload.get("removed", []) if payload.get("delta") else []}
 
 
 async def request_proc_kill(client_id: str, pid: int, timeout_seconds: float = 10.0) -> dict:
@@ -2145,10 +2161,52 @@ async def on_screen_mode(sid, payload):
     await sio.emit("screen-mode", payload, namespace="/dashboard")
 
 
+@sio.on("screen-status", namespace="/agent")
+async def on_screen_status(sid, payload):
+    """
+    Interim capture state of a running stream ('paused' on a lock screen/UAC,
+    'live' when frames flow again, 'stopped' when the agent has no stream
+    anymore). Previously this event was sent by the agent but never forwarded,
+    so the dashboard showed a frozen image without any explanation.
+    """
+    if not isinstance(payload, dict):
+        return
+    cid = payload.get("id")
+    watchers = _screen_watchers.get(cid)
+    if watchers:
+        for w in list(watchers):
+            await sio.emit("screen-status", payload, to=w, namespace="/dashboard")
+    else:
+        await sio.emit("screen-status", payload, namespace="/dashboard")
+
+
 # --- Interactive terminal: forward agent -> dashboard ---
 # Running terminal sessions: session_id -> history buffer (for ONE audit log
 # per session with the full history, instead of per command).
 _term_sessions: dict = {}
+
+
+# Terminal history: output kept per session for re-attaching (page reload,
+# lost connection). A session nobody re-attaches to is closed after
+# TERM_DETACH_S - the recording (replay) keeps the complete session anyway.
+TERM_HISTORY_CHARS = 256 * 1024
+TERM_DETACH_S = 15 * 60
+
+
+async def _term_reap_detached(session: str, marker: float) -> None:
+    """Closes a detached terminal session once nobody re-attached in time."""
+    try:
+        await asyncio.sleep(TERM_DETACH_S)
+    except asyncio.CancelledError:
+        return
+    meta = _term_sessions.get(session)
+    if not meta or meta.get("detached") != marker:
+        return                                    # re-attached or already closed
+    try:
+        await send_to_agent(meta["client_id"], "term-close", {"session": session})
+    except Exception:
+        pass
+    await _finalize_term_session(session)
 
 
 # Terminal sessions whose output does NOT go to the dashboards, but to a
@@ -2168,8 +2226,18 @@ async def on_term_output(sid, payload):
         except Exception:
             pass
         return
-    if session in _term_sessions:
+    meta = _term_sessions.get(session)
+    if meta is not None:
         recording.record_term_data(session, payload.get("data", ""))
+        # Keep the latest output of the session: a dashboard that re-attaches
+        # (page reload, connection lost) gets the screen content back.
+        buf = meta.get("buf", "") + (payload.get("data", "") or "")
+        if len(buf) > TERM_HISTORY_CHARS:
+            buf = buf[-TERM_HISTORY_CHARS:]
+            meta["buf_cut"] = True
+        else:
+            pass
+        meta["buf"] = buf
     await sio.emit("term-output", payload, namespace="/dashboard")
 
 
@@ -2325,6 +2393,15 @@ async def dashboard_connect(sid, environ, auth):
 @sio.on("disconnect", namespace="/dashboard")
 async def dashboard_disconnect(sid):
     _unwatch_screen(None, sid)
+    # Terminal sessions of this browser keep running for TERM_DETACH_S so a
+    # reload can re-attach (with the output kept in the meantime).
+    import time as _t
+    for _sess, _meta in list(_term_sessions.items()):
+        if _meta.get("sid") == sid:
+            _meta["detached"] = marker = _t.time()
+            asyncio.create_task(_term_reap_detached(_sess, marker))
+        else:
+            pass
     for k in [k for k in _input_perm if k[0] == sid]:
         _input_perm.pop(k, None)
     # If this client had subscribed to the backend output, unsubscribe.
@@ -3007,6 +3084,35 @@ async def dashboard_term_open(sid, data):
         }, namespace="/dashboard")
         await sio.emit("term-exit", {"id": client_id, "session": session}, namespace="/dashboard")
         return
+    # Re-attach: the session still runs on the agent (page reloaded, connection
+    # lost, window restored after login) - hand back the kept output instead of
+    # starting a second shell. Only the same user on the same client.
+    meta = _term_sessions.get(session) if session else None
+    if meta and meta.get("client_id") == client_id and meta.get("username") == data.get("username", "unknown"):
+        alive = await send_to_agent(client_id, "term-resize", {
+            "session": session, "cols": data.get("cols", 80), "rows": data.get("rows", 24),
+        })
+        if alive:
+            meta["sid"] = sid
+            meta["detached"] = None
+            await sio.emit("term-ack", {"session": session, "agent_online": True, "reattached": True},
+                           to=sid, namespace="/dashboard")
+            buf = meta.get("buf", "")
+            if meta.get("buf_cut"):
+                # cut in the middle of a line/escape sequence: start at a line
+                cut = buf.find("\n")
+                buf = buf[cut + 1:] if cut >= 0 else buf
+            else:
+                pass
+            await sio.emit("term-history", {"id": client_id, "session": session, "data": buf},
+                           to=sid, namespace="/dashboard")
+            return
+        else:
+            await _finalize_term_session(session)  # agent gone - start fresh below
+    elif meta:
+        return                                    # someone else's session id - ignore
+    else:
+        pass
     ok = await send_to_agent(client_id, "term-open", {
         "session": session,
         "shell": shell,
@@ -3043,6 +3149,9 @@ async def dashboard_term_open(sid, data):
             "mode": mode,
             "started": _t.time(),
             "rec_id": rec_id,
+            "sid": sid,
+            "detached": None,
+            "buf": "",
         }
     else:
         await sio.emit("term-output", {

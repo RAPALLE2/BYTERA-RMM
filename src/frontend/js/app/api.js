@@ -95,6 +95,11 @@ const _PERM_KEY = {
   c_explorer_edit: "perm_c_explorer_edit",
   c_taskmanager_view: "perm_c_taskmanager_view",
   c_taskmanager_kill: "perm_c_taskmanager_kill",
+  c_logins_view: "perm_c_logins_view",
+  c_eventlog_view: "perm_c_eventlog_view",
+  c_services_view: "perm_c_services_view",
+  c_services_watch: "perm_c_services_watch",
+  c_message: "perm_c_message", c_proc_watch: "perm_c_proc_watch",
   c_power: "perm_c_power",
   c_registry: "perm_c_registry",
   c_win_update: "perm_c_win_update",
@@ -425,7 +430,9 @@ export const api = {
   // offline targets go into their offline queue (run when they come back)
   bulkExec: (client_ids, command, onJob, queueOffline = true) => jobRequest("/api/clients/bulk-exec", { method: "POST", body: JSON.stringify({ client_ids, command, queue_offline: queueOffline }), onJob }),
   listClientFs: (id, path) => request(`/api/clients/${id}/fs?path=${encodeURIComponent(path)}`),
-  listProcesses: (id) => request(`/api/clients/${id}/processes`),
+  // opts.view = window id, opts.delta = only the changes since the last call of that window
+  listProcesses: (id, opts = {}) => request(`/api/clients/${id}/processes`
+    + (opts.view ? `?view=${encodeURIComponent(opts.view)}&delta=${opts.delta ? 1 : 0}` : "")),
   killProcess: (id, pid) => request(`/api/clients/${id}/processes/kill`, { method: "POST", body: JSON.stringify({ pid }) }),
   readClientFile: (id, path) => request(`/api/clients/${id}/fs/read?path=${encodeURIComponent(path)}`),
   writeClientFile: (id, path, data) => request(`/api/clients/${id}/fs/write`, { method: "POST", body: JSON.stringify({ path, data }) }),
@@ -532,6 +539,9 @@ export const api = {
   patchSelftest: (id) => jobRequest(`/api/patches/client/${id}/selftest`, { method: "POST" }),
   applyPatches: (id, items) => request(`/api/patches/client/${id}/apply?queue=1`, {
     method: "POST", body: JSON.stringify({ items: items || [] }) }),
+  // OS full upgrade: all Windows Updates / apt full-upgrade & co. at once.
+  patchFullUpgrade: (id, opts) => request(`/api/patches/client/${id}/fullupgrade`, {
+    method: "POST", body: JSON.stringify(opts || {}) }),
   excludePatch: (patchId, excluded) => request(`/api/patches/${patchId}/exclude`, {
     method: "POST", body: JSON.stringify({ excluded }) }),
   getPatchRules: () => request("/api/patches/rules"),
@@ -950,6 +960,16 @@ export const api = {
 
   // --- Permissions / groups ---
   getSettings: () => request("/api/admin/settings"),  updateSettings: (data) => request("/api/admin/settings", { method: "PUT", body: JSON.stringify(data) }),
+  getClientLogins: (id) => request(`/api/clients/${encodeURIComponent(id)}/logins`),
+  getClientEventlog: (id, q = {}) => request(`/api/clients/${encodeURIComponent(id)}/eventlog?` + new URLSearchParams(q)),
+  getClientLogtail: (id, path, offset = -1) => request(`/api/clients/${encodeURIComponent(id)}/logtail?` + new URLSearchParams({ path, offset })),
+  getProcWatch: (id) => request(`/api/clients/${encodeURIComponent(id)}/procwatch`),
+  setProcWatch: (id, rules) => request(`/api/clients/${encodeURIComponent(id)}/procwatch`, { method: "PUT", body: JSON.stringify({ rules }) }),
+  checkProcWatch: (id) => request(`/api/clients/${encodeURIComponent(id)}/procwatch/check`, { method: "POST" }),
+  sendClientMessage: (id, body) => request(`/api/clients/${encodeURIComponent(id)}/message`, { method: "POST", body: JSON.stringify(body) }),
+  getClientServices: (id) => request(`/api/clients/${encodeURIComponent(id)}/services`),
+  getClientServiceWatch: (id) => request(`/api/clients/${encodeURIComponent(id)}/services/watch`),
+  setClientServiceWatch: (id, names) => request(`/api/clients/${encodeURIComponent(id)}/services/watch`, { method: "PUT", body: JSON.stringify({ names }) }),
   getServerUpdateInfo: () => request("/api/admin/update/info"),
   setServerUpdateRepo: (url) => request("/api/admin/update/repo", { method: "PUT", body: JSON.stringify({ url }) }),
   // Server update as a backend job: immediate response, progress in the task tray

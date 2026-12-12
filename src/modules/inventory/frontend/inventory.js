@@ -62,7 +62,8 @@ export function renderInventory(body, win) {
       <div id="iv-side" style="width:230px;flex-shrink:0;border-right:1px solid var(--border);overflow:auto;padding:8px 6px;font-size:13px"></div>
       <div style="flex:1;display:flex;flex-direction:column;min-width:0">
         <div class="explorer-toolbar" style="flex-wrap:wrap;gap:8px">
-          <input type="text" id="iv-search" placeholder="🔍 Search: name, serial no., asset tag, owner, note …" style="flex:1;min-width:180px" />
+          <input type="text" id="iv-search" placeholder="🔍 Search or scan barcode: name, serial no., asset tag, owner, note …" style="flex:1;min-width:180px" autocomplete="off" />
+          <button class="btn" id="iv-scan" title="Scan an asset tag with a barcode reader: the device opens directly">📷 Scan</button>
           <select id="iv-cat" style="max-width:170px"><option value="">All types</option>
             ${Object.entries(CATEGORIES).map(([k, [ic, l]]) => `<option value="${k}">${ic} ${l}</option>`).join("")}
           </select>
@@ -728,6 +729,68 @@ export function renderInventory(body, win) {
   $("#iv-search").addEventListener("input", (e) => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => { search = e.target.value.trim(); drawTable(); }, 150);
+  });
+
+  // ---------------- barcode reader ----------------
+  // USB/Bluetooth barcode readers work like a keyboard: they type the code and
+  // press Enter. Enter in the search field therefore looks for a device whose
+  // asset tag (or serial number) matches the code EXACTLY and opens it.
+  // Unknown code: managers may create a new device with that asset tag.
+  const norm = (x) => String(x || "").trim().toLowerCase();
+
+  function findByCode(code) {
+    const c = norm(code);
+    if (!c) {
+      return null;
+    } else {
+      return data.items.find((i) => norm(i.asset_tag) === c)
+        || data.items.find((i) => norm(i.serial) === c) || null;
+    }
+  }
+
+  async function handleScan(code) {
+    const value = String(code || "").trim();
+    if (!value) return;
+    const hit = findByCode(value);
+    const input = $("#iv-search");
+    if (hit) {
+      // Reset filters so the device is surely visible, then select it.
+      filter = { kind: "all", value: "" };
+      catFilter = ""; $("#iv-cat").value = "";
+      search = ""; input.value = "";
+      selectedId = hit.id;
+      drawAll();
+      tableEl.querySelector(`tr[data-id="${CSS.escape(hit.id)}"]`)?.scrollIntoView({ block: "center" });
+      notify(`Device found: ${hit.name}`, "success");
+    } else if (data.can_manage) {
+      const ok = await uiConfirm(`No device with asset tag “${value}”.`, {
+        description: "Create a new device with this asset tag?" });
+      if (ok) {
+        openEditor({ category: catFilter || "laptop", status: data.warehouses.length ? "storage" : "in_use",
+          asset_tag: value }, true);
+      } else {
+        input.select();
+      }
+    } else {
+      notify(`No device with asset tag “${value}”.`, "warning");
+      input.select();
+    }
+  }
+
+  $("#iv-search").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      clearTimeout(searchTimer);
+      handleScan(e.target.value);
+    } else if (e.key === "Escape") {
+      e.target.value = ""; search = ""; drawTable();
+    }
+  });
+  $("#iv-scan").addEventListener("click", () => {
+    const input = $("#iv-search");
+    input.value = ""; search = ""; drawTable();
+    input.focus();
+    notify("Ready to scan: scan the barcode now.", "info");
   });
   $("#iv-cat").addEventListener("change", (e) => { catFilter = e.target.value; drawTable(); });
   $("#iv-new").addEventListener("click", () => {

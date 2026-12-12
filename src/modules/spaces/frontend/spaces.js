@@ -11,8 +11,9 @@
 
 import { getToken } from "/js/app/api.js";
 import { withBackground, resolveJob } from "/js/app/bgjobs.js";
-import { esc, uiConfirm, uiPrompt, uiChoice, saveUrlAs, uiModal } from "/js/app/utils.js";
-import { attachAutosave } from "/js/app/autosave.js";
+import { esc, uiConfirm, uiPrompt, uiChoice, uiModal } from "/js/app/utils.js";
+import { createFileView } from "/js/app/fileview.js";
+import { registerCleanup } from "/js/app/windowmanager.js";
 
 // ------------------------------------------------------------------ HTTP
 export async function sreq(path, opts = {}) {
@@ -44,7 +45,6 @@ const ICON = (e) => {
   return "📄";
 };
 const isImage = (n) => /\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(n);
-const isText = (n) => /\.(md|txt|log|json|ya?ml|ini|csv|py|js|sh|ps1|html|css|conf|xml)$/i.test(n);
 
 /** Load a file with login -> object URL (for <img>, <audio>, download). */
 export async function blobUrl(url) {
@@ -52,12 +52,6 @@ export async function blobUrl(url) {
   const res = await fetch(url, { headers: token ? { Authorization: "Bearer " + token } : {} });
   if (!res.ok) throw new Error(res.status === 401 ? "Please sign in" : res.statusText);
   return URL.createObjectURL(await res.blob());
-}
-
-async function download(path) {
-  const u = await blobUrl(`/api/spaces/fs/download?path=${q(path)}`);
-  saveUrlAs(u, path.split("/").pop());   // phone friendly (iOS: new tab)
-  setTimeout(() => URL.revokeObjectURL(u), 60000);
 }
 
 /** Upload an image/file for chat or tickets into the own space -> {token, url, name, mime}. */
@@ -328,215 +322,106 @@ async function gitDialog(path, refresh) {
 
 // ------------------------------------------------------------------ Browser
 export async function renderSpacesBrowser(root, opts = {}) {
-  let path = opts.path || "";
-  let info = null;            // answer of /fs/list
-  let meta = null;            // answer of /api/spaces
-  const history = [];
-
-  root.innerHTML = `
-    <div class="spb" style="display:flex;flex-direction:column;height:100%;min-height:0;font-size:13px">
-      <div style="display:flex;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--border);flex-wrap:wrap">
-        <button class="btn btn-icon btn-sm" data-a="back" title="Back">←</button>
-        <button class="btn btn-icon btn-sm" data-a="up" title="Parent folder">↑</button>
-        <button class="btn btn-icon btn-sm" data-a="refresh" title="Refresh">⟳</button>
-        <div data-crumbs style="flex:1;min-width:120px;display:flex;gap:2px;align-items:center;overflow:hidden;white-space:nowrap"></div>
-        <span data-tools style="display:flex;gap:6px;flex-wrap:wrap"></span>
-      </div>
-      <div data-list style="flex:1;overflow:auto;position:relative"></div>
-      <div data-foot style="padding:5px 10px;border-top:1px solid var(--border);font-size:11.5px;color:var(--subtext);display:flex;gap:12px"></div>
-      <input type="file" data-file multiple style="display:none">
-    </div>`;
-  const $ = (s) => root.querySelector(s);
+  // The list is the shared file view (app/fileview.js): same buttons,
+  // shortcuts and context menu as the client explorer, relay and source code.
+  // Only the spaces specials (share, Git, team/public spaces) are added here.
+  let meta = await sreq("").catch(() => null);      // answer of /api/spaces
+  let view = null;
 
   function _updateLink(p) {
     if (opts.win) opts.win.getLink = () => "bytera://space" + (p ? "/" + p.split("/").map(encodeURIComponent).join("/") : "");
   }
-  _updateLink(opts.path || "");
-  async function go(p, push = true) {
-    _updateLink(p);
-    if (push && p !== path) history.push(path);
-    path = p;
-    try {
-      info = await sreq(`/fs/list?path=${q(path)}`);
-    } catch (e) {
-      $("[data-list]").innerHTML = `<div style="padding:16px;color:var(--danger)">${esc(e.message)}</div>`;
-      info = null;
-    }
-    draw();
-  }
 
-  function crumbs() {
-    const parts = path.split("/").filter(Boolean);
-    const items = [`<button class="btn btn-ghost btn-sm" data-crumb="">☁️ Spaces</button>`];
-    parts.forEach((p, i) => items.push(`<span style="color:var(--subtext)">›</span>
-      <button class="btn btn-ghost btn-sm" data-crumb="${esc(parts.slice(0, i + 1).join("/"))}">${esc(p)}</button>`));
-    $("[data-crumbs]").innerHTML = items.join("");
-    $("[data-crumbs]").querySelectorAll("[data-crumb]").forEach((b) => b.addEventListener("click", () => go(b.dataset.crumb)));
-  }
-
-  function tools() {
-    const t = [];
-    const head = path.split("/")[0];
-    if (info?.writable) {
-      t.push(`<button class="btn btn-sm" data-a="mkdir">📁 New folder</button>`);
-      t.push(`<button class="btn btn-sm" data-a="newfile">📝 New file</button>`);
-      t.push(`<button class="btn-primary btn-sm" data-a="upload">⬆ Upload</button>`);
-      t.push(`<button class="btn btn-sm" data-a="git">🌿 Git</button>`);
-    }
-    if (info?.can_share && path.split("/").length > (head === "My space" ? 1 : 2)) t.push(`<button class="btn btn-sm" data-a="share">🔗 Share folder</button>`);
-    if (head === "Teams" && path.split("/").length === 1 && meta?.can_create?.team) t.push(`<button class="btn-primary btn-sm" data-a="newteam">＋ Teamspace</button>`);
-    if (head === "Public" && path.split("/").length === 1 && meta?.can_create?.public) t.push(`<button class="btn-primary btn-sm" data-a="newpublic">＋ Public Space</button>`);
-    const sp = currentSpace();
-    if (sp && sp.level >= 3 && path.split("/").length === 2) t.push(`<button class="btn btn-sm" data-a="editspace">⚙️ Manage space</button>`);
-    if (!path) t.push(`<button class="btn btn-sm" data-a="myshares">🔗 My shares</button>`);
-    $("[data-tools]").innerHTML = t.join("");
-  }
-
-  function currentSpace() {
+  function currentSpace(path) {
     const [head, name] = path.split("/");
     if (!meta || !name) return null;
     const kind = head === "Teams" ? "team" : head === "Public" ? "public" : null;
     return kind ? meta.spaces.find((s) => s.kind === kind && s.name === name) : null;
   }
+  const reloadMeta = async () => { meta = await sreq("").catch(() => meta); };
 
-  function draw() {
-    crumbs(); tools();
-    const list = $("[data-list]");
-    if (!info) return;
-    const rows = info.entries;
-    list.innerHTML = rows.length ? `
-      <table class="data-table" style="width:100%">
-        <thead><tr><th style="text-align:left">Name</th><th style="width:90px;text-align:right">Size</th>
-          <th style="width:160px">Modified</th><th style="width:130px"></th></tr></thead>
-        <tbody>${rows.map((e, i) => `
-          <tr data-i="${i}" style="cursor:pointer">
-            <td style="max-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${ICON(e)} ${esc(e.name)}</td>
-            <td style="text-align:right;color:var(--subtext)">${e.is_dir ? "" : fmtSize(e.size)}</td>
-            <td style="color:var(--subtext);white-space:nowrap">${e.mtime ? new Date(e.mtime).toLocaleString([], { dateStyle: "short", timeStyle: "short" }) : ""}</td>
-            <td style="text-align:right;white-space:nowrap">
-              ${!e.is_dir ? `<button class="btn-tool" data-dl="${i}" title="Download">⬇</button>` : ""}
-              ${info.writable && !e.virtual ? `<button class="btn-tool" data-ren="${i}" title="Rename">✏️</button>` : ""}
-              ${info.can_share && !e.virtual ? `<button class="btn-tool" data-sh="${i}" title="Share">🔗</button>` : ""}
-              ${info.writable && !e.virtual ? `<button class="btn-tool" data-del="${i}" title="Delete">🗑️</button>` : ""}
-            </td></tr>`).join("")}</tbody></table>`
-      : `<div style="padding:20px;color:var(--subtext);text-align:center">${info.virtual ? "Nothing here yet." : "Empty folder – drag files here or “Upload”."}</div>`;
-    const foot = [];
-    if (!info.virtual) foot.push(info.writable ? "✏️ write access" : "👁 read only");
-    if (!path && meta?.personal) foot.push(`My space: ${fmtSize(meta.personal.used)}${meta.quota_mb ? ` of ${meta.quota_mb} MB` : ""}`);
-    foot.push(`${rows.length} entries`);
-    $("[data-foot]").innerHTML = foot.map((x) => `<span>${esc(x)}</span>`).join("");
+  const tb = (slot, label, fn, primary = false) => {
+    const b = document.createElement("button");
+    b.className = primary ? "btn-primary" : "btn";
+    b.textContent = label;
+    b.addEventListener("click", fn);
+    slot.appendChild(b);
+  };
 
-    list.querySelectorAll("tr[data-i]").forEach((tr) => tr.addEventListener("dblclick", () => open(rows[+tr.dataset.i])));
-    list.querySelectorAll("tr[data-i]").forEach((tr) => tr.addEventListener("click", (ev) => {
-      if (ev.target.closest("button")) return;
-      const e = rows[+tr.dataset.i];
-      if (e.is_dir) open(e);
-    }));
-    const on = (attr, fn) => list.querySelectorAll(`[${attr}]`).forEach((b) => b.addEventListener("click", (ev) => {
-      ev.stopPropagation(); fn(rows[+b.getAttribute(attr)]);
-    }));
-    on("data-dl", (e) => download(join(path, e.name)).catch((x) => window.notify?.(x.message, "error")));
-    on("data-sh", (e) => shareDialog(join(path, e.name), { space_id: info.space_id, space_rel: join(info.space_rel, e.name) }));
-    on("data-ren", async (e) => {
-      const n = await uiPrompt("Rename", { value: e.name });
-      if (!n?.trim() || n === e.name) return;
-      try { await sreq("/fs/move", { method: "POST", body: JSON.stringify({ src: join(path, e.name), dst: join(path, n.trim()) }) }); go(path, false); }
-      catch (x) { window.notify?.(x.message, "error"); }
-    });
-    on("data-del", async (e) => {
-      if (!(await uiConfirm(`Delete “${e.name}”?`, { description: e.is_dir ? "The folder is deleted with all its content." : "", okText: "Delete", danger: true }))) return;
-      try { await sreq("/fs/delete", { method: "POST", body: JSON.stringify({ path: join(path, e.name) }) }); go(path, false); }
-      catch (x) { window.notify?.(x.message, "error"); }
-    });
-  }
+  const adapter = {
+    rootLabel: "☁️ Spaces",
+    sep: "/",
+    columns: ["size", "mtime"],
+    async list(p) {
+      const info = await sreq(`/fs/list?path=${q(p)}`);
+      return {
+        path: p,
+        writable: !!info.writable,
+        can_share: !!info.can_share,
+        space_id: info.space_id,
+        space_rel: info.space_rel,
+        virtual: !!info.virtual,
+        note: info.virtual ? "Nothing here yet." : "",
+        entries: (info.entries || []).map((e) => ({
+          name: e.name, path: join(p, e.name), isDir: !!e.is_dir, size: e.size || 0, mtime: e.mtime || 0,
+          virtual: !!e.virtual, icon: ICON(e),
+        })),
+      };
+    },
+    canWrite: (listing, entry) => !!listing?.writable && !(entry && entry.virtual),
+    readBlob: async (e) => {
+      const token = getToken() || "";
+      const res = await fetch(`/api/spaces/fs/download?path=${q(e.path)}&inline=1`, { headers: token ? { Authorization: "Bearer " + token } : {} });
+      if (!res.ok) throw new Error(res.status === 401 ? "Please sign in" : res.statusText);
+      return res.blob();
+    },
+    writeText: (p, text) => sreq("/fs/write", { method: "POST", body: JSON.stringify({ path: p, text }) }),
+    mkdir: (p) => sreq("/fs/mkdir", { method: "POST", body: JSON.stringify({ path: p }) }),
+    rename: (e, dst) => sreq("/fs/move", { method: "POST", body: JSON.stringify({ src: e.path, dst }) }),
+    remove: (e) => sreq("/fs/delete", { method: "POST", body: JSON.stringify({ path: e.path }) }),
+    async upload(dir, files) {
+      const fd = new FormData();
+      fd.append("path", dir);
+      for (const f of files) fd.append("files", f);
+      await sreq("/fs/upload", { method: "POST", body: fd });
+    },
+    entryMenu(e, c) {
+      if (!c.listing?.can_share || e.virtual) return [];
+      return [{ icon: "🔗", label: "Share", fn: () => shareDialog(e.path, { space_id: c.listing.space_id, space_rel: join(c.listing.space_rel, e.name) }) }];
+    },
+    toolbar(slot, c) {
+      const path = c.path, info = c.listing;
+      const head = path.split("/")[0];
+      const depth = path ? path.split("/").length : 0;
+      if (info?.writable) tb(slot, "🌿 Git", () => gitDialog(path, () => view.refresh()));
+      if (info?.can_share && depth > (head === "My space" ? 1 : 2)) {
+        tb(slot, "🔗 Share folder", () => shareDialog(path, { space_id: info.space_id, space_rel: info.space_rel }));
+      }
+      if (head === "Teams" && depth === 1 && meta?.can_create?.team) {
+        tb(slot, "＋ Teamspace", () => spaceDialog("team", null, async () => { await reloadMeta(); view.refresh(); }), true);
+      }
+      if (head === "Public" && depth === 1 && meta?.can_create?.public) {
+        tb(slot, "＋ Public Space", () => spaceDialog("public", null, async () => { await reloadMeta(); view.refresh(); }), true);
+      }
+      const sp = currentSpace(path);
+      if (sp && sp.level >= 3 && depth === 2) {
+        tb(slot, "⚙️ Manage space", () => spaceDialog(sp.kind, sp, async () => { await reloadMeta(); view.go(head); }));
+      }
+      if (!path) tb(slot, "🔗 My shares", () => mySharesDialog());
+    },
+    footer(listing) {
+      if (!listing) return "";
+      const out = [];
+      if (!listing.virtual) out.push(listing.writable ? "✏️ write access" : "");
+      if (!view?.path() && meta?.personal) out.push(`My space: ${fmtSize(meta.personal.used)}${meta.quota_mb ? ` of ${meta.quota_mb} MB` : ""}`);
+      return out.filter(Boolean).join(" · ");
+    },
+    onNavigate(p) { _updateLink(p); },
+  };
 
-  async function open(e) {
-    const p = join(path, e.name);
-    if (e.is_dir) return go(p);
-    if (isImage(e.name)) {
-      const u = await blobUrl(`/api/spaces/fs/download?path=${q(p)}&inline=1`);
-      modal(e.name, `<img src="${u}" style="max-width:100%;max-height:70vh;display:block;margin:auto">`, { wide: true });
-      setTimeout(() => URL.revokeObjectURL(u), 120000);
-      return;
-    }
-    if (isText(e.name) && e.size < 2_000_000) {
-      const res = await fetch(`/api/spaces/fs/download?path=${q(p)}&inline=1`, { headers: { Authorization: "Bearer " + getToken() } });
-      const text = await res.text();
-      const m = modal(e.name, `<textarea data-t spellcheck="false" style="width:100%;height:55vh;font-family:ui-monospace,monospace"
-          ${info.writable ? "" : "readonly"}></textarea>
-        ${info.writable ? `<div data-foot style="margin-top:8px;display:flex;gap:8px;align-items:center;justify-content:flex-end">
-          <button class="btn-primary" data-save>Save</button></div>` : ""}`, { wide: true });
-      const ta = m.el.querySelector("[data-t]");
-      ta.value = text;
-      if (!info.writable) return;
-      const write = (txt) => sreq("/fs/write", { method: "POST", body: JSON.stringify({ path: p, text: txt }) });
-      // Autosave (switch + status next to "Save"; Ctrl+S saves immediately).
-      const autosave = attachAutosave(ta, { save: write, mount: m.el.querySelector("[data-foot]") });
-      let changed = false;
-      ta.addEventListener("input", () => { changed = true; }, { once: true });
-      // Closing the dialog (✕, Esc, backdrop): write pending changes first when
-      // autosave is on, then refresh the listing (size/date).
-      m.overlay.addEventListener("ui-modal-close", () => {
-        if (autosave.isDirty() && autosave.enabled()) {
-          autosave.flush().then((ok) => { if (!ok) window.notify?.("Autosave failed – changes not saved", "error"); go(path, false); });
-        } else if (changed) go(path, false);
-        autosave.destroy();
-      });
-      m.el.querySelector("[data-save]").addEventListener("click", async () => {
-        try { await write(ta.value); autosave.setBaseline(ta.value); changed = true;
-          window.notify?.("Saved", "success"); m.close(); }
-        catch (x) { window.notify?.(x.message, "error"); }
-      });
-      return;
-    }
-    download(p).catch((x) => window.notify?.(x.message, "error"));
-  }
-
-  async function upload(files) {
-    if (!files?.length || !info?.writable) return;
-    const fd = new FormData();
-    fd.append("path", path);
-    for (const f of files) fd.append("files", f);
-    $("[data-foot]").innerHTML = `<span>⬆ Uploading ${files.length} file(s) …</span>`;
-    try { await sreq("/fs/upload", { method: "POST", body: fd }); window.notify?.(`${files.length} file(s) uploaded`, "success"); }
-    catch (e) { window.notify?.(e.message, "error"); }
-    go(path, false);
-  }
-
-  root.addEventListener("click", async (ev) => {
-    const b = ev.target.closest("[data-a]");
-    if (!b || !root.contains(b)) return;
-    const a = b.dataset.a;
-    if (a === "back") { if (history.length) go(history.pop(), false); }
-    else if (a === "up") go(path.split("/").slice(0, -1).join("/"));
-    else if (a === "refresh") { meta = await sreq("").catch(() => meta); go(path, false); }
-    else if (a === "upload") $("[data-file]").click();
-    else if (a === "mkdir" || a === "newfile") {
-      const n = await uiPrompt(a === "mkdir" ? "New folder" : "New file", { placeholder: a === "mkdir" ? "Folder name" : "file.txt" });
-      if (!n?.trim()) return;
-      try {
-        if (a === "mkdir") await sreq("/fs/mkdir", { method: "POST", body: JSON.stringify({ path: join(path, n.trim()) }) });
-        else await sreq("/fs/write", { method: "POST", body: JSON.stringify({ path: join(path, n.trim()), text: "" }) });
-        go(path, false);
-      } catch (e) { window.notify?.(e.message, "error"); }
-    }
-    else if (a === "share") shareDialog(path, { space_id: info.space_id, space_rel: info.space_rel });
-    else if (a === "git") gitDialog(path, () => go(path, false));
-    else if (a === "newteam" || a === "newpublic") spaceDialog(a === "newteam" ? "team" : "public", null, async () => { meta = await sreq(""); go(path, false); });
-    else if (a === "editspace") {
-      const sp = currentSpace();
-      spaceDialog(sp.kind, sp, async () => { meta = await sreq(""); go(path.split("/")[0]); });
-    }
-    else if (a === "myshares") mySharesDialog();
-  });
-  $("[data-file]").addEventListener("change", (e) => { upload([...e.target.files]); e.target.value = ""; });
-  const list = $("[data-list]");
-  list.addEventListener("dragover", (e) => { if (info?.writable) { e.preventDefault(); list.style.outline = "2px dashed var(--accent)"; } });
-  list.addEventListener("dragleave", () => { list.style.outline = ""; });
-  list.addEventListener("drop", (e) => { e.preventDefault(); list.style.outline = ""; upload([...(e.dataTransfer?.files || [])]); });
-
-  meta = await sreq("").catch(() => null);
-  await go(path, false);
+  _updateLink(opts.path || "");
+  view = createFileView(root, adapter, { path: opts.path || "" });
+  return view;
 }
 
 async function mySharesDialog() {
@@ -612,5 +497,7 @@ export async function renderSpacesApp(body, win) {
       }
     } catch { /* never mind - then the overview */ }
   }
-  return renderSpacesBrowser(body, { path, win });
+  const view = await renderSpacesBrowser(body, { path, win });
+  if (win?.key) registerCleanup(win.key, () => { try { view.destroy(); } catch { /* never mind */ } });
+  return view;
 }

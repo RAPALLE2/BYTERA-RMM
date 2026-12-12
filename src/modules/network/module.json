@@ -2,8 +2,8 @@
   "schema": 1,
   "id": "network",
   "name": "Network Tools",
-  "version": "1.0.0",
-  "description": "Network scan, port scan, speed test and port forwarding. Each sub-function can be toggled individually.",
+  "version": "1.1.0",
+  "description": "Network scan, port scan, traceroute (hops), speed test and port forwarding. Each sub-function can be toggled individually.",
   "author": "BYTERA",
   "category": "netzwerk",
   "icon": "🌐",
@@ -29,7 +29,7 @@
   "features": [
     {
       "id": "scan",
-      "label": "Network scan & port scan",
+      "label": "Network scan, port scan & traceroute",
       "default": true
     },
     {
@@ -67,6 +67,18 @@
       "w": 560,
       "h": 480,
       "perm": "port_scan",
+      "feature": "scan"
+    },
+    {
+      "id": "traceroute",
+      "label": "Traceroute",
+      "icon": "🛰️",
+      "title": "Traceroute",
+      "entry": "traceroute.js",
+      "export": "renderTraceroute",
+      "w": 620,
+      "h": 520,
+      "perm": "network_scan",
       "feature": "scan"
     },
     {

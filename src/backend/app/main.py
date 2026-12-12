@@ -643,6 +643,12 @@ async def _start_background_tasks():
     # Maintenance mode: end expired time windows and report to agents.
     from app.sockets import maintenance_expiry_loop as _maint_loop
     _supervise("maintenance-expiry", _maint_loop)
+    # Watched services per client (stop/failure -> notification trigger).
+    from app import service_watch as _svc_watch
+    _supervise("service-watch", _svc_watch.watch_loop)
+    # Process watchdog per client (CPU/RAM over a limit too long -> end or report).
+    from app import proc_watch as _proc_watch
+    _supervise("proc-watch", _proc_watch.watch_loop)
 
 
     # Previously vpn.start() was kicked off here (wireguard-go + TUN device).

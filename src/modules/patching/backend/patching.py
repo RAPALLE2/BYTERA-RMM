@@ -90,7 +90,8 @@ _tasks: set = set()
 # lost. Without this limit 'running' would stay forever after a backend restart
 # - and because job_running() evaluates it, the
 # client could NEVER be scanned again afterwards.
-_MAX_AGE_MS = {"scan": 20 * 60 * 1000, "apply": 3 * 60 * 60 * 1000}
+_MAX_AGE_MS = {"scan": 20 * 60 * 1000, "apply": 3 * 60 * 60 * 1000,
+               "fullupgrade": 7 * 60 * 60 * 1000}
 
 
 def _empty_job(client_id: str) -> dict:
@@ -187,7 +188,8 @@ def start_bg(kind: str, client_id: str, user: dict | None, coro_factory, hostnam
             raise RuntimeError(j["error"])
         return {k: j.get(k) for k in ("kind", "found", "done", "total", "detail", "sources", "hint")}
 
-    title = ("Update scan" if kind == "scan" else "Install updates") + f": {hostname or client_id}"
+    label = {"scan": "Update scan", "apply": "Install updates", "fullupgrade": "OS full upgrade"}.get(kind, kind)
+    title = f"{label}: {hostname or client_id}"
     bj, _ = bgjobs.start(f"patch.{kind}", client_id, title=title, user=user, runner=runner,
                          perm="patching", client_id=client_id, meta={"client": client_id})
     return bj
@@ -724,6 +726,61 @@ async def run_apply(client_id: str, items: list[dict], actor: str,
 # ==================================================================
 # Automation
 # ==================================================================
+
+def _set_reboot_flag(client_id: str) -> None:
+    """Mark the client as 'reboot required' (shown in the patch overview)."""
+    _conn().execute("UPDATE clients SET patch_reboot = 1 WHERE id = ?", (client_id,))
+    _conn().commit()
+
+
+async def run_full_upgrade(client_id: str, actor: str, os_: str, reboot: bool = False,
+                           winget: bool = False, drivers: bool = False, hostname: str = "") -> None:
+    """OS full upgrade (all Windows Updates / apt full-upgrade & co.) in the
+    background. Runs detached on the client, see osupgrade.py."""
+    from rmm_mod_patching import osupgrade
+
+    if not job_running(client_id):
+        job_start(client_id, "fullupgrade", actor)
+    else:
+        pass
+    lines: list = []
+
+    def log(line: str) -> None:
+        lines.append(str(line)[:500])
+        del lines[:-400]
+        job_update(client_id, log=list(lines))
+
+    def progress(st: dict) -> None:
+        job_update(client_id, phase="installing", detail=str(st.get("step") or "")[:200])
+
+    job_update(client_id, phase="asking", detail="Upgrade script sent to the client", log=[])
+    run_id = start_run(client_id, "full", actor, 0)
+    try:
+        res = await osupgrade.run_on_client(client_id, os_, osupgrade.render(os_, reboot, winget, drivers),
+                                            log, progress=progress)
+    except Exception as e:
+        res = {"ok": False, "error": f"{e.__class__.__name__}: {e}"}
+    installed, errors = int(res.get("installed") or 0), int(res.get("errors") or 0)
+    need_reboot = bool(res.get("reboot"))
+    note = f"OS full upgrade: {installed} installed, {errors} error(s)"
+    if need_reboot:
+        note += " - reboot required" + (" (restarting)" if reboot else "")
+    else:
+        pass
+    finish_run(run_id, installed, errors, need_reboot, note if res.get("ok") else f"{note}: {res.get('error')}")
+    if need_reboot:
+        try:
+            _set_reboot_flag(client_id)
+        except Exception:
+            pass
+    else:
+        pass
+    job_finish(client_id, error=None if res.get("ok") else str(res.get("error") or "failed"),
+               detail=note, found=installed, log=list(lines))
+    db.add_audit_entry(actor, "patch.fullupgrade", target=hostname or client_id, details=note)
+    # No automatic rescan here: it would replace this job state and with it
+    # the result and log of the upgrade. The UI asks for a new search instead.
+
 
 async def run_auto_cycle() -> dict:
     """

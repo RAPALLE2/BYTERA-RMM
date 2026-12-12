@@ -74,6 +74,8 @@ export class Term {
     this._term = null;       // xterm.js instance
     this._fitAddon = null;
     this._fallback = null;   // old MiniTerm if xterm cannot be loaded
+    this.windows = !!opts.windows;          // remote side is Windows (ConPTY)
+    this.winBuild = parseInt(opts.winBuild, 10) || 0;
     // Refit whenever the host element changes size (window maximized,
     // resized, tiled ...). Without this, full-screen programs (htop, the
     // console TUI) kept the size the window had when they started.
@@ -116,14 +118,30 @@ export class Term {
 
     // ---- normal case: xterm.js ----
     const { Terminal, FitAddon } = lib;
-    const term = new Terminal({
+    const termOpts = {
       allowProposedApi: true,
       cursorBlink: true,
       scrollback: 8000,
       fontSize: 13,
       fontFamily: "Menlo, Consolas, 'DejaVu Sans Mono', monospace",
       theme: THEME,
-    });
+      // Line editing: Alt+click puts the cursor at the clicked position of the
+      // command line (bash/readline, PowerShell, cmd) - like in a real terminal.
+      altClickMovesCursor: true,
+      // Alt works as Meta (Alt+B/F/D word jumps in readline, Alt+. last argument).
+      macOptionIsMeta: true,
+      // Bold text in the bright colour variant, like xterm/gnome-terminal.
+      drawBoldTextInBrightColors: true,
+      // Shift+wheel scrolls fast through the scrollback.
+      fastScrollModifier: "shift",
+      // Paste with the right mouse button on a selection-free terminal is
+      // NOT enabled - right click stays the browser menu (copy/paste there).
+      rightClickSelectsWord: false,
+    };
+    // Windows ConPTY re-draws lines itself; xterm.js must know that, otherwise
+    // wrapped long lines and resizing produce garbled output (PowerShell, cmd).
+    if (this.windows) termOpts.windowsPty = { backend: "conpty", buildNumber: this.winBuild || 19045 };
+    const term = new Terminal(termOpts);
     this._fitAddon = new FitAddon();
     term.loadAddon(this._fitAddon);
     this.host.style.background = THEME.background;
@@ -132,19 +150,46 @@ export class Term {
     // Ctrl+Shift+C copies the selection (Ctrl+C goes to the shell as SIGINT),
     // Ctrl+Shift+V pastes. Ctrl+V runs via the normal
     // browser paste event that xterm.js handles itself.
+    // Clipboard like Windows Terminal / gnome-terminal:
+    //   Ctrl+C       with a selection = copy (and clear it), without = SIGINT
+    //   Ctrl+Shift+C / Ctrl+Insert = copy
+    //   Ctrl+V / Ctrl+Shift+V / Shift+Insert = paste
+    // Over plain HTTP the async clipboard API is missing: Ctrl+V still works
+    // through the browser's own paste event (xterm.js handles it), so the
+    // shortcut is then handed to the browser instead of being swallowed.
+    const copySel = () => {
+      const sel = term.getSelection();
+      if (!sel) return false;
+      const done = () => term.clearSelection();
+      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(sel).then(done, () => {});
+      else {
+        const ta = document.createElement("textarea");
+        ta.value = sel; ta.style.cssText = "position:fixed;left:-9999px;opacity:0";
+        document.body.appendChild(ta); ta.select();
+        try { document.execCommand("copy"); done(); } catch { /* never mind */ } finally { ta.remove(); term.focus(); }
+      }
+      return true;
+    };
+    const asyncPaste = () => {
+      if (!(navigator.clipboard?.readText && window.isSecureContext)) return false;
+      navigator.clipboard.readText().then((txt) => { if (txt) term.paste(txt); }).catch(() => {});
+      return true;
+    };
     term.attachCustomKeyEventHandler((ev) => {
       if (ev.type !== "keydown") return true;
-      if (ev.ctrlKey && ev.shiftKey && (ev.key === "C" || ev.key === "c")) {
-        const sel = term.getSelection();
-        if (sel) { navigator.clipboard?.writeText(sel).catch(() => {}); return false; }
+      const k = (ev.key || "").toLowerCase();
+      if (ev.ctrlKey && !ev.altKey && k === "c") {
+        if (ev.shiftKey || term.hasSelection()) { if (copySel()) { ev.preventDefault(); return false; } }
+        return true;                       // Ctrl+C without selection -> SIGINT
+      }
+      if (ev.ctrlKey && !ev.shiftKey && k === "insert") { if (copySel()) { ev.preventDefault(); return false; } return true; }
+      if ((ev.ctrlKey && ev.shiftKey && k === "v") || (ev.shiftKey && !ev.ctrlKey && k === "insert")) {
+        if (asyncPaste()) { ev.preventDefault(); return false; }
         return true;
       }
-      if (ev.ctrlKey && ev.shiftKey && (ev.key === "V" || ev.key === "v")) {
-        navigator.clipboard?.readText?.()
-          .then((txt) => { if (txt) term.paste(txt); })
-          .catch(() => {});
-        return false;
-      }
+      // Plain Ctrl+V: let the browser fire its paste event (xterm pastes it,
+      // with bracketed paste for shells that support it).
+      if (ev.ctrlKey && !ev.shiftKey && !ev.altKey && k === "v") return false;
       return true;
     });
 

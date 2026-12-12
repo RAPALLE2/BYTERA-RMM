@@ -26,6 +26,12 @@ export const APP_ICON = {
   vnc: "🖥️",
   guacamole: "🖥️",
   taskmanager: "📋",
+  clientlogins: "🔐",
+  clienteventlog: "📜",
+  clientservices: "🛎️",
+  clientmessage: "💬",
+  clientprocwatch: "🐕",
+  clientlogtail: "📃",
   panelpart: "🧩",
   fleetwidget: "📈",
   // administration

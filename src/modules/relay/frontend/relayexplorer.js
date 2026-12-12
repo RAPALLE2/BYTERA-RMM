@@ -15,9 +15,14 @@
 // The same folders also appear in WebDAV, FTP and SFTP - here it only runs
 // over a lean REST API, so upload and download work in the
 // dashboard without a network drive.
+//
+// The list itself is the shared file view (app/fileview.js): same buttons,
+// shortcuts and context menu as the client explorer, spaces and source code.
 
 import { api } from "/js/app/api.js";
-import { esc, uiConfirm, uiPrompt } from "/js/app/utils.js";
+import { esc } from "/js/app/utils.js";
+import { createFileView } from "/js/app/fileview.js";
+import { registerCleanup } from "/js/app/windowmanager.js";
 import { t } from "/js/app/i18n.js";
 import { getModuleApi } from "/js/app/modules.js";
 
@@ -51,269 +56,165 @@ async function davList(p, hide = []) {
   return out.sort((a, b) => (b.is_dir - a.is_dir) || a.name.localeCompare(b.name));
 }
 
-function fmtSize(n) {
-  if (!n) return "";
-  const u = ["B", "KB", "MB", "GB", "TB"];
-  let i = 0, v = n;
-  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
-  return `${v.toFixed(v < 10 && i > 0 ? 1 : 0)} ${u[i]}`;
+// Download with auth header (the API accepts no cookie).
+async function authFetch(url) {
+  const token = localStorage.getItem("rmm_token") || "";
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) throw new Error(`Download failed (${res.status})`);
+  return res;
 }
 
-function fmtDate(ms) {
-  if (!ms) return "";
-  try { return new Date(ms).toLocaleString(); } catch { return ""; }
-}
+const joinRel = (dir, name) => (dir ? `${dir}/${name}` : name);
 
 export function renderRelayExplorer(body, win) {
   let sections = [];
   let section = win?.props?.section || "Spaces";
-  let path = win?.props?.path || "";
-  let writable = false;
   let publicOn = false;
+  let view = null;
 
   body.innerHTML = `
     <div style="display:flex;flex-direction:column;height:100%;min-height:0">
-      <div style="display:flex;gap:8px;align-items:center;padding:8px 10px;
-                  border-bottom:1px solid var(--border);flex-wrap:wrap">
+      <div style="display:flex;gap:8px;align-items:center;padding:6px 10px 0;border-bottom:1px solid var(--border);flex-wrap:wrap">
         <div id="rx-tabs" class="tab-bar"></div>
-        <div style="flex:1"></div>
-        <button class="btn" id="rx-up" title="${t("rx_up")}">⬆</button>
-        <button class="btn" id="rx-refresh" title="${t("refresh")}">⟳</button>
-        <button class="btn" id="rx-mkdir">＋ ${t("ec_folder")}</button>
-        <button class="btn" id="rx-space" style="display:none"></button>
-        <button class="btn-primary" id="rx-upload">⬆ Upload</button>
-        <input type="file" id="rx-file" multiple style="display:none" />
       </div>
-      <div id="rx-crumb" style="padding:6px 12px;font-size:12px;color:var(--subtext);
-                                border-bottom:1px solid var(--border)"></div>
-      <div id="rx-list" style="flex:1;overflow:auto;min-height:0"></div>
-      <div id="rx-foot" style="padding:6px 12px;font-size:11.5px;color:var(--subtext);
-                               border-top:1px solid var(--border)"></div>
+      <div id="rx-view" style="flex:1;min-height:0;position:relative"></div>
     </div>`;
-
   const tabsEl = body.querySelector("#rx-tabs");
-  const listEl = body.querySelector("#rx-list");
-  const crumbEl = body.querySelector("#rx-crumb");
-  const footEl = body.querySelector("#rx-foot");
-  const fileEl = body.querySelector("#rx-file");
+  const viewEl = body.querySelector("#rx-view");
 
   function drawTabs() {
     tabsEl.innerHTML = sections.map((s) => `
-      <button class="tab-btn${s.name === section ? " active" : ""}"
-              data-sec="${esc(s.name)}">
+      <button class="tab-btn${s.name === section ? " active" : ""}" data-sec="${esc(s.name)}">
         ${s.name === CLIENTS ? "🔌" : s.name === "Spaces" ? "☁️" : s.name === "Websites" ? "🌍" : s.name === "Deployment" ? "🌐" : "📦"} ${esc(s.name)}
       </button>`).join("");
     tabsEl.querySelectorAll("[data-sec]").forEach((b) =>
       b.addEventListener("click", () => {
-        section = b.dataset.sec; path = ""; load();
+        if (b.dataset.sec === section) return;
+        section = b.dataset.sec;
+        drawTabs();
+        view.setAdapter(adapterFor(section), "");
       }));
   }
 
-  function drawCrumb() {
+  // Spaces/Websites: collection levels only hold spaces/websites - no upload
+  // or delete there (create them with "＋ Teamspace" / in the app "Webserver").
+  function level(sec, path) {
     const parts = path.split("/").filter(Boolean);
-    const links = [`<a href="#" data-crumb="">${esc(section)}</a>`];
-    let acc = "";
-    for (const p of parts) {
-      acc = acc ? `${acc}/${p}` : p;
-      links.push(`<a href="#" data-crumb="${esc(acc)}">${esc(p)}</a>`);
-    }
-    crumbEl.innerHTML = links.join(" / ");
-    crumbEl.querySelectorAll("[data-crumb]").forEach((a) =>
-      a.addEventListener("click", (e) => {
-        e.preventDefault(); path = a.dataset.crumb; load();
-      }));
-  }
-
-  async function load() {
-    listEl.innerHTML = `<div style="padding:20px;color:var(--subtext)">Lade…</div>`;
-    try {
-      if (!sections.length) {
-        const meta = await api.storageSections();
-        sections = [...(meta.sections || []), { name: CLIENTS }];
-        publicOn = !!meta.deployment_public;
-        if (!sections.some((s) => s.name === section)) section = sections[0]?.name || "Spaces";
-      }
-      drawTabs();
-      let res;
-      if (section === CLIENTS) {
-        // Levels tenant/location/client are read only - writing from the drives on (the server checks).
-        res = { entries: await davList(path, sections.map((x) => x.name)), writable: path.split("/").filter(Boolean).length >= 2 };
-      } else {
-        res = await api.storageList(section, path);
-      }
-      writable = !!res.writable;
-      drawCrumb();
-      drawSpaceTools();
-      drawList(res.entries || []);
-    } catch (e) {
-      listEl.innerHTML = `<div style="padding:20px;color:var(--error,#f66)">${esc(e.message)}</div>`;
-      footEl.textContent = "";
-    }
-  }
-
-  // Spaces: create team spaces/public spaces and manage members (module "spaces")
-  function drawSpaceTools() {
-    const b = body.querySelector("#rx-space");
-    const sp = getModuleApi("spaces");
-    const parts = path.split("/").filter(Boolean);
-    const kind = parts[0] === "Teams" ? "team" : parts[0] === "Public" ? "public" : null;
-    b.style.display = "none";
-    if (section !== "Spaces" || !sp || !kind || parts.length > 2) return;
-    b.style.display = "";
-    if (parts.length === 1) {
-      b.textContent = kind === "team" ? "＋ Teamspace" : "＋ Public Space";
-      b.onclick = () => sp.createSpace(kind, load);
-    } else {
-      b.textContent = "👥 Members & settings";
-      b.onclick = () => sp.openSpaceSettings(kind, parts[1], () => { path = parts[0]; load(); });
-    }
-  }
-
-  // Spaces: collection levels ("Spaces", "Teams", "Public", "Shared with me", "All spaces")
-  // contain only spaces - do not upload/delete there (create team spaces with "＋ Teamspace"/"＋ Folder").
-  function spacesLevel() {
-    // Websites: the root only holds the websites themselves (create/delete in the app "Webserver")
-    if (section === "Websites") {
-      const top = path.split("/").filter(Boolean).length === 0;
-      return { collection: top, spaceRows: top };
-    }
-    if (section !== "Spaces") return { collection: false, spaceRows: false };
-    const parts = path.split("/").filter(Boolean);
+    if (sec === "Websites") return { collection: parts.length === 0, mkOk: parts.length > 0 };
+    if (sec !== "Spaces") return { collection: false, mkOk: true };
     const groups = ["Teams", "Public", "Shared with me", "All spaces"];
     const collection = parts.length === 0 || (parts.length === 1 && groups.includes(parts[0]))
       || (parts[0] === "All spaces" && parts.length <= 2);
-    return { collection, spaceRows: collection };
+    return { collection, mkOk: !collection || ["Teams", "Public"].includes(path) };
   }
 
-  function drawList(entries) {
-    const lvl = spacesLevel();
-    const canMk = writable && !(section === "Spaces" && path.split("/").filter(Boolean).length === 0)
-      && !(lvl.collection && !["Teams", "Public"].includes(path));
-    body.querySelector("#rx-mkdir").style.display = canMk ? "" : "none";
-    body.querySelector("#rx-upload").style.display = writable && !lvl.collection ? "" : "none";
-
-    if (!entries.length) {
-      listEl.innerHTML = `<div style="padding:20px;color:var(--subtext)">
-        This folder is empty.${writable ? "" : " (Read only.)"}</div>`;
+  function spaceTools(slot, path) {
+    const sp = getModuleApi("spaces");
+    const parts = path.split("/").filter(Boolean);
+    const kind = parts[0] === "Teams" ? "team" : parts[0] === "Public" ? "public" : null;
+    if (!sp || !kind || parts.length > 2 || !parts.length) return;
+    const b = document.createElement("button");
+    b.className = "btn";
+    if (parts.length === 1) {
+      b.textContent = kind === "team" ? "＋ Teamspace" : "＋ Public Space";
+      b.addEventListener("click", () => sp.createSpace(kind, () => view.refresh()));
     } else {
-      listEl.innerHTML = entries.map((e) => {
-        const p = path ? `${path}/${e.name}` : e.name;
-        // Only for deployment and only for files: the public link.
-        const pub = (section === "Deployment" && publicOn && !e.is_dir)
-          ? `<a class="btn btn-sm" target="_blank"
-                rel="noopener" href="/web/deploy/${p.split("/").map(encodeURIComponent).join("/")}"
-                title="${t("rx_public_link")}">🔗</a>` : "";
-        return `
-        <div class="tree-row" data-path="${esc(p)}" data-dir="${e.is_dir ? "1" : "0"}"
-             style="display:flex;gap:10px;align-items:center;padding:6px 12px;
-                    border-bottom:1px solid var(--border)">
-          <span style="width:18px">${e.is_dir ? "📁" : "📄"}</span>
-          <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
-                data-open>${esc(e.name)}</span>
-          <span style="width:80px;text-align:right;font-size:11.5px;color:var(--subtext)">${fmtSize(e.size)}</span>
-          <span style="width:150px;text-align:right;font-size:11.5px;color:var(--subtext)">${esc(fmtDate(e.mtime))}</span>
-          ${pub}
-          ${e.is_dir ? "" : `<a class="btn btn-sm"
-              href="#" data-dl title="${t("rx_download")}">⬇</a>`}
-          ${writable && !(lvl.spaceRows && !["Teams", "Public"].includes(path)) ? `<button class="btn btn-sm" data-ren title="${t("exp_rename")}">✏</button>` : ""}
-          ${writable && !lvl.spaceRows ? `<button class="btn btn-sm btn-danger" data-del title="${t("delete")}">🗑</button>` : ""}
-        </div>`;
-      }).join("");
+      b.textContent = "👥 Members & settings";
+      b.addEventListener("click", () => sp.openSpaceSettings(kind, parts[1], () => view.go(parts[0])));
     }
-
-    listEl.querySelectorAll("[data-path]").forEach((row) => {
-      const p = row.dataset.path;
-      const isDir = row.dataset.dir === "1";
-      row.querySelector("[data-open]")?.addEventListener("click", () => {
-        if (isDir) { path = p; load(); }
-        else download(p);
-      });
-      // The download link needs the auth header, therefore intercept it.
-      row.querySelector("[data-dl]")?.addEventListener("click", (e) => {
-        e.preventDefault(); download(p);
-      });
-      row.querySelector("[data-del]")?.addEventListener("click", async () => {
-        const ok = await uiConfirm(t("rx_delete_q", { name: p.split("/").pop() }), {
-          description: isDir ? t("rx_delete_dir_desc") : "" });
-        if (!ok) return;
-        try {
-          if (section === CLIENTS) await dav("DELETE", p, { dir: isDir }); else await api.storageDelete(section, p);
-          load();
-        }
-        catch (err) { window.notify?.(err.message, "error", 8000); }
-      });
-      row.querySelector("[data-ren]")?.addEventListener("click", async () => {
-        const old = p.split("/").pop();
-        const name = await uiPrompt(t("rx_new_name"), { value: old });
-        if (!name || name === old) return;
-        const dst = path ? `${path}/${name}` : name;
-        try {
-          if (section === CLIENTS) {
-            await dav("MOVE", p, { dir: isDir, headers: { Destination: location.origin + davUrl(dst, isDir), Overwrite: "F" } });
-          } else await api.storageMove(section, p, dst);
-          load();
-        }
-        catch (err) { window.notify?.(err.message, "error", 8000); }
-      });
-    });
-
-    const pubHint = (section === "Deployment")
-      ? (publicOn
-        ? " · " + t("rx_public_on")
-        : " · " + t("rx_public_off"))
-      : "";
-    footEl.textContent = `${t("dw_entries", { n: entries.length })}${writable ? "" : " · " + t("rx_readonly")}${pubHint}`;
+    slot.appendChild(b);
   }
 
-  // Download with auth header (the API accepts no cookie).
-  async function download(p) {
+  function adapterFor(sec) {
+    const common = {
+      rootLabel: sec,
+      sep: "/",
+      columns: ["size", "mtime"],
+      onNavigate(p) { try { win.props.section = sec; win.props.path = p; } catch { /* never mind */ } },
+    };
+    if (sec === CLIENTS) {
+      // Over the same WebDAV interface as the network drive. Tenant/location/
+      // client levels are read only - writing from the drives on (the server checks).
+      return {
+        ...common,
+        async list(p) {
+          const raw = await davList(p, sections.map((x) => x.name));
+          return {
+            path: p,
+            writable: p.split("/").filter(Boolean).length >= 2,
+            entries: raw.map((e) => ({ name: e.name, path: joinRel(p, e.name), isDir: e.is_dir, size: e.size, mtime: e.mtime })),
+          };
+        },
+        readBlob: async (e) => (await dav("GET", e.path)).blob(),
+        writeText: (p, text) => dav("PUT", p, { body: new Blob([text]) }),
+        mkdir: (p) => dav("MKCOL", p, { dir: true }),
+        rename: (e, dst) => dav("MOVE", e.path, { dir: e.isDir, headers: { Destination: location.origin + davUrl(dst, e.isDir), Overwrite: "F" } }),
+        remove: (e) => dav("DELETE", e.path, { dir: e.isDir }),
+        async upload(dir, files) { for (const f of files) await dav("PUT", joinRel(dir, f.name), { body: f }); },
+      };
+    }
+    return {
+      ...common,
+      async list(p) {
+        const res = await api.storageList(sec, p);
+        const lvl = level(sec, p);
+        return {
+          path: p,
+          writable: !!res.writable,
+          collection: lvl.collection,
+          mkOk: lvl.mkOk,
+          entries: (res.entries || []).map((e) => ({
+            name: e.name, path: joinRel(p, e.name), isDir: !!e.is_dir, size: e.size || 0, mtime: e.mtime || 0,
+            // spaces/websites in a collection level are managed elsewhere
+            virtual: lvl.collection && !["Teams", "Public"].includes(p),
+          })),
+        };
+      },
+      canWrite: (listing, entry) => {
+        if (!listing?.writable) return false;
+        if (entry) return !entry.virtual;
+        return !listing.collection || listing.mkOk;
+      },
+      readBlob: async (e) => (await authFetch(api.storageDownloadUrl(sec, e.path))).blob(),
+      writeText: (p, text) => {
+        const name = p.split("/").pop();
+        const dir = p.split("/").slice(0, -1).join("/");
+        return api.storageUpload(sec, dir, new File([text], name, { type: "text/plain" }));
+      },
+      mkdir: (p) => api.storageMkdir(sec, p),
+      rename: (e, dst) => api.storageMove(sec, e.path, dst),
+      remove: (e) => api.storageDelete(sec, e.path),
+      async upload(dir, files) {
+        const lst = view?.listing();
+        if (lst?.collection) throw new Error("Open a space/folder first - files cannot be stored on this level");
+        for (const f of files) await api.storageUpload(sec, dir, f);
+      },
+      entryMenu(e) {
+        // Deployment: public link for files (if sharing is on).
+        if (sec !== "Deployment" || !publicOn || e.isDir) return [];
+        const url = `/web/deploy/${e.path.split("/").map(encodeURIComponent).join("/")}`;
+        return [{ icon: "🔗", label: t("rx_public_link"), fn: () => window.open(url, "_blank", "noopener") }];
+      },
+      toolbar(slot, c) { if (sec === "Spaces") spaceTools(slot, c.path); },
+      footer() {
+        if (sec !== "Deployment") return "";
+        return publicOn ? t("rx_public_on") : t("rx_public_off");
+      },
+    };
+  }
+
+  (async () => {
     try {
-      const token = localStorage.getItem("rmm_token");
-      const res = section === CLIENTS ? await dav("GET", p) : await fetch(api.storageDownloadUrl(section, p), {
-        headers: { Authorization: `Bearer ${token}` } });
-      if (!res.ok) throw new Error(`Download failed (${res.status})`);
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url; a.download = p.split("/").pop();
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      const meta = await api.storageSections();
+      sections = [...(meta.sections || []), { name: CLIENTS }];
+      publicOn = !!meta.deployment_public;
     } catch (e) {
+      sections = [{ name: CLIENTS }];
       window.notify?.(e.message, "error", 8000);
     }
-  }
-
-  body.querySelector("#rx-up").addEventListener("click", () => {
-    if (!path) return;
-    path = path.split("/").slice(0, -1).join("/");
-    load();
-  });
-  body.querySelector("#rx-refresh").addEventListener("click", load);
-
-  body.querySelector("#rx-mkdir").addEventListener("click", async () => {
-    const name = await uiPrompt("Name of the new folder");
-    if (!name) return;
-    try {
-      const np = path ? `${path}/${name}` : name;
-      if (section === CLIENTS) await dav("MKCOL", np, { dir: true }); else await api.storageMkdir(section, np);
-      load();
-    }
-    catch (e) { window.notify?.(e.message, "error", 8000); }
-  });
-
-  body.querySelector("#rx-upload").addEventListener("click", () => fileEl.click());
-  fileEl.addEventListener("change", async () => {
-    const files = [...fileEl.files];
-    fileEl.value = "";
-    for (const f of files) {
-      try {
-        if (section === CLIENTS) await dav("PUT", path ? `${path}/${f.name}` : f.name, { body: f });
-        else await api.storageUpload(section, path, f);
-      }
-      catch (e) { window.notify?.(`${f.name}: ${e.message}`, "error", 9000); }
-    }
-    load();
-  });
-
-  load();
+    if (!sections.some((s) => s.name === section)) section = sections[0]?.name || CLIENTS;
+    drawTabs();
+    view = createFileView(viewEl, adapterFor(section), { path: win?.props?.path || "" });
+    if (win?.key) registerCleanup(win.key, () => { try { view.destroy(); } catch { /* never mind */ } });
+  })();
 }
