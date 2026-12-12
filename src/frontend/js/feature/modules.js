@@ -185,7 +185,7 @@ export function renderModules(body, win) {
         <button class="btn btn-sm" id="mod-rescan" title="Read module folders again">↻ Rescan</button>
       </div>
       <div class="mod-search">
-        <input id="mod-q" type="search" placeholder="Search modules, apps, descriptions …" value="${esc(query)}" autocomplete="off" autofocus>
+        <input id="mod-q" type="search" placeholder="Search modules, apps, descriptions …" value="${esc(query)}" autocomplete="off">
       </div>
       <div class="tab-bar" style="margin-bottom:10px">
         ${[["all", "All"], ["active", "Active"], ["off", "Off"], ["problems", `Problems${problems ? ` (${problems})` : ""}`]].map(([k, l]) =>
