@@ -37,3 +37,7 @@ src/backend/data/modules/
 
 # Interne Dokumentation (nur fuer mich, nicht veroeffentlichen)
 docs/web/
+
+# IDE
+.idea/
+.idea/*
