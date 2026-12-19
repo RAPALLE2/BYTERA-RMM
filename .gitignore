@@ -9,9 +9,14 @@ venv/
 .env
 .device-id
 agent.log
+src/backend/storage
+src/backend/data/backup
+src/backend/data/security
+
+
 
 # Aufzeichnungen (Session-Recordings)
-src/backend/media/recordings/*
+src/backend/storage/recordings/*
 *.webm
 *.jsonl
 
