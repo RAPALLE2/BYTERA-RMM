@@ -833,6 +833,32 @@ async function drawRedirect(box) {
 // The ring buffer ALWAYS runs along, only writing it out depends on the switch.
 // So when it is switched on the last minutes are already included.
 // ---------------------------------------------------------------
+// What only the browser knows about the frontend: its RAM, CPU threads, screen,
+// network. Goes into system.txt of the log bundle (the backend cleans it again).
+function collectBrowserInfo() {
+  const nav = navigator, mem = performance.memory, con = nav.connection || {};
+  const nt = performance.getEntriesByType?.("navigation")?.[0];
+  const mb = (n) => (n ? Math.round(n / 1048576) : undefined);
+  return {
+    userAgent: nav.userAgent,
+    platform: nav.userAgentData?.platform || nav.platform,
+    language: nav.language,
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    screen: `${screen.width}x${screen.height}`,
+    viewport: `${innerWidth}x${innerHeight}`,
+    devicePixelRatio: window.devicePixelRatio,
+    hardwareConcurrency: nav.hardwareConcurrency,
+    deviceMemoryGB: nav.deviceMemory,
+    jsHeapUsedMB: mb(mem?.usedJSHeapSize),
+    jsHeapLimitMB: mb(mem?.jsHeapSizeLimit),
+    connectionType: con.effectiveType,
+    downlinkMbps: con.downlink,
+    rttMs: con.rtt,
+    pageLoadMs: nt ? Math.round(nt.loadEventEnd || nt.domComplete || 0) || undefined : undefined,
+    origin: location.origin,
+  };
+}
+
 function renderDiagnostics(host) {
   host.innerHTML = `
     <div style="display:flex;flex-direction:column;gap:12px">
@@ -858,6 +884,24 @@ function renderDiagnostics(host) {
         <button class="btn-primary" id="dg-toggle">Switch on</button>
         <button class="btn" id="dg-bundle">⬇️ Diagnosepaket</button>
         <button class="btn" id="dg-clear">🗑️ Clear logs</button>
+      </div>
+
+      <div id="dg-logbundle" style="border:1px solid var(--border);border-radius:9px;padding:10px;
+           display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
+        <div style="flex:1;min-width:220px">
+          <b style="font-size:13px">Log bundle for support</b>
+          <div style="font-size:12px;color:var(--subtext);margin-top:2px">Backend, frontend and agent logs, the exact error code and the installation layout (Docker, RAM, CPU, disk) in one ZIP.</div>
+        </div>
+        <label style="font-size:12px;color:var(--subtext)">Period
+          <select id="dg-lb-hours" style="display:block;margin-top:4px">
+            <option value="1">Last hour</option>
+            <option value="6">Last 6 hours</option>
+            <option value="24" selected>Last 24 hours</option>
+            <option value="72">Last 3 days</option>
+            <option value="168">Last 7 days</option>
+          </select>
+        </label>
+        <button class="btn-primary" id="dg-logbundle">📦 Download log bundle</button>
       </div>
 
       <div id="dg-errors" style="border:1px solid var(--border);border-radius:9px;padding:10px"></div>
@@ -1041,6 +1085,32 @@ function renderDiagnostics(host) {
       setTimeout(() => URL.revokeObjectURL(_u), 60000);
     } catch (e) {
       window.notify?.("Download failed: " + e.message, "error");
+    }
+  });
+
+  $("#dg-logbundle").addEventListener("click", async () => {
+    // POST with the browser info -> fetch with the auth header, like the package above.
+    const btn = $("#dg-logbundle");
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ …";
+    try {
+      const res = await fetch(api.diagLogBundleUrl(), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken() || ""}` },
+        body: JSON.stringify({ hours: parseInt($("#dg-lb-hours").value, 10) || 24, browser: collectBrowserInfo() }),
+      });
+      if (!res.ok) throw new Error(`Error ${res.status}`);
+      const blob = await res.blob();
+      const _u = URL.createObjectURL(blob);
+      saveUrlAs(_u, `bytera-logbundle-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "")}.zip`);
+      setTimeout(() => URL.revokeObjectURL(_u), 60000);
+      window.notify?.("Log bundle downloaded", "success", 5000);
+    } catch (e) {
+      window.notify?.("Download failed: " + e.message, "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
     }
   });
 

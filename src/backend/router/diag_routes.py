@@ -8,6 +8,9 @@ The maintenance mode in the dashboard (Settings -> Source -> Diagnostics).
   POST /api/diag/disable             turn off
   GET  /api/diag/tail?lines=300      the last lines live
   GET  /api/diag/bundle              download everything as a ZIP
+  POST /api/diag/logbundle           support bundle: logs of backend, frontend
+                                     and agents, the exact error code and the
+                                     layout (Docker, RAM, CPU, disk) as a ZIP
   POST /api/diag/clear               clear logs
 
 Everything behind 'see_source' - whoever may see the sources may also operate
@@ -23,7 +26,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel
 
-from app import db, diagnostics
+from app import db, diagnostics, logbundle
 from app.auth import get_current_user, user_has_permission
 
 router = APIRouter()
@@ -90,6 +93,32 @@ def diag_bundle(user: dict = Depends(get_current_user)):
         content=data, media_type="application/zip",
         headers={"Content-Disposition":
                  f'attachment; filename="rmm-diagnose-{stamp}.zip"'})
+
+
+class LogBundleBody(BaseModel):
+    # How far back the logs reach. 24 h is enough for "it broke today".
+    hours: int = 24
+    # What only the browser knows about the frontend: its RAM, CPU threads,
+    # screen, network. Collected by the dashboard, cleaned by the backend.
+    browser: dict | None = None
+
+
+@router.post("/api/diag/logbundle")
+def diag_logbundle(body: LogBundleBody, user: dict = Depends(get_current_user)):
+    """
+    One ZIP for support: logs of backend, frontend and agents of the last
+    N hours, the exact error code in its own file, and the exact layout
+    (Docker yes/no, RAM / CPU / disk of backend and frontend). Never fails
+    halfway - what cannot be collected is listed in bundle-problems.txt.
+    """
+    _require(user)
+    data = logbundle.build(body.hours, logbundle.clean_browser(body.browser), user["username"])
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    db.add_audit_entry(user["username"], "diag.logbundle",
+                       details=f"{max(1, min(body.hours, 720))} h, {len(data) // 1024} KB")
+    return Response(
+        content=data, media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="bytera-logbundle-{stamp}.zip"'})
 
 
 @router.post("/api/diag/clear")

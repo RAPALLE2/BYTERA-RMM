@@ -3063,6 +3063,26 @@ def list_audit_log(limit: int = 200) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def list_audit_errors_since(since_ms: int, limit: int = 5000) -> list[dict]:
+    """
+    Audit entries about errors and crashes since `since_ms`, oldest first.
+    Used by the log bundle (Settings -> Source -> Diagnostics): the errors the
+    dashboard reported (error.*, frontend.*), agent and module crashes, failed
+    actions and diagnostics switches.
+    """
+    rows = _conn.execute(
+        """
+        SELECT ts, username, action, target, details FROM audit_log
+        WHERE ts >= ? AND (action LIKE 'error.%' OR action LIKE 'frontend.%'
+                           OR action LIKE '%crash%' OR action LIKE '%fail%'
+                           OR action LIKE 'diag.%')
+        ORDER BY ts ASC LIMIT ?
+        """,
+        (int(since_ms), int(limit)),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
 def cleanup_old_audit_entries(max_age_days: int = 30) -> None:
     """Deletes audit entries older than max_age_days (retention period)."""
     cutoff = _now_ms() - max_age_days * 86400 * 1000

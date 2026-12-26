@@ -106,6 +106,7 @@ The core runs **without any module**.
 - Users, groups, fine-grained rights (global and per device, allow/deny, "default device" scope), 2FA (TOTP with recovery codes), password policy and brute-force lockout, audit log, session history, GDPR tools (module).
 - Source explorer/editor for the project files, migration (export/import of an installation), branding, SQL database management (module), module manager with per-module settings and crash reports.
 - Diagnostics page, live backend log, error codes with reports, health check.
+- **Log bundle** (Settings -> Source -> Diagnostics): one ZIP with the logs of backend, frontend and agents for a chosen period, the exact error code in its own file (`error-code.txt`) and the exact layout (`system.txt`: Docker or native, RAM / CPU / disk of host, backend and frontend, modules, database, agents). Secrets are scrubbed.
 
 **Dashboard experience**
 

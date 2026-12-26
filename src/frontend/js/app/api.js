@@ -742,6 +742,8 @@ export const api = {
   diagTail: (lines = 300) => request(`/api/diag/tail?lines=${lines}`),
   diagClear: () => request("/api/diag/clear", { method: "POST" }),
   diagBundleUrl: () => `${BACKEND_URL}/api/diag/bundle`,
+  // Support bundle (POST): logs of backend/frontend/agents, exact error code, layout.
+  diagLogBundleUrl: () => `${BACKEND_URL}/api/diag/logbundle`,
 
   // --- Nodes (a separate process on the client, see feature/node.js) ---
   listNodes: () => request("/api/nodes"),

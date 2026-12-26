@@ -3241,5 +3241,15 @@
  "🧹 Retention periods applied": "🧹 Aufbewahrungsfristen angewendet",
  "🩺 Self-test": "🩺 Selbsttest",
  "🪟 Windows – map network drive (graphical)": "🪟 Windows – Netzlaufwerk verbinden (grafisch)",
- "🪟 internal browser window": "🪟 internes Browserfenster"
+ "🪟 internal browser window": "🪟 internes Browserfenster",
+ "Log bundle for support": "Log-Bundle für den Support",
+ "Backend, frontend and agent logs, the exact error code and the installation layout (Docker, RAM, CPU, disk) in one ZIP.": "Backend-, Frontend- und Agent-Logs, der genaue Fehlercode und der Installationsaufbau (Docker, RAM, CPU, Festplatte) in einer ZIP-Datei.",
+ "Period": "Zeitraum",
+ "Last hour": "Letzte Stunde",
+ "Last 6 hours": "Letzte 6 Stunden",
+ "Last 24 hours": "Letzte 24 Stunden",
+ "Last 3 days": "Letzte 3 Tage",
+ "Last 7 days": "Letzte 7 Tage",
+ "📦 Download log bundle": "📦 Log-Bundle herunterladen",
+ "Log bundle downloaded": "Log-Bundle heruntergeladen"
 }
