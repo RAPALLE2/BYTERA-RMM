@@ -4,6 +4,8 @@ BYTERA RMM is a self-developed Remote Monitoring and Management (RMM) platform d
 
 It combines a web dashboard, a backend, device agents, optional nodes in remote networks, and desktop/Android client apps. The core covers device monitoring and remote control (shell, screen, files, processes, power, updates); everything else is an optional **module** (50 of them) that administrators switch on when needed.
 
+Visit the Website for further information [BYTERA.run](https://bytera.run)
+
 > **Security documentation:** how agents and the backend authenticate and encrypt, how the password manager works, and how remote-screen requests, consent and rights are handled is described in [`SECURITY.md`](SECURITY.md).
 
 ## Table of contents
