@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "id": "demo",
+  "name": "Demo mode",
+  "version": "1.1.0",
+  "description": "Turns this BYTERA into a public demo that anyone can test at any time and nobody can break: everything that changes or endangers the installation is blocked (users, passwords, 2FA, rights, settings, modules, nodes, source editor, database, migration, updates, uninstalling or deleting agents, power actions, ...), the terminal of an agent is read-only (nothing typed is executed), the file explorer of an agent only shows one demo folder, secret pages (source files, logs, enrollment tokens) are hidden, and remote screen requests are accepted instantly without asking the person at the device. Built for one container (LXC) that runs backend and agent together. Accounts listed as owners are not restricted. Read README.md before you switch it on.",
+  "author": "BYTERA",
+  "category": "System",
+  "icon": "🎭",
+  "requires": [],
+  "pip": [],
+  "entry": "module",
+  "routers": [
+    "demo_routes"
+  ],
+  "init": {
+    "entry": "init.js",
+    "export": "init"
+  },
+  "hooks": {
+    "startup": "on_startup",
+    "shutdown": "on_shutdown"
+  },
+  "settings": [
+    {
+      "key": "owner_users",
+      "label": "Owner accounts (not restricted, comma separated)",
+      "type": "string",
+      "default": "admin"
+    },
+    {
+      "key": "banner",
+      "label": "Banner text in the dashboard (empty = no banner)",
+      "type": "string",
+      "default": "🎭 Demo mode - changes are disabled so everyone can test."
+    },
+    {
+      "key": "instant_screen",
+      "label": "Accept remote screen requests instantly (no prompt on the device)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "terminal_message",
+      "label": "Text shown in the read-only terminal",
+      "type": "string",
+      "default": "Demo mode: the terminal is read-only. Nothing you type is executed here."
+    },
+    {
+      "key": "files_root",
+      "label": "Folder the explorer may show, read-only (e.g. /srv/demo; empty = explorer shows nothing)",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "key": "allow_screen_control",
+      "label": "Allow mouse and keyboard in the remote screen (off = view only)",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "allow_terminal",
+      "label": "Allow a real terminal and command execution on devices (off = the terminal opens read-only, nothing typed is executed)",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "allow_files",
+      "label": "Allow file changes on devices (explorer write/delete, file transfer in the remote screen) - only for a throw-away device",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "allow_processes",
+      "label": "Allow ending processes on devices - only for a throw-away device",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "extra_allow",
+      "label": "Extra allowed changing requests (one per line: METHOD /path-regex, e.g. POST ^/api/network/scan$)",
+      "type": "text",
+      "default": ""
+    }
+  ]
+}

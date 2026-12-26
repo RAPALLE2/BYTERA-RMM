@@ -1,0 +1,16 @@
+{
+ "Demo mode: this action is disabled so the demo stays usable for everyone.": "Demo-Modus: Diese Aktion ist gesperrt, damit die Demo für alle nutzbar bleibt.",
+ "Demo mode: only the demo folder can be browsed.": "Demo-Modus: Es kann nur der Demo-Ordner durchsucht werden.",
+ "🎭 Demo mode - changes are disabled so everyone can test.": "🎭 Demo-Modus – Änderungen sind gesperrt, damit alle testen können.",
+ "Demo mode": "Demo-Modus",
+ "Owner accounts (not restricted, comma separated)": "Besitzer-Konten (nicht eingeschränkt, durch Komma getrennt)",
+ "Banner text in the dashboard (empty = no banner)": "Banner-Text im Dashboard (leer = kein Banner)",
+ "Accept remote screen requests instantly (no prompt on the device)": "Remote-Bildschirm-Anfragen sofort annehmen (keine Abfrage am Gerät)",
+ "Text shown in the read-only terminal": "Text im schreibgeschützten Terminal",
+ "Folder the explorer may show, read-only (e.g. /srv/demo; empty = explorer shows nothing)": "Ordner, den der Explorer nur lesend zeigen darf (z. B. /srv/demo; leer = Explorer zeigt nichts)",
+ "Allow mouse and keyboard in the remote screen (off = view only)": "Maus und Tastatur im Remote-Bildschirm erlauben (aus = nur ansehen)",
+ "Allow a real terminal and command execution on devices (off = the terminal opens read-only, nothing typed is executed)": "Echtes Terminal und Befehlsausführung auf Geräten erlauben (aus = Terminal öffnet schreibgeschützt, nichts wird ausgeführt)",
+ "Allow file changes on devices (explorer write/delete, file transfer in the remote screen) - only for a throw-away device": "Dateiänderungen auf Geräten erlauben (Explorer schreiben/löschen, Dateiübertragung im Fernbild) – nur für ein Wegwerf-Gerät",
+ "Allow ending processes on devices - only for a throw-away device": "Beenden von Prozessen auf Geräten erlauben – nur für ein Wegwerf-Gerät",
+ "Extra allowed changing requests (one per line: METHOD /path-regex, e.g. POST ^/api/network/scan$)": "Zusätzlich erlaubte ändernde Anfragen (eine pro Zeile: METHODE /Pfad-Regex, z. B. POST ^/api/network/scan$)"
+}
