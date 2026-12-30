@@ -407,7 +407,40 @@
     try { console.error("[BYTERA boot] " + part.url + " could not be loaded:", err); } catch (e) {}
   }
 
+  // ------------------------------------------------------------ always the newest version
+  // The server reports its current frontend build (/_build, never cached).
+  // If this page belongs to another build - or to none, because a cache in
+  // between (browser, proxy, Cloudflare) delivered an old start page - load
+  // it again under a new address (?v=<build>): a different address is a
+  // different cache entry, so the fresh page comes straight from the server.
+  function checkBuild() {
+    var mine = window.__rmmBuild || "";
+    var ctl = window.AbortController ? new AbortController() : null;
+    if (ctl) setTimeout(function () { ctl.abort(); }, 4000);
+    fetch("/_build?t=" + Date.now(), { cache: "no-store", signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        var cur = j && j.build;
+        if (!cur || cur === mine) return;
+        var key = "rmm_build_fix";
+        var tried = "";
+        try { tried = sessionStorage.getItem(key) || ""; } catch (e) {}
+        if (tried === cur) {                       // already tried once: do not loop
+          banner("⚠ This page is outdated (" + esc(mine || "unknown") + ", server " + esc(cur) +
+                 "). Something between browser and server caches old files – clear the proxy/CDN cache.", "build");
+          return;
+        }
+        try { sessionStorage.setItem(key, cur); } catch (e) {}
+        try { console.info("[BYTERA boot] page build " + (mine || "?") + " != server " + cur + " - reloading fresh"); } catch (e) {}
+        var u = new URL(location.href);
+        u.searchParams.set("v", cur);
+        location.replace(u.pathname + u.search + u.hash);
+      })
+      .catch(function () {});
+  }
+
   function boot() {
+    checkBuild();
     injectStyles();
     var chain = Promise.resolve();
     var failedCritical = null;
