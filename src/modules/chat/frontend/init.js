@@ -8,7 +8,7 @@
 // * a small voice bar at the bottom right while connected and the chat
 //   window is closed
 
-import { api, ensureBound, on, voice } from "./core.js";
+import { api, ensureBound, on, voice, ringtone } from "./core.js";
 import { esc } from "/js/app/utils.js";
 
 let _state = null;
@@ -30,21 +30,7 @@ function openChat(props = {}) {
 // ------------------------------------------------------------------ ringing
 let _ring = null;
 function ringTone() {
-  if (window.rmmSilent?.()) return null;
-  try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    let on = true;
-    const beep = () => {
-      if (!on) return;
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.frequency.value = 660; g.gain.value = 0.08;
-      o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.35);
-      setTimeout(() => { const o2 = ctx.createOscillator(); o2.frequency.value = 880; o2.connect(g); o2.start(); o2.stop(ctx.currentTime + 0.35); }, 400);
-    };
-    beep();
-    const t = setInterval(beep, 2200);
-    return () => { on = false; clearInterval(t); try { ctx.close(); } catch { /* ignore */ } };
-  } catch { return null; }
+  return ringtone("in");
 }
 
 function showRing(d) {

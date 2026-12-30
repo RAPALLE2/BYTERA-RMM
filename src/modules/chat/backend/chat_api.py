@@ -320,6 +320,30 @@ async def open_dm(body: DmBody, user: dict = Depends(get_current_user)):
     return ch
 
 
+@router.delete("/dms/{cid}")
+async def close_dm(cid: str, leave: bool = False, user: dict = Depends(get_current_user)):
+    """DM: close (hidden until a new message, messages are kept).
+    Group: close the same way, or leave=1 to leave the group for good."""
+    uid = _u(user)
+    ch = _channel(cid, uid)
+    if ch.get("server_id") or ch["kind"] not in ("dm", "group"):
+        raise HTTPException(400, "Only direct messages and groups can be closed")
+    if live.voice_of(uid) == cid:
+        await live.voice_leave(uid)
+    if ch["kind"] == "group" and leave:
+        members = store.dm_members(cid)
+        left = store.leave_group(cid, uid)
+        if left:
+            names = {u["id"]: u["name"] for u in _users()}
+            msg = store.add_message(cid, None, uid, f"{names.get(uid, '?')} left the group", None, [], [], system=True)
+            await live.to_users(store.dm_members(cid), "chat:message", {"channel": cid, "server": None, "kind": "group", "message": msg})
+        await live.to_users(members, "chat:dms", {"channel": cid})
+        return {"ok": True, "left": True}
+    store.close_dm(cid, uid)
+    await live.to_users([uid], "chat:dms", {"channel": cid})
+    return {"ok": True, "closed": True}
+
+
 # ------------------------------------------------------------------ messages
 class MsgBody(BaseModel):
     text: str = ""
@@ -449,6 +473,29 @@ def list_threads(cid: str, user: dict = Depends(get_current_user)):
     uid = _u(user)
     _channel(cid, uid)
     return {"threads": store.threads_overview(cid, uid)}
+
+
+@router.get("/search")
+def search(q: str, server: str | None = None, channel: str | None = None, user: dict = Depends(get_current_user)):
+    """Full-text search in a server (all text/forum channels incl. threads) or in one DM/group."""
+    uid = _u(user)
+    text = q.strip()[:100]
+    if len(text) < 2:
+        return {"results": []}
+    if server:
+        if not store.role(server, uid):
+            raise HTTPException(404, "Server not found")
+        chs = [c for c in store.channels(server) if c["kind"] in MSG_KINDS]
+    elif channel:
+        chs = [_channel(channel, uid)]
+    else:
+        chs = [c for c in store.dm_list(uid)]
+    names = {c["id"]: (("#" + c["name"]) if c.get("server_id") else (c.get("name") or "DM")) for c in chs}
+    res = store.search([c["id"] for c in chs], text)
+    for m in res:
+        th = store.get_thread(m["thread_id"]) if m.get("thread_id") else None
+        m["where"] = names.get(m["channel_id"], "") + (f" › {th['name']}" if th else "")
+    return {"results": res}
 
 
 class PostBody(BaseModel):

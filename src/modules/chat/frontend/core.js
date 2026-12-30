@@ -78,10 +78,75 @@ let _ice = null;
 const _pcs = new Map();          // user id -> {pc, polite, makingOffer, ignoreOffer}
 const _audioEls = new Map();      // user id -> <audio>
 
+// Without any STUN server only local addresses are exchanged, which fails as
+// soon as the participants are behind different routers (black video, no sound).
+const DEFAULT_ICE = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }];
+
 async function iceConfig() {
   if (!_ice) { try { _ice = await api("/config"); } catch { _ice = { iceServers: [] }; } }
-  return { iceServers: _ice.iceServers || [] };
+  const list = _ice.iceServers || [];
+  return { iceServers: list.some((x) => String(x.urls).startsWith("stun")) ? list : [...DEFAULT_ICE, ...list] };
 }
+
+/** "new" | "connecting" | "connected" | "failed" | … for a participant (tile label). */
+export function peerState(uid) {
+  const e = _pcs.get(uid);
+  return e?.pc ? e.pc.connectionState : "";
+}
+// Diagnosis in the browser console: __rmmChatRtc()
+const _sig = { sent: 0, recv: 0, last: "", log: [] };
+if (typeof window !== "undefined") window.__rmmChatRtc = () => ({
+  channel: voice.channel?.id, me: voice.me, signals: { ..._sig },
+  peers: [..._pcs.entries()].map(([uid, e]) => ({ uid, conn: e.pc.connectionState, ice: e.pc.iceConnectionState,
+    gather: e.pc.iceGatheringState, sig: e.pc.signalingState, polite: e.polite, queued: e.cands.length,
+    senders: e.pc.getSenders().map((x) => x.track?.kind || "-"), receivers: e.pc.getReceivers().map((x) => x.track.kind + (x.track.muted ? "/muted" : "")) })),
+});
+/** Which network paths this browser can offer: host (LAN), srflx (public address via
+ *  STUN), relay (TURN). Explains why calls between two networks fail. */
+export async function connectionTest() {
+  const cfg = await iceConfig();
+  const pc = new RTCPeerConnection(cfg);
+  pc.createDataChannel("probe");
+  const found = { host: 0, srflx: 0, relay: 0 }, ips = new Set(), errors = [];
+  pc.onicecandidate = (e) => {
+    const c = e.candidate;
+    if (!c) return;
+    const type = c.type || (/ typ (\w+)/.exec(c.candidate) || [])[1];
+    found[type] = (found[type] || 0) + 1;
+    if (type === "srflx" || type === "relay") ips.add(c.address || (c.candidate.split(" ")[4]));
+  };
+  pc.onicecandidateerror = (e) => { if (errors.length < 6) errors.push(`${e.url || ""} ${e.errorCode || ""} ${e.errorText || ""}`.trim()); };
+  await pc.setLocalDescription(await pc.createOffer());
+  await new Promise((r) => {
+    const t = setTimeout(r, 8000);
+    pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === "complete") { clearTimeout(t); r(); } };
+  });
+  pc.close();
+  const urls = cfg.iceServers.flatMap((x) => [].concat(x.urls));
+  return { ...found, publicIp: [...ips], errors, servers: urls, turn: urls.some((u) => String(u).startsWith("turn")) };
+}
+
+/** Candidate types of the active pair per peer ("host"/"srflx"/"relay"), for the diagnosis. */
+async function pairInfo(pc) {
+  try {
+    const st = await pc.getStats();
+    let pair = null;
+    st.forEach((r) => { if (r.type === "transport" && r.selectedCandidatePairId) pair = st.get(r.selectedCandidatePairId); });
+    if (!pair) st.forEach((r) => { if (r.type === "candidate-pair" && r.nominated && r.state === "succeeded") pair = r; });
+    const kinds = { local: [], remote: [] };
+    st.forEach((r) => { if (r.type === "local-candidate") kinds.local.push(r.candidateType); if (r.type === "remote-candidate") kinds.remote.push(r.candidateType); });
+    return { pair: pair ? `${st.get(pair.localCandidateId)?.candidateType} ↔ ${st.get(pair.remoteCandidateId)?.candidateType}` : "none",
+      local: [...new Set(kinds.local)], remote: [...new Set(kinds.remote)],
+      sentKB: Math.round((pair?.bytesSent || 0) / 1024), recvKB: Math.round((pair?.bytesReceived || 0) / 1024) };
+  } catch { return {}; }
+}
+if (typeof window !== "undefined") window.__rmmChatRtcStats = async () => {
+  const out = {};
+  for (const [uid, e] of _pcs.entries()) out[uid] = { conn: e.pc.connectionState, ...(await pairInfo(e.pc)) };
+  return out;
+};
+
+export const hasTurn = () => (_ice?.iceServers || []).some((x) => String(x.urls).startsWith("turn"));
 
 function amSpeaker() {
   if (!voice.channel || voice.channel.kind !== "stage") return true;
@@ -96,6 +161,7 @@ function localTracks() {
 }
 
 function syncTracks(entry) {
+  if (!entry.ready) return;              // polite side: wait for the first offer (see makePeer)
   const want = localTracks();
   const senders = entry.pc.getSenders();
   for (const s of senders) {
@@ -136,12 +202,10 @@ export const devices = {
     if (kind === "spk") { for (const el of _audioEls.values()) await applySink(el); return; }
     if (kind === "mic" && voice.local.mic) {
       const st = await getMic();
-      if (st) { st.getAudioTracks().forEach((t) => { t.enabled = !voice.muted; }); await setLocal("mic", st); }
+      st.getAudioTracks().forEach((t) => { t.enabled = !voice.muted; });
+      await swapLocal("mic", st);
     }
-    if (kind === "cam" && voice.local.cam) {
-      const st = await getCam();
-      if (st) await setLocal("cam", st);
-    }
+    if (kind === "cam" && voice.local.cam) await swapLocal("cam", await getCam());
   },
 };
 
@@ -171,6 +235,41 @@ async function getCam() {
     devices._store("cam", "");
     return navigator.mediaDevices.getUserMedia({ video: base });
   }
+}
+
+// ---------------------------------------------------------------- tones
+/** Soft marimba-like ringtone. kind "in" = incoming call, "out" = waiting for the other side.
+ *  Returns stop(). Respects the user-menu silent mode. */
+export function ringtone(kind = "in") {
+  if (window.rmmSilent?.()) return () => {};
+  let ctx;
+  try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return () => {}; }
+  const out = ctx.createGain(); out.gain.value = kind === "in" ? 0.55 : 0.3;
+  const comp = ctx.createDynamicsCompressor(); out.connect(comp); comp.connect(ctx.destination);
+  const el = new Audio();
+  try { const dst = ctx.createMediaStreamDestination(); comp.disconnect(); comp.connect(dst); el.srcObject = dst.stream; applySink(el); el.play().catch(() => { comp.disconnect(); comp.connect(ctx.destination); }); } catch { /* plain output */ }
+  const note = (f, t, dur = 0.9, vol = 0.22) => {
+    for (const [mul, v, type] of [[1, 1, "sine"], [2, 0.18, "sine"], [3.99, 0.06, "sine"], [1, 0.12, "triangle"]]) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = type; o.frequency.value = f * mul;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(vol * v, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur / (mul > 1.5 ? 2.5 : 1));
+      o.connect(g); g.connect(out); o.start(t); o.stop(t + dur + 0.05);
+    }
+  };
+  // E5 G#5 B5 E6 ... B5  (incoming) / two soft low notes (outgoing)
+  const IN = [[659.3, 0], [830.6, 0.16], [987.8, 0.32], [1318.5, 0.48], [987.8, 0.8], [1318.5, 0.96]];
+  const OUT = [[523.3, 0, 1.1, 0.16], [659.3, 0.42, 1.3, 0.14]];
+  let on = true;
+  const play = () => {
+    if (!on) return;
+    const t = ctx.currentTime + 0.05;
+    for (const [f, d, dur, vol] of kind === "in" ? IN : OUT) note(f, t + d, dur, vol);
+  };
+  play();
+  const timer = setInterval(play, kind === "in" ? 2600 : 3200);
+  return () => { on = false; clearInterval(timer); try { el.pause(); } catch { /* ignore */ } setTimeout(() => { try { ctx.close(); } catch { /* ignore */ } }, 200); };
 }
 
 /** Test tone on the chosen speaker. */
@@ -221,11 +320,32 @@ function playRemote(uid, stream) {
   el.play?.().catch(() => {});
 }
 
+const _pending = new Map();        // user id -> Promise<entry> while the connection is being created
+
 async function peer(uid) {
   if (_pcs.has(uid)) return _pcs.get(uid);
-  const pc = new RTCPeerConnection(await iceConfig());
-  const entry = { pc, polite: String(voice.me) < String(uid), makingOffer: false, ignoreOffer: false };
+  // Several signals can arrive at the same time: create exactly ONE connection per user.
+  if (_pending.has(uid)) return _pending.get(uid);
+  const p = (async () => {
+    const cfg = await iceConfig();
+    if (_pcs.has(uid)) return _pcs.get(uid);
+    return makePeer(uid, cfg);
+  })();
+  _pending.set(uid, p);
+  try { return await p; } finally { _pending.delete(uid); }
+}
+
+function makePeer(uid, cfg) {
+  const pc = new RTCPeerConnection(cfg);
+  const polite = String(voice.me) < String(uid);
+  // Both sides adding their tracks at once makes both send an offer ("glare"). The
+  // polite side then rolls its offer back - and Chrome gathers no ICE candidates for
+  // the answer afterwards: no connection, black video, no sound. So the polite side
+  // adds its tracks only after the first offer arrived (or after 1.5 s, when the
+  // other side has nothing to send).
+  const entry = { pc, polite, makingOffer: false, ignoreOffer: false, cands: [], ready: !polite };
   _pcs.set(uid, entry);
+  if (polite) setTimeout(() => { if (!entry.ready && _pcs.get(uid) === entry) { entry.ready = true; syncTracks(entry); } }, 1500);
   pc.onicecandidate = (e) => { if (e.candidate) send(uid, { candidate: e.candidate }); };
   pc.onnegotiationneeded = async () => {
     try {
@@ -238,21 +358,35 @@ async function peer(uid) {
     const st = voice.streams[uid] || new MediaStream();
     if (!st.getTracks().includes(e.track)) st.addTrack(e.track);
     e.track.onended = () => { st.removeTrack(e.track); changed(); };
+    // A sender that stops (camera off, screen sharing ended) only mutes the track
+    // on this side - the tiles hide muted video tracks.
+    e.track.onmute = () => changed();
+    e.track.onunmute = () => { playRemote(uid, st); changed(); };
     voice.streams[uid] = st;
     playRemote(uid, st);
     changed();
   };
-  pc.onconnectionstatechange = () => { if (["failed"].includes(pc.connectionState)) { try { pc.restartIce(); } catch { /* ignore */ } } changed(); };
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === "failed") {
+      console.warn("[chat] connection to", uid, "failed - a TURN server is probably needed (module settings)");
+      try { pc.restartIce(); } catch { /* ignore */ }
+    }
+    changed();
+  };
   syncTracks(entry);
   return entry;
 }
 
 function send(to, data) {
   if (!voice.channel) return;
+  _sig.sent += 1; _sig.last = "sent " + (data.description?.type || "candidate");
+  _sig.log.push("> " + (data.description?.type || String(data.candidate?.candidate || "").split(" ").slice(4, 8).join(" "))); if (_sig.log.length > 40) _sig.log.shift();
   dashboardSocket.emit("chat:rtc", { channel: voice.channel.id, to, data });
 }
 
 on("chat:rtc", async ({ from, channel, data }) => {
+  _sig.recv += 1; _sig.last = "recv " + (data?.description?.type || "candidate");
+  _sig.log.push("< " + (data?.description?.type || String(data?.candidate?.candidate || "").split(" ").slice(4, 8).join(" "))); if (_sig.log.length > 40) _sig.log.shift();
   if (!voice.channel || channel !== voice.channel.id || !data) return;
   const entry = await peer(from);
   const pc = entry.pc;
@@ -262,14 +396,18 @@ on("chat:rtc", async ({ from, channel, data }) => {
       entry.ignoreOffer = !entry.polite && collision;
       if (entry.ignoreOffer) return;
       await pc.setRemoteDescription(data.description);
+      for (const c of entry.cands.splice(0)) { try { await pc.addIceCandidate(c); } catch { /* stale */ } }
       if (data.description.type === "offer") {
         await pc.setLocalDescription();
         send(from, { description: pc.localDescription });
+        if (!entry.ready) { entry.ready = true; syncTracks(entry); }   // now add our own tracks (renegotiates)
       }
     } else if (data.candidate) {
+      // Candidates can overtake the offer: keep them until the description is set.
+      if (!pc.remoteDescription) { entry.cands.push(data.candidate); return; }
       try { await pc.addIceCandidate(data.candidate); } catch (e) { if (!entry.ignoreOffer) throw e; }
     }
-  } catch (e) { console.warn("[chat] signaling", e); }
+  } catch (e) { _sig.log.push("! " + e.message); console.warn("[chat] signaling", e); }
 });
 
 function closePeer(uid) {
@@ -298,6 +436,7 @@ on("chat:voice", (d) => {
 });
 
 async function cleanup() {
+  _pending.clear();
   for (const uid of [..._pcs.keys()]) closePeer(uid);
   for (const k of ["mic", "cam", "screen"]) { voice.local[k]?.getTracks().forEach((t) => t.stop()); voice.local[k] = null; }
   voice.channel = null;
@@ -353,6 +492,23 @@ voice.toggleDeaf = () => {
   for (const el of _audioEls.values()) el.muted = voice.deaf;
   if (voice.deaf && !voice.muted) voice.toggleMute(); else { pushState(); changed(); }
 };
+
+/** Exchange the device of a running stream: replaceTrack keeps the connection as it is. */
+async function swapLocal(kind, stream) {
+  const old = voice.local[kind];
+  const oldT = old?.getTracks()[0], newT = stream.getTracks()[0];
+  let done = !!oldT;
+  for (const e of _pcs.values()) {
+    const snd = e.pc.getSenders().find((x) => x.track === oldT);
+    if (!snd) { done = false; continue; }
+    try { await snd.replaceTrack(newT); e.pc.getSenders(); } catch { done = false; }
+  }
+  if (!done) return setLocal(kind, stream);
+  // keep the stream id the peers know, so only the track changes
+  old.removeTrack(oldT); old.addTrack(newT); oldT.stop();
+  newT.onended = () => { if (voice.local[kind] === old) setLocal(kind, null); };
+  changed();
+}
 
 async function setLocal(kind, stream) {
   voice.local[kind]?.getTracks().forEach((t) => t.stop());

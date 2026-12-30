@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "chat",
   "name": "Chat",
-  "version": "1.0.0",
+  "version": "1.1.1",
   "description": "Chat in the style of Discord: servers with text, voice and stage channels in categories, threads, direct messages and group conversations, mentions, reactions, replies, files and pictures, unread markers, typing indicator, online state. Voice channels and calls in direct messages with microphone, camera and screen sharing (WebRTC directly between the browsers, the backend only relays the signaling). Stage channels with speakers, audience and raised hands. Replaces the former chat and the module “Calls”.",
   "author": "BYTERA",
   "category": "Zusammenarbeit",
@@ -39,7 +39,7 @@
       "type": "string",
       "label": "STUN/TURN servers for voice and video",
       "default": "",
-      "help": "Empty = only direct connections (enough inside one network). Over the internet enter e.g. stun:stun.l.google.com:19302 and/or turn:turn.example.org:3478 (several separated by spaces)."
+      "help": "Empty = public STUN servers (Google/Cloudflare) are used automatically, which is enough for most home and office networks. If calls stay at \"connecting …\" (strict firewalls, mobile networks, corporate NAT) a TURN server is needed: enter e.g. turn:turn.example.org:3478 turns:turn.example.org:5349 (several separated by spaces) plus user name and password below. Own STUN entries replace the public ones."
     },
     {
       "key": "turn_username",

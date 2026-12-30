@@ -9,7 +9,7 @@
 //
 // Data and realtime: core.js (REST /api/chat, socket events, voice engine).
 
-import { api, ensureBound, on, voice, fileUrl, devices, testSpeaker, micMeter } from "./core.js";
+import { api, ensureBound, on, voice, fileUrl, devices, testSpeaker, micMeter, ringtone, peerState, hasTurn, connectionTest } from "./core.js";
 import { esc, uiConfirm, uiPrompt, uiModal } from "/js/app/utils.js";
 
 const EMOJI = ["👍", "❤️", "😂", "🎉", "😮", "😢", "🔥", "✅", "👀", "🙏"];
@@ -51,6 +51,13 @@ const CSS = `
 .chat-post .pv b { color:var(--text); }
 .chat-post .mt { display:flex; align-items:center; gap:12px; margin-top:8px; font-size:12.5px; color:var(--subtext); }
 .chat-post .mt .rc { background:color-mix(in srgb,var(--text) 8%,transparent); border-radius:6px; padding:1px 7px; }
+.chat-search { margin-left:6px; width:170px; padding:4px 8px; border-radius:6px; border:1px solid var(--border); background:color-mix(in srgb,#000 25%,var(--panel)); color:var(--text); font-size:12.5px; transition:width .15s; }
+.chat-search:focus { width:240px; outline:none; border-color:var(--accent); }
+.chat-sres { padding:8px; border-radius:8px; cursor:pointer; border:1px solid transparent; }
+.chat-sres:hover { background:color-mix(in srgb,var(--text) 6%,transparent); border-color:var(--border); }
+.chat-sres .tx { font-size:13px; overflow:hidden; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; }
+.chat-sres mark { background:color-mix(in srgb,#facc15 45%,transparent); color:inherit; border-radius:3px; }
+.chat-msg.flash { background:color-mix(in srgb,#facc15 18%,transparent); transition:background .4s; }
 .chat-dev .meter { height:8px; border-radius:4px; background:color-mix(in srgb,var(--text) 10%,transparent); overflow:hidden; margin-top:6px; }
 .chat-dev .meter div { height:100%; width:0; background:#22c55e; transition:width .05s; }
 .chat-vp { padding:2px 8px 4px 34px; display:flex; flex-direction:column; gap:2px; font-size:12.5px; color:var(--subtext); }
@@ -268,7 +275,8 @@ export function renderChat(body, win) {
         const other = c.members.find((m) => m !== me()) || me();
         return `<div class="chat-ch ${S.channel?.id === c.id ? "on" : ""} ${un ? "un" : ""}" data-ch="${esc(c.id)}">
           ${c.kind === "dm" ? av(other) : `<span class="chat-av" style="background:#4b5563">👥</span>`}
-          <span class="nm">${esc(dmName(c))}</span>${(S.voiceMap[c.id] || []).length ? "🔊" : ""}${un ? `<span class="bd">${un}</span>` : ""}</div>`;
+          <span class="nm">${esc(dmName(c))}</span>${(S.voiceMap[c.id] || []).length ? "🔊" : ""}${un ? `<span class="bd">${un}</span>` : ""}
+          <button class="gear" data-closedm="${esc(c.id)}" title="${c.kind === "group" ? "Close or leave group" : "Close conversation"}">✕</button></div>`;
       }).join("") || `<div style="padding:14px;color:var(--subtext);font-size:13px">No conversations yet. Start one with ＋.</div>`;
     } else {
       const srv = S.server.server;
@@ -293,6 +301,7 @@ export function renderChat(body, win) {
       list.querySelectorAll("[data-addch]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); addChannel(b.dataset.addch); });
       list.querySelectorAll("[data-edch]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); editChannel(b.dataset.edch); });
     }
+    list.querySelectorAll("[data-closedm]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); closeDm(b.dataset.closedm); });
     list.querySelectorAll("[data-thch]").forEach((el) => el.onclick = async () => {
       const c = S.server.channels.find((x) => x.id === el.dataset.thch);
       if (S.channel?.id !== c.id) { S.channel = c; await openChannel(); }
@@ -447,7 +456,8 @@ export function renderChat(body, win) {
       <div class="chat-head"><b>${title}</b><span class="tp">${esc(c.topic || "")}</span>
         ${callable ? `<button data-call title="Start voice call">📞</button><button data-vcall title="Start video call">📹</button>` : ""}
         ${c.server_id ? `<button data-threads class="${S.right === "threads" ? "on" : ""}" title="Threads">🧵</button>` : ""}
-        <button data-members class="${S.right === "members" ? "on" : ""}" title="Member list">👥</button></div>
+        <button data-members class="${S.right === "members" ? "on" : ""}" title="Member list">👥</button>
+        <input data-msearch class="chat-search" placeholder="${esc(c.server_id ? "Search " + (S.server?.server.name || "") : "Search")}" value="${esc(S.search?.q || "")}"></div>
       ${callable && (S.voiceMap[c.id] || []).length && voice.channel?.id !== c.id ? `<div class="chat-sys" style="background:color-mix(in srgb,#22c55e 12%,transparent)">🔊 A call is running in this conversation. <button class="btn btn-sm" data-call>Join</button></div>` : ""}
       ${voice.channel?.id === c.id ? `<div data-callpane style="height:44%;min-height:220px;display:flex"></div>` : ""}
       <div class="chat-msgs" data-msgs>${msgsHtml(S.msgs, false)}</div>
@@ -472,6 +482,7 @@ export function renderChat(body, win) {
     $("[data-main]").querySelectorAll("[data-call]").forEach((b) => b.onclick = () => joinVoice(c));
     $("[data-main] [data-vcall]")?.addEventListener("click", async () => { await joinVoice(c); if (!voice.local.cam) voice.toggleCamera(); });
     $("[data-main] [data-members]").onclick = () => { S.right = S.right === "members" ? null : "members"; drawTextMain(); drawRight(); };
+    bindSearch($("[data-main] [data-msearch]"));
     $("[data-main] [data-threads]")?.addEventListener("click", () => { S.right = S.right === "threads" ? null : "threads"; drawTextMain(); drawRight(); });
     if (voice.channel?.id === c.id) drawTiles($("[data-callpane]"));
     drawComposer(false);
@@ -576,7 +587,7 @@ export function renderChat(body, win) {
     const c = S.channel;
     if (!S.right || !c) { r.hidden = true; return; }
     r.hidden = false;
-    r.classList.toggle("wide", S.right === "thread" || S.right === "threads");
+    r.classList.toggle("wide", ["thread", "threads", "search"].includes(S.right));
     if (S.right === "thread" && S.thread) {
       const forum = c.kind === "forum";
       const root = S.threadMsgs[0]?._root ? S.threadMsgs[0] : null;
@@ -589,6 +600,17 @@ export function renderChat(body, win) {
       bindMsgs(box, true);
       box.scrollTop = box.scrollHeight;
       drawComposer(true);
+      return;
+    }
+    if (S.right === "search" && S.search) {
+      const res = S.search.results;
+      r.innerHTML = `<div class="chat-head"><b>🔍 ${esc(S.search.q)}</b><span class="tp">${res ? `${res.length}${res.length >= 50 ? "+" : ""} ${res.length === 1 ? "result" : "results"}` : ""}</span><button data-x>✕</button></div>
+        <div data-sr style="padding:8px;overflow:auto;flex:1">${!res ? "…" : res.map((m) => `<div class="chat-sres" data-sm="${esc(m.id)}">
+          <div><b style="color:${colorOf(m.author_id)}">${esc(uname(m.author_id))}</b> <small style="color:var(--subtext)">${esc(m.where)} · ${esc(fmtTime(m.created_at))}</small></div>
+          <div class="tx">${esc((m.text || "").slice(0, 400)).replace(new RegExp("(" + esc(S.search.q).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "ig"), "<mark>$1</mark>")}</div></div>`).join("")
+          || `<div style="color:var(--subtext);padding:8px">Nothing found.</div>`}</div>`;
+      r.querySelector("[data-x]").onclick = () => { S.right = null; S.search = null; drawRight(); const i = $("[data-main] [data-msearch]"); if (i) i.value = ""; };
+      r.querySelectorAll("[data-sm]").forEach((el) => el.onclick = () => gotoMessage(res.find((x) => x.id === el.dataset.sm)));
       return;
     }
     if (S.right === "threads") {
@@ -618,13 +640,24 @@ export function renderChat(body, win) {
   async function joinVoice(c) {
     try { await voice.join(c, me()); } catch (e) { window.notify?.(e.message, "error"); }
     if (S.channel?.id === c.id) openChannel();
+    // Calling in a DM / group and nobody is there yet: play a soft ringback tone.
+    if ((c.kind === "dm" || c.kind === "group") && voice.channel?.id === c.id && voice.participants.length <= 1) {
+      const stop = ringtone("out");
+      let off = null;
+      const end = () => { stop(); off?.(); clearTimeout(t); };
+      const t = setTimeout(end, 45000);
+      off = voice.subscribe(() => { if (voice.channel?.id !== c.id || voice.participants.length > 1) end(); });
+    }
   }
 
   function tileFor(uid, kind, stream) {
     const p = (voice.participants || []).find((x) => x.user === uid) || {};
     const div = document.createElement("div");
     div.className = "chat-tile";
-    const label = `${esc(uname(uid))}${kind === "screen" ? " · screen" : ""}${p.muted ? " 🔇" : ""}`;
+    const ps = uid === me() ? "" : peerState(uid);
+    const conn = ps === "failed" ? ` · <span style="color:#f59e0b">${hasTurn() ? "no connection" : "no connection – a TURN server is needed"}</span>`
+      : ps && ps !== "connected" ? " · connecting …" : "";
+    const label = `${esc(uname(uid))}${kind === "screen" ? " · screen" : ""}${p.muted ? " 🔇" : ""}${conn}`;
     if (stream && stream.getVideoTracks().length) {
       const v = document.createElement("video");
       v.autoplay = true; v.playsInline = true; v.muted = true; v.srcObject = stream;
@@ -649,9 +682,10 @@ export function renderChat(body, win) {
         if (voice.local.screen) tiles.appendChild(tileFor(me(), "screen", voice.local.screen));
       } else {
         const st = voice.streams[p.user];
-        const vids = st ? st.getVideoTracks() : [];
-        if (vids.length <= 1) tiles.appendChild(tileFor(p.user, p.screen && !p.video ? "screen" : "cam", st));
-        else vids.forEach((t, i) => tiles.appendChild(tileFor(p.user, i ? "screen" : "cam", new MediaStream([t]))));
+        // only tracks that really deliver pictures (a stopped camera stays as a muted, black track)
+        const vids = st ? st.getVideoTracks().filter((t) => t.readyState === "live" && !t.muted) : [];
+        if (!vids.length) tiles.appendChild(tileFor(p.user, "cam", null));
+        else vids.forEach((t, i) => tiles.appendChild(tileFor(p.user, vids.length > 1 ? (i ? "screen" : "cam") : (p.screen && !p.video ? "screen" : "cam"), new MediaStream([t]))));
       }
     }
     const mineSpeaker = !stage || voice.participants.find((x) => x.user === me())?.speaker;
@@ -775,7 +809,8 @@ export function renderChat(body, win) {
     const c = S.channel;
     $("[data-main]").innerHTML = `
       <div class="chat-head"><b>🗨 ${esc(c.name)}</b><span class="tp">${esc(c.topic || "")}</span>
-        <button data-members class="${S.right === "members" ? "on" : ""}" title="Member list">👥</button></div>
+        <button data-members class="${S.right === "members" ? "on" : ""}" title="Member list">👥</button>
+        <input data-msearch class="chat-search" placeholder="${esc("Search " + (S.server?.server.name || ""))}" value="${esc(S.search?.q || "")}"></div>
       <div class="chat-forum">
         <div class="fbar">🔍<input data-fq placeholder="Search or create a post …" value="${esc(S.forum.q)}">
           <button class="btn-primary btn-sm" data-newpost>💬 New post</button></div>
@@ -790,6 +825,7 @@ export function renderChat(body, win) {
     q.oninput = () => { S.forum.q = q.value; drawForumList(); };
     q.onkeydown = (e) => { if (e.key === "Enter") newPost(q.value.trim()); };
     $("[data-main] [data-newpost]").onclick = () => newPost(q.value.trim());
+    bindSearch($("[data-main] [data-msearch]"));
     $("[data-main] [data-fsort]").onchange = (e) => { S.forum.sort = e.target.value; drawForumList(); };
     $("[data-main] [data-members]").onclick = () => { S.right = S.right === "members" ? null : "members"; drawForumMain(); drawRight(); };
     if (S.forum.list) drawForumList(); else refreshForum();
@@ -844,6 +880,69 @@ export function renderChat(body, win) {
     };
   }
 
+  // ================================================================ close / leave conversations
+  async function closeDm(cid) {
+    const c = (S.st.dms || []).find((x) => x.id === cid);
+    if (!c) return;
+    let leave = false;
+    if (c.kind === "group") {
+      const choice = await new Promise((res) => {
+        const m = uiModal(`👥 ${esc(dmName(c))}`, `<div style="color:var(--subtext);margin-bottom:12px">
+            <b>Close</b> removes the group from your list – it comes back with the next message.<br>
+            <b>Leave</b> removes you from the group for good (the others keep the messages).</div>
+          <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-cancel>Cancel</button>
+            <button class="btn" data-close>Close</button><button class="btn btn-danger" data-leave>Leave group</button></div>`, { width: 460 });
+        m.el.querySelector("[data-cancel]").onclick = () => { m.close(); res(null); };
+        m.el.querySelector("[data-close]").onclick = () => { m.close(); res("close"); };
+        m.el.querySelector("[data-leave]").onclick = () => { m.close(); res("leave"); };
+      });
+      if (!choice) return;
+      leave = choice === "leave";
+    } else if (!(await uiConfirm(`Close the conversation with ${dmName(c)}? The messages are kept – it appears again with the next message or when you start it again.`, { okText: "Close" }))) return;
+    try {
+      await api(`/dms/${encodeURIComponent(cid)}${leave ? "?leave=1" : ""}`, { method: "DELETE" });
+      await loadState();
+      if (S.channel?.id === cid) { S.channel = null; S.right = "members"; }
+      drawRail(); drawSide(); if (!S.channel) { drawHomeMain(); drawRight(); }
+    } catch (e) { window.notify?.(e.message, "error"); }
+  }
+
+  // ================================================================ message search
+  function bindSearch(inp) {
+    if (!inp) return;
+    let t = null;
+    const run = async () => {
+      const q = inp.value.trim();
+      if (q.length < 2) { if (!q && S.right === "search") { S.right = null; S.search = null; drawRight(); } return; }
+      S.search = { q, results: null }; S.right = "search"; drawRight();
+      const scope = S.channel?.server_id ? `server=${encodeURIComponent(S.channel.server_id)}` : `channel=${encodeURIComponent(S.channel.id)}`;
+      try {
+        const r = await api(`/search?q=${encodeURIComponent(q)}&${scope}`);
+        if (S.search?.q === q) { S.search.results = r.results; drawRight(); }
+      } catch (e) { window.notify?.(e.message, "error"); }
+    };
+    inp.oninput = () => { clearTimeout(t); t = setTimeout(run, 350); };
+    inp.onkeydown = (e) => { if (e.key === "Enter") { clearTimeout(t); run(); } if (e.key === "Escape") { inp.value = ""; run(); } };
+  }
+
+  async function gotoMessage(m) {
+    if (!m) return;
+    const keep = S.search;
+    if (S.channel?.id !== m.channel_id) {
+      if (!(await jumpTo(m.channel_id))) return;
+      S.search = keep; S.right = "search"; drawRight();
+    }
+    if (m.thread_id) { openThread(m.thread_id); return; }
+    if (S.channel.kind === "forum") return;
+    let el = $(`[data-msgs] [data-msg="${m.id}"]`);
+    if (!el) {
+      const r = await api(`/channels/${encodeURIComponent(m.channel_id)}/messages?before=${m.created_at + 0.0005}`);
+      S.msgs = r.messages; drawTextMain(); S.right = "search"; drawRight();
+      el = $(`[data-msgs] [data-msg="${m.id}"]`);
+    }
+    if (el) { el.scrollIntoView({ block: "center" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600); }
+  }
+
   // ================================================================ devices
   async function deviceSettings() {
     const m = uiModal("Voice &amp; video", `<div class="chat-dev"><div data-dl style="color:var(--subtext)">…</div></div>
@@ -863,6 +962,8 @@ export function renderChat(body, win) {
         : `<div class="form-row"><label>Speaker (audio out)</label><div style="color:var(--subtext);font-size:12.5px">This browser cannot choose the output device here – it uses the system setting.</div></div>`}
       ${sel("cam", d.cam, "Camera")}
       <video data-prev autoplay playsinline muted style="width:100%;border-radius:8px;background:#000;display:none;margin-top:4px"></video>
+      <div class="form-row"><label>Connection</label><div><button class="btn btn-sm" data-ctest>🔌 Connection test</button>
+        <div data-cres style="font-size:12.5px;margin-top:6px;color:var(--subtext)">Checks which network paths calls can use from this browser.</div></div></div>
       ${!d.mic.length && !d.cam.length ? `<div style="color:#f59e0b;font-size:12.5px">No devices found or access denied (needs HTTPS and the browser permission).</div>` : ""}`;
     const lvl = m.el.querySelector("[data-lvl]");
     const startMeter = async () => {
@@ -890,6 +991,24 @@ export function renderChat(body, win) {
       if (s.dataset.dev === "mic") startMeter();
       if (s.dataset.dev === "cam" && prevStream) showPreview();
     });
+    m.el.querySelector("[data-ctest]").onclick = async (e) => {
+      const out = m.el.querySelector("[data-cres]");
+      e.currentTarget.disabled = true; out.textContent = "Testing … (up to 8 s)";
+      try {
+        const r = await connectionTest();
+        const ok = (t) => `<span style="color:#22c55e">${t}</span>`, bad = (t) => `<span style="color:#f59e0b">${t}</span>`;
+        const verdict = r.relay ? ok("TURN relay available – calls should connect from any network.")
+          : r.srflx ? `${ok("Public address found" + (r.publicIp.length ? " (" + esc(r.publicIp.join(", ")) + ")" : "") + ".")} Calls inside a network and to most home networks work. ` +
+            bad(r.turn ? "The TURN server did not answer – check address, port and credentials." : "If calls to someone in another network stay at “connecting …” (company network, mobile hotspot, strict NAT), a TURN server is needed (module settings of “Chat”).")
+          : bad("No STUN answer: this network blocks UDP to the internet. Only calls inside the same network work – a TURN server over TCP/TLS (turns:…:443) is needed.");
+        out.innerHTML = `${verdict}<br><small>local: ${r.host} · public: ${r.srflx} · relay: ${r.relay}${r.errors.length ? " · errors: " + esc(r.errors.join("; ")) : ""}</small>`;
+        if (voice.channel) {
+          const st = await window.__rmmChatRtcStats?.();
+          if (st && Object.keys(st).length) out.innerHTML += `<br><small>${Object.entries(st).map(([u, x]) => `${esc(uname(u))}: ${esc(x.conn)}, path ${esc(x.pair || "–")}, sent ${x.sentKB ?? 0} KB, received ${x.recvKB ?? 0} KB`).join("<br>")}</small>`;
+        }
+      } catch (err) { out.textContent = err.message; }
+      e.currentTarget.disabled = false;
+    };
     m.el.querySelector("[data-tsp]")?.addEventListener("click", () => testSpeaker().catch((e) => window.notify?.(e.message, "error")));
   }
 
@@ -921,7 +1040,7 @@ export function renderChat(body, win) {
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" data-cancel>Cancel</button><button class="btn-primary" data-ok>OK</button></div>`, { width: 440 });
     m.el.querySelector("[data-q]").oninput = (e) => {
       const q = e.target.value.toLowerCase();
-      m.el.querySelectorAll("label").forEach((l) => { l.hidden = !l.textContent.toLowerCase().includes(q); });
+      m.el.querySelectorAll("[data-ul] label").forEach((l) => { l.style.display = l.textContent.toLowerCase().includes(q) ? "" : "none"; });
     };
     const gn = m.el.querySelector("[data-gn]"), asg = m.el.querySelector("[data-asg]");
     gn?.addEventListener("input", () => { if (gn.value.trim()) asg.checked = true; });

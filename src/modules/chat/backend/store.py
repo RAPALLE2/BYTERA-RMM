@@ -59,6 +59,9 @@ CREATE INDEX IF NOT EXISTS ix_msg_chan ON messages(channel_id, thread_id, create
 CREATE TABLE IF NOT EXISTS reactions (
   message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL, emoji TEXT NOT NULL, PRIMARY KEY (message_id, user_id, emoji));
+CREATE TABLE IF NOT EXISTS dm_closed (
+  channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY (channel_id, user_id));
 CREATE TABLE IF NOT EXISTS reads (
   user_id TEXT NOT NULL, target TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY (user_id, target));
 """
@@ -157,11 +160,29 @@ def channels(server_id: str) -> list[dict]:
 
 
 def dm_list(user_id: str) -> list[dict]:
-    rows = q("SELECT c.* FROM channels c JOIN dm_members d ON d.channel_id=c.id WHERE d.user_id=? "
+    # closed conversations stay hidden until a newer message arrives
+    rows = q("SELECT c.* FROM channels c JOIN dm_members d ON d.channel_id=c.id "
+             "LEFT JOIN dm_closed x ON x.channel_id=c.id AND x.user_id=d.user_id "
+             "WHERE d.user_id=? AND (x.at IS NULL OR c.last_at > x.at) "
              "ORDER BY c.last_at DESC, c.created_at DESC", (user_id,))
     for r in rows:
         r["members"] = [x["user_id"] for x in q("SELECT user_id FROM dm_members WHERE channel_id=?", (r["id"],))]
     return rows
+
+
+def close_dm(channel_id: str, user_id: str) -> None:
+    """Remove the conversation from the user's list; the messages are kept."""
+    run("INSERT INTO dm_closed(channel_id,user_id,at) VALUES(?,?,?) "
+        "ON CONFLICT(channel_id,user_id) DO UPDATE SET at=excluded.at", (channel_id, user_id, now()))
+
+
+def leave_group(channel_id: str, user_id: str) -> int:
+    """Leave a group conversation; returns the remaining member count (0 = deleted)."""
+    run("DELETE FROM dm_members WHERE channel_id=? AND user_id=?", (channel_id, user_id))
+    left = len(dm_members(channel_id))
+    if not left:
+        run("DELETE FROM channels WHERE id=?", (channel_id,))
+    return left
 
 
 def dm_members(channel_id: str) -> list[str]:
@@ -173,6 +194,7 @@ def find_or_create_dm(users: list[str], by: str, name: str = "", group: bool = F
     if len(users) == 2 and not name and not group:
         for c in q("SELECT c.id FROM channels c WHERE c.kind='dm'"):
             if sorted(dm_members(c["id"])) == users:
+                run("DELETE FROM dm_closed WHERE channel_id=? AND user_id=?", (c["id"], by))
                 return get_channel(c["id"])
     kind = "dm" if len(users) == 2 and not name and not group else "group"
     ch = add_channel(None, kind, name, "", by, 0)
@@ -304,6 +326,16 @@ def active_threads(channel_ids: list[str], user: str, days: float = 7, per_chann
             out[cid] = [{"id": t["id"], "name": t["name"], "count": t["count"], "last_at": t["last_at"],
                          **_thread_unread(user, t)} for t in rows]
     return out
+
+
+def search(channel_ids: list[str], text: str, limit: int = 50) -> list[dict]:
+    if not channel_ids or not text:
+        return []
+    marks = ",".join("?" * len(channel_ids))
+    like = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    rows = q(f"SELECT * FROM messages WHERE channel_id IN ({marks}) AND deleted=0 AND system=0 "
+             f"AND text LIKE ? ESCAPE '\\' ORDER BY created_at DESC LIMIT ?", [*channel_ids, like, limit])
+    return _decorate(rows)
 
 
 # ------------------------------------------------------------------ unread

@@ -53,6 +53,16 @@ async def bind(sid: str, uid: str) -> bool:
     _bound[sid] = uid
     _sids.setdefault(uid, set()).add(sid)
     await s.enter_room(sid, f"cu:{uid}", namespace="/dashboard")
+    # reconnected while in a voice channel: keep the participant alive on the new socket
+    cid = voice_of(uid)
+    if cid and uid in voice.get(cid, {}):
+        st = voice[cid][uid]
+        try:
+            alive = s.manager.is_connected(st.get("sid"), "/dashboard")
+        except Exception:
+            alive = False
+        if not alive:
+            st["sid"] = sid
     if first:
         await broadcast_presence(uid, True)
     return True
@@ -137,8 +147,12 @@ async def on_rtc(sid, data):
     parts = voice.get(cid) or {}
     if not me or me not in parts or to not in parts:
         return
+    # To ALL sockets of the user, not to the socket id from the moment of joining:
+    # behind a reverse proxy the socket reconnects (new id) and signals sent to the
+    # old id were silently lost (picture/sound captured but never transmitted).
+    # Tabs that are not in this voice channel ignore the signal.
     await sio().emit("chat:rtc", {"from": me, "channel": cid, "data": d.get("data")},
-                     to=parts[to]["sid"], namespace="/dashboard")
+                     room=f"cu:{to}", namespace="/dashboard")
 
 
 async def on_voice_state(sid, data):
@@ -164,6 +178,9 @@ async def on_typing(sid, data):
                    {"channel": cid, "thread": (data or {}).get("thread"), "user": me})
 
 
+GRACE = 15          # seconds a voice participant may be without a socket (reconnect)
+
+
 async def prune_loop(ctx=None):
     """Remove sockets that are gone (tab closed): presence + voice."""
     while True:
@@ -178,12 +195,29 @@ async def prune_loop(ctx=None):
                 continue
             _bound.pop(sid, None)
             _sids.get(uid, set()).discard(sid)
-            cid = voice_of(uid)
-            if cid and voice[cid][uid]["sid"] == sid:
-                await voice_leave(uid)
             if not _sids.get(uid):
                 _sids.pop(uid, None)
                 await broadcast_presence(uid, False)
+        # Voice participants whose socket is gone: move to another live socket of the
+        # same user (reconnect behind a proxy), otherwise drop them after a grace time.
+        now_ = time.time()
+        for cid, parts in list(voice.items()):
+            for uid, st in list(parts.items()):
+                try:
+                    alive = s.manager.is_connected(st.get("sid"), "/dashboard")
+                except Exception:
+                    alive = True
+                if alive:
+                    st.pop("lost", None)
+                    continue
+                other = next(iter(_sids.get(uid) or ()), None)
+                if other:
+                    st["sid"] = other
+                    st.pop("lost", None)
+                    continue
+                st.setdefault("lost", now_)
+                if now_ - st["lost"] > GRACE:
+                    await voice_leave(uid)
 
 
 def register() -> None:
