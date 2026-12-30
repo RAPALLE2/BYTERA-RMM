@@ -127,6 +127,19 @@ const CSS = `
 .chat-tile { position:relative; background:var(--panel); border-radius:12px; aspect-ratio:16/9; display:grid; place-items:center; overflow:hidden; border:2px solid transparent; }
 .chat-tile.talk { border-color:#22c55e; }
 .chat-tile video { width:100%; height:100%; object-fit:contain; background:#000; }
+.chat-tile { cursor:pointer; }
+.chat-tile .tb { position:absolute; right:8px; top:8px; display:flex; gap:4px; opacity:0; transition:opacity .15s; }
+.chat-tile:hover .tb, .chat-tile.spot-on .tb { opacity:1; }
+.chat-tile .tb button { background:#000b; color:#fff; border:0; border-radius:6px; width:30px; height:28px; cursor:pointer; font-size:14px; }
+.chat-tile .tb button:hover { background:var(--accent); color:#051b17; }
+.chat-tiles.spot { display:flex; flex-direction:column; align-content:stretch; padding:10px; gap:8px; }
+.chat-tiles.spot .chat-big { flex:1; min-height:0; display:flex; }
+.chat-tiles.spot .chat-big .chat-tile { aspect-ratio:auto; width:100%; height:100%; border-radius:10px; }
+.chat-tiles.spot .chat-strip { display:flex; gap:8px; height:110px; flex:0 0 110px; overflow-x:auto; justify-content:center; }
+.chat-tiles.spot .chat-strip .chat-tile { height:100%; flex:0 0 auto; }
+.chat-fs { position:fixed; inset:0; z-index:99990; background:#000; }
+.chat-fs .chat-tiles { padding:8px; }
+.chat-fs .chat-ctrl { background:#000c; }
 .chat-tile .lb { position:absolute; left:8px; bottom:8px; background:#000a; color:#fff; border-radius:6px; padding:2px 8px; font-size:12px; display:flex; gap:6px; align-items:center; }
 .chat-ctrl { display:flex; justify-content:center; gap:10px; padding:12px; }
 .chat-ctrl button { width:48px; height:48px; border-radius:50%; border:0; cursor:pointer; font-size:19px; background:var(--panel-2,var(--panel)); color:var(--text); }
@@ -157,6 +170,10 @@ function fmtTime(ts) {
 }
 
 export function renderChat(body, win) {
+  // The window manager re-renders an already open window into the SAME body
+  // (e.g. opening the chat from a notification). The previous instance must stop
+  // first - otherwise both react to every event and each message appears twice.
+  try { body.__chatCleanup?.(); } catch (e) { console.warn("[chat] cleanup", e); }
   if (!document.getElementById("chat-css")) {
     const st = document.createElement("style");
     st.id = "chat-css"; st.textContent = CSS;
@@ -178,6 +195,8 @@ export function renderChat(body, win) {
     thread: null,        // open thread (right pane)
     threadRoot: null,    // starter message of the open thread
     forum: { q: "", sort: "activity", list: null },
+    spot: null,          // "uid:cam|screen" - enlarged tile in a call
+    fs: null,            // full-screen call element
     msgs: [], threadMsgs: [],
     right: "members",    // members | thread | threads | null
     reply: null, edit: null, files: [],
@@ -654,6 +673,7 @@ export function renderChat(body, win) {
     const p = (voice.participants || []).find((x) => x.user === uid) || {};
     const div = document.createElement("div");
     div.className = "chat-tile";
+    div.dataset.key = `${uid}:${kind}`;
     const ps = uid === me() ? "" : peerState(uid);
     const conn = ps === "failed" ? ` · <span style="color:#f59e0b">${hasTurn() ? "no connection" : "no connection – a TURN server is needed"}</span>`
       : ps && ps !== "connected" ? " · connecting …" : "";
@@ -665,15 +685,24 @@ export function renderChat(body, win) {
     } else {
       div.innerHTML = av(uid, "xl");
     }
-    div.insertAdjacentHTML("beforeend", `<span class="lb">${label}</span>`);
+    div.insertAdjacentHTML("beforeend", `<span class="lb">${label}</span>
+      <span class="tb"><button data-spot title="${S.spot === div.dataset.key ? "Show all" : "Enlarge"}">${S.spot === div.dataset.key ? "▦" : "⤢"}</button>
+        <button data-fs title="${S.fs ? "Exit full screen" : "Full screen"}">${S.fs ? "✕" : "⛶"}</button></span>`);
+    const key = div.dataset.key;
+    const toggleSpot = () => { S.spot = S.spot === key ? null : key; redrawCall(); };
+    div.querySelector("[data-spot]").onclick = (e) => { e.stopPropagation(); toggleSpot(); };
+    div.querySelector("[data-fs]").onclick = (e) => { e.stopPropagation(); S.fs ? exitFullscreen() : enterFullscreen(key); };
+    div.onclick = toggleSpot;
+    div.ondblclick = (e) => { e.stopPropagation(); S.fs ? exitFullscreen() : enterFullscreen(key); };
     return div;
   }
 
   function drawTiles(host) {
     if (!host) return;
-    host.className = "chat-voice";
+    host.className = "chat-voice" + (host === S.fs ? " chat-fs" : "");
     host.innerHTML = `<div class="chat-tiles" data-tiles></div><div class="chat-ctrl" data-ctrl></div>`;
-    const tiles = host.querySelector("[data-tiles]");
+    const grid = host.querySelector("[data-tiles]");
+    const tiles = document.createDocumentFragment();
     const stage = voice.channel?.kind === "stage";
     for (const p of voice.participants) {
       if (stage && !p.speaker) continue;
@@ -688,6 +717,22 @@ export function renderChat(body, win) {
         else vids.forEach((t, i) => tiles.appendChild(tileFor(p.user, vids.length > 1 ? (i ? "screen" : "cam") : (p.screen && !p.video ? "screen" : "cam"), new MediaStream([t]))));
       }
     }
+    // spotlight: one tile big, the others as a strip below
+    const all = [...tiles.children];
+    const spot = S.spot && all.find((t) => t.dataset.key === S.spot);
+    if (S.spot && !spot) S.spot = null;
+    if (spot && all.length > 1) {
+      grid.classList.add("spot");
+      const big = document.createElement("div"); big.className = "chat-big";
+      spot.classList.add("spot-on"); big.appendChild(spot);
+      const strip = document.createElement("div"); strip.className = "chat-strip";
+      all.filter((t) => t !== spot).forEach((t) => strip.appendChild(t));
+      grid.append(big, strip);
+    } else if (spot) {
+      grid.classList.add("spot");
+      const big = document.createElement("div"); big.className = "chat-big";
+      spot.classList.add("spot-on"); big.appendChild(spot); grid.appendChild(big);
+    } else grid.appendChild(tiles);
     const mineSpeaker = !stage || voice.participants.find((x) => x.user === me())?.speaker;
     host.querySelector("[data-ctrl]").innerHTML = `
       <button data-v="mute" class="${voice.muted ? "off" : ""}" title="Microphone">${voice.muted ? "🔇" : "🎙"}</button>
@@ -695,11 +740,49 @@ export function renderChat(body, win) {
       ${mineSpeaker ? `<button data-v="cam" class="${voice.local.cam ? "on" : ""}" title="Camera">📷</button>
       <button data-v="screen" class="${voice.local.screen ? "on" : ""}" title="Share screen">🖥</button>` : ""}
       <button data-v="dev" title="Voice &amp; video settings">⚙</button>
+      <button data-v="fs" title="${S.fs ? "Exit full screen" : "Full screen"}">${S.fs ? "🗗" : "⛶"}</button>
       <button data-v="leave" class="lv" title="Leave">📞</button>`;
     host.querySelectorAll("[data-v]").forEach((b) => b.onclick = () => ({
       mute: voice.toggleMute, deaf: voice.toggleDeaf, cam: voice.toggleCamera, screen: voice.toggleScreen, leave: voice.leave, dev: deviceSettings,
+      fs: () => (S.fs ? exitFullscreen() : enterFullscreen(S.spot)),
     })[b.dataset.v]());
   }
+
+  // ---------------------------------------------------------------- full screen
+  // The call view is redrawn on every change; a real full-screen element must
+  // survive that, so full screen uses its own element (S.fs) that is redrawn too.
+  function redrawCall() {
+    if (S.fs) drawTiles(S.fs);
+    const c = S.channel;
+    if (!c || !voice.channel || voice.channel.id !== c.id) return;
+    if (c.kind === "voice" || c.kind === "stage") drawVoiceMain();
+    else { const pane = $("[data-callpane]"); if (pane) drawTiles(pane); }
+  }
+
+  async function enterFullscreen(key) {
+    if (!voice.channel) return;
+    if (key) S.spot = key;
+    if (!S.fs) {
+      S.fs = document.createElement("div");
+      document.body.appendChild(S.fs);
+    }
+    drawTiles(S.fs);
+    try { await S.fs.requestFullscreen?.({ navigationUI: "hide" }); } catch { /* fixed overlay is still full window */ }
+    redrawCall();
+  }
+
+  function exitFullscreen() {
+    const el = S.fs;
+    S.fs = null;
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    el?.remove();
+    redrawCall();
+  }
+
+  const onFsChange = () => { if (S.fs && !document.fullscreenElement) exitFullscreen(); };
+  document.addEventListener("fullscreenchange", onFsChange);
+  const onFsKey = (e) => { if (e.key === "Escape" && S.fs) exitFullscreen(); };
+  document.addEventListener("keydown", onFsKey);
 
   function drawVoiceMain() {
     const c = S.channel;
@@ -1246,6 +1329,7 @@ export function renderChat(body, win) {
   }));
   offs.push(on("chat:dms", async () => { await loadState(); drawRail(); drawSide(); }));
   offs.push(voice.subscribe(() => {
+    if (S.fs) { if (!voice.channel) exitFullscreen(); else drawTiles(S.fs); }
     if (!body.isConnected) return;
     drawVoiceBox(); drawMe();
     const c = S.channel;
@@ -1253,8 +1337,19 @@ export function renderChat(body, win) {
     else if (c && voice.channel?.id === c.id) { const pane = $("[data-callpane]"); if (pane) drawTiles(pane); else drawTextMain(); }
     else if (c && !voice.channel && $("[data-callpane]")) drawTextMain();
   }));
+  let disposed = false;
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    clearInterval(tick);
+    offs.forEach((f) => { try { f && f(); } catch { /* ignore */ } });
+    document.removeEventListener("fullscreenchange", onFsChange); document.removeEventListener("keydown", onFsKey);
+    if (S.fs) exitFullscreen();
+    if (body.__chatCleanup === dispose) body.__chatCleanup = null;
+  };
+  body.__chatCleanup = dispose;
   const tick = setInterval(() => {
-    if (!body.isConnected) { clearInterval(tick); offs.forEach((f) => f && f()); if (window.__rmmChatView) window.__rmmChatView = null; return; }
+    if (!body.isConnected) { dispose(); if (window.__rmmChatView) window.__rmmChatView = null; }
   }, 2000);
 
   // ================================================================ start
