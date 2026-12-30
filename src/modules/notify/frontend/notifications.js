@@ -35,6 +35,9 @@ export function renderNotifySettings(root, win) {
 }
 
 export function renderNotifications(body, win) {
+  // tags / client groups as rule targets (loaded once, used by the rule form)
+  fetch("/api/targets", { headers: { Authorization: "Bearer " + (localStorage.getItem("rmm_token") || "") } })
+    .then((r) => (r.ok ? r.json() : null)).then((d) => { if (d) window.__rmmTargets = d; }).catch(() => {});
   // Turn the explanatory texts on this page into "?" symbols - once right after
   // drawing and once delayed for lazily loaded areas.
   setTimeout(() => condenseHints(body), 0);
@@ -247,16 +250,24 @@ export function renderNotifications(body, win) {
 
   // ================= RULES =================
 
-  const CHANNEL_LABELS = { email: "Email", webhook: "Webhook", dashboard: "Dashboard toast" };
+  const CHANNEL_LABELS = { email: "Email", webhook: "Webhook", dashboard: "Dashboard alert (toast)", ticket: "Ticket (support group)" };
   const PARAM_LABELS = { days_before: "Lead time (days)", threshold: "Threshold" };
   const PARAM_DEFAULTS = { days_before: 30, threshold: 90 };
+
+  function defaultChannel(key) {
+    const t = catalog.triggers.find((x) => x.key === key);
+    const ch = (t && t.default_channel) || "dashboard";
+    return catalog.channels.includes(ch) ? ch : (catalog.channels[0] || "email");
+  }
 
   function triggerLabel(key) {
     return (catalog.triggers.find((t) => t.key === key) || {}).label || key;
   }
 
   function ruleForm(rule) {
-    rule = rule || { trigger: "client_offline", channel: "email", client_ids: "", target: "", params: {}, name: "" };
+    // New rules: the channel follows the origin of the event -
+    // client reports become a ticket, RMM user actions an alert.
+    rule = rule || { trigger: "client_offline", channel: defaultChannel("client_offline"), client_ids: "", target: "", params: {}, name: "", _new: true };
     const selected = new Set((rule.client_ids || "").split(",").filter(Boolean));
     const clients = state.clients || [];
     return `
@@ -265,7 +276,10 @@ export function renderNotifications(body, win) {
       <div style="display:flex;gap:12px">
         <div class="form-row" style="flex:1"><label>When (trigger)</label>
           <select class="rf-trigger">
-            ${catalog.triggers.map((t) => `<option value="${t.key}" ${rule.trigger === t.key ? "selected" : ""}>${esc(t.label)}</option>`).join("")}
+            ${[["client", "Reported by clients → ticket"], ["user", "RMM user actions → alert"]].map(([o, lbl]) => {
+              const list = catalog.triggers.filter((t) => (t.origin || "client") === o);
+              return list.length ? `<optgroup label="${esc(lbl)}">${list.map((t) => `<option value="${t.key}" ${rule.trigger === t.key ? "selected" : ""}>${esc(t.label)}</option>`).join("")}</optgroup>` : "";
+            }).join("")}
           </select></div>
         <div class="form-row" style="flex:1"><label>Then (channel)</label>
           <select class="rf-channel">
@@ -276,6 +290,10 @@ export function renderNotifications(body, win) {
       <div class="form-row rf-target-row"><label class="rf-target-label"></label><span class="rf-target-slot"></span></div>
       <div class="form-row"><label>Clients (empty = all clients)</label>
         <div style="max-height:130px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:6px 8px">
+          ${[...((window.__rmmTargets || {}).tags || []), ...((window.__rmmTargets || {}).groups || [])].map((x) => `
+            <label style="display:flex;gap:7px;align-items:center;font-size:12.5px;padding:2px 0;cursor:pointer">
+              <input type="checkbox" class="rf-client" value="${esc(x.token)}" ${selected.has(x.token) ? "checked" : ""} />
+              <span>${x.token.startsWith("tag:") ? "🏷️" : "👥"} ${esc(x.name)} <span style="color:var(--subtext);font-size:11px">(${x.clients.length})</span></span></label>`).join("")}
           ${clients.map((c) => `
             <label style="display:flex;gap:7px;align-items:center;font-size:12.5px;padding:2px 0;cursor:pointer">
               <input type="checkbox" class="rf-client" value="${c.id}" ${selected.has(c.id) ? "checked" : ""} />
@@ -313,11 +331,24 @@ export function renderNotifications(body, win) {
           ? `<select class="rf-target" style="width:100%">${webhooks.map((w) =>
               `<option value="${w.id}" ${rule?.target === w.id ? "selected" : ""}>${esc(w.name)} (${esc(w.type)})</option>`).join("")}</select>`
           : `<span style="font-size:12.5px;color:var(--warn,#f5a524)">Create a webhook in the "Webhooks" tab first.</span>`;
+      } else if (ch === "ticket") {
+        row.style.display = "";
+        label.textContent = "Ticket";
+        slot.innerHTML = `<span style="font-size:12.5px;color:var(--subtext)">${esc("A ticket for the support group, linked to the client. While it is still open, repeats are added as a comment.")}</span>`;
       } else {
         row.style.display = "none";
         slot.innerHTML = "";
       }
     }
+    // New rule: follow the default channel of the trigger until the
+    // user picks a channel himself.
+    let channelTouched = !(rule && rule._new) && !!rule;
+    channelSel.addEventListener("change", () => { channelTouched = true; });
+    triggerSel.addEventListener("change", () => {
+      if (channelTouched) return;
+      channelSel.value = defaultChannel(triggerSel.value);
+      drawTarget();
+    });
     triggerSel.addEventListener("change", drawParams);
     channelSel.addEventListener("change", drawTarget);
     drawParams(); drawTarget();

@@ -1,0 +1,16 @@
+{
+  "name": "BYTERA RMM",
+  "short_name": "BYTERA",
+  "description": "Remote monitoring and management",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#0b1220",
+  "theme_color": "#0b1220",
+  "icons": [
+    { "src": "/image/logo_r.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any" },
+    { "src": "/image/logo_r.png", "sizes": "1024x1024", "type": "image/png", "purpose": "maskable" }
+  ]
+}

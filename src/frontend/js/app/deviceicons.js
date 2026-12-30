@@ -292,7 +292,8 @@ export function tagChips(client, maxN = 3) {
   if (!tags.length) return "";
   const shown = tags.slice(0, maxN);
   const more = tags.length - shown.length;
-  return shown.map((t) => `<span class="tag-chip" style="font-size:9.5px;background:var(--panel-2,#1b2740);
-      border:1px solid var(--border);border-radius:6px;padding:0 5px;color:var(--subtext);white-space:nowrap">${esc(t)}</span>`).join("")
+  const col = (t) => (window.__tagColors || {})[t] || "";
+  return shown.map((t) => `<span class="tag-chip" data-tag="${esc(t)}" title="Filter by this tag" style="font-size:9.5px;background:var(--panel-2,#1b2740);cursor:pointer;
+      border:1px solid ${col(t) || "var(--border)"};border-radius:6px;padding:0 5px;color:${col(t) || "var(--subtext)"};white-space:nowrap">${esc(t)}</span>`).join("")
     + (more > 0 ? `<span style="font-size:9.5px;color:var(--subtext)" title="${esc(tags.slice(maxN).join(", "))}">+${more}</span>` : "");
 }

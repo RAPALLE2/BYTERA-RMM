@@ -124,7 +124,7 @@ async function shareDialog(path, ref, onDone) {
     const mine = shares.filter((s) => ref && s.space_id === ref.space_id && s.path === ref.space_rel);
     box.innerHTML = mine.length ? `<div style="font-size:11px;color:var(--subtext);margin-bottom:4px">EXISTING SHARES</div>` + mine.map((s) => `
       <div style="display:flex;gap:8px;align-items:center;padding:5px 0;border-top:1px solid var(--border)">
-        <span style="flex:1">${s.kind === "link" ? "🔗 Link" : `👥 ${s.users.length} users, ${s.groups.length} groups${s.write ? " · change" : ""}`}</span>
+        <span style="flex:1">${s.kind === "link" ? "🔗 Link" : `👥 ${rmmPlural(s.users.length, "user", "users")}, ${rmmPlural(s.groups.length, "group", "groups")}${s.write ? " · change" : ""}`}</span>
         ${s.kind === "link" ? `<button class="btn btn-sm" data-copy="${esc(location.origin + "/#space-share=" + s.token)}">Copy link</button>` : ""}
         <button class="btn btn-sm btn-danger" data-del="${esc(s.id)}">Remove</button></div>`).join("") : "";
     box.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () => {
@@ -430,7 +430,7 @@ async function mySharesDialog() {
     <div style="display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--border)">
       <span>${s.is_dir ? "📁" : "📄"}</span>
       <div style="flex:1;min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.space_name)} / ${esc(s.path)}</div>
-        <div style="font-size:11.5px;color:var(--subtext)">${s.kind === "link" ? "🔗 Link (signed-in users only)" : `👥 ${s.users.length} users · ${s.groups.length} groups${s.write ? " · may change" : ""}`}
+        <div style="font-size:11.5px;color:var(--subtext)">${s.kind === "link" ? "🔗 Link (signed-in users only)" : `👥 ${rmmPlural(s.users.length, "user", "users")} · ${rmmPlural(s.groups.length, "group", "groups")}${s.write ? " · may change" : ""}`}
         ${s.exists ? "" : " · ⚠ target missing"}</div></div>
       ${s.kind === "link" ? `<button class="btn btn-sm" data-copy="${esc(location.origin + "/#space-share=" + s.token)}">Copy</button>` : ""}
       <button class="btn btn-sm btn-danger" data-del="${esc(s.id)}">Remove</button></div>`).join("")

@@ -252,6 +252,7 @@ class ClientApp:
         def done(res, err):
             if err is None:
                 self.api = api
+                self.store.save_current_profile()
                 self.show_main()
                 if self.store.get("open_on_start", True):
                     self.open_dashboard()
@@ -276,6 +277,8 @@ class ClientApp:
         ttk.Label(f, text="BYTERA RMM", style="Title.TLabel").pack(anchor="w")
         ttk.Label(f, text=f"Client {__version__} - sign in once, the sign-in is then kept.",
                   style="Sub.TLabel", wraplength=390).pack(anchor="w", pady=(2, 12))
+        if self.store.profiles():
+            self._account_switcher(f, on_login=True)
         self.v = {k: tk.StringVar(value=val) for k, val in {
             "server": self.store.get("server", ""), "user": self.store.get("username", ""), "pass": "",
             "code": "", "name": self.store.get("device_name") or default_device_name()}.items()}
@@ -345,6 +348,7 @@ class ClientApp:
             self.store.set(server=api.server, username=user, insecure=bool(self.v_insecure.get()),
                            device_name=name, device_id=res["device"]["id"])
             self.store.save_token(res["device_token"])
+            self.store.save_current_profile()
             self.api = api
             self.show_main()
             self.open_dashboard()
@@ -356,7 +360,8 @@ class ClientApp:
         f = self._new_frame()
         ttk.Label(f, text="BYTERA RMM", style="Title.TLabel").pack(anchor="w")
         ttk.Label(f, text=f"Signed in as {self.store.get('username')}\n{self.api.server}",
-                  style="Sub.TLabel").pack(anchor="w", pady=(2, 16))
+                  style="Sub.TLabel").pack(anchor="w", pady=(2, 8))
+        self._account_switcher(f)
 
         def btn(text, cmd, style="TButton"):
             b = ttk.Button(f, text=text, command=cmd, style=style)
@@ -667,10 +672,75 @@ class ClientApp:
                     pass
 
         def done(_, __):
-            self.store.clear_token()
+            self.store.clear_token(forget_profile=True)
             self.api = None
+            # another stored sign-in? -> switch straight to it
+            rest = self.store.profiles()
+            if rest and self.store.switch_profile(rest[0]["id"]):
+                self.show_busy("Connecting …")
+                return self.auto_login()
             self.show_login("Signed out.")
         self.bg(work, done)
+
+    # ------------------------------------------------------------- several sign-ins
+    @staticmethod
+    def _profile_label(p: dict) -> str:
+        host = (p.get("server") or "").split("://", 1)[-1].rstrip("/")
+        return p.get("label") or f"{p.get('username')} @ {host}"
+
+    def _account_switcher(self, f, on_login: bool = False):
+        """Combobox with all stored sign-ins + 'add account'. Switching keeps
+        the other sign-ins (own device token each) - a real hotswap."""
+        profs = self.store.profiles()
+        row = tk.Frame(f, bg=BG)
+        row.pack(fill="x", pady=(0, 10))
+        ttk.Label(row, text="Saved accounts" if on_login else "Account", style="Sub.TLabel").pack(anchor="w")
+        line = tk.Frame(row, bg=BG)
+        line.pack(fill="x")
+        labels = [self._profile_label(p) for p in profs]
+        cb = ttk.Combobox(line, values=labels, state="readonly")
+        act = self.store.active_profile_id()
+        idx = next((i for i, p in enumerate(profs) if p.get("id") == act), -1)
+        if idx >= 0:
+            cb.current(idx)
+        cb.pack(side="left", fill="x", expand=True)
+
+        def switch(*_):
+            i = cb.current()
+            if i < 0 or i >= len(profs) or (profs[i].get("id") == act and not on_login):
+                return
+            self._switch_to(profs[i]["id"])
+        cb.bind("<<ComboboxSelected>>", switch)
+        if not on_login:
+            ttk.Button(line, text="+ Account", command=self.add_account).pack(side="left", padx=(6, 0))
+
+    def _switch_to(self, pid: str):
+        def work():
+            try:
+                features.unmount_relay(self.store)      # the drive belongs to the old backend
+            except Exception:
+                pass
+            try:
+                if getattr(self, "vpnpanel", None):
+                    self.vpnpanel.stop()
+                self.vpn.stop()
+                self.vpn.remove_all()                  # tunnels of the old backend
+            except Exception:
+                pass
+
+        def done(_, __):
+            self.api = None
+            if self.store.switch_profile(pid):
+                self.show_busy("Switching account …")
+                self.auto_login()
+            else:
+                self.show_login()
+        self.bg(work, done, busy="Switching account …")
+
+    def add_account(self):
+        """Sign in to another backend/user - the current sign-in stays stored."""
+        self.store.new_profile()
+        self.show_login("Sign in with another account - the previous one stays available above.")
 
     # ------------------------------------------------------------- VPN
     def _vpn_status(self, text: str):

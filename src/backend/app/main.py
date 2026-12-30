@@ -31,6 +31,8 @@ from app.sockets import sio
 # first the ordinary bulk import - and if that stumbles, the modules are
 # fetched individually.
 from router import (
+    emergency_routes,
+    tags_routes,
     modules_routes,
     nodes_routes,
     docker_routes,
@@ -216,11 +218,31 @@ async def _translated_http_exception(request, exc: _HTTPExc):
     )
 
 
+# Sliding login tokens (app/auth.py): a request with a token older than
+# REFRESH_SEC gets a fresh one in X-Refresh-Token - the dashboard takes it over.
+@api.middleware("http")
+async def _refresh_login_token(request, call_next):
+    response = await call_next(request)
+    try:
+        auth_h = request.headers.get("authorization") or ""
+        if auth_h.startswith("Bearer ") and response.status_code < 400 \
+                and request.url.path.startswith("/api/"):
+            from app.auth import refreshed_token
+            import asyncio as _aio
+            new = await _aio.to_thread(refreshed_token, auth_h[7:].strip())
+            if new:
+                response.headers["X-Refresh-Token"] = new
+    except Exception:
+        pass
+    return response
+
+
 api.add_middleware(
     CORSMiddleware,
     allow_origins=[CORS_ORIGIN] if CORS_ORIGIN != "*" else ["*"],
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Refresh-Token"],
 )
 
 # Own hostnames of modules (e.g. the browser proxy "bx-<id>.example.com").
@@ -250,6 +272,8 @@ def _mount(name, module) -> None:
 # _mount() mounts each router individually and reports a failure with a code.
 # A broken section is then missing - all others run.
 # Module management (Core): module app API + frontend files of active modules
+_mount("emergency_routes", emergency_routes)
+_mount("tags_routes", tags_routes)            # client tags + client groups   # emergency stop (app/emergency.py)
 _mount("modules_routes", modules_routes)
 _mount("nodes_routes", nodes_routes)      # nodes (separate process on the client)
 _mount("docker_routes", docker_routes)
@@ -594,6 +618,13 @@ async def _start_background_tasks():
     try:
         from app import dist_store as _dist_store, dist_sync as _dist_sync
         _dist_store.ensure_dirs()
+        # Air-gapped operation: fill the local package cache (/dist/offline)
+        # once in the background while the server is still online.
+        try:
+            from app import offline_cache as _offline
+            _asyncio.get_running_loop().create_task(_offline.auto_build_on_first_start())
+        except Exception as _e2:
+            print(f"[offline] start: {_e2}")
         _n = _dist_sync.sync_packages()
         if _n:
             print(f"[dist] {_n} package(s) mirrored into /dist")

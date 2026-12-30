@@ -46,8 +46,9 @@ export function renderSettings(body, win) {
       activation: admin || hasGlobalPerm("manage_modules"),
       modstore: admin || hasGlobalPerm("manage_modules"),
       migration: admin,
+      credits: true,          // "About & credits" - everybody
     };
-    const order = ["general", "users", "branding", "security", "activation", "modstore", "migration", "source"];
+    const order = ["general", "users", "branding", "security", "activation", "modstore", "migration", "source", "credits"];
     const allowed = order.filter((k) => canTab[k]);
     if (!allowed.includes(activeTab)) activeTab = allowed[0] || "general";
     const tabLabel = { general: t("tab_general"), users: t("tab_users"),
@@ -56,7 +57,8 @@ export function renderSettings(body, win) {
       activation: "🔑 Activation",
       modstore: "🧩 Module store",
       migration: "📦 Migration",
-      source: "Source" };
+      source: "Source",
+      credits: "ℹ️ About & credits" };
     body.innerHTML = `
       <div style="display:flex;flex-direction:column;height:100%">
         <div class="tab-bar" style="padding:10px 14px;border-bottom:1px solid var(--border);gap:6px">
@@ -76,6 +78,10 @@ export function renderSettings(body, win) {
     else if (activeTab === "activation") renderActivationTab(content);
     else if (activeTab === "modstore") renderModStoreTab(content);
     else if (activeTab === "migration") renderMigrationTab(content);
+    else if (activeTab === "credits") {
+      import("./credits.js").then((m) => m.renderCreditsTab(content))
+        .catch((e) => { content.textContent = "About page could not be loaded: " + e.message; });
+    }
     else if (activeTab === "source") {
       // Source has no inner padding of its own -> otherwise everything sticks to the window edge
       const wrap = document.createElement("div");
@@ -855,17 +861,8 @@ export function renderSettings(body, win) {
           : `<option value="">${t("set_no_releases")}</option>`;
         upInfoLoaded = true;
         loading.classList.add("hidden"); content.classList.remove("hidden");
-        // GitHub failed but an older result exists: show it with the reason.
-        // Own text nodes so autotrans.js can translate both sentences.
-        const upErr = root.querySelector("#up-error");
-        if (info.stale) {
-          upErr.innerHTML = `<span>Showing the last known state from GitHub.</span> <span>${esc(info.stale_reason || "")}</span>`;
-          upErr.classList.remove("hidden");
-        } else {
-          upErr.classList.add("hidden");
-        }
       } catch (e) {
-        loading.innerHTML = `${esc(t("error"))}: <span>${esc(e.message)}</span>`;
+        loading.textContent = `${t("error")}: ${e.message}`;
       }
     }
 

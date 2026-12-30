@@ -15,7 +15,7 @@ import { fillStyleSelect } from "../app/styles.js";
 import { getDashEdit, setDashEdit, scheduleSave, getRestorePrefs, setRestorePrefs } from "../app/persist.js";
 import { t, availableLanguages, loadAvailableLanguages, loadLocale, getLanguage } from "../app/i18n.js";
 import { condenseHints } from "../app/help.js";
-import { getModuleApi } from "../app/modules.js";
+import { getModuleApi, isModuleOn } from "../app/modules.js";
 import { getBarPrefs, setBarPrefs } from "../app/bars.js";
 
 export function renderProfile(body, win) {
@@ -212,6 +212,25 @@ export function renderProfile(body, win) {
       <div id="pr-msg" style="margin:8px 0;font-size:13px"></div>
       <button class="btn-primary" id="pr-changepw" style="margin-top:6px">${t("pr_change_pw")}</button>
       `}
+      <button class="action-btn" id="pr-logoutall" style="margin-top:6px" title="${t("Every browser and app signed in with your account is signed out immediately - except this window.")}">🚪 ${t("Sign out on all other devices")}</button>
+
+      ${isModuleOn("relay") ? `<h3 style="margin-top:26px">🔌 ${t("Network drive password")}</h3>
+      <p style="color:var(--subtext);font-size:13px;max-width:560px">
+        ${t("Own password only for the network drive (relay share). Your account password is not accepted there and is never stored readable.")}
+      </p>
+      <div id="pr-relay" style="max-width:560px">
+        <div id="pr-relay-state" style="font-size:13px;margin-bottom:8px">${t("loading")}</div>
+        <div class="form-row">
+          <label>${t("New network drive password")}</label>
+          <input type="password" id="pr-relay-pw" autocomplete="new-password" placeholder="${t("at least 10 characters")}" />
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn-primary" id="pr-relay-set">${t("Save")}</button>
+          <button class="action-btn" id="pr-relay-gen">🎲 ${t("Generate")}</button>
+          <button class="action-btn btn-danger" id="pr-relay-del">${t("Remove")}</button>
+        </div>
+        <div id="pr-relay-msg" style="margin:8px 0;font-size:13px"></div>
+      </div>` : ""}
 
       ${clientApi ? `<h3 style="margin-top:26px">💻 Client app &amp; devices</h3>
       <div id="pr-client"></div>` : ""}
@@ -227,6 +246,7 @@ export function renderProfile(body, win) {
     { current: u.design_choice || "", withDefault: true, defaultId: u.default_design || "futuristic" });
 
   render2fa(body.querySelector("#pr-2fa"));
+  if (body.querySelector("#pr-relay")) renderRelayPw(body);
   if (clientApi) clientApi.renderProfileSection(body.querySelector("#pr-client")).catch?.(() => {});
 
   // ---- Terminal: right-click behaviour (takes effect at once, synced to the server) ----
@@ -481,6 +501,16 @@ export function renderProfile(body, win) {
     if (okMsg) okMsg.innerHTML = `<span style="color:var(--accent)">✓</span>`;
   });
 
+  body.querySelector("#pr-logoutall")?.addEventListener("click", async () => {
+    const msg = body.querySelector("#pr-msg");
+    try {
+      await api.logoutEverywhere();
+      if (msg) msg.innerHTML = `<span style="color:var(--accent)">✓ ${esc(t("All other sessions were signed out."))}</span>`;
+    } catch (e) {
+      if (msg) msg.innerHTML = `<span style="color:var(--danger)">${esc(e.message)}</span>`;
+    }
+  });
+
   body.querySelector("#pr-changepw")?.addEventListener("click", async () => {
     const msg = body.querySelector("#pr-msg");
     try {
@@ -495,6 +525,50 @@ export function renderProfile(body, win) {
       msg.innerHTML = `<span style="color:var(--danger)">${esc(e.message)}</span>`;
     }
   });
+}
+
+
+// ---------------------------------------------------------------
+// Network drive password (relay share) - separate from the account password
+// ---------------------------------------------------------------
+async function renderRelayPw(body) {
+  const st = body.querySelector("#pr-relay-state");
+  const msg = body.querySelector("#pr-relay-msg");
+  const inp = body.querySelector("#pr-relay-pw");
+  const refresh = async () => {
+    try {
+      const r = await api.relayPasswordState();
+      st.innerHTML = r.set
+        ? `<span style="color:var(--accent)">✓ ${esc(t("A network drive password is set."))}</span>`
+        : `<span style="color:var(--subtext)">${esc(t("No network drive password set - the network drive login is not possible yet."))}</span>`;
+    } catch (e) { st.textContent = e.message; }
+  };
+  const save = async (generate) => {
+    msg.textContent = "";
+    try {
+      const r = await api.setRelayPassword(generate ? null : inp.value, generate);
+      inp.value = "";
+      if (r.password) {
+        msg.innerHTML = `${esc(t("Your new network drive password (shown only now):"))}
+          <div style="display:flex;gap:6px;margin-top:6px"><input type="text" readonly value="${esc(r.password)}" style="flex:1;font-family:ui-monospace,Consolas,monospace" id="pr-relay-new"/>
+          <button class="btn" id="pr-relay-copy">${esc(t("Copy"))}</button></div>`;
+        msg.querySelector("#pr-relay-copy").addEventListener("click", () => {
+          const f = msg.querySelector("#pr-relay-new"); f.select();
+          navigator.clipboard?.writeText(f.value).catch(() => document.execCommand("copy"));
+        });
+      } else {
+        msg.innerHTML = `<span style="color:var(--accent)">✓ ${esc(t("Saved"))}</span>`;
+      }
+      refresh();
+    } catch (e) { msg.innerHTML = `<span style="color:var(--danger)">${esc(e.message)}</span>`; }
+  };
+  body.querySelector("#pr-relay-set").addEventListener("click", () => save(false));
+  body.querySelector("#pr-relay-gen").addEventListener("click", () => save(true));
+  body.querySelector("#pr-relay-del").addEventListener("click", async () => {
+    try { await api.deleteRelayPassword(); msg.textContent = ""; refresh(); }
+    catch (e) { msg.innerHTML = `<span style="color:var(--danger)">${esc(e.message)}</span>`; }
+  });
+  refresh();
 }
 
 

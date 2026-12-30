@@ -82,6 +82,8 @@ async def install(client_id: str, package_id: str, timeout: float = 1800.0) -> d
               "path": f"/api/software/agent-file/{package_id}/{quote(f['name'])}"}
              for f in pkg.get("files", [])]
     request_id = uuid.uuid4().hex
+    from app import bgjobs
+    bgjobs.bind_request(request_id)        # agent progress -> progress bar of the job
     loop = asyncio.get_running_loop()
     fut: asyncio.Future = loop.create_future()
     _pending[request_id] = fut

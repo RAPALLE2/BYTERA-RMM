@@ -347,7 +347,7 @@ async def _edit(con, argv):
 # ---------------------------------------------------------------- assign groups (at the very end,
 # so the commands cd/pwd/edit/spaces defined above are registered already).
 _GROUPS = {
-    "General": ["help", "clear", "exit", "whoami", "modules", "audit", "tui"],
+    "General": ["menu", "help", "clear", "exit", "whoami", "modules", "audit"],
     "Devices": ["clients", "info", "top", "shell", "exec", "ps", "kill", "reboot", "shutdown", "agent"],
     "Files (relay)": ["ls", "cat", "cd", "pwd", "edit"],
     "Spaces": ["spaces"],

@@ -43,7 +43,21 @@ TRIGGERS = {
     "script_output_match": {"label": "Automation output rule matched", "cooldown": 0,    "params": []},
 }
 
-CHANNELS = ("email", "webhook", "dashboard")
+CHANNELS = ("email", "webhook", "dashboard", "ticket")
+
+# Where an event comes from. Rule of the house:
+#   "user"   -> caused by an RMM user action  -> alert (dashboard toast / mail)
+#   "client" -> reported by a client/device   -> ticket (channel "ticket")
+# The rule editor uses this as the DEFAULT channel; the admin may still choose.
+USER_TRIGGERS = {"user_login", "login_failed", "agent_update"}
+
+
+def trigger_origin(trigger: str) -> str:
+    return "user" if trigger in USER_TRIGGERS else "client"
+
+
+def default_channel(trigger: str) -> str:
+    return "dashboard" if trigger_origin(trigger) == "user" else "ticket"
 
 
 def _engine():

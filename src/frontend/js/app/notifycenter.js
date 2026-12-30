@@ -138,6 +138,13 @@ export function renderNotifyCenter(body, win) {
         </label>
         <span id="nc-counts" style="font-size:11px;color:var(--subtext)"></span>
         <span style="flex:1"></span>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px" title="${t("Do not disturb: which notifications pop up. Everything still lands here in the notification centre.")}">
+          🔕 <select id="nc-dnd" class="input" style="padding:2px 6px;font-size:12px">
+            <option value="off">${t("Do not disturb: off")}</option>
+            <option value="flexible">${t("Only warnings & errors")}</option>
+            <option value="on">${t("Do not disturb: on")}</option>
+          </select>
+        </label>
         <button class="btn" id="nc-markall">✓ Mark all as read</button>
         <button class="btn btn-danger" id="nc-delread" style="display:none">🗑 ${t("nc_clear_read")}</button>
       </div>
@@ -145,6 +152,14 @@ export function renderNotifyCenter(body, win) {
       <div id="nc-empty" style="display:none;color:var(--subtext);font-size:13px;padding:14px;text-align:center"></div>
     </div>
   `;
+  const dndSel = body.querySelector("#nc-dnd");
+  if (dndSel) {
+    import("./notify.js").then((n) => {
+      dndSel.value = n.getDnd();
+      dndSel.addEventListener("change", () => n.setDnd(dndSel.value));
+      window.addEventListener("rmm:dnd", (e) => { if (dndSel.isConnected) dndSel.value = e.detail; });
+    }).catch(() => {});
+  }
   const listEl = body.querySelector("#nc-list");
   const emptyEl = body.querySelector("#nc-empty");
   const countsEl = body.querySelector("#nc-counts");

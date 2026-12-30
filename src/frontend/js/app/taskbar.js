@@ -42,6 +42,7 @@ export const APP_ICON = {
   "edit-client": "✏️",
   "add-client": "➕",
   permissions: "🔐",
+  tagmanager: "🏷️",
   orgchart: "🏛️",
   calendar: "🗓️",
   settings: "⚙️",

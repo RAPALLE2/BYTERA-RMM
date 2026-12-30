@@ -364,6 +364,27 @@ def remove_client(client_id: str, user: dict = Depends(get_current_user)):
     return {"ok": True}
 
 
+@router.post("/{client_id}/agent-key/reset")
+def reset_agent_key(client_id: str, user: dict = Depends(get_current_user)):
+    """Forgets the device's own agent key (app/agentkeys.py). Needed when the
+    agent was re-installed with the same device id and lost its '.agent-key':
+    the next login with the shared agent token is accepted again once."""
+    _require_client_perm(user, client_id, "c_delete")
+    from app import agentkeys
+    agentkeys.forget(client_id)
+    db.add_audit_entry(user["username"], "client.agent_key_reset", target=client_id)
+    return {"ok": True}
+
+
+@router.get("/{client_id}/agent-key")
+def agent_key_state(client_id: str, user: dict = Depends(get_current_user)):
+    _require_client_perm(user, client_id, "c_delete")
+    from app import agentkeys
+    st = agentkeys.state(client_id) or {}
+    return {"has_key": bool(st.get("cur_hash")), "confirmed": bool(st.get("confirmed")),
+            "rotated_at": st.get("rotated_at")}
+
+
 def _hostname(client_id: str) -> str:
     return (db.get_client(client_id) or {}).get("hostname") or client_id
 
@@ -460,7 +481,8 @@ async def bulk_exec(body: BulkExecBody, background: bool = False, user: dict = D
     # Global permission required for the bulk shell ...
     require_perm(user, "bulk_shell")
     # ... and per target client the terminal permission (the rest is discarded).
-    allowed_ids = [cid for cid in body.client_ids
+    # targets may contain "tag:<name>" / "cgroup:<id>"
+    allowed_ids = [cid for cid in db.expand_targets(body.client_ids)
                    if user_has_permission(user, "c_terminal", cid)]
     from app import scriptvars
     try:

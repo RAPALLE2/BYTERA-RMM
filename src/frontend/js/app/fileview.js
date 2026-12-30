@@ -374,7 +374,7 @@ export function createFileView(host, adapter, opts = {}) {
   function drawFoot() {
     const parts = [];
     const n = entries.length, tot = (cur?.entries || []).length;
-    parts.push(n === tot ? `${n} entries` : `${n} of ${tot} entries`);
+    parts.push(n === tot ? `${rmmPlural(n, "entry", "entries")}` : `${n} of ${rmmPlural(tot, "entry", "entries")}`);
     const s = selected();
     if (s.length) {
       const bytes = s.reduce((a, e) => a + (e.isDir ? 0 : (e.size || 0)), 0);
@@ -549,7 +549,7 @@ export function createFileView(host, adapter, opts = {}) {
     if (A.confirmRemove) ok = await A.confirmRemove(items);
     else {
       const dirs = items.some((e) => e.isDir);
-      ok = await uiConfirm(items.length === 1 ? `Delete “${items[0].name}”?` : `Delete ${items.length} entries?`, {
+      ok = await uiConfirm(items.length === 1 ? `Delete “${items[0].name}”?` : `Delete ${rmmPlural(items.length, "entry", "entries")}?`, {
         description: dirs ? "Folders are deleted with all their content." : "", okText: "Delete", danger: true });
     }
     if (!ok) return;
@@ -558,7 +558,7 @@ export function createFileView(host, adapter, opts = {}) {
       try { await A.remove(e); }
       catch (err) { failed++; notify(`Deleting failed (${e.name}): ${err.message}`, "error", 8000); }
     }
-    if (!failed && items.length > 1) notify(`${items.length} entries deleted`, "success");
+    if (!failed && items.length > 1) notify(`${rmmPlural(items.length, "entry", "entries")} deleted`, "success");
     refresh();
   }
   async function doUpload(files) {
@@ -651,7 +651,7 @@ export function createFileView(host, adapter, opts = {}) {
     const items = [];
     if (many) {
       if (A.readBlob && selected().some((x) => !x.isDir)) items.push({ icon: "⬇", label: "Download selection", fn: () => download() });
-      if (w && A.remove) items.push({ icon: "🗑", label: `Delete ${selected().length} entries`, key: "Del", danger: true, fn: () => doDelete() });
+      if (w && A.remove) items.push({ icon: "🗑", label: `Delete ${rmmPlural(selected().length, "entry", "entries")}`, key: "Del", danger: true, fn: () => doDelete() });
       return items;
     }
     if (e.isDir) items.push({ icon: "📂", label: "Open", key: "Enter", fn: () => go(e.path) });

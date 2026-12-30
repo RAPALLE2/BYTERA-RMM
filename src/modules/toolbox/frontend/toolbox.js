@@ -1,199 +1,187 @@
-// toolbox.js (module "toolbox") - collection of useful admin websites
-// -------------------------------------------------------------------
-// Built-in list (ISO downloads, boot media, drivers, diagnostics, ...),
-// shared entries (right "manage_toolbox") and personal entries per user.
-// A click opens the page in a new tab; with the module "browser" also in the
-// dashboard browser. Texts are English, autotrans translates them.
+// toolbox.js (module "toolbox")
+// -----------------------------
+// Collection of useful websites for admins ("app toolbox"): ISO grabber /
+// OS downloads, boot tools, admin tools, network & security checks, docs.
+// Plus own links per user (stored under "rmm_toolbox:<user>" - synced to the
+// server by persist.js because it starts with "rmm_toolbox:").
+//
+// Click: internal browser (module "browser", if active) or a new tab;
+// Ctrl/middle click always opens a new tab.
 
-import { moduleRequest } from "/js/app/modules.js";
-import { isModuleOn, openWebsiteEntry } from "/js/app/modules.js";
-import { esc, uiConfirm, uiModal } from "/js/app/utils.js";
+import { state } from "/js/app/state.js";
+import { esc, uiPrompt, uiConfirm } from "/js/app/utils.js";
+import { getModuleApi, isModuleOn } from "/js/app/modules.js";
 
-const LS_MODE = "toolbox.openMode";
+// Only official / well-known project pages. [name, url, short description]
+const BUILTIN = [
+  { cat: "💿 ISO & OS downloads", items: [
+    ["Windows 11 (ISO)", "https://www.microsoft.com/software-download/windows11", "Official ISO / media creation tool"],
+    ["Windows 10 (ISO)", "https://www.microsoft.com/software-download/windows10", "Official ISO / media creation tool"],
+    ["Windows Server (Evaluation)", "https://www.microsoft.com/evalcenter", "Server 2022/2025 trial ISOs"],
+    ["UUP dump", "https://uupdump.net", "Build Windows ISOs from Microsoft's update servers (any build/language)"],
+    ["Fido", "https://github.com/pbatard/Fido", "PowerShell script: download retail Windows ISOs directly"],
+    ["Ubuntu", "https://ubuntu.com/download", "Desktop & Server"],
+    ["Debian", "https://www.debian.org/distrib/", "Netinst & DVD images"],
+    ["Linux Mint", "https://linuxmint.com/download.php", "Desktop"],
+    ["Fedora", "https://fedoraproject.org/", "Workstation & Server"],
+    ["Rocky Linux", "https://rockylinux.org/download", "RHEL compatible"],
+    ["Proxmox VE / Backup Server", "https://www.proxmox.com/en/downloads", "Hypervisor & PBS ISOs"],
+    ["TrueNAS", "https://www.truenas.com/download/", "NAS"],
+    ["OPNsense", "https://opnsense.org/download/", "Firewall"],
+    ["pfSense CE", "https://www.pfsense.org/download/", "Firewall"],
+    ["VirtIO drivers (Windows on KVM)", "https://pve.proxmox.com/wiki/Windows_VirtIO_Drivers", "virtio-win ISO"],
+  ] },
+  { cat: "🔌 Boot & USB tools", items: [
+    ["Ventoy", "https://www.ventoy.net", "Many ISOs on one USB stick"],
+    ["Rufus", "https://rufus.ie", "Create bootable USB sticks"],
+    ["iVentoy", "https://www.iventoy.com", "PXE boot server for ISOs"],
+    ["Hiren's BootCD PE", "https://www.hirensbootcd.org", "Rescue system"],
+    ["Clonezilla", "https://clonezilla.org", "Disk cloning / imaging"],
+    ["GParted Live", "https://gparted.org/livecd.php", "Partitioning"],
+    ["Memtest86+", "https://www.memtest.org", "RAM test"],
+  ] },
+  { cat: "🛠️ Admin tools", items: [
+    ["Ninite", "https://ninite.com", "Install many apps at once"],
+    ["Sysinternals", "https://learn.microsoft.com/sysinternals/", "Process Explorer, Autoruns, PsTools …"],
+    ["NirSoft", "https://www.nirsoft.net", "Small Windows utilities"],
+    ["HWiNFO", "https://www.hwinfo.com", "Hardware info & sensors"],
+    ["CrystalDiskInfo", "https://crystalmark.info/en/software/crystaldiskinfo/", "SMART / disk health"],
+    ["PuTTY", "https://www.chiark.greenend.org.uk/~sgtatham/putty/", "SSH / serial"],
+    ["WinSCP", "https://winscp.net", "SFTP / SCP"],
+    ["7-Zip", "https://www.7-zip.org", "Archives"],
+    ["Notepad++", "https://notepad-plus-plus.org", "Editor"],
+    ["Proxmox VE Helper-Scripts", "https://community-scripts.github.io/ProxmoxVE/", "Ready-made LXC/VM scripts"],
+  ] },
+  { cat: "🌐 Network", items: [
+    ["MXToolbox", "https://mxtoolbox.com", "DNS, MX, blacklist, SMTP checks"],
+    ["DNS Checker", "https://dnschecker.org", "Worldwide DNS propagation"],
+    ["ipinfo.io", "https://ipinfo.io", "IP / ASN information"],
+    ["Subnet calculator", "https://www.calculator.net/ip-subnet-calculator.html", "IPv4/IPv6 subnets"],
+    ["SSL Labs", "https://www.ssllabs.com/ssltest/", "TLS configuration test"],
+    ["Speedtest", "https://www.speedtest.net", "Bandwidth test"],
+    ["crt.sh", "https://crt.sh", "Certificate transparency search"],
+  ] },
+  { cat: "🛡️ Security", items: [
+    ["VirusTotal", "https://www.virustotal.com", "Scan files / URLs"],
+    ["Have I Been Pwned", "https://haveibeenpwned.com", "Leaked accounts"],
+    ["NVD (CVE search)", "https://nvd.nist.gov/vuln/search", "Vulnerability database"],
+    ["CISA KEV", "https://www.cisa.gov/known-exploited-vulnerabilities-catalog", "Actively exploited CVEs"],
+  ] },
+  { cat: "📚 Docs & reference", items: [
+    ["Proxmox VE docs", "https://pve.proxmox.com/pve-docs/", "Admin guide"],
+    ["Microsoft Learn", "https://learn.microsoft.com", "Windows / Server / Azure docs"],
+    ["SS64", "https://ss64.com", "Command reference (CMD, PowerShell, Bash)"],
+    ["explainshell", "https://explainshell.com", "Explains shell commands"],
+    ["Docker docs", "https://docs.docker.com", "Docker & Compose"],
+  ] },
+];
+
+const key = () => `rmm_toolbox:${state.user?.username || "anon"}`;
+function ownLinks() {
+  try { const v = JSON.parse(localStorage.getItem(key()) || "[]"); return Array.isArray(v) ? v : []; }
+  catch { return []; }
+}
+function saveOwn(list) {
+  try { localStorage.setItem(key(), JSON.stringify(list)); } catch { /* ignore */ }
+  import("/js/app/persist.js").then((m) => m.syncToServerSoon?.()).catch(() => {});
+}
+
+// Letter badge colour per host (no favicon requests to third parties).
+function hue(str) { let h = 0; for (const c of str) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
+
+function hostOf(url) { try { return new URL(url).host.replace(/^www\./, ""); } catch { return url; } }
+
+function openLink(url, name, newTab = false) {
+  const br = !newTab && isModuleOn("browser") ? getModuleApi("browser") : null;
+  if (br?.openWebsiteEntry) br.openWebsiteEntry({ url, name, open_mode: "internal" });
+  else window.open(url, "_blank", "noopener");
+}
 
 export function renderToolbox(body) {
-  let data = null;
-  let cat = "all";
-  let showHidden = false;
-
+  let q = "";
   body.innerHTML = `
-    <div style="display:flex;flex-direction:column;height:100%;background:var(--panel);min-width:0">
-      <div style="display:flex;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--border);flex-wrap:wrap">
-        <input type="search" class="tb-q" placeholder="Search…" style="flex:1;min-width:180px" />
-        <label class="tb-modewrap" style="display:none;font-size:12px;color:var(--subtext);align-items:center;gap:5px">
-          <input type="checkbox" class="tb-internal" /> Open in the dashboard browser</label>
-        <button class="btn btn-sm tb-add">➕ Add link</button>
+    <div class="tbx">
+      <div class="tbx-bar">
+        <input type="search" class="tbx-search" placeholder="Search tools, e.g. iso, dns, ventoy…" />
+        <button class="btn-primary tbx-add">＋ Own link</button>
       </div>
-      <div style="display:flex;flex:1;min-height:0">
-        <div class="tb-cats" style="width:210px;flex-shrink:0;overflow:auto;border-right:1px solid var(--border);padding:8px"></div>
-        <div class="tb-list" style="flex:1;overflow:auto;padding:12px 14px"></div>
-      </div>
+      <div class="tbx-list"></div>
+    </div>
+    <style>
+      .tbx { display:flex; flex-direction:column; height:100%; }
+      .tbx-bar { display:flex; gap:8px; padding:12px 14px; border-bottom:1px solid var(--border); }
+      .tbx-search { flex:1; min-width:0; }
+      .tbx-list { flex:1; overflow:auto; padding:6px 14px 16px; }
+      .tbx h4 { margin:16px 0 8px; font-size:12px; letter-spacing:.04em; text-transform:uppercase; color:var(--subtext); }
+      .tbx-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:8px; }
+      .tbx-card { display:flex; gap:10px; align-items:flex-start; padding:9px 11px; border:1px solid var(--border);
+        border-radius:9px; background:var(--panel-2); cursor:pointer; color:var(--text); text-align:left; position:relative; }
+      .tbx-card:hover { border-color:var(--accent); }
+      .tbx-fav { width:22px; height:22px; flex:none; margin-top:1px; border-radius:6px; display:flex; align-items:center;
+        justify-content:center; font-size:12px; font-weight:700; color:#fff; background:hsl(var(--h) 55% 42%); }
+      .tbx-t { flex:1; min-width:0; }
+      .tbx-t b { display:block; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+      .tbx-t small { display:block; color:var(--subtext); font-size:11.5px; line-height:1.3; }
+      .tbx-t .tbx-host { color:var(--accent); opacity:.8; }
+      .tbx-x { position:absolute; top:4px; right:6px; border:none; background:transparent; color:var(--subtext); cursor:pointer; display:none; }
+      .tbx-card:hover .tbx-x { display:block; }
+      .tbx-empty { color:var(--subtext); padding:20px 0; }
+    </style>`;
+  const list = body.querySelector(".tbx-list");
+
+  const card = (name, url, desc, ownIdx = null) => `
+    <div class="tbx-card" data-url="${esc(url)}" data-name="${esc(name)}" title="${esc(url)}" role="link" tabindex="0">
+      <span class="tbx-fav" style="--h:${hue(hostOf(url))}">${esc((name.trim()[0] || "?").toUpperCase())}</span>
+      <span class="tbx-t"><b>${esc(name)}</b><small>${esc(desc || "")}</small><small class="tbx-host">${esc(hostOf(url))}</small></span>
+      ${ownIdx != null ? `<button class="tbx-x" data-del="${ownIdx}" title="Remove">✕</button>` : ""}
     </div>`;
 
-  const $ = (s) => body.querySelector(s);
-
-  if (isModuleOn("browser")) {
-    $(".tb-modewrap").style.display = "flex";
-    $(".tb-internal").checked = localStorage.getItem(LS_MODE) === "internal";
-    $(".tb-internal").addEventListener("change", (e) => localStorage.setItem(LS_MODE, e.target.checked ? "internal" : "tab"));
-  }
-
-  function all() {
-    if (!data) return [];
-    return [...data.mine, ...data.shared, ...data.builtin];
-  }
-
-  function catLabel(id) {
-    const c = data.categories.find((x) => x.id === id);
-    return c ? `${c.icon} ${c.label}` : id;
-  }
-
-  function drawCats() {
-    const items = all();
-    const own = [...new Set([...data.mine, ...data.shared].map((e) => e.category))].sort();
-    const count = (fn) => items.filter(fn).length;
-    const btn = (id, label, n, noI18n) => `
-      <div data-cat="${esc(id)}" style="padding:6px 8px;border-radius:6px;cursor:pointer;font-size:13px;display:flex;justify-content:space-between;gap:6px;
-        ${cat === id ? "background:var(--panel-2);font-weight:600" : ""}">
-        <span ${noI18n ? "data-no-i18n" : ""}>${esc(label)}</span><span style="color:var(--subtext);font-size:11px">${n}</span></div>`;
-    $(".tb-cats").innerHTML =
-      btn("all", "All", items.filter((e) => !e.hidden).length) +
-      (data.mine.length ? btn("@mine", "⭐ My links", data.mine.length) : "") +
-      (data.shared.length ? btn("@shared", "👥 Shared links", data.shared.length) : "") +
-      `<div style="height:8px"></div>` +
-      data.categories.map((c) => btn(c.id, `${c.icon} ${c.label}`, count((e) => e.category === c.id && !e.hidden))).join("") +
-      own.filter((o) => !data.categories.some((c) => c.id === o)).map((o) => btn(o, `📁 ${o}`, count((e) => e.category === o), true)).join("") +
-      (data.can_manage ? `<label style="display:flex;gap:5px;align-items:center;font-size:11px;color:var(--subtext);margin-top:12px;padding:0 6px">
-        <input type="checkbox" class="tb-showhidden" ${showHidden ? "checked" : ""}/> Show hidden entries</label>` : "");
-    body.querySelectorAll("[data-cat]").forEach((el) => el.addEventListener("click", () => { cat = el.dataset.cat; draw(); }));
-    $(".tb-showhidden")?.addEventListener("change", (e) => { showHidden = e.target.checked; draw(); });
-  }
-
-  function visible() {
-    const q = $(".tb-q").value.trim().toLowerCase();
-    return all().filter((e) => {
-      if (e.hidden && !showHidden) return false;
-      if (cat === "@mine" && e.source !== "mine") return false;
-      if (cat === "@shared" && e.source !== "shared") return false;
-      if (!cat.startsWith("@") && cat !== "all" && e.category !== cat) return false;
-      if (!q) return true;
-      return [e.name, e.url, e.description, e.category].some((x) => (x || "").toLowerCase().includes(q));
-    });
-  }
-
-  function card(e) {
-    const own = e.source === "mine" || (e.source === "shared" && data.can_manage);
-    let host = "";
-    try { host = new URL(e.url).host; } catch { host = e.url; }
-    return `
-      <div class="tb-card" data-id="${esc(e.id)}" style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;
-        cursor:pointer;background:var(--panel-2);${e.hidden ? "opacity:0.45" : ""}">
-        <div style="display:flex;gap:8px;align-items:center">
-          <span style="font-size:18px">${esc(e.icon || "🔗")}</span>
-          <strong style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" data-no-i18n>${esc(e.name)}</strong>
-          ${e.source === "shared" ? `<span title="Shared link" style="font-size:11px">👥</span>` : ""}
-          ${own ? `<button class="btn btn-sm btn-icon" data-edit="${esc(e.id)}" title="Edit">✏️</button>
-                   <button class="btn btn-sm btn-icon" data-del="${esc(e.id)}" title="Delete">🗑️</button>` : ""}
-          ${e.source === "builtin" && data.can_manage ? `<button class="btn btn-sm btn-icon" data-hide="${esc(e.id)}" title="${e.hidden ? "Show for everybody" : "Hide for everybody"}">${e.hidden ? "👁️" : "🙈"}</button>` : ""}
-        </div>
-        <div style="font-size:12px;color:var(--subtext);line-height:1.4" ${e.source === "builtin" ? "" : "data-no-i18n"}>${esc(e.description || "")}</div>
-        <div style="font-size:11px;color:var(--accent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" data-no-i18n>${esc(host)}</div>
-      </div>`;
-  }
-
-  function drawList() {
-    const items = visible();
-    const listEl = $(".tb-list");
-    if (!items.length) {
-      listEl.innerHTML = `<div style="color:var(--subtext);font-size:13px">No entries found.</div>`;
-      return;
-    }
-    // Group by category in the "all" view, a flat grid otherwise.
-    const groups = new Map();
-    for (const e of items) {
-      const key = cat === "all" ? e.category : "_";
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(e);
-    }
-    listEl.innerHTML = [...groups.entries()].map(([key, list]) => `
-      ${key !== "_" ? `<div style="font-weight:600;margin:4px 0 8px" ${data.categories.some((c) => c.id === key) ? "" : "data-no-i18n"}>${esc(catLabel(key))}</div>` : ""}
-      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;margin-bottom:16px">
-        ${list.map(card).join("")}</div>`).join("");
-
-    listEl.querySelectorAll(".tb-card").forEach((el) => el.addEventListener("click", (ev) => {
-      if (ev.target.closest("button")) return;
-      const e = all().find((x) => x.id === el.dataset.id);
-      if (!e) return;
-      const internal = isModuleOn("browser") && $(".tb-internal").checked;
-      openWebsiteEntry({ url: e.url, name: e.name, open_mode: internal ? "internal" : "tab" });
-    }));
-    listEl.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () =>
-      editDialog(all().find((x) => x.id === b.dataset.edit))));
-    listEl.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
-      const e = all().find((x) => x.id === b.dataset.del);
-      if (!e || !(await uiConfirm(`Delete "${e.name}"?`, { danger: true }))) return;
-      try {
-        await moduleRequest(`/api/toolbox/entries/${encodeURIComponent(e.id)}?scope=${e.source === "shared" ? "shared" : "mine"}`, { method: "DELETE" });
-        load();
-      } catch (err) { window.notify?.(err.message, "error"); }
-    }));
-    listEl.querySelectorAll("[data-hide]").forEach((b) => b.addEventListener("click", async () => {
-      const e = all().find((x) => x.id === b.dataset.hide);
-      if (!e) return;
-      try {
-        await moduleRequest(`/api/toolbox/builtin/${encodeURIComponent(e.id)}`, { method: "PUT", body: JSON.stringify({ hidden: !e.hidden }) });
-        load();
-      } catch (err) { window.notify?.(err.message, "error"); }
-    }));
-  }
+  const match = (...parts) => !q || parts.some((p) => String(p || "").toLowerCase().includes(q));
 
   function draw() {
-    if (!data) return;
-    drawCats();
-    drawList();
-  }
-
-  function editDialog(entry) {
-    const isNew = !entry;
-    const e = entry || { name: "", url: "https://", category: "", description: "", source: "mine" };
-    const cats = [...new Set([...data.mine, ...data.shared].map((x) => x.category))].sort();
-    const m = uiModal(isNew ? "Add link" : "Edit link", `
-      <div class="form-row"><label>Name</label><input class="tbe-name" value="${esc(e.name)}" maxlength="120" data-no-i18n /></div>
-      <div class="form-row"><label>Address</label><input class="tbe-url" value="${esc(e.url)}" data-no-i18n /></div>
-      <div class="form-row"><label>Category</label><input class="tbe-cat" list="tbe-cats" value="${esc(e.category)}" placeholder="Own links" data-no-i18n />
-        <datalist id="tbe-cats">${cats.map((c) => `<option value="${esc(c)}">`).join("")}</datalist></div>
-      <div class="form-row"><label>Description</label><input class="tbe-desc" value="${esc(e.description)}" maxlength="300" data-no-i18n /></div>
-      ${isNew && data.can_manage ? `<label style="display:flex;gap:6px;align-items:center;font-size:12px;margin:6px 0">
-        <input type="checkbox" class="tbe-shared" /> Shared link (everybody sees it)</label>` : ""}
-      <div class="tbe-err" style="color:var(--danger);font-size:12px;min-height:16px"></div>
-      <div style="display:flex;justify-content:flex-end;gap:8px">
-        <button class="btn" data-cancel>Cancel</button><button class="btn-primary tbe-save">💾 Save</button></div>`, { width: 460 });
-    m.el.querySelector(".tbe-save").addEventListener("click", async () => {
-      const scope = isNew ? (m.el.querySelector(".tbe-shared")?.checked ? "shared" : "mine") : (e.source === "shared" ? "shared" : "mine");
-      const payload = {
-        name: m.el.querySelector(".tbe-name").value, url: m.el.querySelector(".tbe-url").value,
-        category: m.el.querySelector(".tbe-cat").value, description: m.el.querySelector(".tbe-desc").value, scope,
-      };
-      try {
-        await moduleRequest(isNew ? "/api/toolbox/entries" : `/api/toolbox/entries/${encodeURIComponent(e.id)}`,
-          { method: isNew ? "POST" : "PUT", body: JSON.stringify(payload) });
-        m.close();
-        load();
-      } catch (err) { m.el.querySelector(".tbe-err").textContent = err.message; }
-    });
-  }
-
-  $(".tb-q").addEventListener("input", drawList);
-  $(".tb-q").addEventListener("keydown", (e) => e.stopPropagation());
-  $(".tb-add").addEventListener("click", () => data && editDialog(null));
-
-  async function load() {
-    try {
-      data = await moduleRequest("/api/toolbox");
-      draw();
-    } catch (e) {
-      $(".tb-list").innerHTML = `<div style="color:var(--danger)">❌ ${esc(e.message)}</div>`;
+    const own = ownLinks();
+    let html = "";
+    const ownHits = own.map((l, i) => [l, i]).filter(([l]) => match(l.name, l.url, l.desc));
+    if (ownHits.length) html += `<h4>⭐ My links</h4><div class="tbx-grid">${ownHits.map(([l, i]) => card(l.name, l.url, l.desc, i)).join("")}</div>`;
+    for (const sec of BUILTIN) {
+      const hits = sec.items.filter(([n, u, d]) => match(n, u, d, sec.cat));
+      if (hits.length) html += `<h4>${esc(sec.cat)}</h4><div class="tbx-grid">${hits.map(([n, u, d]) => card(n, u, d)).join("")}</div>`;
     }
+    list.innerHTML = html || `<div class="tbx-empty">Nothing found.</div>`;
   }
-  load();
+
+  list.addEventListener("click", async (e) => {
+    const del = e.target.closest("[data-del]");
+    if (del) {
+      e.stopPropagation();
+      const own = ownLinks();
+      const l = own[+del.dataset.del];
+      if (l && await uiConfirm(`Remove "${l.name}" from your links?`, { danger: true })) { own.splice(+del.dataset.del, 1); saveOwn(own); draw(); }
+      return;
+    }
+    const c = e.target.closest(".tbx-card");
+    if (c) openLink(c.dataset.url, c.dataset.name, e.ctrlKey || e.metaKey || e.shiftKey);
+  });
+  list.addEventListener("auxclick", (e) => {
+    const c = e.target.closest(".tbx-card");
+    if (c && e.button === 1) { e.preventDefault(); openLink(c.dataset.url, c.dataset.name, true); }
+  });
+  list.addEventListener("keydown", (e) => {
+    const c = e.target.closest(".tbx-card");
+    if (c && e.key === "Enter") openLink(c.dataset.url, c.dataset.name);
+  });
+  body.querySelector(".tbx-search").addEventListener("input", (e) => { q = e.target.value.trim().toLowerCase(); draw(); });
+  body.querySelector(".tbx-add").addEventListener("click", async () => {
+    let url = await uiPrompt("Address of the website", { value: "https://" });
+    if (!url) return;
+    url = url.trim();
+    if (!/^https?:\/\//i.test(url)) url = "https://" + url;
+    try { new URL(url); } catch { window.notify?.("Invalid address", "error"); return; }
+    const name = (await uiPrompt("Name", { value: hostOf(url) })) || hostOf(url);
+    const desc = (await uiPrompt("Short description (optional)")) || "";
+    const own = ownLinks();
+    own.push({ name: name.trim(), url, desc: desc.trim() });
+    saveOwn(own); draw();
+  });
+  draw();
 }

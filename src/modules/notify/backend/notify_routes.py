@@ -42,7 +42,9 @@ async def catalog(user: dict = Depends(get_current_user)):
     _require_manage(user)
     return {
         "triggers": [{"key": k, "label": v["label"], "params": v["params"],
-                      "cooldown": v["cooldown"]}
+                      "cooldown": v["cooldown"],
+                      "origin": notifier.trigger_origin(k),
+                      "default_channel": notifier.default_channel(k)}
                      for k, v in notifier.TRIGGERS.items()],
         "channels": list(notifier.CHANNELS),
     }
@@ -66,7 +68,7 @@ def _validate(fields: dict) -> None:
     if "trigger" in fields and fields["trigger"] not in notifier.TRIGGERS:
         raise HTTPException(400, "Unknown trigger")
     if "channel" in fields and fields["channel"] not in notifier.CHANNELS:
-        raise HTTPException(400, "Unknown channel (email|webhook|dashboard)")
+        raise HTTPException(400, "Unknown channel (email|webhook|dashboard|ticket)")
 
 
 @router.get("/rules")
@@ -132,7 +134,7 @@ async def _test_rule_impl(rule_id: str, user: dict = Depends(get_current_user)):
         head="Test notification", client="Test client",
         service="Rule test", level="info")
     try:
-        await notifier._dispatch(rule, n)   # deliberately without cooldown
+        await notifier._dispatch(rule, n, key="test", raise_errors=True)   # deliberately without cooldown
     except Exception as e:
         raise HTTPException(502, f"Sending failed: {e}")
     return {"ok": True}

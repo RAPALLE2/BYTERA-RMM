@@ -185,7 +185,7 @@ export function renderRelayManager(body, win) {
         ${tr("exp_relay_login_desc")}
         <ul style="margin:6px 0 0;padding-left:18px">
           <li>${tr("username")}: <b>${esc(username || tr("exp_relay_your_user"))}</b></li>
-          <li>${tr("exp_relay_pw_line")}</li>
+          <li>${tr("Password: your own <b>network drive password</b> (Profile → Network drive password) – not your account password")}</li>
         </ul>
       </div>`);
 

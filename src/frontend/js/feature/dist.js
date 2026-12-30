@@ -64,6 +64,15 @@ export function renderDist(body) {
         <button class="btn btn-sm" data-rename>Rename</button>
         ${f.core ? "" : `<button class="btn btn-sm btn-danger" data-delfolder>Delete folder</button>`}
       </div>
+      ${f.name === "offline" ? `<div data-offline style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:10px;background:var(--panel-2)">
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <b>🔌 Air-gapped operation</b>
+          <span data-offstate style="color:var(--subtext);font-size:12px;flex:1">…</span>
+          <button class="btn btn-sm btn-primary" data-offbuild>⬇ Prepare offline packages</button>
+        </div>
+        <div style="color:var(--subtext);font-size:12px;margin-top:6px">Python installer (Windows) and all agent libraries for Windows x64 / Linux x86_64 + arm64, Python 3.9–3.13.
+          New agents and updates take them from here first - they then install without internet. Run once while the server is online (happens automatically on the first start).</div>
+      </div>` : ""}
       <div data-drop style="border:2px dashed var(--border);border-radius:10px;padding:16px;text-align:center;color:var(--subtext);margin-bottom:10px;cursor:pointer">
         Drag files here or <b>click to choose</b> (exe, msi, deb, scripts …)
         <input type="file" data-fileinput multiple style="display:none">
@@ -78,6 +87,21 @@ export function renderDist(body) {
             <button class="btn-tool" data-dl="${esc("/dist/" + f.name + "/" + it.name)}" title="Download">⬇</button>
             <button class="btn-tool" data-del="${esc(it.name)}" title="Delete">🗑️</button></td></tr>`).join("")}</tbody></table>`
         : `<div style="color:var(--subtext)">No files yet.</div>`}`;
+    if (f.name === "offline") {
+      const st = main.querySelector("[data-offstate]");
+      dq("/offline").then((o) => {
+        st.textContent = o.ready
+          ? `✓ ${o.wheels} packages · ${sz(o.size)}${o.python_installer ? " · Python installer" : " · no Python installer"}`
+          : "Not prepared yet - agents still need the internet (PyPI).";
+      }).catch((e) => { st.textContent = e.message; });
+      main.querySelector("[data-offbuild]").addEventListener("click", async (ev) => {
+        ev.target.disabled = true;
+        try {
+          await dq("/offline/build?background=1", { method: "POST" });
+          window.notify?.("Downloading offline packages – progress under ‘Tasks’ in the taskbar.", "info", 7000);
+        } catch (e) { window.notify?.(e.message, "error"); ev.target.disabled = false; }
+      });
+    }
 
     main.querySelector("[data-public]").addEventListener("change", async (e) => {
       try { await dq(`/folders/${encodeURIComponent(active)}`, { method: "PATCH", body: { public: e.target.checked } }); loadFolders(); }

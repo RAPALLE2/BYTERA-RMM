@@ -147,7 +147,7 @@ export async function renderTempUsb(body) {
       if (dir.groups?.length) {
         const g = await uiPrompt(t("tu_owner"), {
           description: t("tu_owner_me") + "\n" + dir.groups.map((x, i) => `${i + 1}: 👥 ${x.name}`).join("\n"),
-          placeholder: t("tu_owner_me_ph"),
+          placeholder: t("Number, or empty = me"),
         });
         const gi = parseInt(g, 10) - 1;
         if (gi >= 0 && gi < dir.groups.length) { owner_type = "group"; owner_id = dir.groups[gi].id; }

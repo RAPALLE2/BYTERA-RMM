@@ -20,6 +20,12 @@ export function renderAutomation(body, win) {
     const clients = state.clients;
     let scripts = [];
     try { scripts = await api.getScripts(); } catch { /* ignore */ }
+    // Tags and client groups as dynamic targets ("tag:<name>", "cgroup:<id>")
+    let tg = { tags: [], groups: [] };
+    try { tg = await (await fetch("/api/targets", { headers: { Authorization: "Bearer " + (localStorage.getItem("rmm_token") || "") } })).json(); } catch { /* ignore */ }
+    const dyn = [...(tg.tags || []).map((x) => ({ v: x.token, l: `🏷️ ${x.name}`, n: x.clients.length })),
+                 ...(tg.groups || []).map((x) => ({ v: x.token, l: `👥 ${x.name}`, n: x.clients.length }))];
+    window.__auTargets = Object.fromEntries(dyn.map((d) => [d.v, d.l]));
 
     body.innerHTML = `
       <div class="settings-section">
@@ -41,7 +47,11 @@ export function renderAutomation(body, win) {
         </div>
         <div class="form-row">
           <label>Target clients</label>
-          <div style="max-height:120px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:6px">
+          <div style="max-height:160px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:6px">
+            ${dyn.length ? `<div style="font-size:11px;color:var(--subtext);margin-bottom:2px">Tags &amp; groups (members are resolved on every run)</div>
+              ${dyn.map((d) => `<label style="display:block;padding:2px 0;font-size:13px">
+                <input type="checkbox" class="au-client" value="${esc(d.v)}" /> ${esc(d.l)} <span style="color:var(--subtext);font-size:11px">(${d.n})</span></label>`).join("")}
+              <div style="border-top:1px solid var(--border);margin:4px 0"></div>` : ""}
             ${clients.map((c) => `
               <label style="display:block;padding:2px 0;font-size:13px">
                 <input type="checkbox" class="au-client" value="${c.id}" /> ${esc(c.hostname)}
@@ -101,6 +111,8 @@ export function renderAutomation(body, win) {
       }
       listEl.innerHTML = autos.map((a) => {
         const targets = a.client_ids.map((id) => {
+          if (window.__auTargets?.[id]) return esc(window.__auTargets[id]);
+          if (/^(tag|cgroup):/.test(id)) return esc(id);
           const c = state.clients.find((x) => x.id === id);
           return c ? esc(c.hostname) : id.slice(0, 6);
         }).join(", ");

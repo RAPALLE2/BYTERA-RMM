@@ -589,7 +589,7 @@ function drawBulk(pane) {
     if (!csv) { window.notify?.("CSV is missing", "warning"); return; }
     const res = pane.querySelector("[data-res]"); res.textContent = "Importing …";
     try { const r = await aq(`/${CONN}/users/bulk`, { method: "POST", body: { ou_dn: pane.querySelector("[data-ou]").value, csv, default_enabled: pane.querySelector("[data-en]").checked } });
-      res.innerHTML = `<div style="color:var(--online,#16a34a);display:flex;align-items:center;gap:4px">${icon("check", 13)} ${r.created.length} users created.</div>${r.errors.length ? `<div style="color:var(--danger);margin-top:6px"><b>${r.errors.length} errors:</b><ul style="margin:4px 0;padding-left:18px">${r.errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div>` : ""}`;
+      res.innerHTML = `<div style="color:var(--online,#16a34a);display:flex;align-items:center;gap:4px">${icon("check", 13)} ${rmmPlural(r.created.length, "user", "users")} created.</div>${r.errors.length ? `<div style="color:var(--danger);margin-top:6px"><b>${r.errors.length} errors:</b><ul style="margin:4px 0;padding-left:18px">${r.errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div>` : ""}`;
     } catch (e) { res.innerHTML = `<div style="color:var(--danger)">${esc(e.message)}</div>`; }
   });
 }

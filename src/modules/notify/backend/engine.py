@@ -10,6 +10,8 @@
 #   email     -> SMTP (settings smtp_host/port/user/password/from/security)
 #   webhook   -> stored webhook (Discord or Custom), target = webhook_id
 #   dashboard -> live toast to all dashboards (socket event "notify:push")
+#   ticket    -> ticket in the module "tickets" (support group), one open
+#                ticket per rule+client - repeats become a comment
 #
 # Dedupe/cooldown: per rule, last_fired (JSON {key: ts}) remembers when an
 # event key last fired.
@@ -23,7 +25,7 @@ from email.mime.text import MIMEText
 from email.utils import formatdate
 
 from app import db
-from app.notifier import TRIGGERS, CHANNELS   # the catalog stays in the core (events come from there)
+from app.notifier import TRIGGERS, CHANNELS, trigger_origin, default_channel   # the catalog stays in the core (events come from there)
 
 
 
@@ -188,7 +190,31 @@ def _dispatch_sync(rule: dict, notification: dict) -> None:
     # "dashboard" is handled async directly in _dispatch().
 
 
-async def _dispatch(rule: dict, notification: dict) -> None:
+def _ticket_sync(rule: dict, notification: dict, client_id: str | None, key: str) -> None:
+    from app import modules as _modules
+    tk = _modules.use("tickets", "tickets_routes")
+    if tk is None:
+        raise RuntimeError("Module 'tickets' is not enabled - no ticket created.")
+    prio = {"danger": "high", "error": "high",
+            "warn": "normal", "warning": "normal"}.get(str(notification.get("level") or ""), "low")
+    tk.auto_ticket(
+        title=notification.get("head") or rule.get("name") or "Notification",
+        text=notification.get("body") or notification.get("message") or "",
+        client_id=client_id, priority=prio,
+        auto_key=f"rule:{rule['id']}:{key}", source=rule.get("name") or "")
+
+
+async def _dispatch(rule: dict, notification: dict,
+                    client_id: str | None = None, key: str = "",
+                    raise_errors: bool = False) -> None:
+    if rule["channel"] == "ticket":
+        try:
+            await asyncio.to_thread(_ticket_sync, rule, notification, client_id, key)
+        except Exception as e:
+            if raise_errors:
+                raise
+            print(f"[notify] rule '{rule.get('name')}' (ticket) failed: {e}")
+        return
     if rule["channel"] == "dashboard":
         try:
             from app.sockets import sio
@@ -206,7 +232,9 @@ def _rule_matches_client(rule: dict, client_id: str | None) -> bool:
     ids = [c for c in (rule.get("client_ids") or "").split(",") if c]
     if not ids:
         return True          # '' = all clients (also client-less events)
-    return client_id in ids
+    # "tag:<name>" / "cgroup:<id>" are resolved now (dynamic membership)
+    from app import db as _db
+    return client_id in _db.expand_targets(ids)
 
 
 async def handle_event(trigger: str, client_id: str | None = None,
@@ -236,7 +264,7 @@ async def handle_event(trigger: str, client_id: str | None = None,
         if not _cooled_down(rule, key, cooldown):
             continue
         _mark_fired(rule["id"], key)
-        await _dispatch(rule, notification)
+        await _dispatch(rule, notification, client_id, key)
 
 
 async def send_all_webhooks(notification: dict) -> None:
@@ -304,7 +332,7 @@ async def check_metric_thresholds(client: dict, metrics: dict) -> None:
                 continue
             _mark_fired(rule["id"], cid)
             head = f"{TRIGGERS[trigger]['label']} – {hostname}"
-            await _dispatch(rule, _n(head, f"{msg} (threshold: {round(threshold)}{unit})."))
+            await _dispatch(rule, _n(head, f"{msg} (threshold: {round(threshold)}{unit})."), cid, cid)
 
 
 # ------------------------------------------------------------------
@@ -357,7 +385,7 @@ async def warranty_loop() -> None:
                             f"({int(days_left)} days left).",
                             head=f"Warranty expiring soon – {hostname}",
                             client=hostname, service="Warranty", level="warn")
-                        await _dispatch(rule, n)
+                        await _dispatch(rule, n, cid, cid)
         except Exception as e:
             print(f"[notify] Warranty check failed: {e}")
         await asyncio.sleep(3600)

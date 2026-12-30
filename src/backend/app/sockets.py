@@ -28,6 +28,7 @@ achieve something over WebSockets that feels like a normal function call.
 """
 
 import asyncio
+import hmac
 import time
 import uuid
 import json as _json
@@ -43,7 +44,8 @@ def _json_dumps_safe(obj) -> "str | None":
 
 import socketio
 
-from app.config import AGENT_TOKEN
+from app.config import AGENT_TOKEN, AGENT_TOKEN_LEGACY
+from app import agentkeys
 from app import db
 
 
@@ -116,6 +118,7 @@ from app import security as _sec
 
 E2E_NS = ("/agent", "/node")       # namespaces of devices (agents, nodes)
 _e2e: dict = {}                    # sid -> security.Channel
+_sid_auth: dict = {}               # sid -> {"via": key|token|legacy, "cid", "held", "secure"}
 _sid_sec: dict = {}                # sid -> {"e2e": bool, "tls": bool}
 _e2e_inner = _ctxvars.ContextVar("e2e_inner", default=False)
 _raw_emit = sio.emit
@@ -197,6 +200,7 @@ def e2e_accept(sid: str, environ: dict, auth) -> dict:
 def e2e_forget(sid: str) -> None:
     _e2e.pop(sid, None)
     _sid_sec.pop(sid, None)
+    _sid_auth.pop(sid, None)
 
 
 def security_of(client_id: str) -> dict | None:
@@ -703,7 +707,15 @@ def _emit_clients_changed_soon(delay: float = 1.0) -> None:
 
 
 def _new_request_id() -> str:
-    return uuid.uuid4().hex
+    rid = uuid.uuid4().hex
+    # Started inside a backend job? Then the agent's progress reports for
+    # this request go to that job's progress bar (app/bgjobs.py).
+    try:
+        from app import bgjobs as _bg
+        _bg.bind_request(rid)
+    except Exception:
+        pass
+    return rid
 
 
 
@@ -1346,15 +1358,34 @@ async def connect(sid, environ, auth):
     ("busy") - the agent then waits itself and tries again. That is much
     cheaper than holding hundreds of half-open connections.
     """
+    try:
+        from app import emergency as _em
+        if _em.active():
+            raise socketio.exceptions.ConnectionRefusedError("emergency stop active - try again later")
+    except socketio.exceptions.ConnectionRefusedError:
+        raise
+    except Exception:
+        pass
     inner = e2e_accept(sid, environ, auth)
     token = inner.get("token")
-    if not inner.get("_e2e") and token == AGENT_TOKEN and _sec.require_e2e():
+    # 1) own key of the device (app/agentkeys.py) - preferred, changes constantly
+    cid, key = str(inner.get("cid") or ""), str(inner.get("key") or "")
+    held = await db.call(agentkeys.verify, cid, key) if (cid and key) else None
+    if held:
+        via = "key"
+    elif token and hmac.compare_digest(str(token), AGENT_TOKEN):
+        via = "token"                       # first contact / agent without key support
+    elif token and str(token) in AGENT_TOKEN_LEGACY:
+        via = "legacy"                      # old example token: only for known devices (see register)
+    else:
+        e2e_forget(sid)
+        raise socketio.exceptions.ConnectionRefusedError("Invalid agent token")
+    if not inner.get("_e2e") and _sec.require_e2e():
         e2e_forget(sid)
         raise socketio.exceptions.ConnectionRefusedError(
             "encryption required: update the agent (unencrypted agents are blocked on this server)")
-    if token != AGENT_TOKEN:
-        e2e_forget(sid)
-        raise socketio.exceptions.ConnectionRefusedError("Invalid agent token")
+    _sid_auth[sid] = {"via": via, "cid": cid if held else "", "held": held,
+                      "secure": bool(inner.get("_e2e") or (_sid_sec.get(sid) or {}).get("tls"))}
 
     if not await _admission_acquire(sid):
         raise socketio.exceptions.ConnectionRefusedError(
@@ -1390,6 +1421,33 @@ async def on_register(sid, payload):
     _ensure_gate()
     client_id = (payload or {}).get("id") or ""
     ok, reason = False, "unknown"
+    # Identity check with the per-device key (app/agentkeys.py):
+    #   * logged in with a key -> it must belong to exactly this device id,
+    #   * device already has a confirmed key -> the global token alone is not enough,
+    #   * old example token -> only for devices that already exist.
+    _a = _sid_auth.get(sid) or {}
+    _deny = ""
+    try:
+        if _a.get("via") == "key" and _a.get("cid") != client_id:
+            _deny = "key does not belong to this device"
+        elif _a.get("via") != "key" and client_id and await db.call(agentkeys.has_confirmed_key, client_id):
+            _deny = ("this device has its own key - the shared agent token alone is not accepted "
+                     "(reset the key under the client: 'Reset agent key')")
+        elif _a.get("via") == "legacy" and not (client_id and await db.call(db.get_client, client_id)):
+            _deny = "outdated agent token - install the agent again with a new link"
+    except Exception as _e:
+        print(f"[agentkeys] check failed for {client_id}: {_e}")
+    if _deny:
+        print(f"[agent] registration of {client_id or sid} refused: {_deny}")
+        try:
+            await sio.emit("register-ack", {"ok": False, "reason": _deny, "fatal": True}, to=sid, namespace="/agent")
+        except Exception:
+            pass
+        try:
+            await sio.disconnect(sid, namespace="/agent")
+        except Exception:
+            pass
+        return
     try:
         async with _register_lock_for(client_id):
             ok, reason = await _do_register(sid, payload)
@@ -1404,6 +1462,8 @@ async def on_register(sid, payload):
             if not ok:
                 ack["reason"] = reason
             await sio.emit("register-ack", ack, to=sid, namespace="/agent")
+            if ok and (payload or {}).get("agent_keys"):
+                await _issue_agent_key(sid, client_id)
             if ok:
                 # encrypted agents: TLS port + fingerprint (to upgrade the transport);
                 # plain agents: the server key, so an updated agent switches to e2e
@@ -1696,12 +1756,46 @@ async def _do_register(sid, payload) -> tuple[bool, str]:
     return True, "ok"
 
 
+async def _issue_agent_key(sid: str, client_id: str) -> None:
+    """Gives the agent its next own key (app/agentkeys.py). Only over an
+    encrypted channel (end-to-end or pinned TLS) - never in plain text."""
+    a = _sid_auth.get(sid)
+    if not a or not client_id or not (sid in _e2e or (_sid_sec.get(sid) or {}).get("tls")):
+        return
+    try:
+        key = await db.call(agentkeys.new_key, client_id, a.get("held"))
+        msg = {"key": key}
+        if a.get("via") == "legacy":
+            msg["token"] = AGENT_TOKEN        # replace the old example token in the agent .env
+        a["pending"] = agentkeys.hint_of(key)
+        a["cid"] = client_id
+        a["key_at"] = time.time()
+        await sio.emit("agent-key", msg, to=sid, namespace="/agent")
+    except Exception as e:
+        print(f"[agentkeys] could not issue a key for {client_id}: {e}")
+
+
+@sio.on("agent-key-ack", namespace="/agent")
+async def on_agent_key_ack(sid, payload=None):
+    """Agent stored the new key -> from now on only this one counts."""
+    a = _sid_auth.get(sid) or {}
+    hint = str((payload or {}).get("hint") or "")
+    if not a.get("cid") or not hint or hint != a.get("pending"):
+        return
+    if await db.call(agentkeys.confirm, a["cid"], hint):
+        a["held"], a["via"], a["pending"] = "cur", "key", None
+
+
 @sio.on("heartbeat", namespace="/agent")
 async def on_heartbeat(sid, payload):
     """An agent reports its current metrics every few seconds (CPU/RAM/disk/...)."""
     client_id = payload.get("id")
     if not client_id:
         return
+    _a = _sid_auth.get(sid)
+    if _a and _a.get("key_at") and not _a.get("pending") \
+            and time.time() - _a["key_at"] >= agentkeys.ROTATE_SEC:
+        asyncio.create_task(_issue_agent_key(sid, client_id))   # key changes constantly
 
     # Heartbeats are the second load factor: they write to the database and
     # send to all dashboards. Without a limit, arbitrarily many of them run at
@@ -1961,6 +2055,21 @@ async def on_patch_selftest_result(sid, payload):
         future.set_result(payload)
 
 
+@sio.on("job-progress", namespace="/agent")
+async def on_job_progress(sid, payload):
+    """Generic progress of an agent task: {requestId, pct?, detail?, line?,
+    done?, total?}. Goes to the backend job that sent the request."""
+    if not state.sid_to_client_id.get(sid) or not isinstance(payload, dict):
+        return
+    try:
+        from app import bgjobs as _bg
+        _bg.agent_progress(payload.get("requestId"), pct=payload.get("pct"),
+                           detail=payload.get("detail"), line=payload.get("line"),
+                           done=payload.get("done"), total=payload.get("total"))
+    except Exception:
+        pass
+
+
 @sio.on("patch-progress", namespace="/agent")
 async def on_patch_progress(sid, payload):
     """
@@ -1974,6 +2083,13 @@ async def on_patch_progress(sid, payload):
         return
     try:
         patching.on_progress(client_id, payload)
+    except Exception:
+        pass
+    try:
+        from app import bgjobs as _bg
+        _bg.agent_progress(payload.get("requestId"),
+                           detail=" · ".join(str(x) for x in (payload.get("stage"), payload.get("detail")) if x),
+                           done=payload.get("done"), total=payload.get("total"))
     except Exception:
         pass
     await sio.emit("patch:progress", {"id": client_id, **payload},

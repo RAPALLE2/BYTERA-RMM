@@ -274,14 +274,30 @@ To install BYTERA RMM on your own server, download the latest release as a ZIP a
 - Administrative/root privileges
 - Internet connection for initial dependency installation
 
-### Installation Steps
+### Guided installation (recommended)
+
+Extract the release and run the installer in the project folder - it asks
+whether to use Docker or a native installation, the port and the address, and
+creates a **random admin password** (or uses your own):
+
+```
+sudo bash install.sh                                   # Linux
+powershell -ExecutionPolicy Bypass -File .\install.ps1  # Windows (admin PowerShell)
+```
+
+Options: `--docker` / `--native`, `--port 4000`, `--host <ip/domain>`,
+`--admin-password '...'`, `--yes` (Windows: `-Mode`, `-Port`, `-HostAddr`,
+`-AdminPassword`, `-Yes`). At the end the address, user name and first password
+are shown.
+
+### Installation Steps (manual)
 
 1. Download and extract the latest release.
 2. Open a terminal with admin/root privileges in the src/backend sub-directory.
 3. Start the application using: python main.py
 4. On first startup, BYTERA RMM automatically creates all required files, initializes the database, and installs any missing Python dependencies.
-5. Open a browser tab with http://YOUR-SERVERS-IP:4000; the default account is user: admin, password: admin.
-6. **Change the admin password first**, and set your own AGENT_TOKEN and JWT_SECRET in the env file inside src/backend/data and src/agent. Without them the built-in defaults (`change-me-...`) apply, which everybody who reads the source knows.
+5. Open a browser tab with http://YOUR-SERVERS-IP:4000; the first account is user `admin` with a **random password** that is printed in the log and stored in `src/backend/data/initial-admin-password.txt` (or the value of `RMM_ADMIN_PASSWORD` if set at the first start).
+6. **Change the admin password first**, AGENT_TOKEN and JWT_SECRET no longer need to be set by hand on a new installation: if they are missing or still the example value on the very first start (no database yet), the backend creates random values and stores them in `src/backend/data/.env`. Existing installations are left unchanged - set your own values there by hand (JWT_SECRET only before modules have stored secrets, they are encrypted with it). Every agent additionally gets its own key after its first registration that changes regularly (`.agent-key` next to the agent) - the shared AGENT_TOKEN is only needed for the very first contact.
 
 ### Installation with Docker
 
@@ -292,15 +308,18 @@ cp .env.example .env        # optional: change port / timezone
 docker compose up -d --build
 ```
 
-Then open `http://YOUR-SERVERS-IP:4000` (default login `admin` / `admin`).
+Then open `http://YOUR-SERVERS-IP:4000` - user `admin`, the random first password is in `docker compose logs rmm` and in `src/backend/data/initial-admin-password.txt` (or set `RMM_ADMIN_PASSWORD` in `.env` before the first start).
 
 The project folder `src/` (backend, frontend, agent, node) is mounted into the
 container as bind mounts. This keeps the database, recordings and your `.env`
 outside the image and keeps the built-in source editor and the self-update
 feature working.
 
-An optional `guacd` service is included for browser-based RDP/VNC/SSH sessions.
-Remove it from `docker-compose.yml` if you do not need remote sessions.
+An optional `guacd` service is included for browser-based RDP/VNC/SSH sessions
+(module "Guacamole"). It is **off by default** (compose profile `guacamole`).
+Start it with `docker compose --profile guacamole up -d`, or permanently with
+`COMPOSE_PROFILES=guacamole` in the `.env` next to `docker-compose.yml` - or switch
+guacd on in the dashboard under Settings → General → Container services.
 
 Ports: `4000` (dashboard, agents, API), `4443` (TLS with pinned certificate, `RMM_TLS_PORT`, `0` = off), `51820/udp` and `51821` (VPN, optional), `4822` (guacd, internal).
 

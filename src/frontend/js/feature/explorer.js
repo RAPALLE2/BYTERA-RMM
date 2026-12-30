@@ -260,10 +260,10 @@ export function renderExplorer(body, win) {
         ${t("exp_relay_login_desc")}
         <ul style="margin:6px 0 0;padding-left:18px">
           <li>${t("username")}: <b>${esc(username || t("exp_relay_your_user"))}</b></li>
-          <li>${t("exp_relay_pw_line")}</li>
+          <li>${t("Password: your own <b>network drive password</b> (Profile → Network drive password) – not your account password")}</li>
         </ul>
         <div style="font-size:12px;margin-top:8px">
-          ${t("exp_relay_login_hint")}
+          ${t("No network drive password yet? Set or generate one under Profile → Network drive password.")}
         </div>
       </div>`);
 

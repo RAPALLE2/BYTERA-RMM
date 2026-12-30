@@ -229,6 +229,54 @@ def create_ticket(body: TicketBody, user: dict = Depends(get_current_user)):
     return _full(dict(_conn().execute("SELECT * FROM tickets WHERE id = ?", (tid,)).fetchone()), user)
 
 
+# ------------------------------------------------------------------
+# Automatic tickets (notification rules, channel "ticket")
+# ------------------------------------------------------------------
+# Reports that come FROM a client (offline, thresholds, services ...) become a
+# ticket for the support group. While a ticket with the same auto_key is still
+# open/in progress, a repeat is added as a comment instead of a new ticket.
+
+SYSTEM_USER = "system"
+
+
+def auto_ticket(title: str, text: str = "", client_id: str | None = None,
+                priority: str = "normal", auto_key: str = "", source: str = "") -> str:
+    if priority not in VALID_PRIO:
+        priority = "normal"
+    c = _conn()
+    now = _now()
+    row = None
+    if auto_key:
+        row = c.execute(
+            "SELECT id FROM tickets WHERE auto_key = ? AND status IN ('open','in_progress')"
+            " ORDER BY created_at DESC LIMIT 1", (auto_key,)).fetchone()
+    if row:
+        tid = row["id"]
+        c.execute(
+            "INSERT INTO ticket_comments (id, ticket_id, author, author_id, text,"
+            " visibility, created_at) VALUES (?, ?, ?, ?, ?, 'all', ?)",
+            (uuid.uuid4().hex, tid, SYSTEM_USER, None,
+             f"Repeated: {title}" + (f"\n{text}" if text else ""), now))
+        c.commit()
+        _touch(tid)
+        return tid
+    tid = uuid.uuid4().hex
+    desc = text + (f"\n\n— created automatically by the notification rule „{source}“" if source else "")
+    c.execute(
+        "INSERT INTO tickets (id, title, description, status, priority, created_by, "
+        "created_at, updated_at, due_date, auto_key) VALUES (?, ?, ?, 'open', ?, ?, ?, ?, NULL, ?)",
+        (tid, (title or "Notification").strip()[:200], desc, priority, SYSTEM_USER,
+         now, now, auto_key or None))
+    c.commit()
+    if client_id:
+        _save_clients(tid, [client_id])
+    grp = db.get_group_by_name(db.DEFAULT_GROUP_SUPPORT)
+    if grp:
+        _save_assignees(tid, [AssigneeEntry(subject_type="group", subject_id=grp["id"])])
+    db.add_audit_entry(SYSTEM_USER, "ticket.created", target=tid, details=title)
+    return tid
+
+
 @router.put("/{ticket_id}")
 def update_ticket(ticket_id: str, body: TicketBody,
                         user: dict = Depends(get_current_user)):

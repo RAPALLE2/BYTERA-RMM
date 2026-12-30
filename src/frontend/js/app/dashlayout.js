@@ -37,6 +37,8 @@ import {
 // Shared warranty calculation (remaining time + traffic-light colour) - identical to
 // the warranty widget in the fleet dashboard.
 import { warrantyInfo } from "./dashwidgets.js";
+import { effectiveDeviceType } from "./deviceicons.js";
+import { findClient as getClient } from "./state.js";
 
 let _uid = 0;
 const nid = () => `p-${Date.now().toString(36)}-${(_uid++).toString(36)}`;
@@ -71,7 +73,9 @@ function defaultSizeFor(panel) {
   return DEFAULT_SIZE[panel.type] || [1, 2];
 }
 
-const ADDABLE = [
+// a function: labels are translated when the menu opens (not at module load,
+// when the translations are not loaded yet - that showed raw keys)
+const ADDABLE_FN = () => [
   [t("dl_overview"), [
     { type: "metrics", label: "Metrics (CPU/RAM/network)" },
     { type: "notes", label: "Notes" },
@@ -226,6 +230,20 @@ function migrateToGrid(layout) {
 const PROFILE_PRESETS = ["Physisch", "VMs", "LXCs"];   // keys stay as stored; labels below
 const PRESET_ORG_KIND = { "Physisch": "dash_profile_physical", "VMs": "dash_profile_vm", "LXCs": "dash_profile_lxc" };
 const _presetSession = {};   // session cache of the (not persisted) default layouts
+// Standard panels per device type: a client WITHOUT an assigned profile
+// automatically shows the preset of its type (physical / VM / LXC).
+// "__default" = explicitly the general layout of the user (old behaviour).
+const TYPE_PRESET = { physical: "Physisch", vm: "VMs", lxc: "LXCs" };
+const DEFAULT_PROF = "__default";
+function profOf(clientOrId) {
+  const cid = typeof clientOrId === "object" && clientOrId ? clientOrId.id : clientOrId;
+  if (!cid) return null;
+  const stored = getClientDashProfile(cid);
+  if (stored === DEFAULT_PROF) return null;
+  if (stored) return stored;
+  const c = (typeof clientOrId === "object" && clientOrId) || getClient(cid);
+  return c ? TYPE_PRESET[effectiveDeviceType(c)] || null : null;
+}
 
 function _freshCopy(layout) {
   const copy = JSON.parse(JSON.stringify(layout));
@@ -265,7 +283,7 @@ function currentLayout(client) {
   // default layout of the user (or org/built-in default).
   const cid = (client && client.id) || _activeClientId;
   _activeClientId = cid || _activeClientId;
-  const profName = cid ? getClientDashProfile(cid) : null;
+  const profName = cid ? profOf(client && client.id === cid ? client : cid) : null;
   const profLayout = profName ? resolveProfileLayout(profName, getDashEdit()) : null;
   const usingProfile = !!profLayout;
   let l = usingProfile ? profLayout : getDashLayout();
@@ -317,12 +335,15 @@ export function renderClientLayout(host, toolbarHost, client) {
     // own profiles. "(Default)" = the normal layout of the user.
     const profiles = getDashProfiles();
     const customNames = Object.keys(profiles).filter((n) => !PROFILE_PRESETS.includes(n)).sort((a, b) => a.localeCompare(b));
-    const activeProf = getClientDashProfile(client.id) || "";
+    const storedProf = getClientDashProfile(client.id) || "";
+    const activeProf = profOf(client) || "";
+    const autoLabel = TYPE_PRESET[effectiveDeviceType(client)];
     const isPreset = PROFILE_PRESETS.includes(activeProf);
     const profSelect = `<select data-prof-select title="${t("dl_prof_select")}" style="max-width:150px">
-        <option value="">(Standard)</option>
-        ${PROFILE_PRESETS.map((n) => `<option value="${esc(n)}" ${n === activeProf ? "selected" : ""}>${esc(n === "Physisch" ? "Physical" : n)}${profiles[n] ? " (customized)" : ""}</option>`).join("")}
-        ${customNames.map((n) => `<option value="${esc(n)}" ${n === activeProf ? "selected" : ""}>${esc(n)}</option>`).join("")}
+        <option value="" ${!storedProf ? "selected" : ""}>${esc(t("Automatic"))} (${esc(autoLabel === "Physisch" ? "Physical" : autoLabel)})</option>
+        <option value="${DEFAULT_PROF}" ${storedProf === DEFAULT_PROF ? "selected" : ""}>${esc(t("General layout"))}</option>
+        ${PROFILE_PRESETS.map((n) => `<option value="${esc(n)}" ${n === storedProf ? "selected" : ""}>${esc(n === "Physisch" ? "Physical" : n)}${profiles[n] ? " (customized)" : ""}</option>`).join("")}
+        ${customNames.map((n) => `<option value="${esc(n)}" ${n === storedProf ? "selected" : ""}>${esc(n)}</option>`).join("")}
       </select>`;
 
     toolbarHost.innerHTML = edit ? `<span class="dash-edit-tools">
@@ -361,6 +382,7 @@ export function renderClientLayout(host, toolbarHost, client) {
     // Rename the active profile
     toolbarHost.querySelector("[data-prof-rename]")?.addEventListener("click", async () => {
       const oldName = getClientDashProfile(client.id);
+      if (oldName === DEFAULT_PROF) return;
       if (!oldName) return;
       const name = (await uiPrompt("Rename profile", { value: oldName }))?.trim();
       if (!name || name === oldName) return;
@@ -375,7 +397,7 @@ export function renderClientLayout(host, toolbarHost, client) {
     // Delete the active profile. For PRESETS only the own customizations are
     // discarded - the preset itself stays (the default applies again).
     toolbarHost.querySelector("[data-prof-delete]")?.addEventListener("click", async () => {
-      const name = getClientDashProfile(client.id);
+      const name = profOf(client);
       if (!name) return;
       const preset = PROFILE_PRESETS.includes(name);
       if (!(await uiConfirm(preset ? t("dl_discard_q", { name }) : t("dl_delete_q", { name }), {
@@ -393,7 +415,7 @@ export function renderClientLayout(host, toolbarHost, client) {
     });
     // Admin: overwrite the active preset with the current layout for ALL users
     toolbarHost.querySelector("[data-prof-org]")?.addEventListener("click", async () => {
-      const name = getClientDashProfile(client.id);
+      const name = profOf(client);
       const kind = PRESET_ORG_KIND[name];
       if (!kind) return;
       if (!(await uiConfirm(t("dl_preset_all_q", { name }), {
@@ -408,7 +430,7 @@ export function renderClientLayout(host, toolbarHost, client) {
 
     toolbarHost.querySelector("[data-add-panel]")?.addEventListener("click", () => openAddPicker(host, toolbarHost, client, null));
     toolbarHost.querySelector("[data-reset]")?.addEventListener("click", async () => {
-      const prof = getClientDashProfile(client.id);
+      const prof = profOf(client);
       if (!(await uiConfirm(prof ? t("dl_reset_prof_q", { name: prof }) : t("dl_reset_q"), { okText: t("dl_reset_ok"), danger: true }))) return;
       if (prof) getDashProfiles()[prof] = PROFILE_PRESETS.includes(prof) ? presetBaseLayout(prof) : orgOrBuiltinDefault();
       else setDashLayout(orgOrBuiltinDefault());
@@ -836,7 +858,7 @@ function openAddPicker(host, toolbarHost, client, atCell) {
     <div class="widget-picker">
       <div class="wp-head"><strong>${t("dl_add_panel")}${atCell ? ` (${t("dl_cell")} ${atCell.gx + 1},${atCell.gy + 1})` : ""}</strong><button class="dash-lp-btn" data-close>✕</button></div>
       <div class="wp-body">
-        ${ADDABLE.map(([group, items]) => `
+        ${ADDABLE_FN().map(([group, items]) => `
           <div class="wp-group-title">${esc(groupLabel(group))}</div>
           <div class="wp-grid">
             ${items.map((it) => `<button class="wp-item" data-type="${esc(it.type)}"><span class="wp-item-label">${esc(it.label)}</span></button>`).join("")}

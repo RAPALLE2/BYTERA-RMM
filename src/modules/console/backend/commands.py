@@ -476,7 +476,8 @@ async def _power(con, argv, what):
     need(con, c, "c_power")
     need_online(c)
     label = "restart" if what == "reboot" else "shut down"
-    if not await con.confirm(f"Really {label} {c['hostname']}?"):
+    # --yes: already confirmed (e.g. in the work menu)
+    if "--yes" not in argv and not await con.confirm(f"Really {label} {c['hostname']}?"):
         return
     win = "windows" in (c.get("os") or "").lower()
     cmd = ("shutdown /r /t 0" if win else "sudo reboot") if what == "reboot" else ("shutdown /s /t 0" if win else "sudo shutdown -h now")
@@ -610,3 +611,4 @@ from . import admin_cmds  # noqa: E402,F401
 from . import cli_extra  # noqa: E402,F401  (groups, cd/pwd, spaces, edit)
 from . import cli_cmd  # noqa: E402,F401  (Arg-Parser, open, user, group, settings)
 from . import tui_cmd  # noqa: E402,F401  (full-screen TUI with Textual)
+from . import menu  # noqa: E402,F401  (work menu - start screen of the console)

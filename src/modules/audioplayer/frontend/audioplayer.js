@@ -319,7 +319,7 @@ export function renderAudioPlayer(body, win) {
       ${lists.length ? `
         <div style="font-size:11px;color:#8ea2c6;margin:4px 2px">Wiedergabelisten</div>
         ${lists.map((pl) => `<div data-playlist="${esc(pl.id)}">${libRow("🗂", pl.name,
-          `${pl.count} entries${pl.shared ? " · shared" : ""}`,
+          `${rmmPlural(pl.count, "entry", "entries")}${pl.shared ? " · shared" : ""}`,
           `<button class="btn btn-sm btn-icon active" data-plfav="${esc(pl.id)}" title="Remove the star"
              style="flex:none">★</button>`)}</div>`).join("")}` : ""}
       ${items.length ? `

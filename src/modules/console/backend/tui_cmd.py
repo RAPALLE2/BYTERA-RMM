@@ -216,8 +216,8 @@ def tui_available() -> str:
     return ""
 
 
-@command("tui", "tui", "Full-screen dashboard in the terminal (devices, jobs, modules, audit) - Ctrl+] leaves",
-         aliases=("ui", "dash"), group="General")
+@command("tui-classic", "tui-classic", "Old full-screen dashboard (Textual) - the new one is \"menu\" (also \"tui\")",
+         aliases=("dash",), group="General")
 async def _tui(con, argv):
     why = tui_available()
     if why:

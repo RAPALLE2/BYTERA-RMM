@@ -4,6 +4,7 @@
 // file downloads, client/user changes, screen sessions and much more.
 // For screen sessions there is a button that leads directly to the recording.
 
+import { auditLabel } from "../app/auditlabels.js";
 import { api } from "../app/api.js";
 import { esc } from "../app/utils.js";
 import { openWindow } from "../app/windowmanager.js";
@@ -69,7 +70,8 @@ const ACTION_KEYS = {
 };
 
 // Resolved only on access - so the language is always right.
-const actionLabel = (a) => (ACTION_KEYS[a] ? t(ACTION_KEYS[a]) : a);
+// Unmapped actions get a readable label built from the name (auditlabels.js).
+const actionLabel = (a) => (ACTION_KEYS[a] ? t(ACTION_KEYS[a]) : auditLabel(a));
 
 export function renderAudit(body, win) {
   body.innerHTML = `
@@ -199,7 +201,15 @@ export function renderAudit(body, win) {
 
     tbody.innerHTML = "";
     if (!rows.length) {
-      tbody.innerHTML = `<tr><td colspan="4" style="color:var(--subtext)">${t("pm_no_entries")}</td></tr>`;
+      // say WHY it is empty: nothing logged yet vs. the filter hides everything
+      const filtered = !!(uFilter || kFilter) && allEntries.length;
+      tbody.innerHTML = filtered
+        ? `<tr><td colspan="4" style="color:var(--subtext);text-align:center;padding:18px">${esc(t("No entries for this filter."))}
+            <button class="btn btn-sm" data-au-reset style="margin-left:8px">${esc(t("Reset filter"))}</button></td></tr>`
+        : `<tr><td colspan="4" style="color:var(--subtext);text-align:center;padding:18px">${esc(t("Nothing logged in this period yet."))}</td></tr>`;
+      tbody.querySelector("[data-au-reset]")?.addEventListener("click", () => {
+        for (const sel of [userSel, kindSel]) { sel.value = ""; sel.dispatchEvent(new Event("change")); }
+      });
       return;
     }
     for (const e of rows) {

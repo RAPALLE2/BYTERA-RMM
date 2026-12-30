@@ -327,7 +327,7 @@ function clientStatusColor(client) {
 function clientDot(client) {
   const st = clientStatusColor(client);
   return `<span class="cl-stico" data-stclient="${esc(client.id)}" title="${esc(st.title)}"
-    style="display:inline-flex;align-items:center;color:${st.color}">${clientIconSvg(client, 15)}</span>`;
+    style="display:inline-flex;align-items:center;color:${st.color};opacity:${client.online ? 1 : 0.55}">${clientIconSvg(client, 15)}</span>`;
 }
 
 // Metric ticks re-colour the icons in place (cheaper than renderSidebar()).
@@ -502,7 +502,27 @@ export function renderSidebar() {
     `;
   }
 
+  // Tag filter (click on a tag chip): flat list of the clients with this tag
+  // or in this client group, instead of the tree.
+  if (state.tagFilter) {
+    const f = state.tagFilter;
+    const hits = state.clients.filter((c) => f.type === "group"
+      ? (f.members || []).includes(c.id)
+      : String(c.tags || "").split(",").map((x) => x.trim()).includes(f.name));
+    html = `<div class="tree-row" style="gap:6px;background:var(--panel-2);border-radius:6px;margin-bottom:6px">
+        <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">${f.type === "group" ? "👥" : "🏷️"} ${esc(f.name)}
+          <span style="color:var(--subtext);font-size:11px">· ${hits.length} ${esc(t(hits.length === 1 ? "client" : "clients"))}</span></span>
+        <button class="btn btn-sm" data-tagfilter-clear title="${esc(t("Show all clients again"))}">✕</button></div>`
+      + (hits.length ? renderClientList(hits)
+        : `<div style="color:var(--subtext);padding:10px;font-size:12px">${esc(t("No client has this tag (any more)."))}</div>`);
+  }
   tree.innerHTML = html || `<div style="color:var(--subtext);padding:10px;font-size:12px">${t("no_devices_sidebar")}</div>`;
+  tree.querySelector("[data-tagfilter-clear]")?.addEventListener("click", (e) => { e.stopPropagation(); state.tagFilter = null; renderSidebar(); });
+  tree.querySelectorAll(".tag-chip[data-tag]").forEach((el) => el.addEventListener("click", (e) => {
+    e.stopPropagation();
+    state.tagFilter = { type: "tag", name: el.dataset.tag };
+    renderSidebar();
+  }));
 
   // Attach event listeners (after the HTML is in the DOM)
   tree.querySelectorAll("[data-toggle]").forEach((el) =>

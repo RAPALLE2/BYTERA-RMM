@@ -726,10 +726,11 @@ export function clientHasWebsites(clientId) {
 // The author may edit/delete (admins may too, for cleanup, but do
 // not see the content of other people's private notes).
 // =================================================================
+// getters: translated on use, not at module load
 const NOTE_VIS = {
-  all: { icon: "🌍", label: t("note_vis_all") },
-  private: { icon: "🔒", label: t("note_vis_private") },
-  custom: { icon: "👥", label: t("note_vis_custom") },
+  get all() { return { icon: "🌍", label: t("note_vis_all") }; },
+  get private() { return { icon: "🔒", label: t("note_vis_private") }; },
+  get custom() { return { icon: "👥", label: t("note_vis_custom") }; },
 };
 
 export function renderNotesPart(target, client) {

@@ -38,6 +38,39 @@ def peer_iface(t: dict, p: dict | None = None) -> str:
     return f"r{t['id']}{p['id']}"[:15]
 
 
+def _fmt_duration(sec: float) -> str:
+    """4h / 30m / 2d / 1d12h - short run time for file names."""
+    sec = int(max(0, sec))
+    if sec < 3600:
+        return f"{max(1, round(sec / 60))}m"
+    if sec < 86400:
+        h, m = divmod(round(sec / 60), 60)
+        return f"{h}h" if not m else f"{h}h{m}m"
+    d, h = divmod(round(sec / 3600), 24)
+    return f"{d}d" if not h else f"{d}d{h}h"
+
+
+def conf_filename(t: dict, p: dict | None = None) -> str:
+    """Download name of a WireGuard file: <name>_<dd-mm-yy>_<HH-MM>_<run time>.conf,
+    e.g. test_29-12-26_13-04_4h.conf (created 29.12.26 13:04, valid 4 h;
+    "unlimited" without an end). Times in the server's local time - the
+    dashboard builds the same name in the browser's time zone.
+    Note: the WireGuard apps take the file name as tunnel name (Windows: max.
+    32 characters, Linux wg-quick: 15) - the client app names the tunnel itself."""
+    import re as _re
+    import time as _time
+    raw = str(t.get("name") or f"tunnel-{t.get('id', '')}")
+    for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("Ä", "Ae"), ("Ö", "Oe"), ("Ü", "Ue"), ("ß", "ss")):
+        raw = raw.replace(a, b)
+    name = _re.sub(r"[^A-Za-z0-9_.+=-]+", "-", raw).strip("-") or "tunnel"
+    created = (p or {}).get("added") or t.get("created") or _time.time()
+    expires = (p or {}).get("expires") or t.get("expires") or 0
+    lt = _time.localtime(created)
+    stamp = _time.strftime("%d-%m-%y_%H-%M", lt)
+    length = _fmt_duration(expires - created) if expires else "unlimited"
+    return f"{name[:40]}_{stamp}_{length}.conf"
+
+
 def legacy_peer_iface(t: dict) -> str:
     return f"rmv{t['id']}"[:15]
 

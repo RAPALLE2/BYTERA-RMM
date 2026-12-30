@@ -346,6 +346,18 @@ export function clampWindowIntoView(win) {
   win._el.style.top = `${win.y}px`;
 }
 
+// Draws the app of a window again (e.g. "Try again" after a loading error).
+export function reloadWindow(key) {
+  const win = state.windows.find((w) => w.key === key);
+  const body = win?._el?.querySelector(".rmm-window-body");
+  if (!win || !body || !contentRenderer) return false;
+  try { cleanupFns[key]?.(); } catch { /* ignore */ }
+  delete cleanupFns[key];
+  body.innerHTML = "";
+  contentRenderer(body, win);
+  return true;
+}
+
 export function closeWindow(key) {
   // If the app registered a cleanup function (e.g. stop the VNC stream)
   const win = state.windows.find((w) => w.key === key);
@@ -483,6 +495,7 @@ export function togglePin(key) {
 function createWindowElement(win) {
   const el = document.createElement("div");
   el.className = "rmm-window";
+  el.dataset.winKey = win.key;     // e.g. for "Try again" after load errors (uistates.js)
   el.style.left = `${win.x}px`;
   el.style.top = `${win.y}px`;
   el.style.width = `${win.w}px`;

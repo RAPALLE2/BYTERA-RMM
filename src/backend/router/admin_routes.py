@@ -166,6 +166,9 @@ PERM_LABELS = {
     "use_tenants": "Open and switch tenants - \"Tenants\" module",
     "manage_dist": "Manage distribution (/dist: folders, files, shares)",
     "manage_temp_usb": "Manage the digital USB stick (temp-usb: areas, files, attach to devices)",
+    "use_finance": "Use the finance tracker (own and group wallets) - \"Finance\" module",
+    "manage_finance": "Manage ALL wallets incl. team wallets of every group - \"Finance\" module",
+    "manage_toolbox": "Maintain the shared toolbox entries (hide/add for everybody) - \"Toolbox\" module",
     "use_browser": "Use the server browser (load websites via the server, VPN access)",
     "manage_toolbox": "Maintain the toolbox: shared links, hide built-in entries - \"Toolbox\" module",
     "use_console": "Use the RMM console (SSH, dashboard, client app) - plus the matching permission per command",
@@ -263,6 +266,98 @@ def _pve_clients() -> list[str]:
         return []
 
 
+# --- grouping for the permissions app ("core" areas + one folder per module) ---
+_CORE_GROUPS = [
+    ("core.session", "Sign-in, dashboard & profile",
+     ("login", "space", "dashboard", "restore_session", "profile", "favourite", "favorite", "theme", "notif")),
+    ("core.clients", "Clients & devices", ("access_clients", "add_client", "client", "agent", "node", "hierarchy", "script",
+                                         "screen", "terminal", "explorer", "taskmanager", "quick", "power", "registry", "patch")),
+    ("core.users", "Users, groups & permissions", ("user", "group", "permission", "grant", "realm", "sso", "super_admin", "admin")),
+    ("core.settings", "Settings, source & system", ("setting", "source", "module", "dist", "backup", "branding", "api", "console", "update", "server", "database", "docker", "security")),
+    ("core.audit", "Audit, logs & privacy", ("audit", "replay", "recording", "log", "privacy", "diag")),
+]
+
+
+def _perm_groups() -> dict:
+    """perm -> {"id", "label", "module"}: modules claim their permissions via
+    module.json (apps[].perm, "permissions", "client_permissions") or by the
+    module name in the label; the rest goes to the core areas by keyword."""
+    out: dict = {}
+    mods = []
+    mod_explicit: dict = {}
+    try:
+        from app import modules as _m
+        for mid, mod in (_m.discover() or {}).items():
+            name = str(mod.meta("name") or mid)
+            claimed = set(mod.merged_list("permissions")) | set(mod.merged_list("client_permissions"))
+            for a in mod.merged_list("apps"):
+                if isinstance(a, dict) and a.get("perm"):
+                    claimed.add(str(a["perm"]))
+            mods.append((mid, name, claimed))
+            mod_explicit[mid] = claimed - {str(a.get("perm")) for a in mod.merged_list("apps") if isinstance(a, dict)}
+    except Exception:
+        pass
+    for perm in list(dict.fromkeys(db.GENERAL_PERM_KEYS + db.CLIENT_PERM_KEYS)):
+        label = str(PERM_LABELS.get(perm, ""))
+        low = perm.lower()
+        core_gid = None
+        if low.startswith("c_"):
+            core_gid = "core.clients"
+        else:
+            for gid, _gl, words in _CORE_GROUPS:
+                if any(w in low for w in words):
+                    core_gid = gid
+                    break
+        hit = None
+        for mid, name, claimed in mods:
+            # an app's "perm" only claims a permission that is not a core one
+            # (e.g. the notify app uses manage_settings - that stays in core)
+            explicit = perm in (set(mod_explicit.get(mid, ())))
+            if (perm in claimed and (explicit or not core_gid)) and not (core_gid and not explicit):
+                hit = (mid, name)
+                break
+            nl = name.lower()
+            ll = label.lower()
+            if nl and (f'"{nl}" module' in ll or f'module "{nl}"' in ll or f"module \u201c{nl}\u201d" in ll):
+                hit = (mid, name)
+                break
+        if not hit and perm.startswith("pve_"):
+            hit = next(((m, n) for m, n, _ in mods if m == "proxmox"), None)
+        if hit:
+            out[perm] = {"id": f"module.{hit[0]}", "label": hit[1], "module": hit[0]}
+            continue
+        if not hit and not core_gid:
+            # same topic word as a permission a module claims (ticket_create ~ ticket_read,
+            # manage_bmc ~ use_bmc) or the module id itself (use_vpn ~ module "vpn")
+            verbs = {"use", "manage", "see", "share", "create", "edit", "delete", "read", "admin", "unlimited"}
+            words = {w for w in low.split("_") if w not in verbs}
+            for mid, name, claimed in mods:
+                cw = {w for c in claimed for w in c.lower().split("_") if w not in verbs}
+                if words & (cw | {mid.lower()}):
+                    hit = (mid, name)
+                    break
+            if hit:
+                out[perm] = {"id": f"module.{hit[0]}", "label": hit[1], "module": hit[0]}
+                continue
+        if core_gid:
+            out[perm] = {"id": core_gid, "label": dict((g, l) for g, l, _ in _CORE_GROUPS)[core_gid], "module": None}
+        else:
+            out[perm] = {"id": "core.other", "label": "Other", "module": None}
+    return out
+
+
+def _perm_level(perm: str) -> str:
+    """Colour class: 'see' (green), 'do' (yellow), 'danger' (red: delete/admin)."""
+    p = perm.lower()
+    if p in ("admin", "super_admin") or any(w in p for w in ("delete", "erase", "kill", "uninstall", "elevated",
+                                                            "admin", "drop", "wipe", "purge", "source_edit", "edit_source")):
+        return "danger"
+    if p in ("login", "access_clients") or p.startswith(("see_", "view_")) or p.endswith(("_view", "_see", "_read")) \
+            or "_view_" in p:
+        return "see"
+    return "do"
+
+
 @router.get("/permission-catalog")
 def permission_catalog(user: dict = Depends(get_current_user)):
     """Returns the permission keys (global + client) incl. labels for the frontend."""
@@ -280,6 +375,13 @@ def permission_catalog(user: dict = Depends(get_current_user)):
         "default_pve_scope": db.DEFAULT_PVE_SCOPE,
         "pve": [p for p in db.CLIENT_PERM_KEYS if p.startswith("pve_")],
         "pve_clients": _pve_clients(),
+        # permissions app: folders (core areas / modules) and colour levels
+        "groups": _perm_groups(),
+        # client groups: own scope "cg:<id>" per group (permissions apply to all member clients)
+        "client_groups": [{"id": g["id"], "name": g["name"], "color": g.get("color") or "",
+                           "scope": db.CLIENT_GROUP_SCOPE_PREFIX + g["id"],
+                           "members": len(db.client_group_members(g["id"]))} for g in db.list_client_groups()],
+        "levels": {p: _perm_level(p) for p in dict.fromkeys(db.GENERAL_PERM_KEYS + db.CLIENT_PERM_KEYS)},
     }
 
 

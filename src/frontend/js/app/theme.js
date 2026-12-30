@@ -9,7 +9,8 @@ import { t } from "./i18n.js";
 // Available color palettes. Each has a primary (accent) and a secondary color
 // (accent2) for gradients. "name" is shown in the profile.
 export const ACCENT_PALETTES = {
-  teal:    { name: t("u_turkis"),   accent: "#2dd4bf", accent2: "#38bdf8" },
+  // getter: translated when shown, not at module load (translations are not loaded yet then)
+  teal:    { get name() { return t("u_turkis"); }, accent: "#2dd4bf", accent2: "#38bdf8" },
   violet:  { name: "Violet",   accent: "#a78bfa", accent2: "#f472b6" },
   blue:    { name: "Blue",     accent: "#3b82f6", accent2: "#06b6d4" },
   emerald: { name: "Emerald",  accent: "#34d399", accent2: "#a3e635" },

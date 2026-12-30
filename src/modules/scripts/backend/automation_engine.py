@@ -14,7 +14,9 @@ from . import output_rules
 
 
 async def _run_automation(job, auto: dict) -> dict:
-    client_ids = [c for c in (auto["client_ids"] or "").split(",") if c]
+    # targets: client ids plus "tag:<name>" / "cgroup:<id>" (resolved on every run)
+    from app import db as _db
+    client_ids = _db.expand_targets(auto["client_ids"] or "")
     run_id = _uuid.uuid4().hex   # groups this run
     total, ok_n, fail_n = len(client_ids), 0, 0
     job.update(phase="exec", pct=0, detail=f"0/{total} clients", total=total)

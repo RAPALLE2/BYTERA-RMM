@@ -32,10 +32,28 @@ const fmtExp = (ts) => {
 };
 const bytes = (n) => n > 1e9 ? (n / 1e9).toFixed(1) + " GB" : n > 1e6 ? (n / 1e6).toFixed(1) + " MB" : n > 1e3 ? Math.round(n / 1e3) + " kB" : (n || 0) + " B";
 
-async function download(tid, pid, name) {
+// File name: <name>_<dd-mm-yy>_<HH-MM>_<run time>.conf, e.g. test_29-12-26_13-04_4h.conf
+// (creation time in the browser's time zone; "unlimited" without an end).
+function durText(sec) {
+  sec = Math.max(0, Math.round(sec));
+  if (sec < 3600) return `${Math.max(1, Math.round(sec / 60))}m`;
+  if (sec < 86400) { const m = Math.round(sec / 60), h = Math.floor(m / 60), r = m % 60; return r ? `${h}h${r}m` : `${h}h`; }
+  const hh = Math.round(sec / 3600), d = Math.floor(hh / 24), r = hh % 24; return r ? `${d}d${r}h` : `${d}d`;
+}
+export function confFileName(t, p) {
+  const um = { ä: "ae", ö: "oe", ü: "ue", Ä: "Ae", Ö: "Oe", Ü: "Ue", ß: "ss" };
+  const name = (String(t?.name || `tunnel-${t?.id || ""}`).replace(/[äöüÄÖÜß]/g, (c) => um[c]).replace(/[^A-Za-z0-9_.+=-]+/g, "-").replace(/^-+|-+$/g, "") || "tunnel").slice(0, 40);
+  const created = p?.added || t?.created || Date.now() / 1000;
+  const expires = p?.expires || t?.expires || 0;
+  const d = new Date(created * 1000), z = (n) => String(n).padStart(2, "0");
+  const stamp = `${z(d.getDate())}-${z(d.getMonth() + 1)}-${String(d.getFullYear()).slice(-2)}_${z(d.getHours())}-${z(d.getMinutes())}`;
+  return `${name}_${stamp}_${expires ? durText(expires - created) : "unlimited"}.conf`;
+}
+
+async function download(tid, pid, fileName) {
   const res = await vq(`/tunnels/${tid}/peers/${pid}/config`, { raw: true });
   const url = URL.createObjectURL(await res.blob());
-  const a = Object.assign(document.createElement("a"), { href: url, download: name + ".conf" });
+  const a = Object.assign(document.createElement("a"), { href: url, download: fileName });
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
@@ -412,7 +430,7 @@ export function renderVpn(body, win) {
       if (!(await uiConfirm("Delete the tunnel?", { okText: "Delete", danger: true }))) return;
       await vq(`/tunnels/${tid}`, { method: "DELETE" }).catch((e) => window.notify?.(e.message, "error")); list();
     });
-    root.querySelectorAll("[data-dl]").forEach((b) => b.onclick = () => download(tid, b.dataset.dl, (t.peers.find((x) => x.id === b.dataset.dl) || {}).iface || t.peer_iface).catch((e) => window.notify?.(e.message, "error")));
+    root.querySelectorAll("[data-dl]").forEach((b) => b.onclick = () => download(tid, b.dataset.dl, confFileName(t, t.peers.find((x) => x.id === b.dataset.dl))).catch((e) => window.notify?.(e.message, "error")));
     root.querySelectorAll("[data-qr]").forEach((b) => b.onclick = async () => {
       try {
         const res = await vq(`/tunnels/${tid}/peers/${b.dataset.qr}/config?qr=1`, { raw: true });

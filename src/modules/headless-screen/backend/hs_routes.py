@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import FileResponse
 
 from app.auth import get_current_user
-from app.config import AGENT_TOKEN
+from app.config import AGENT_TOKEN, agent_token_ok
 
 from . import vdriver
 
@@ -24,7 +24,7 @@ def status(user: dict = Depends(get_current_user)):
 def driver_zip(x_agent_token: str | None = Header(default=None),
                authorization: str | None = Header(default=None)):
     # The agent downloads with the agent token (it is not signed in as a user).
-    agent_ok = bool(x_agent_token) and hmac.compare_digest(x_agent_token, AGENT_TOKEN)
+    agent_ok = agent_token_ok(x_agent_token)
     if not agent_ok and not authorization:
         raise HTTPException(403, "Agent token missing or wrong")
     if not vdriver.have_local():

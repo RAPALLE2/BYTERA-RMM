@@ -559,7 +559,7 @@ def peer_config(tid: str, pid: str, qr: bool = False, user: dict = Depends(get_c
         buf = io.BytesIO()
         qrcode.make(conf).save(buf, format="PNG")
         return Response(buf.getvalue(), media_type="image/png")
-    fname = f"{wgconf.peer_iface(t, p)}.conf"
+    fname = wgconf.conf_filename(t, p)          # <name>_<dd-mm-yy>_<HH-MM>_<run time>.conf
     return PlainTextResponse(conf, headers={"Content-Disposition": f'attachment; filename="{fname}"'})
 
 

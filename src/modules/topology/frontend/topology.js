@@ -338,7 +338,7 @@ export function renderTopology(body, win) {
   function mapInfo() {
     const own = (ovr.custom_nodes || []).length;
     let t = mapData
-      ? `${countDevices()} devices${own ? ` + ${own} own` : ""} · ${esc(mapData.label || "")} · as of ${mapData.at ? new Date(mapData.at).toLocaleString() : "?"}`
+      ? `${rmmPlural(countDevices(), "device", "devices")}${own ? ` + ${own} own` : ""} · ${esc(mapData.label || "")} · as of ${mapData.at ? new Date(mapData.at).toLocaleString() : "?"}`
       : own ? `${own} own nodes · not discovered yet – “📡 Discover” adds the devices of the network`
       : "No map for this source yet – click “📡 Discover” or add own nodes in ✏️ Edit.";
     if (job && !job.running && job.finished) {

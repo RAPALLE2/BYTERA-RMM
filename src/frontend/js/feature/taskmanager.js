@@ -90,11 +90,15 @@ export function renderTaskManager(body, win) {
         <td>${p.mem}</td>
         <td><button class="btn btn-danger" data-kill="${p.pid}" data-name="${esc(p.name)}">End</button></td>
       </tr>
-    `).join("") || `<tr><td colspan="5" style="color:var(--subtext)">No matches.</td></tr>`;
+    `).join("") || (query
+      ? `<tr><td colspan="5" style="color:var(--subtext);text-align:center;padding:18px">${esc(t("No process matches"))} „${esc(searchInput.value)}“.
+          <button class="btn btn-sm" data-tm-reset style="margin-left:8px">${esc(t("Reset search"))}</button></td></tr>`
+      : `<tr><td colspan="5" style="color:var(--subtext);text-align:center;padding:18px">${esc(t("The device reports no processes."))}</td></tr>`);
+    tbody.querySelector("[data-tm-reset]")?.addEventListener("click", () => { searchInput.value = ""; renderTable(); searchInput.focus(); });
 
     summary.textContent = (query
-      ? `${sorted.length} of ${processes.length} processes (filtered)`
-      : `${processes.length} processes · sorted by ${sortKey.toUpperCase()} ${sortDesc ? "↓" : "↑"}`)
+      ? `${sorted.length} of ${rmmPlural(processes.length, "process", "processes")} (filtered)`
+      : `${rmmPlural(processes.length, "process", "processes")} · sorted by ${sortKey.toUpperCase()} ${sortDesc ? "↓" : "↑"}`)
       + (lastChanges === null ? "" : ` · Δ ${lastChanges}`);
 
     // highlight the active sort button

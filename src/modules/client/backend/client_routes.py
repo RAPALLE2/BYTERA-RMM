@@ -34,7 +34,7 @@ from pydantic import BaseModel
 
 from app import db, modules
 from app.auth import get_current_user, require_perm, user_has_permission
-from app.config import JWT_EXPIRE_HOURS, JWT_SECRET
+from app.config import JWT_EXPIRE_HOURS
 from app.paths import STORAGE_DIR, DIST_CLIENT_DIR
 
 from . import devices
@@ -52,15 +52,17 @@ def _ip(request: Request) -> str:
 def _payload(authorization: str | None) -> dict:
     tok = (authorization or "").removeprefix("Bearer ").strip()
     try:
-        return jwt.decode(tok, JWT_SECRET, algorithms=["HS256"]) if tok else {}
+        from app.auth import decode_access_token
+        return decode_access_token(tok) if tok else {}
     except Exception:
         return {}
 
 
 def _device_session(user: dict, dev: dict) -> str:
     """Session for a device: normal JWT plus a "dev" claim (revocable immediately)."""
-    return jwt.encode({"sub": user["id"], "username": user["username"], "role": user["role"], "dev": dev["id"],
-                       "exp": int(time.time()) + JWT_EXPIRE_HOURS * 3600}, JWT_SECRET, algorithm="HS256")
+    from app.auth import sign_token
+    return sign_token({"sub": user["id"], "username": user["username"], "role": user["role"], "dev": dev["id"],
+                       "exp": int(time.time()) + JWT_EXPIRE_HOURS * 3600})
 
 
 def _user_public(u: dict) -> dict:

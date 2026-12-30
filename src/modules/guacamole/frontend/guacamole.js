@@ -543,12 +543,8 @@ export function renderGuacamole(body, win) {
       () => loadScript("/js/vendor/guacamole-common.min.js").then(() => adoptGuacamole(window.Guacamole)),
       () => loadEsm("/js/vendor/guacamole-common.min.js"),
       () => loadCjs("/js/vendor/guacamole-common.min.js"),
-      // 2) CDN, ESM build (really exists in 1.5.0 - dist/guacamole-common.min.js does NOT exist anymore!)
-      () => loadEsm("https://cdn.jsdelivr.net/npm/guacamole-common-js@1.5.0/dist/esm/guacamole-common.min.js"),
-      () => loadEsm("https://unpkg.com/guacamole-common-js@1.5.0/dist/esm/guacamole-common.min.js"),
-      // 3) CDN, CJS build with shim (last fallback)
-      () => loadCjs("https://cdn.jsdelivr.net/npm/guacamole-common-js@1.5.0/dist/cjs/guacamole-common.min.js"),
-      () => loadCjs("https://unpkg.com/guacamole-common-js@1.5.0/dist/cjs/guacamole-common.min.js"),
+      // No CDN fallback any more: the RMM has to work completely without
+      // internet after the installation - the library ships in js/vendor/.
     ];
     for (const attempt of attempts) {
       try {
@@ -576,10 +572,8 @@ export function renderGuacamole(body, win) {
     formMsg.textContent = t("gc_loading_lib");
     if (!(await ensureGuacamoleLoaded())) {
       formMsg.innerHTML = `<span style="color:var(--danger)">${t("gc_lib_failed")}</span>`;
-      console.error("[guac] guacamole-common-js could not be loaded. Offline fix: download from " +
-        "https://cdn.jsdelivr.net/npm/guacamole-common-js@1.5.0/dist/esm/guacamole-common.min.js " +
-        t("u_herunterladen_und_als_frontend_js_") +
-        t("u_esm_wird_unterstutzt_alternativ_fu"));
+      console.error("[guac] guacamole-common-js could not be loaded from /js/vendor/guacamole-common.min.js "
+        + "(file missing or damaged - restore it from the BYTERA release).");
       return;
     }
     formMsg.textContent = t("guac_token");

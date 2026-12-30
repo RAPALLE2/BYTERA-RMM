@@ -148,6 +148,27 @@ def _perm(user):
     require_perm(user, "manage_dist")
 
 
+@router.get("/api/dist/offline")
+def api_offline_status(user: dict = Depends(get_current_user)):
+    """State of the local package cache for air-gapped installations."""
+    _perm(user)
+    from app import offline_cache
+    return offline_cache.status()
+
+
+@router.post("/api/dist/offline/build")
+async def api_offline_build(background: bool = False, user: dict = Depends(get_current_user)):
+    """Download Python installer + agent wheels into /dist/offline (backend job)."""
+    _perm(user)
+    from app import bgjobs, offline_cache
+
+    async def work(job):
+        return await offline_cache.build(log=job.log, progress=lambda p, t: job.update(pct=p, detail=t),
+                                         cancelled=lambda: job.cancelled)
+    return await bgjobs.run("offline.build", None, title="Prepare offline packages", user=user,
+                            perm="manage_dist", work=work, background=background)
+
+
 @router.get("/api/dist/folders")
 def api_folders(user: dict = Depends(get_current_user)):
     _perm(user)

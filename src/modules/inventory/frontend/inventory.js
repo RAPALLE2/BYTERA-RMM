@@ -294,7 +294,7 @@ export function renderInventory(body, win) {
     });
 
     const total = list.reduce((s, i) => s + (Number(i.cost) || 0), 0);
-    footEl.textContent = `${list.length} of ${data.items.length} devices · total cost: ${money(total)}`;
+    footEl.textContent = `${list.length} of ${rmmPlural(data.items.length, "device", "devices")} · total cost: ${money(total)}`;
   }
 
   const itemById = (id) => data.items.find((i) => i.id === id);
@@ -593,7 +593,7 @@ export function renderInventory(body, win) {
         ${data.warehouses.length ? data.warehouses.map((w) => `
           <div style="border:1px solid var(--border);border-radius:10px;padding:10px">
             <div style="display:flex;gap:6px;align-items:center">
-              <span style="flex:1;font-weight:600">🏬 ${esc(w.name)} <span style="font-weight:400;color:var(--subtext);font-size:12px">(${cntWh(w.id)} devices)</span></span>
+              <span style="flex:1;font-weight:600">🏬 ${esc(w.name)} <span style="font-weight:400;color:var(--subtext);font-size:12px">(${rmmPlural(cntWh(w.id), "device", "devices")})</span></span>
               <button class="btn btn-sm" data-act="wren" data-id="${esc(w.id)}" title="Rename">✏️</button>
               <button class="btn btn-sm btn-danger" data-act="wdel" data-id="${esc(w.id)}" title="Delete warehouse">🗑</button>
             </div>
@@ -667,7 +667,7 @@ export function renderInventory(body, win) {
         </div>
         ${list.length ? list.map((p) => `
           <div style="display:flex;gap:6px;align-items:center;font-size:13px;padding:2px 0">
-            <span style="flex:1">${esc(p.name)} <span style="color:var(--subtext);font-size:11px">(${cnt(field, p.id)} devices)</span>
+            <span style="flex:1">${esc(p.name)} <span style="color:var(--subtext);font-size:11px">(${rmmPlural(cnt(field, p.id), "device", "devices")})</span>
               ${p.notes ? `<div style="font-size:11px;color:var(--subtext)">${esc(p.notes)}</div>` : ""}</span>
             <button class="btn btn-sm" data-act="ren" data-id="${esc(p.id)}" title="Rename">✏️</button>
             <button class="btn btn-sm btn-danger" data-act="del" data-id="${esc(p.id)}" title="Delete">🗑</button>

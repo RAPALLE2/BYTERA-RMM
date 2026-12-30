@@ -39,7 +39,6 @@ import time
 from datetime import datetime, timezone
 
 from app import db
-from app.auth import verify_password, authenticate_realm
 from app.sockets import request_fs_list, request_fs_read, request_fs_op
 
 ENCODING = "utf-8"
@@ -174,8 +173,8 @@ def enabled() -> bool:
 
 def _authenticate(username: str, password: str):
     """
-    Checks the dashboard credentials. Accounts from a directory
-    (AD/LDAP) are checked there - locally they have no password.
+    Checks the network-drive login: own relay password or a client-app
+    device token.
     """
     from rmm_mod_relay.relay_routes import _resolve_user
     from rmm_mod_relay import relay_storage as _rs_dev
@@ -185,11 +184,12 @@ def _authenticate(username: str, password: str):
     user = _resolve_user(username)
     if not user:
         return None
-    realm = user.get("auth_realm")
+    # Own network-drive password (Profile -> Network drive password) - the
+    # account password is deliberately not accepted for the relay any more.
     try:
-        if realm:
-            return user if authenticate_realm(user["username"], password, realm) else None
-        if verify_password(password, user.get("password_hash") or ""):
+        import hmac as _hmac
+        stored = db.get_relay_secret(user["id"])
+        if stored and _hmac.compare_digest(stored.encode(), (password or "").encode()):
             return user
     except Exception:
         return None

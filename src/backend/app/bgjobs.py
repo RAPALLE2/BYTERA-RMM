@@ -40,6 +40,7 @@ overview of all jobs: task display in the taskbar.
 """
 
 import asyncio
+import contextvars
 import json
 import time
 import uuid
@@ -54,6 +55,12 @@ EMIT_INTERVAL = 0.5              # report progress at most 2x per second
 HARD_CANCEL_SEC = 30             # if a job does not react to a cancel this long -> abort the task
 
 _jobs: dict[str, "BgJob"] = {}
+# The job whose runner is executing right now (asyncio tasks and
+# asyncio.to_thread copy the context -> also visible in helpers/threads).
+_current: contextvars.ContextVar = contextvars.ContextVar("bgjob_current", default=None)
+# Agent requests started from a job: requestId -> (job_id, ts). The agent
+# reports "job-progress" {requestId, pct, detail, line}; it lands in the job.
+_rid_jobs: dict[str, tuple[str, float]] = {}
 _table_ready = False
 
 
@@ -365,6 +372,7 @@ def _prune() -> None:
 async def _run(job: BgJob, runner: Callable[[BgJob], Awaitable[Any]],
                on_done: Callable[[BgJob], Any] | None) -> None:
     from fastapi import HTTPException
+    _current.set(job)
     try:
         job.result = await runner(job)
         job.status = "cancelled" if job.cancel_requested else "done"
@@ -460,6 +468,56 @@ async def run(kind: str, key: str | None = None, *, title: str, user: dict | Non
     """start() + respond() in one call - the normal case in routes."""
     job, new = start(kind, key, title=title, user=user, runner=work, **kw)
     return await respond(job, new, background)
+
+
+def current() -> "BgJob | None":
+    """The job in whose runner the caller is executing (or None)."""
+    return _current.get()
+
+
+def bind_request(request_id: str | None, job: "BgJob | None" = None) -> None:
+    """Remember that an agent request belongs to the current job, so that
+    progress reported by the agent shows up as the job's progress bar."""
+    job = job or _current.get()
+    if not request_id or job is None:
+        return
+    now = time.time()
+    _rid_jobs[str(request_id)] = (job.id, now)
+    if len(_rid_jobs) > 500:
+        for k, (_, ts) in list(_rid_jobs.items()):
+            if now - ts > 7200:
+                _rid_jobs.pop(k, None)
+
+
+def job_for_request(request_id: str | None) -> "BgJob | None":
+    ent = _rid_jobs.get(str(request_id or ""))
+    if not ent:
+        return None
+    job = _jobs.get(ent[0])
+    if job is None or job.finished:
+        _rid_jobs.pop(str(request_id), None)
+        return None
+    return job
+
+
+def agent_progress(request_id: str | None, *, pct: float | None = None,
+                   detail: str | None = None, line: str | None = None,
+                   done: float | None = None, total: float | None = None) -> bool:
+    """Progress from an agent (generic "job-progress" or bridged events).
+    done/total are converted to a percentage. Returns True if a job got it."""
+    job = job_for_request(request_id)
+    if job is None:
+        return False
+    if pct is None and done is not None and total:
+        try:
+            pct = max(0.0, min(99.0, float(done) / float(total) * 100.0))
+        except (TypeError, ValueError, ZeroDivisionError):
+            pct = None
+    if pct is not None or detail is not None:
+        job.update(pct=pct, detail=detail)
+    if line:
+        job.log(str(line))
+    return True
 
 
 def get(job_id: str) -> BgJob | None:

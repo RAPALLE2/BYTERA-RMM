@@ -40,9 +40,8 @@ src/agent/restart_count.txt
 src/backend/data/modules.json
 src/backend/data/modules/
 
-# Interne Dokumentation (nur fuer mich, nicht veroeffentlichen)
-docs/web/
-
 # IDE
 .idea/
 .idea/*
+.vscode/
+.vscode/*

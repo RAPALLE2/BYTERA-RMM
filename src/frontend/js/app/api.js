@@ -33,6 +33,32 @@ export function getToken() {
   return localStorage.getItem("rmm_token");
 }
 
+// Sliding login tokens (backend app/auth.py): the server answers requests with
+// an older token with a fresh one in "X-Refresh-Token". We take it over for
+// EVERY fetch (also the module calls with their own fetch), but only if the
+// request was sent with the token currently stored - never from another tab
+// with another user.
+(function adoptRefreshedTokens() {
+  if (window.__rmmTokenRefresh) return;
+  window.__rmmTokenRefresh = true;
+  const orig = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const res = await orig(input, init);
+    try {
+      const fresh = res.headers.get("X-Refresh-Token");
+      if (fresh) {
+        let sent = "";
+        const h = init?.headers || (input instanceof Request ? input.headers : null);
+        if (h instanceof Headers) sent = h.get("Authorization") || "";
+        else if (h) sent = h.Authorization || h.authorization || "";
+        const cur = localStorage.getItem("rmm_token");
+        if (cur && sent === `Bearer ${cur}`) localStorage.setItem("rmm_token", fresh);
+      }
+    } catch { /* ignore */ }
+    return res;
+  };
+})();
+
 // A 403 from the server almost always means "permission missing". We try to
 // derive the technical permission key from the message and a readable
 // description from it, then show the dialog with the ticket offer.
@@ -208,7 +234,35 @@ async function jobRequest(path, options = {}) {
   return request(path, { timeoutMs: 60000, ...options });
 }
 
+// Double-click protection for the WHOLE app: the button that triggered a
+// changing request (POST/PUT/DELETE...) keeps its width, shows a spinner and is
+// blocked until the server has answered - no second booking, no double delete.
+let _lastBtn = null, _lastBtnAt = 0;
+document.addEventListener("click", (e) => {
+  const b = e.target?.closest?.("button, .btn, [role=button]");
+  if (b) { _lastBtn = b; _lastBtnAt = Date.now(); }
+}, true);
+function _busyTrigger(method) {
+  if (method === "GET" || !_lastBtn || Date.now() - _lastBtnAt > 400 || !_lastBtn.isConnected) return null;
+  const b = _lastBtn;
+  if (b.disabled || b.getAttribute("aria-busy") === "true" || b.closest("[data-no-busy]")) return null;
+  b.__busyW = b.style.width;
+  b.style.width = b.offsetWidth + "px";
+  b.setAttribute("aria-busy", "true");
+  b.disabled = true;
+  return () => { b.disabled = false; b.removeAttribute("aria-busy"); b.style.width = b.__busyW || ""; };
+}
+
 async function request(path, options = {}) {
+  const _release = _busyTrigger(String(options.method || "GET").toUpperCase());
+  try {
+    return await _request(path, options);
+  } finally {
+    _release?.();
+  }
+}
+
+async function _request(path, options = {}) {
   // Mutating calls run as a BACKEND JOB where the endpoint can do it
   // (app/bgjobs.py): ?background=1 -> job immediately, then wait live for the
   // result (_awaitJob). Endpoints without a job simply ignore the parameter.
@@ -403,8 +457,26 @@ export const api = {
     return URL.createObjectURL(await res.blob());
   },
   deleteTicketFile: (id, fileId) => request(`/api/tickets/${id}/files/${fileId}`, { method: "DELETE" }),
-  changePassword: (current_password, new_password) =>
-    request("/api/auth/change-password", { method: "POST", body: JSON.stringify({ current_password, new_password }) }),
+  changePassword: async (current_password, new_password) => {
+    const r = await request("/api/auth/change-password", { method: "POST", noJob: true, body: JSON.stringify({ current_password, new_password }) });
+    // New password = new signing key: all other sessions are out, this one continues.
+    if (r?.token) localStorage.setItem("rmm_token", r.token);
+    return r;
+  },
+  emergencyStatus: () => request("/api/emergency/status"),
+  emergencyStop: (password, reason) =>
+    request("/api/emergency/stop", { method: "POST", noJob: true, body: JSON.stringify({ password, reason }) }),
+  emergencyRelease: (password) =>
+    request("/api/emergency/release", { method: "POST", noJob: true, body: JSON.stringify({ password }) }),
+  relayPasswordState: () => request("/api/auth/relay-password"),
+  setRelayPassword: (password, generate = false) =>
+    request("/api/auth/relay-password", { method: "PUT", noJob: true, body: JSON.stringify({ password, generate }) }),
+  deleteRelayPassword: () => request("/api/auth/relay-password", { method: "DELETE", noJob: true }),
+  logoutEverywhere: async () => {
+    const r = await request("/api/auth/logout-everywhere", { method: "POST", noJob: true });
+    if (r?.token) localStorage.setItem("rmm_token", r.token);
+    return r;
+  },
   updateProfile: (data) => request("/api/auth/profile", { method: "PUT", body: JSON.stringify(data) }),
 
   // --- hierarchy ---
@@ -425,6 +497,7 @@ export const api = {
   getScreenHistory: (id) => request(`/api/clients/${encodeURIComponent(id)}/screen-history`),
   updateClient: (id, fields) => request(`/api/clients/${id}`, { method: "PUT", body: JSON.stringify(fields) }),
   deleteClient: (id) => request(`/api/clients/${id}`, { method: "DELETE" }),
+  resetAgentKey: (id) => request(`/api/clients/${id}/agent-key/reset`, { method: "POST" }),
   execOnClient: (id, command, session, shell = "auto", elevated = false, secrets = {}) =>
     jobRequest(`/api/clients/${id}/exec`, { method: "POST", body: JSON.stringify({ command, session, shell, elevated, secrets }) }),
   // offline targets go into their offline queue (run when they come back)

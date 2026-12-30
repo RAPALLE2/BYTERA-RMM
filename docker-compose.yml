@@ -46,10 +46,15 @@ services:
       # after an error and "docker compose exec rmm sh" works.
       RMM_KEEP_ALIVE: "${RMM_KEEP_ALIVE:-0}"
       # Guacamole proxy (RDP/VNC/SSH in the browser). Points to the guacd service
-      # below; if that is commented out, this has no effect.
+      # below - only used when it runs (profile "guacamole", off by default).
       GUACD_HOST: guacd
       GUACD_PORT: "4822"
-      # Secrets: be sure to set them in a .env next to this file!
+      # Password of the first admin account - only used on the very first
+      # start (empty = random, printed in the log and written to
+      # src/backend/data/initial-admin-password.txt). install.sh sets it.
+      RMM_ADMIN_PASSWORD: "${RMM_ADMIN_PASSWORD:-}"
+      # Secrets: created randomly on the first start (src/backend/data/.env).
+      # Only set them here if you want your own values:
       # AGENT_TOKEN: "${AGENT_TOKEN}"
       # JWT_SECRET:  "${JWT_SECRET}"
 
@@ -145,8 +150,8 @@ services:
     devices:
       - /dev/net/tun:/dev/net/tun
 
-    depends_on:
-      - guacd
+    # guacd is OFF by default (profile "guacamole", see below) - so no
+    # depends_on here: the RMM starts without it and connects as soon as it runs.
 
     # NOTE Synology Container Manager: if an own logging driver is set here,
     # the web UI often shows nothing at all in the tab "Log" any more
@@ -164,15 +169,20 @@ services:
     #     max-file: "5"
 
   # ───────────────────────────────────────────────────────────────────────────
-  # Apache guacd - proxy for RDP / VNC / SSH in the browser.
-  # Only needed when remote sessions are used in the browser.
-  # Not needed? Comment out this block and "depends_on" above.
+  # Apache guacd - proxy for RDP / VNC / SSH in the browser (module "Guacamole").
+  # DISABLED BY DEFAULT (compose profile "guacamole"): a plain
+  # "docker compose up -d" does not start it and does not pull the image.
   #
-  # Alternative: mount the Docker socket above and switch guacd on in the dashboard under
-  # Settings -> General -> Container services. Then the backend creates the
-  # container itself - nothing has to be entered here.
+  # Switch on - one of:
+  #   * once:        docker compose --profile guacamole up -d
+  #   * permanently: COMPOSE_PROFILES=guacamole   in the .env next to this file,
+  #                  then "docker compose up -d"
+  #   * or without this block: mount the Docker socket above and switch guacd on in
+  #     the dashboard under Settings -> General -> Container services (the backend
+  #     creates the container itself).
   # ───────────────────────────────────────────────────────────────────────────
   guacd:
+    profiles: ["guacamole"]
     image: guacamole/guacd:1.5.5
     container_name: bytera-rmm-guacd
     restart: unless-stopped

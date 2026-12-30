@@ -56,6 +56,7 @@ class Console:
         self.app = None                  # Vollbild-App (top): .key(k), .resize(), .stop()
         self.remote = None               # Remote-Shell: .send(data), .close()
         self._confirm: asyncio.Future | None = None
+        self._key: asyncio.Future | None = None
         self.closed = False
         from . import commands
         self.commands = commands.REGISTRY
@@ -84,8 +85,12 @@ class Console:
     async def start(self) -> None:
         from app import modules
         self.line(f"{BOLD}BYTERA RMM – console{RST}  {GREY}(signed in as {self.user['username']} via {self.via}){RST}")
-        self.line(f"{GREY}Commands: {BOLD}help{RST}{GREY} · Tab completes · Ctrl+C cancels · {BOLD}tui{RST}{GREY} full-screen view · {BOLD}exit{RST}{GREY} quits{RST}")
+        self.line(f"{GREY}{BOLD}menu{RST}{GREY} work menu · {BOLD}help{RST}{GREY} all commands · Tab completes · Ctrl+C cancels · {BOLD}exit{RST}{GREY} quits{RST}")
         self.line()
+        # Start straight in the work menu (big enough terminal); "Command line" in the
+        # menu (or q) returns to the prompt, "menu" opens it again.
+        if self.cols >= 60 and self.rows >= 14 and self.via != "api":
+            return await self.run_line("menu")
         self.prompt()
 
     def resize(self, cols: int, rows: int) -> None:
@@ -119,10 +124,15 @@ class Console:
             return
         for k in split_keys(data):
             if self.mode == "app" and self.app:
-                if k in ("\x03", "q", "Q", ESC):
+                # apps with own navigation (menu) get q/Esc themselves; Ctrl+C always ends
+                if k == "\x03" or (k in ("q", "Q", ESC) and not getattr(self.app, "own_keys", False)):
                     self.app.stop()
                 else:
                     self.app.key(k)
+                continue
+            if self.mode == "key":
+                if self._key and not self._key.done():
+                    self._key.set_result(k)
                 continue
             if self.mode == "confirm":
                 if self._confirm and not self._confirm.done():
@@ -265,6 +275,18 @@ class Console:
                 if not self.closed and self.mode in ("busy", "confirm"):
                     self.prompt()
         self.task = asyncio.create_task(runner())
+
+    async def wait_key(self, text: str = "") -> str:
+        """Waits for ONE key press (e.g. "Enter = back to the menu")."""
+        if text:
+            self.w(text)
+        prev, self.mode = self.mode, "key"
+        self._key = asyncio.get_running_loop().create_future()
+        try:
+            return await self._key
+        finally:
+            self._key = None
+            self.mode = prev if prev != "key" else "busy"
 
     async def confirm(self, question: str) -> bool:
         self.w(f"{YELLOW}{question} [y/N] {RST}")

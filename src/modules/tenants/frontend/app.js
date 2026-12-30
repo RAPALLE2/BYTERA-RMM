@@ -2,8 +2,8 @@
 // --------------------------------------------------------------------------
 // Each tenant is its own RMM backend (its own DB/settings/permissions/spaces/agents).
 // This app lists the shared tenants, lets the user store their credentials per
-// tenant and opens a tenant's dashboard EMBEDDED (iframe in the app window,
-// auto-login via #client-token=). Open windows in the main RMM are preserved.
+// tenant and opens a tenant's dashboard in the INTERNAL BROWSER (module
+// "browser", server-side proxy) with auto-login via #client-token=. Open windows in the main RMM are preserved.
 // Who may see which tenant is set by an admin (permission manage_tenants) in the
 // administration. The fine-grained permissions live on the tenant.
 
@@ -13,6 +13,7 @@ import { state } from "/js/app/state.js";
 import { esc, uiConfirm, uiPrompt, modalFromHtml } from "/js/app/utils.js";
 import { hasGlobalPerm } from "/js/app/state.js";
 import { registerCleanup } from "/js/app/windowmanager.js";
+import { getModuleApi } from "/js/app/modules.js";
 import { icon } from "./icons.js";
 
 // Extend the embed URL with a deep-link target (?go=bytera://...). The tenant
@@ -23,6 +24,28 @@ function withGo(url, go) {
   const base = i >= 0 ? url.slice(0, i) : url;
   const hash = i >= 0 ? url.slice(i) : "";
   return base + (base.includes("?") ? "&" : "?") + "go=" + encodeURIComponent(go) + hash;
+}
+
+// Shows the tenant dashboard in the internal browser (module "browser"). Only
+// if that is not possible (module off, no permission, no HTTPS) the old
+// direct frame is used, with a hint why.
+async function mountTenantView(box, url, win, tid) {
+  const canBrowser = !!getModuleApi("browser");
+  if (canBrowser) {
+    try {
+      const { renderSjBrowser } = await import("/modules/frontend/browser/sjbrowser.js");
+      box.innerHTML = "";
+      await renderSjBrowser(box, { ...(win || {}), key: win?.key },
+        { app: { key: `tenant:${tid}`, url, name: "Tenant" } });
+      if (box.__fxb) return;                   // internal browser is running
+    } catch (e) { console.warn("[tenants] internal browser not available:", e); }
+  }
+  const why = canBrowser
+    ? "The internal browser is not usable here (needs HTTPS and the right \"Use web browser\") - the tenant is loaded directly by your browser."
+    : "Module \"Browser\" is not active - the tenant is loaded directly by your browser.";
+  box.innerHTML = `<div style="padding:4px 8px;font-size:11px;color:var(--subtext);border-bottom:1px solid var(--border)">${esc(why)}</div>
+    <iframe style="flex:1;border:0;width:100%;background:var(--bg)"></iframe>`;
+  box.querySelector("iframe").src = url;
 }
 
 async function tq(path, opts = {}) {
@@ -140,7 +163,7 @@ export async function renderTenants(body, win) {
     }
     if (open[tid]) {
       // Tab is already open -> reload with the new target.
-      open[tid].iframe.src = withGo(res.url, go);
+      open[tid].load(withGo(res.url, go));
       show(tid);
       return;
     }
@@ -149,16 +172,24 @@ export async function renderTenants(body, win) {
     wrap.innerHTML = `<div style="display:flex;align-items:center;gap:8px;padding:4px 8px;background:var(--panel-2);border-bottom:1px solid var(--border);font-size:12px">
         ${dot(t.color)} <b>${esc(t.name)}</b> <span style="color:var(--subtext)">${esc((res.base || "").replace(/^https?:\/\//, ""))}</span>
         <span style="flex:1"></span>
-        <button class="btn btn-sm" data-reload>↻ Reload</button>
+        <button class="btn btn-sm" data-reload title="Fetch a fresh session with the stored credentials">↻ Sign in again</button>
         <button class="btn btn-sm" data-ext title="In a new tab">↗</button></div>
-      <iframe style="flex:1;border:0;width:100%;background:var(--bg)" src="${esc(withGo(res.url, go))}"></iframe>`;
+      <div data-view style="flex:1;position:relative;min-height:0;display:flex;flex-direction:column"></div>`;
     view.appendChild(wrap);
-    const iframe = wrap.querySelector("iframe");
+    const box = wrap.querySelector("[data-view]");
+    // The tenant runs in the INTERNAL browser (module "browser", server-side
+    // proxy): it is reachable even if only the main server can reach it, and
+    // the sign-in happens automatically with the stored credentials (the
+    // server fetches a token for them -> #client-token=). After a manual
+    // sign-out the tenant just shows its login page - no endless re-login;
+    // "↻ Sign in again" fetches a fresh session.
+    const load = (url) => mountTenantView(box, url, win, `${tid}`);
+    load(withGo(res.url, go));
     wrap.querySelector("[data-reload]").addEventListener("click", async () => {
-      try { const r = await tq(`/${tid}/open`, { method: "POST", body: {} }); iframe.src = r.url; } catch (e) { window.notify?.(e.message, "error"); }
+      try { const r = await tq(`/${tid}/open`, { method: "POST", body: {} }); load(r.url); } catch (e) { window.notify?.(e.message, "error"); }
     });
     wrap.querySelector("[data-ext]").addEventListener("click", () => window.open(res.url, "_blank", "noopener"));
-    open[tid] = { wrap, iframe };
+    open[tid] = { wrap, load };
     show(tid);
   };
 

@@ -36,8 +36,47 @@ function ensureContainer() {
   return container;
 }
 
+// ---------------------------------------------------------------------------
+// Do not disturb (stored per user, synced with the server - persist.js)
+//   "off"      -> every notification pops up (default)
+//   "flexible" -> only warnings and errors pop up
+//   "on"       -> nothing pops up
+// Messages are ALWAYS recorded in the notification centre - nothing gets lost.
+// ---------------------------------------------------------------------------
+const DND_KEY = "rmm_dnd";
+export const DND_MODES = ["off", "flexible", "on"];
+
+export function getDnd() {
+  try {
+    const v = localStorage.getItem(DND_KEY);
+    return DND_MODES.includes(v) ? v : "off";
+  } catch { return "off"; }
+}
+
+export function setDnd(mode) {
+  if (!DND_MODES.includes(mode)) mode = "off";
+  try { localStorage.setItem(DND_KEY, mode); } catch { /* ignore */ }
+  try { import("./persist.js").then((p) => p.syncToServerSoon?.()).catch(() => {}); } catch { /* ignore */ }
+  window.dispatchEvent(new CustomEvent("rmm:dnd", { detail: mode }));
+}
+
+function _dndBlocks(level, opts) {
+  if (opts && opts.force) return false;          // e.g. confirmations the user waits for
+  const m = getDnd();
+  if (m === "on") return true;
+  if (m === "flexible") return !(level === "warn" || level === "error");
+  return false;
+}
+
 export function notify(message, level = "info", durationMs = 5000, opts = {}) {
   const cfg = LEVELS[level] || LEVELS.info;
+  if (_dndBlocks(level, opts)) {
+    // Do not disturb: only into the notification centre, no pop-up.
+    import("./notifycenter.js").then((nc) => nc.recordNotification(message, level, opts.source || "app")).catch(() => {});
+    const tag = opts && opts.tag;
+    if (tag && _tagged.has(tag)) { try { _tagged.get(tag)(); } catch {} _tagged.delete(tag); }
+    return () => {};
+  }
   const root = ensureContainer();
 
   // Record in the notification centre (dynamic import to

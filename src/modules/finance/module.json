@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "id": "finance",
+  "name": "Finance",
+  "version": "1.0.0",
+  "description": "Cost & payment tracker: income and expenses per wallet - a personal wallet for every user plus team wallets that belong to a group (recommended) or a user. Recurring costs (monthly/quarterly/yearly) with reminder or automatic booking, link to devices, any currency, export as CSV, XLSX and PDF. Overview only - no real payments.",
+  "author": "BYTERA",
+  "category": "Werkzeuge",
+  "icon": "💶",
+  "requires": [],
+  "pip": [
+    "openpyxl>=3.1",
+    "fpdf2>=2.7"
+  ],
+  "entry": "module",
+  "routers": [
+    "finance_routes"
+  ],
+  "hooks": {
+    "startup": "on_startup"
+  },
+  "permissions": [
+    "use_finance",
+    "manage_finance"
+  ],
+  "apps": [
+    {
+      "id": "finance",
+      "label": "Finance",
+      "icon": "💶",
+      "title": "Finance",
+      "entry": "finance.js",
+      "export": "renderFinance",
+      "perm": "use_finance",
+      "w": 1180,
+      "h": 740
+    }
+  ],
+  "init": {
+    "entry": "index.js",
+    "export": "init"
+  }
+}

@@ -22,6 +22,8 @@ CORE_FOLDERS = {
     "enroll": "Enrollment (installers & files for clients)",
     "agent": "Agent packages",
     "client": "Client app packages",
+    # Python installer + wheels for agents without internet (app/offline_cache.py)
+    "offline": "Offline packages (Python & agent libraries)",
 }
 _NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9 _.-]{0,48}$")
 

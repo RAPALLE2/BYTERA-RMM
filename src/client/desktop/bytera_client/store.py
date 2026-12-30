@@ -1,6 +1,7 @@
 # store.py - settings and stored login ("save login")
 # -----------------------------------------------------------------------
 # Settings (server, user name, TLS check, drive) -> settings.json
+# Several sign-ins ("profiles") for a quick switch between backends/users.
 # im Datenordner (Windows: %APPDATA%\ByteraClient, Linux: ~/.config/bytera-client).
 # The DEVICE TOKEN is stored in the system's secure storage if possible
 # (secrets_store.py: Windows credentials or the Linux keyring).
@@ -46,6 +47,63 @@ class Store:
         tmp.write_text(json.dumps(self.settings, indent=1), encoding="utf-8")
         tmp.replace(self.file)
 
+    # ------------------------------------------------------------- profiles
+    # Several sign-ins (different backends and/or users) side by side for a
+    # quick switch ("hotswap"). The ACTIVE one is mirrored into the top-level
+    # settings (server, username, ...) - so all other code keeps working
+    # unchanged. Every profile has its own device token (keyed by
+    # server|username), passwords are never stored.
+    PROFILE_KEYS = ("server", "username", "insecure", "device_name", "device_id")
+
+    @staticmethod
+    def _pid(server: str, username: str) -> str:
+        import hashlib
+        return hashlib.sha256(f"{server}|{username}".encode()).hexdigest()[:12]
+
+    def profiles(self) -> list[dict]:
+        profs = [p for p in (self.get("profiles") or []) if isinstance(p, dict) and p.get("server")]
+        if not profs and self.get("server") and self.get("username"):
+            profs = [self._current_as_profile()]          # migrate the single old sign-in
+        return profs
+
+    def _current_as_profile(self) -> dict:
+        p = {k: self.get(k) for k in self.PROFILE_KEYS}
+        p["id"] = self._pid(p.get("server") or "", p.get("username") or "")
+        return p
+
+    def active_profile_id(self) -> str:
+        if not (self.get("server") and self.get("username")):
+            return ""
+        return self._pid(self.get("server"), self.get("username"))
+
+    def save_current_profile(self) -> None:
+        """Takes over the active sign-in into the profile list (after login)."""
+        if not (self.get("server") and self.get("username")):
+            return
+        cur = self._current_as_profile()
+        profs = [p for p in self.profiles() if p.get("id") != cur["id"]]
+        cur["label"] = next((p.get("label") for p in self.profiles() if p.get("id") == cur["id"] and p.get("label")), "")
+        profs.insert(0, cur)
+        self.set(profiles=profs, active_profile=cur["id"])
+
+    def switch_profile(self, pid: str) -> bool:
+        self.save_current_profile()
+        prof = next((p for p in self.profiles() if p.get("id") == pid), None)
+        if not prof:
+            return False
+        # the relay drive / mount belongs to the old backend -> forget it here
+        self.set(**{k: prof.get(k) for k in self.PROFILE_KEYS}, active_profile=pid,
+                 drive_letter="", linux_mount="")
+        return True
+
+    def remove_profile(self, pid: str) -> None:
+        self.set(profiles=[p for p in self.profiles() if p.get("id") != pid])
+
+    def new_profile(self) -> None:
+        """Prepares 'add another account': the active one stays stored."""
+        self.save_current_profile()
+        self.set(server="", username="", device_id="", active_profile="")
+
     # ------------------------------------------------------------- Geraetetoken
     def _account(self) -> str:
         return f"{self.get('server', '')}|{self.get('username', '')}"
@@ -80,15 +138,26 @@ class Store:
         except Exception:
             return ""
 
-    def clear_token(self) -> None:
+    def clear_token(self, forget_profile: bool = False) -> None:
         kr = self._keyring()
         if kr:
             kr.delete_secret(self._account())
         self._token_file().unlink(missing_ok=True)
+        if forget_profile:
+            self.remove_profile(self.active_profile_id())
         self.set(device_id="")
 
     def _token_file(self) -> Path:
-        return self.dir / "device.token"
+        """One file per sign-in (only used without a keyring). The old single
+        device.token is taken over by the account that is active first."""
+        f = self.dir / f"device-{self._pid(self.get('server', ''), self.get('username', ''))}.token"
+        legacy = self.dir / "device.token"
+        if not f.exists() and legacy.exists():
+            try:
+                legacy.replace(f)
+            except OSError:
+                return legacy
+        return f
 
 
 def default_data_dir() -> Path:

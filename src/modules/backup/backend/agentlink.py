@@ -33,6 +33,13 @@ def register(ctx) -> None:
     async def on_progress(sid, data):
         data = data or {}
         p = _pending.get(str(data.get("requestId") or ""))
+        if not (p and p.get("progress")):
+            # no own callback: show the line in the job that started the request
+            try:
+                from app import bgjobs
+                bgjobs.agent_progress(data.get("requestId"), line=str(data.get("line") or "")[:500])
+            except Exception:
+                pass
         if p and p.get("progress"):
             try:
                 p["progress"](str(data.get("line") or "")[:500])
@@ -55,6 +62,8 @@ async def call(client_id: str, op: str, spec: dict | None = None, args: dict | N
     """Send an order to ONE agent and wait for the result."""
     from app.sockets import send_to_agent
     rid = uuid.uuid4().hex
+    from app import bgjobs
+    bgjobs.bind_request(rid)               # agent log lines -> log of the job
     fut = asyncio.get_running_loop().create_future()
     _pending[rid] = {"fut": fut, "progress": progress}
     ok = await send_to_agent(client_id, "backup-cmd",

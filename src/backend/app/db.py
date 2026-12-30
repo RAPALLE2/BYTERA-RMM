@@ -1067,7 +1067,16 @@ def init_db() -> None:
     _migrate_add_column("enrollment_tokens", "server_url", "TEXT")
     _migrate_add_column("users", "accent", "TEXT DEFAULT 'teal'")  # personal color palette
     _migrate_add_column("users", "auth_realm", "TEXT")  # NULL = local user, else realm ID (AD)
-    _migrate_add_column("users", "relay_password", "TEXT")  # (old, unused) - former one-time password
+    _migrate_add_column("users", "relay_password", "TEXT")  # own network-drive password (encrypted)
+    # Before, relay_password held the (reversibly encrypted) ACCOUNT password,
+    # stored on every login. It is now a separate password just for the
+    # network drive - so the old values (= account passwords) are removed
+    # once. Marker: the new column relay_pw_set.
+    _cols = [r["name"] for r in _conn.execute("PRAGMA table_info(users)").fetchall()]
+    if "relay_pw_set" not in _cols:
+        _migrate_add_column("users", "relay_pw_set", "INTEGER DEFAULT 0")
+        _conn.execute("UPDATE users SET relay_password = NULL, relay_pw_set = 0")
+        _conn.commit()
     _migrate_add_column("users", "relay_ha1", "TEXT")  # digest HA1 = MD5(user:realm:account-password), set at login
     _migrate_add_column("clients", "relay_enabled", "INTEGER NOT NULL DEFAULT 0")  # 1 = released in the explorer relay
     # Automatic closing of the relay: Unix time in ms at which the release is
@@ -1104,6 +1113,10 @@ def init_db() -> None:
     # and the user ID of the author (previously only the display name).
     _migrate_add_column("ticket_comments", "visibility", "TEXT DEFAULT 'all'")
     _migrate_add_column("ticket_comments", "author_id", "TEXT")
+    # Auto tickets from notification rules (channel "ticket"): dedupe key
+    # so that a repeating client event comments the open ticket instead of
+    # creating a new one.
+    _migrate_add_column("tickets", "auto_key", "TEXT")
 
     # Custom webhooks: custom HTTP headers (JSON object as text) and a freely
     # definable body template with placeholders ({head}, {body}, ...).
@@ -1492,20 +1505,46 @@ def init_db() -> None:
     _conn.execute("DELETE FROM settings WHERE key = 'metrics_interval_seconds' AND value = '60'")
     _conn.execute("DELETE FROM settings WHERE key = 'metrics_retention_hours' AND value = '1'")
 
-    # If no user exists yet: create the default login admin/admin, with
+    # If no user exists yet: create the first administrator "admin", with
     # must_change_pw=1, so a new password MUST be set at the first login.
+    # Password: RMM_ADMIN_PASSWORD (e.g. from install.sh / docker-compose) or
+    # RANDOM - never the publicly known "admin" any more. A random one is
+    # printed in the log and written to data/initial-admin-password.txt
+    # (deleted automatically after the first password change).
     if _conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()["c"] == 0:
         from app.auth import hash_password  # imported locally to avoid a circular import
-
+        import secrets as _secrets
+        _given = (_os_slow.getenv("RMM_ADMIN_PASSWORD") or "").strip()
+        if _given:
+            _pw, _how = _given, "from RMM_ADMIN_PASSWORD"
+        else:
+            _alpha = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+            _pw = "-".join("".join(_secrets.choice(_alpha) for _ in range(4)) for _ in range(4))
+            _how = "random"
         _conn.execute(
             """
             INSERT INTO users (id, username, password_hash, display_name, role, must_change_pw, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            (_new_id(), "admin", hash_password("admin"), "Administrator", "admin", 1, _now_ms()),
+            (_new_id(), "admin", hash_password(_pw), "Administrator", "admin", 1, _now_ms()),
         )
         _conn.commit()
-        print("[db] default login created: username 'admin', password 'admin' (change required at first login)")
+        if _how == "random":
+            try:
+                from app.paths import DATA_DIR as _DD
+                _f = _DD / "initial-admin-password.txt"
+                _f.write_text(f"username: admin\npassword: {_pw}\n"
+                              "(change required at the first login - this file is deleted afterwards)\n",
+                              encoding="utf-8")
+                try:
+                    _os_slow.chmod(_f, 0o600)
+                except OSError:
+                    pass
+            except Exception as _e:
+                print(f"[db] could not write initial-admin-password.txt: {_e}")
+        _line = "=" * 64
+        print(f"[db] {_line}\n[db]  First login: username 'admin', password '{_pw}' ({_how})\n"
+              f"[db]  A new password must be set at the first login.\n[db] {_line}")
 
     # Create the default groups (All users / All administrators) once and
     # backfill existing accounts.
@@ -1938,8 +1977,8 @@ def list_users() -> list[dict]:
 # registry change) the server needs the HA1 = MD5(user:realm:password). Since
 # we store passwords only as bcrypt, we compute the HA1 ONCE during the normal
 # dashboard login (where the plaintext password is available) and store it.
-# This way the user can sign in to the network drive with their PERFECTLY
-# NORMAL account password.
+# CHANGED: the network drive now has its OWN password (Profile -> Network
+# drive password). The account password is no longer stored reversibly.
 RELAY_REALM = "BYTERA RMM Relay"
 
 
@@ -1956,13 +1995,21 @@ def _relay_fernet():
 
 
 def store_relay_secret(user_id: str, plain_password: str) -> None:
-    """Store the encrypted account password for the relay (in the field relay_password)."""
-    try:
-        token = _relay_fernet().encrypt(plain_password.encode()).decode("ascii")
-        _conn.execute("UPDATE users SET relay_password = ? WHERE id = ?", (token, user_id))
-        _conn.commit()
-    except Exception:
-        pass
+    """Store the OWN network-drive password (encrypted, field relay_password).
+    Never the account password: that one stays only as a one-way hash."""
+    token = _relay_fernet().encrypt(plain_password.encode()).decode("ascii")
+    _conn.execute("UPDATE users SET relay_password = ?, relay_pw_set = 1 WHERE id = ?", (token, user_id))
+    _conn.commit()
+
+
+def clear_relay_secret(user_id: str) -> None:
+    _conn.execute("UPDATE users SET relay_password = NULL, relay_pw_set = 0 WHERE id = ?", (user_id,))
+    _conn.commit()
+
+
+def has_relay_secret(user_id: str) -> bool:
+    row = _conn.execute("SELECT relay_password FROM users WHERE id = ?", (user_id,)).fetchone()
+    return bool(row and row["relay_password"])
 
 
 def get_relay_secret(user_id: str) -> str | None:
@@ -1978,7 +2025,9 @@ def get_relay_secret(user_id: str) -> str | None:
 
 # Backward-compatible names (in case referenced elsewhere)
 def store_relay_ha1(user_id: str, username: str, plain_password: str) -> None:
-    store_relay_secret(user_id, plain_password)
+    """Old name - no longer stores anything (the account password must not
+    end up in the database reversibly)."""
+    return None
 
 
 def get_relay_ha1(user_id: str) -> str | None:
@@ -2293,11 +2342,24 @@ def create_user(username: str, password_hash: str, display_name: str, role: str,
 
 
 def update_user_password(user_id: str, password_hash: str, must_change_pw: bool = False) -> None:
+    # The random first password is no longer valid -> remove its file.
+    try:
+        from app.paths import DATA_DIR as _DD
+        (_DD / "initial-admin-password.txt").unlink(missing_ok=True)
+    except Exception:
+        pass
     _conn.execute(
         "UPDATE users SET password_hash = ?, must_change_pw = ? WHERE id = ?",
         (password_hash, int(must_change_pw), user_id),
     )
     _conn.commit()
+    # New password -> every login token of this user is invalid at once
+    # (own signing key per user, app/auth.py).
+    try:
+        from app.auth import rotate_user_sessions
+        rotate_user_sessions(user_id)
+    except Exception as e:
+        print(f"[auth] could not renew the session key of {user_id}: {e}")
 
 
 def set_user_totp(user_id: str, secret: str | None = None,
@@ -2856,6 +2918,127 @@ def merge_user_ui_prefs(user_id: int, keys: dict) -> dict:
     return cur
 
 
+# ------------------------------------------------------------------
+# Client TAGS (clients.tags, comma separated) and client GROUPS
+# A client can be in several client groups; each group is its own permission
+# scope "cg:<id>" (see auth._resolve) and a target token "cgroup:<id>".
+# ------------------------------------------------------------------
+CLIENT_GROUP_SCOPE_PREFIX = "cg:"
+_cg_cache: dict = {"at": 0.0, "by_client": {}}
+
+
+def _ensure_client_groups() -> None:
+    _conn.execute("""CREATE TABLE IF NOT EXISTS client_groups (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT DEFAULT '', note TEXT DEFAULT '', created_at INTEGER)""")
+    _conn.execute("""CREATE TABLE IF NOT EXISTS client_group_members (
+        group_id TEXT NOT NULL, client_id TEXT NOT NULL, PRIMARY KEY (group_id, client_id))""")
+
+
+def client_tags(client: dict | None) -> list[str]:
+    return [t.strip() for t in str((client or {}).get("tags") or "").split(",") if t.strip()]
+
+
+def list_client_groups() -> list[dict]:
+    _ensure_client_groups()
+    return [dict(r) for r in _conn.execute("SELECT * FROM client_groups ORDER BY name").fetchall()]
+
+
+def get_client_group(gid: str) -> dict | None:
+    _ensure_client_groups()
+    r = _conn.execute("SELECT * FROM client_groups WHERE id = ?", (gid,)).fetchone()
+    return dict(r) if r else None
+
+
+def create_client_group(name: str, color: str = "", note: str = "") -> dict:
+    _ensure_client_groups()
+    gid = _new_id()
+    _conn.execute("INSERT INTO client_groups (id, name, color, note, created_at) VALUES (?,?,?,?,?)",
+                  (gid, name, color, note, _now_ms()))
+    _conn.commit()
+    return get_client_group(gid)
+
+
+def update_client_group(gid: str, name: str, color: str, note: str) -> dict | None:
+    _conn.execute("UPDATE client_groups SET name = ?, color = ?, note = ? WHERE id = ?", (name, color, note, gid))
+    _conn.commit()
+    return get_client_group(gid)
+
+
+def delete_client_group(gid: str) -> None:
+    _ensure_client_groups()
+    _conn.execute("DELETE FROM client_group_members WHERE group_id = ?", (gid,))
+    _conn.execute("DELETE FROM client_groups WHERE id = ?", (gid,))
+    try:   # its permission grants go too
+        _conn.execute("DELETE FROM permission_grants WHERE scope = ?", (CLIENT_GROUP_SCOPE_PREFIX + gid,))
+    except Exception:
+        pass
+    _conn.commit()
+    _cg_cache["at"] = 0.0
+
+
+def client_group_members(gid: str) -> list[str]:
+    _ensure_client_groups()
+    return [r["client_id"] for r in _conn.execute(
+        "SELECT client_id FROM client_group_members WHERE group_id = ?", (gid,)).fetchall()]
+
+
+def set_client_group_members(gid: str, client_ids: list[str]) -> None:
+    _ensure_client_groups()
+    _conn.execute("DELETE FROM client_group_members WHERE group_id = ?", (gid,))
+    _conn.executemany("INSERT OR IGNORE INTO client_group_members (group_id, client_id) VALUES (?, ?)",
+                      [(gid, c) for c in client_ids])
+    _conn.commit()
+    _cg_cache["at"] = 0.0
+
+
+def client_group_ids(client_id: str) -> list[str]:
+    """Groups of a client (cached for a few seconds - called on every permission check)."""
+    import time as _t
+    if _t.time() - _cg_cache["at"] > 5:
+        try:
+            _ensure_client_groups()
+            m: dict = {}
+            for r in _conn.execute("SELECT group_id, client_id FROM client_group_members").fetchall():
+                m.setdefault(r["client_id"], []).append(r["group_id"])
+        except Exception:
+            m = {}
+        _cg_cache.update(at=_t.time(), by_client=m)
+    return _cg_cache["by_client"].get(client_id, [])
+
+
+def expand_targets(tokens) -> list[str]:
+    """Target list -> client ids. Entries can be client ids, "tag:<name>" or
+    "cgroup:<id>"; tags and groups are resolved NOW (dynamic membership)."""
+    if isinstance(tokens, str):
+        tokens = [t for t in tokens.split(",") if t]
+    out: list[str] = []
+    clients = None
+    for tok in tokens or []:
+        tok = str(tok).strip()
+        if tok.startswith("tag:"):
+            name = tok[4:]
+            clients = clients if clients is not None else list_clients()
+            out += [c["id"] for c in clients if name in client_tags(c)]
+        elif tok.startswith("cgroup:"):
+            out += client_group_members(tok[7:])
+        elif tok:
+            out.append(tok)
+    return list(dict.fromkeys(out))
+
+
+def rename_target_token(old: str, new: str) -> None:
+    """Tag renamed -> stored target lists (automations, notification rules) follow."""
+    for table, col in (("automations", "client_ids"), ("notification_rules", "client_ids")):
+        try:
+            rows = _conn.execute(f"SELECT rowid, {col} FROM {table} WHERE {col} LIKE ?", (f"%{old}%",)).fetchall()
+            for r in rows:
+                toks = [new if t == old else t for t in str(r[col] or "").split(",")]
+                _conn.execute(f"UPDATE {table} SET {col} = ? WHERE rowid = ?", (",".join(toks), r["rowid"]))
+        except Exception:
+            pass
+    _conn.commit()
+
+
 def update_client(client_id: str, fields: dict) -> dict | None:
     """
     Generic update for the edit dialog in the frontend.
@@ -2881,6 +3064,10 @@ def update_client(client_id: str, fields: dict) -> dict | None:
 
 def delete_client(client_id: str) -> None:
     _conn.execute("DELETE FROM clients WHERE id = ?", (client_id,))
+    try:   # own agent key (app/agentkeys.py) - a re-installed device starts fresh
+        _conn.execute("DELETE FROM agent_keys WHERE client_id = ?", (client_id,))
+    except Exception:
+        pass
     # Also clean up client-scoped permission grants (avoid orphaned entries).
     _conn.execute("DELETE FROM permission_grants WHERE scope = ?", (client_id,))
     _conn.commit()
@@ -3315,6 +3502,9 @@ GLOBAL_PERM_KEYS = [
     "manage_dist",
     "manage_temp_usb",
     "use_browser",
+    "manage_toolbox",
+    "use_finance",
+    "manage_finance",
     "manage_toolbox",  # module "toolbox": shared links, hide built-in entries
     # module "console": use the RMM console (SSH, dashboard, client app) - per command additionally the matching right
     "use_console",
@@ -3460,6 +3650,7 @@ CLIENT_PERM_KEYS = list(CLIENT_ONLY_PERM_KEYS)
 # (e.g. full access implies view-only).
 # ------------------------------------------------------------------
 _PERM_IMPLIES = {
+    "manage_finance": ["use_finance"],
     # --- Old -> New (stored grants stay untouched) ---
     "use_screen": ["c_screen", "c_screen_view"],
     "use_terminal": ["c_terminal", "c_terminal_console"],

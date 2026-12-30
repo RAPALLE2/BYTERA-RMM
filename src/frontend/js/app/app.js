@@ -8,6 +8,7 @@
 //   5. "content router": decides which app function renders the content of a
 //      window (renderWindowContent)
 
+import "./uistates.js";
 import { state } from "./state.js";
 import { hasAnyClientPerm, hasClientPerm, hasGlobalPerm, isAdmin } from "./state.js";
 import { api, saveToken, clearToken } from "./api.js";
@@ -25,7 +26,7 @@ import { installGlobalContextGuard } from "./contextmenu.js";
 import { initHelp } from "./help.js";
 import { setContentRenderer, setOnWindowsChanged, openWindow, minimizeAll, closeWindow } from "./windowmanager.js";
 import { recordMetrics } from "./metricshistory.js";
-import { notify, notifyError } from "./notify.js";
+import { notify, notifyError, getDnd, setDnd, DND_MODES } from "./notify.js";
 import { configurePersistence, scheduleSave, saveNow, loadState, applyExpanded, setOrgDefaults, setOrgProfilePresets, hydrateFromServer } from "./persist.js";
 import { initBars } from "./bars.js";
 import { initCrashGuard } from "./crashguard.js";
@@ -109,6 +110,8 @@ const FEATURE_MODULES = {
   permissions:   ["../feature/permissions.js", "renderPermissions"],
   audit:         ["../feature/audit.js", "renderAudit"],
   profile:       ["../feature/profile.js", "renderProfile"],
+  emergency:     ["../feature/emergency.js", "renderEmergency"],
+  tagmanager:    ["../feature/tagmanager.js", "renderTagManager"],
   panelpart:     ["../feature/panelpart.js", "renderPanelPart"],
   fleetwidget:   ["../feature/fleetwidget.js", "renderFleetWidget"],
 };
@@ -144,6 +147,13 @@ async function reloadClients() {
 async function reloadPerms() {
   try {
     state.perms = await api.getEffectivePermissions();
+    import("../feature/tagmanager.js").then((m) => m.loadTagColors()).catch(() => {});
+    // Emergency stop: menu entry + banner only for admins (feature/emergency.js)
+    try {
+      const emBtn = document.getElementById("btn-emergency");
+      if (emBtn) emBtn.style.display = isAdmin() ? "" : "none";
+      if (isAdmin()) import("../feature/emergency.js").then((m) => m.initEmergencyBanner()).catch(() => {});
+    } catch { /* ignore */ }
   } catch {
     // Fallback: no permission info -> treating it as "only admin sees all" would
     // be unsafe; instead empty permissions (the backend stays the hard boundary).
@@ -734,6 +744,24 @@ function initMenusAndButtons() {
     userMenu.classList.add("hidden");
     openWindow({ key: "notifycenter", appId: "notifycenter", title: "Notifications", w: 520, h: 600 });
   });
+  // Do not disturb: one click cycles off -> flexible -> on (notify.js).
+  {
+    const dndBtn = document.getElementById("btn-dnd");
+    const labels = { off: ["🔔", "Do not disturb: off"], flexible: ["🔉", "Only warnings & errors"], on: ["🔕", "Do not disturb: on"] };
+    const paint = () => {
+      const [ic, txt] = labels[getDnd()] || labels.off;
+      if (dndBtn) dndBtn.textContent = `${ic} ${t(txt)}`;
+      userMenuBtn?.classList.toggle("dnd-active", getDnd() !== "off");
+    };
+    dndBtn?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const order = DND_MODES;
+      setDnd(order[(order.indexOf(getDnd()) + 1) % order.length]);
+    });
+    window.addEventListener("rmm:dnd", paint);
+    window.addEventListener("storage", (e) => { if (e.key === "rmm_dnd") paint(); });
+    paint();
+  }
   // Dot on the user-menu button + on the menu entry while unread
   // notifications exist (color = most severe unread level).
   attachUnreadDot(userMenuBtn);
@@ -742,6 +770,24 @@ function initMenusAndButtons() {
     userMenu.classList.add("hidden");
     openWindow({ key: "settings", appId: "settings", title: t("settings"), w: 560, h: 620 });
   });
+  // Emergency stop (admins only) + banner while active (feature/emergency.js)
+  {
+    const emBtn = document.getElementById("btn-emergency");
+    if (emBtn) {
+      const vis = () => { emBtn.style.display = isAdmin() ? "" : "none"; };
+      vis();
+      userMenuBtn?.addEventListener("click", vis);
+      emBtn.addEventListener("click", () => {
+        userMenu.classList.add("hidden");
+        openWindow({ key: "emergency", appId: "emergency", title: t("Emergency stop"), w: 560, h: 520 });
+      });
+    }
+    if (isAdmin()) import("../feature/emergency.js").then((m) => m.initEmergencyBanner()).catch(() => {});
+    dashboardSocket.on("emergency:stop", () => {
+      if (isAdmin()) import("../feature/emergency.js").then((m) => m.initEmergencyBanner()).catch(() => {});
+      else setTimeout(() => location.reload(), 1500);     // signed out anyway
+    });
+  }
 
   // Start menu (bottom left)
   const startBtn = document.getElementById("taskbar-menu-btn");
@@ -780,6 +826,7 @@ function initMenusAndButtons() {
     else if (app === "settings") openWindow({ key: "settings", appId: "settings", title: t("settings"), w: 560, h: 620 });
     else if (app === "permissions") openWindow({ key: "permissions", appId: "permissions", title: "Permissions", w: 820, h: 640 });
     else if (app === "audit") openWindow({ key: "audit", appId: "audit", title: "Audit log", w: 720, h: 520 });
+    else if (app === "tagmanager") openWindow({ key: "tagmanager", appId: "tagmanager", title: "Tags & groups", w: 760, h: 620 });
     else if (app === "dist") openWindow({ key: "dist", appId: "dist", title: "Distribution (/dist)", w: 900, h: 640 });
     else if (app.startsWith("webapp:")) getModuleApi("browser")?.openWebApp?.(app);   // saved web app
     else if (app === "clients") { minimizeAll(); state.selection = null; renderMainContent(); }

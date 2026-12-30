@@ -365,44 +365,108 @@ export function renderPermissions(body, win) {
   // they are not granted by accident.
   const CRITICAL_PERMS = new Set(["super_admin", "admin"]);
 
-  function permRow(scope, perm) {
+  // Colour by what a permission allows: green = see, yellow = do/change,
+  // red = delete / full access (catalog.levels from the backend).
+  const LEVEL_COLOR = { see: "var(--online, #3ecf8e)", do: "#f5a524", danger: "var(--danger, #ff4d6d)" };
+  const LEVEL_TIP = { see: "View", do: "Change / use", danger: "Delete / full access" };
+  const levelOf = (perm) => catalog.levels?.[perm] || "do";
+
+  // One row: label right-aligned up to a vertical line in the right third,
+  // the Deny/—/Allow control left-aligned right of the line - that way it is
+  // always clear which control belongs to which permission.
+  function permRow(scope, perm, compact = false) {
     const critical = CRITICAL_PERMS.has(perm);
-    return `<div style="display:flex;align-items:center;gap:12px;padding:6px 0;border-bottom:1px solid var(--border);
-         ${critical ? "background:rgba(245,165,36,.10);border-left:3px solid #f5a524;padding-left:8px;margin:2px 0;border-radius:4px" : ""}">
-      <div style="flex:1;font-size:13px">${esc(catalog.labels[perm] || perm)}
-        <span style="color:var(--subtext);font-size:11px">(${esc(perm)})</span>
-        ${critical ? `<div style="color:#f5a524;font-size:11px;margin-top:1px">
-          Attention: unlocks ALL permissions – also on every client.</div>` : ""}</div>
-      ${triState(scope, perm)}
+    const lv = levelOf(perm);
+    return `<div class="pm-row" data-perm-row="${esc(perm)}" style="display:grid;grid-template-columns:minmax(0,2fr) 1px minmax(0,1fr);
+         align-items:center;column-gap:12px;padding:${compact ? "3px" : "5px"} 0;border-bottom:1px solid var(--border);
+         ${critical ? "background:rgba(255,77,109,.08);border-radius:4px" : ""}">
+      <div style="text-align:right;font-size:${compact ? 12 : 13}px;min-width:0">
+        <span style="overflow-wrap:anywhere">${esc(catalog.labels[perm] || perm)}</span>
+        <span title="${esc(t(LEVEL_TIP[lv]))}" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${LEVEL_COLOR[lv]};margin-left:6px;vertical-align:middle"></span>
+        <div style="color:var(--subtext);font-size:10.5px">${esc(perm)}</div>
+        ${critical ? `<div style="color:var(--danger);font-size:11px;margin-top:1px">
+          ${esc(t("Attention: unlocks ALL permissions - also on every client."))}</div>` : ""}</div>
+      <div style="align-self:stretch;background:var(--border)"></div>
+      <div style="text-align:left">${triState(scope, perm)}</div>
     </div>`;
   }
 
-  // Presets: set several global grants at once.
-  const VIEW_ONLY_ALLOW = [
-    "login", "see_dashboard", "restore_session", "edit_profile_name",
-    "access_clients", "see_replay", "see_audit", "see_source", "see_permissions",
-  ];
+  // Folders: core areas first, then one folder per module (alphabetical).
+  // The open state is remembered while the window is open.
+  const openGroups = new Set(["core.session"]);
+  function groupedRows(scope, perms, compact = false) {
+    const groups = new Map();
+    for (const p of perms) {
+      const g = catalog.groups?.[p] || { id: "core.other", label: "Other" };
+      if (!groups.has(g.id)) groups.set(g.id, { ...g, perms: [] });
+      groups.get(g.id).perms.push(p);
+    }
+    const order = [...groups.values()].sort((a, b) => {
+      const ca = a.id.startsWith("core."), cb = b.id.startsWith("core.");
+      if (ca !== cb) return ca ? -1 : 1;
+      if (ca) return CORE_ORDER.indexOf(a.id) - CORE_ORDER.indexOf(b.id);
+      return a.label.localeCompare(b.label);
+    });
+    return order.map((g) => {
+      const set = g.perms.filter((p) => getEffect(scope, p)).length;
+      return `<details class="pm-group" data-group="${esc(g.id)}" ${openGroups.has(g.id) ? "open" : ""}
+          style="border:1px solid var(--border);border-radius:8px;margin-bottom:8px;padding:4px 10px">
+        <summary style="cursor:pointer;font-weight:600;font-size:13px;padding:4px 0;list-style:none">
+          ${g.id.startsWith("module.") ? "🧩" : "📁"} ${esc(t(g.label))}
+          <span style="color:var(--subtext);font-weight:400;font-size:11px">· ${g.perms.length}${set ? ` · ${set} ${esc(t("set"))}` : ""}</span>
+        </summary>
+        ${g.perms.map((p) => permRow(scope, p, compact)).join("")}
+      </details>`;
+    }).join("");
+  }
+  const CORE_ORDER = ["core.session", "core.clients", "core.users", "core.settings", "core.audit", "core.other"];
+  contentEl.addEventListener("toggle", (e) => {
+    const d = e.target;
+    if (d?.classList?.contains("pm-group")) {
+      if (d.open) openGroups.add(d.dataset.group); else openGroups.delete(d.dataset.group);
+    }
+  }, true);
+
+  // Jump to a folder (e.g. from the module manager: "Permissions" of a module)
+  function focusGroup(gid) {
+    if (!gid) return;
+    openGroups.add(gid);
+    const d = contentEl.querySelector(`.pm-group[data-group="${CSS.escape(gid)}"]`);
+    if (!d) { window.notify?.(t("This module has no own permissions."), "info", 4000); return; }
+    if (d) { d.open = true; d.scrollIntoView({ block: "start", behavior: "smooth" }); d.style.outline = "2px solid var(--accent)"; setTimeout(() => { d.style.outline = ""; }, 1800); }
+  }
+  let pendingGroup = win?.props?.category || "";
+  const onCat = (e) => { pendingGroup = e.detail || ""; if (activeTab !== "general") { activeTab = "general"; drawContent(); } focusGroup(pendingGroup); };
+  window.addEventListener("rmm:perm-category", onCat);
+  if (win?.key) import("../app/windowmanager.js").then((w) => w.registerCleanup?.(win.key, () => window.removeEventListener("rmm:perm-category", onCat))).catch(() => {});
+
+  // Presets: set several grants at once.
+  //   Admin     = EVERY single permission (global + all client permissions on
+  //               the default client). The full-access wildcard "admin" stays a
+  //               separate decision.
+  //   View only = for visitors: only sign in, dashboard and see clients -
+  //               no audit log, settings, source or permissions.
+  const VIEW_ONLY_ALLOW = ["login", "see_dashboard", "restore_session", "access_clients"];
+  const VIEW_ONLY_CLIENT = (perm) => /_view$|^c_screen_view$/.test(perm);
   function applyPreset(kind) {
+    const DEF = catalog.default_client_scope || "*";
     if (kind === "admin") {
-      // Full access: allow the admin wildcard globally.
-      setEffect("global", "admin", "allow");
+      for (const p of catalog.general) if (!CRITICAL_PERMS.has(p)) setEffect("global", p, "allow");
+      for (const p of catalog.client || []) setEffect(DEF, p, "allow");
     } else if (kind === "view") {
-      // View only: allow read permissions globally, remove all other global permissions
-      // (incl. admin). Client permissions stay untouched.
-      for (const p of catalog.general) {
-        setEffect("global", p, VIEW_ONLY_ALLOW.includes(p) ? "allow" : "");
-      }
+      for (const p of catalog.general) setEffect("global", p, VIEW_ONLY_ALLOW.includes(p) ? "allow" : "");
+      for (const p of catalog.client || []) setEffect(DEF, p, VIEW_ONLY_CLIENT(p) ? "allow" : "");
     }
     drawContent();
   }
 
   function drawGeneral() {
     contentEl.innerHTML = `
-      <div style="max-width:640px">
+      <div style="max-width:820px">
         <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
           <span style="font-size:12px;color:var(--subtext)">${t("pm_presets")}:</span>
-          <button class="btn" id="pm-preset-admin">👑 Admin</button>
-          <button class="btn" id="pm-preset-view">👁️ ${t("pm_preset_view")}</button>
+          <button class="btn" id="pm-preset-admin" title="${esc(t("Allows every single permission (globally and on all clients). Full access (admin) stays a separate switch."))}">👑 Admin</button>
+          <button class="btn" id="pm-preset-view" title="${esc(t("For visitors: only sign in, dashboard and see clients."))}">👁️ ${t("pm_preset_view")}</button>
         </div>
         <p style="color:var(--subtext);font-size:13px;margin-top:0">
           ${t("pm_global_help")}
@@ -412,8 +476,14 @@ export function renderPermissions(body, win) {
                padding:8px 11px;font-size:12.5px;margin-bottom:10px">
             👑 ${t("pm_admin_note")}
           </div>` : ""}
-        ${catalog.general.map((p) => permRow("global", p)).join("")}
+        <div style="display:flex;gap:14px;font-size:11.5px;color:var(--subtext);margin:4px 0 10px;flex-wrap:wrap">
+          <span><span style="color:${LEVEL_COLOR.see}">●</span> ${esc(t("View"))}</span>
+          <span><span style="color:${LEVEL_COLOR.do}">●</span> ${esc(t("Change / use"))}</span>
+          <span><span style="color:${LEVEL_COLOR.danger}">●</span> ${esc(t("Delete / full access"))}</span>
+        </div>
+        ${groupedRows("global", catalog.general)}
       </div>`;
+    if (pendingGroup) { focusGroup(pendingGroup); pendingGroup = ""; }
     contentEl.querySelector("#pm-preset-admin")?.addEventListener("click", () => applyPreset("admin"));
     contentEl.querySelector("#pm-preset-view")?.addEventListener("click", () => applyPreset("view"));
   }
@@ -431,16 +501,8 @@ export function renderPermissions(body, win) {
     const PVE_SCOPE = catalog.default_pve_scope || "pve:*";
     const pveClients = new Set(catalog.pve_clients || []);
     const permsFor = (cid) => (catalog.client || []).filter((p) => !PVE.has(p) || (cid && pveClients.has(cid)));
-    const pveRows = [...PVE].map((p) => `
-      <div style="display:flex;align-items:center;gap:10px;padding:3px 0">
-        <div style="flex:1;font-size:12px;color:var(--text)">${esc(catalog.labels[p] || p)}</div>
-        ${triState(PVE_SCOPE, p)}
-      </div>`).join("");
-    const defRows = permsFor(null).map((p) => `
-      <div style="display:flex;align-items:center;gap:10px;padding:3px 0">
-        <div style="flex:1;font-size:12px;color:var(--text)">${esc(catalog.labels[p] || p)}</div>
-        ${triState(DEF, p)}
-      </div>`).join("");
+    const pveRows = [...PVE].map((p) => permRow(PVE_SCOPE, p, true)).join("");
+    const defRows = groupedRows(DEF, permsFor(null), true);
 
     contentEl.innerHTML = `
       <div>
@@ -471,6 +533,12 @@ export function renderPermissions(body, win) {
           <div>${pveRows}</div>
         </details>` : ""}
 
+        ${(catalog.client_groups || []).length ? `<div style="font-size:12.5px;font-weight:600;margin:0 0 6px">🏷️ ${esc(t("Client groups"))}</div>
+          ${catalog.client_groups.map((g) => `<details class="panel" style="margin-bottom:8px;padding:8px 12px;border-left:3px solid ${esc(g.color || "var(--accent)")}">
+            <summary style="cursor:pointer;font-size:13px;font-weight:600;list-style:none">
+              👥 ${esc(g.name)} <span style="color:var(--subtext);font-weight:400;font-size:11px">— ${esc(t("applies to {n} clients", { n: g.members }))}</span></summary>
+            <div style="margin-top:8px">${groupedRows(g.scope, permsFor(null), true)}</div></details>`).join("")}` : ""}
+
         <div style="font-size:12.5px;font-weight:600;margin:0 0 6px">${t("pm_single_clients")}</div>
         <input type="text" id="pm-client-search" placeholder="${t("pm_search_client")}" value="${esc(clientSearch)}"
           style="width:100%;max-width:360px;margin-bottom:10px" />
@@ -494,11 +562,7 @@ export function renderPermissions(body, win) {
         return;
       }
       listEl.innerHTML = list.map((c) => {
-        const rows = permsFor(c.id).map((p) => `
-          <div style="display:flex;align-items:center;gap:10px;padding:3px 0">
-            <div style="flex:1;font-size:12px;color:var(--text)">${esc(catalog.labels[p] || p)}</div>
-            ${triState(c.id, p)}
-          </div>`).join("");
+        const rows = permsFor(c.id).map((p) => permRow(c.id, p, true)).join("");
         return `<details class="panel" style="margin-bottom:8px;padding:8px 12px">
           <summary style="cursor:pointer;font-size:13px;font-weight:600;list-style:none">
             <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${c.online ? "var(--online)" : "var(--subtext)"};margin-right:6px"></span>

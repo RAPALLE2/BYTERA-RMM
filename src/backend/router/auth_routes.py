@@ -11,7 +11,7 @@ Endpoints:
   PUT  /api/auth/profile          -> change your own display name/language/theme
 """
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from app import db
@@ -219,10 +219,13 @@ async def login(body: LoginBody, request: Request = None):
             dedupe_key=f"user_login:{user['username']}")
     except Exception:
         pass
-    # Derive and store the HA1 for the network drive (digest) from the plaintext
-    # password, so the user can sign in to the relay with their normal password.
     try:
-        db.store_relay_secret(user["id"], body.password)
+        from app import emergency
+        from app.auth import is_super_admin as _isa
+        if emergency.active() and not _isa(user):
+            raise HTTPException(403, "Emergency stop active - only administrators can sign in right now")
+    except HTTPException:
+        raise
     except Exception:
         pass
     token = create_access_token(user)
@@ -230,7 +233,7 @@ async def login(body: LoginBody, request: Request = None):
 
 
 @router.post("/change-password")
-def change_password(body: ChangePasswordBody, user: dict = Depends(get_current_user)):
+def change_password(body: ChangePasswordBody, response: Response, user: dict = Depends(get_current_user)):
     # Directory users (AD/LDAP/SSO, recognizable by auth_realm) have NO local
     # password - the hash is only a placeholder. A "change" would create a
     # local shadow password that works for login bypassing the directory.
@@ -255,13 +258,62 @@ def change_password(body: ChangePasswordBody, user: dict = Depends(get_current_u
         raise HTTPException(400, "The new password must differ from the old one")
 
     db.update_user_password(user["id"], hash_password(body.new_password), must_change_pw=False)
-    # Update the HA1 for the network drive with the new password.
-    try:
-        db.store_relay_secret(user["id"], body.new_password)
-    except Exception:
-        pass
     db.add_audit_entry(user["username"], "password.changed", target=user["username"])
+    # All other sessions of this user are signed out now (new signing key);
+    # THIS session continues with a fresh token.
+    fresh = create_access_token(db.get_user_by_id(user["id"]) or user)
+    response.headers["X-Refresh-Token"] = fresh
+    return {"ok": True, "token": fresh}
+
+
+class RelayPasswordBody(BaseModel):
+    password: str | None = None       # empty/None + generate=True -> random
+    generate: bool = False
+
+
+@router.get("/relay-password")
+def relay_password_state(user: dict = Depends(get_current_user)):
+    """Is an own network-drive password set? (the value itself is never returned)"""
+    return {"set": db.has_relay_secret(user["id"])}
+
+
+@router.put("/relay-password")
+def set_relay_password(body: RelayPasswordBody, user: dict = Depends(get_current_user)):
+    """Own password ONLY for the network drive (relay share, WebDAV/SMB-style
+    login). Separate from the account password, which is never stored
+    reversibly. A generated password is returned exactly once."""
+    import secrets as _s
+    pw = (body.password or "").strip()
+    generated = False
+    if body.generate or not pw:
+        alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+        pw = "-".join("".join(_s.choice(alphabet) for _ in range(5)) for _ in range(4))
+        generated = True
+    elif len(pw) < 10:
+        raise HTTPException(400, "The network drive password must have at least 10 characters")
+    if not generated and verify_password(pw, user["password_hash"]):
+        raise HTTPException(400, "Please do not use your account password for the network drive")
+    db.store_relay_secret(user["id"], pw)
+    db.add_audit_entry(user["username"], "relay.password_set", target=user["username"])
+    return {"ok": True, "password": pw if generated else None}
+
+
+@router.delete("/relay-password")
+def delete_relay_password(user: dict = Depends(get_current_user)):
+    db.clear_relay_secret(user["id"])
+    db.add_audit_entry(user["username"], "relay.password_removed", target=user["username"])
     return {"ok": True}
+
+
+@router.post("/logout-everywhere")
+def logout_everywhere(response: Response, user: dict = Depends(get_current_user)):
+    """Signs this user out on ALL devices/browsers; this one gets a new token."""
+    from app.auth import rotate_user_sessions
+    rotate_user_sessions(user["id"])
+    db.add_audit_entry(user["username"], "sessions.revoked", target=user["username"])
+    fresh = create_access_token(user)
+    response.headers["X-Refresh-Token"] = fresh
+    return {"ok": True, "token": fresh}
 
 
 @router.get("/me")

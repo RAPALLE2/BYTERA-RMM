@@ -131,6 +131,7 @@ const SYNC_PREFIXES = [
   "rmm_lang",          // language
   "rmm_term_",         // terminal settings
   "rmm_notifications", // Benachrichtigungs-Center
+  "rmm_dnd",           // do not disturb (notify.js)
   "rmm_bars:",         // auto-hide header bar/taskbar (bars.js)
   "rmm_pve_never:",    // Proxmox sorting: "Do not ask again" (module proxmox)
   "rmm_autostart:",    // "On login": apps + music to start (autostart.js)

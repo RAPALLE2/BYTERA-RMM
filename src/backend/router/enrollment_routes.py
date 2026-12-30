@@ -188,6 +188,21 @@ def ssh_install_status(job_id: str, user: dict = Depends(get_current_user)):
         return st
 
 
+def _pip_conf_text(backend_url: str) -> str:
+    """pip configuration for the agent venv: the RMM's own package cache
+    (/dist/offline, app/offline_cache.py) as additional source and short
+    timeouts - so installations and updates also work WITHOUT internet."""
+    from app.offline_cache import pip_find_links, pip_trusted_host
+    return ("[global]\n"
+            f"find-links = {pip_find_links(backend_url)}\n"
+            # pip ignores plain-http / self-signed sources unless the host is trusted
+            f"trusted-host = {pip_trusted_host(backend_url)}\n"
+            # offline: fail fast instead of waiting for PyPI
+            "timeout = 5\n"
+            "retries = 0\n"
+            "disable-pip-version-check = true\n")
+
+
 def _require_valid_token(token: str) -> dict:
     row = db.get_enrollment_token(token)
     if not row:
@@ -461,8 +476,13 @@ def enrollment_landing_page(token: str, request: Request):
 
 def _build_agent_zip_bytes(backend_url: str, enrollment_token: str = "") -> io.BytesIO:
     """Builds the agent ZIP incl. a pre-filled .env (backend URL/token)."""
+    from app.offline_cache import pip_find_links, pip_trusted_host
     env_content = (
         f"BACKEND_URL={backend_url}\n"
+        # missing libraries are installed by the agent itself - from the RMM's cache first
+        f"PIP_FIND_LINKS={pip_find_links(backend_url)}\n"
+        f"PIP_TRUSTED_HOST={pip_trusted_host(backend_url)}\n"
+        "PIP_DEFAULT_TIMEOUT=5\nPIP_RETRIES=0\n"
         f"AGENT_TOKEN={AGENT_TOKEN}\n"
         f"ENROLLMENT_TOKEN={enrollment_token}\n"
         f"DEVICE_NAME=\n"
@@ -525,6 +545,10 @@ def install_script_linux(token: str, request: Request, lang: str = ""):
     """Ready-made bash one-liner: installs the agent incl. systemd autostart (Linux)."""
     row = _require_valid_token(token)
     backend_url = _token_backend_url(request, row)
+    from app.offline_cache import pip_find_links, pip_trusted_host
+    pip_links = pip_find_links(backend_url)
+    pip_host = pip_trusted_host(backend_url)
+    pip_conf = _pip_conf_text(backend_url)
 
     # Language of this script: ?lang=de|en, otherwise the server language.
     _L = _lang(lang) if lang else server_lang()
@@ -620,14 +644,17 @@ echo "Installing Python dependencies..."
 cd "$INSTALL_DIR"
 # Create venv; if that fails despite package installation, install directly
 # into the system without venv (--break-system-packages for PEP-668 distros).
+# Packages come from the RMM's own cache first (/dist/offline) - works offline.
+PIP_LOCAL="{pip_links}"
 if sudo python3 -m venv venv; then
+  printf '%s' "{pip_conf}" | sudo tee venv/pip.conf >/dev/null
   sudo ./venv/bin/python -m pip install --quiet --upgrade pip || true
   sudo ./venv/bin/pip install --quiet -r requirements.txt
   PYEXEC="$INSTALL_DIR/venv/bin/python"
 else
   echo "venv not available - installing dependencies system-wide..."
-  sudo python3 -m pip install --quiet --break-system-packages -r requirements.txt \
-    || sudo python3 -m pip install --quiet -r requirements.txt
+  sudo env PIP_FIND_LINKS="$PIP_LOCAL" PIP_TRUSTED_HOST="{pip_host}" PIP_DEFAULT_TIMEOUT=5 PIP_RETRIES=0 python3 -m pip install --quiet --break-system-packages -r requirements.txt \
+    || sudo env PIP_FIND_LINKS="$PIP_LOCAL" PIP_TRUSTED_HOST="{pip_host}" PIP_DEFAULT_TIMEOUT=5 PIP_RETRIES=0 python3 -m pip install --quiet -r requirements.txt
   PYEXEC="$(command -v python3)"
 fi
 
@@ -711,6 +738,7 @@ def install_script_windows(token: str, request: Request, lang: str = ""):
     """Ready-made PowerShell script: installs the agent incl. autostart (Windows)."""
     row = _require_valid_token(token)
     backend_url = _token_backend_url(request, row)
+    pip_conf_ps = _pip_conf_text(backend_url).replace("\n", "`r`n")
 
     # Language of this script: ?lang=de|en, otherwise the server language.
     _L = _lang(lang) if lang else server_lang()
@@ -746,11 +774,20 @@ $python = Get-Command python -ErrorAction SilentlyContinue
 if (-not $python) {{
     Write-Host "Python not found - installing it automatically..." -ForegroundColor Yellow
     try {{
-        # Preferably via winget (present on current Windows versions)
-        if (Get-Command winget -ErrorAction SilentlyContinue) {{
+        # 1) from the RMM itself (/dist/offline - works without internet)
+        $pyLocal = "{backend_url}/dist/offline/python-3.12.4-amd64.exe"
+        $gotLocal = $false
+        try {{
+            Invoke-WebRequest -Uri $pyLocal -OutFile "$env:TEMP\\python-setup.exe" -UseBasicParsing -TimeoutSec 600
+            if ((Get-Item "$env:TEMP\\python-setup.exe").Length -gt 10MB) {{ $gotLocal = $true }}
+        }} catch {{ }}
+        if ($gotLocal) {{
+            Start-Process -Wait -FilePath "$env:TEMP\\python-setup.exe" -ArgumentList "/quiet InstallAllUsers=1 PrependPath=1"
+        }} elseif (Get-Command winget -ErrorAction SilentlyContinue) {{
+            # 2) winget (present on current Windows versions)
             winget install -e --id Python.Python.3.12 --silent --accept-package-agreements --accept-source-agreements
         }} else {{
-            # Fallback: download the official installer and install silently
+            # 3) official installer from python.org
             $pyUrl = "https://www.python.org/ftp/python/3.12.4/python-3.12.4-amd64.exe"
             Invoke-WebRequest -Uri $pyUrl -OutFile "$env:TEMP\\python-setup.exe"
             Start-Process -Wait -FilePath "$env:TEMP\\python-setup.exe" -ArgumentList "/quiet InstallAllUsers=1 PrependPath=1"
@@ -814,6 +851,8 @@ Copy-Item -Path "$env:TEMP\\bytera-agent-extract\\agent\\*" -Destination $Instal
 # --- 3. Install Python dependencies ---
 Write-Host "Installing Python dependencies (may take 1-2 minutes)..."
 python -m venv "$InstallDir\\venv"
+# Packages from the RMM's own cache first (/dist/offline) - works offline.
+Set-Content -Path "$InstallDir\\venv\\pip.ini" -Value "{pip_conf_ps}" -Encoding ASCII
 & "$InstallDir\\venv\\Scripts\\python.exe" -m pip install --upgrade pip --quiet
 & "$InstallDir\\venv\\Scripts\\pip.exe" install -r "$InstallDir\\requirements.txt"
 if ($LASTEXITCODE -ne 0) {{
@@ -920,6 +959,7 @@ def agent_update_sh(request: Request, lang: str = ""):
     """
     backend_url = _update_target(request)
     new_token = _migration_token()
+    pip_conf = _pip_conf_text(_backend_url(request))   # packages from THIS server's cache
     # Language of this script: ?lang=de|en, otherwise the server language.
     _L = _lang(lang) if lang else server_lang()
     def L(key, **kw):
@@ -1036,7 +1076,7 @@ mkdir -p "$INSTALL_DIR" || rollback "could not create $INSTALL_DIR"
 # --- 3. New files + identity ---------------------------------------------------
 echo "{L('ins_deploying')}"
 cp -a "$TMP/x/agent/." "$INSTALL_DIR/" || rollback "copying the new files failed"
-for f in .env .device-id; do
+for f in .env .device-id .agent-key; do
   if [ -f "$BACKUP_DIR/$f" ]; then cp "$BACKUP_DIR/$f" "$INSTALL_DIR/$f"
   elif [ -f "$LEGACY_DIR/$f" ]; then cp "$LEGACY_DIR/$f" "$INSTALL_DIR/$f"; fi
 done
@@ -1053,6 +1093,7 @@ SYSPY="$(command -v python3 || true)"
 if [ -n "$SYSPY" ] && "$SYSPY" -m venv "$INSTALL_DIR/venv" >/dev/null 2>&1 && [ -x "$INSTALL_DIR/venv/bin/python" ]; then
   echo "{L('ins_venv', py='$SYSPY')}"
   echo "{L('ins_deps')}"
+  printf '%s' "{pip_conf}" > "$INSTALL_DIR/venv/pip.conf"   # RMM package cache first (offline)
   "$INSTALL_DIR/venv/bin/pip" install --upgrade pip --quiet >/dev/null 2>&1 || true
   if "$INSTALL_DIR/venv/bin/pip" install -r requirements.txt; then
     PYEXEC="$INSTALL_DIR/venv/bin/python"
@@ -1064,6 +1105,7 @@ fi
 if [ -z "$PYEXEC" ] && [ -x "$BACKUP_DIR/venv/bin/python" ]; then
   echo "Reusing the previous venv."
   cp -a "$BACKUP_DIR/venv" "$INSTALL_DIR/venv" || rollback "could not copy the previous venv"
+  printf '%s' "{pip_conf}" > "$INSTALL_DIR/venv/pip.conf"
   "$INSTALL_DIR/venv/bin/pip" install -r requirements.txt --quiet || echo "WARNING: some packages could not be updated (offline?) - continuing, health check decides."
   PYEXEC="$INSTALL_DIR/venv/bin/python"
 fi
@@ -1136,6 +1178,7 @@ def agent_update_ps1(request: Request, lang: str = ""):
     backend_url = _update_target(request)
     self_url = _backend_url(request)          # UAC restart fetches the script from HERE again
     new_token = _migration_token()
+    pip_conf_ps = _pip_conf_text(self_url).replace("\n", "`r`n")   # packages from THIS server's cache
     # Language of this script: ?lang=de|en, otherwise the server language.
     _L = _lang(lang) if lang else server_lang()
     def L(key, **kw):
@@ -1283,7 +1326,7 @@ if ((Test-Path "$BackupDir\\agent.log") -and -not (Test-Path "$InstallDir\\agent
 Write-Host "{L('ins_deploying')}"
 try {{ Copy-Item -Path "$Src\\*" -Destination $InstallDir -Recurse -Force -ErrorAction Stop }}
 catch {{ Invoke-Rollback "copying the new files failed: $_" }}
-foreach ($f in @(".env", ".device-id")) {{
+foreach ($f in @(".env", ".device-id", ".agent-key")) {{
     if (Test-Path "$BackupDir\\$f") {{ Copy-Item "$BackupDir\\$f" "$InstallDir\\$f" -Force }}
     elseif (Test-Path "$LegacyDir\\$f") {{ Copy-Item "$LegacyDir\\$f" "$InstallDir\\$f" -Force }}
 }}
@@ -1312,6 +1355,7 @@ if ($SysPy) {{
     & $SysPy -m venv "$InstallDir\\venv" 2>&1 | Out-Host
     if ($LASTEXITCODE -eq 0 -and (Test-Path $VenvPy)) {{
         Write-Host "{L('ins_deps')}"
+        Set-Content -Path "$InstallDir\\venv\\pip.ini" -Value "{pip_conf_ps}" -Encoding ASCII
         & $VenvPy -m pip install --upgrade pip --quiet 2>&1 | Out-Null
         & $VenvPy -m pip install -r "$InstallDir\\requirements.txt" 2>&1 | Out-Host
         if ($LASTEXITCODE -eq 0) {{ $EnvOk = $true }}

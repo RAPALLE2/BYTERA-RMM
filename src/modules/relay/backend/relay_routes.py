@@ -28,6 +28,7 @@ network drive clients speak HTTP basic auth. Therefore we check ourselves here.
 
 import base64
 import hashlib
+import hmac
 import logging
 import os
 import time
@@ -40,7 +41,7 @@ from fastapi import APIRouter, Request, Response
 from starlette.responses import PlainTextResponse, StreamingResponse
 
 from app import db
-from app.auth import authenticate_local, authenticate_realm, can_access_client
+from app.auth import can_access_client
 from app.sockets import (
     state, request_fs_list, request_fs_read, request_fs_op,
 )
@@ -194,7 +195,7 @@ def _check_digest(header: str, method: str) -> tuple[dict | None, str]:
         return None, f"User '{sent_user}' not found"
     password = db.get_relay_secret(user["id"])
     if not password:
-        return None, "no stored password (please log in to the dashboard once)"
+        return None, "no network drive password set (Profile -> Network drive password)"
 
     # Build HA1 exactly with the user name + realm sent by the client.
     # Windows hashes digest credentials in Latin-1/CP1252, we store UTF-8.
@@ -219,7 +220,7 @@ def _check_digest(header: str, method: str) -> tuple[dict | None, str]:
 
 
 def _check_basic(header: str) -> tuple[dict | None, str]:
-    """Basic auth with the normal account password (local or SSO name@realm-id)."""
+    """Basic auth with the own network-drive password (or a client-app device token)."""
     try:
         raw = base64.b64decode(header.split(" ", 1)[1]).decode("utf-8", "replace")
         username, _, password = raw.partition(":")
@@ -230,24 +231,13 @@ def _check_basic(header: str) -> tuple[dict | None, str]:
     if "\\" in username:
         username = username.split("\\", 1)[1]
 
-    if "@" in username:
-        name, _, realm_id = username.rpartition("@")
-        try:
-            user = authenticate_realm(name, password, realm_id)
-            if user:
-                try: db.store_relay_secret(user["id"], password)
-                except Exception: pass
-                return user, "ok (basic/realm)"
-        except Exception:
-            pass
-    try:
-        user = authenticate_local(username, password)
-        if user:
-            try: db.store_relay_secret(user["id"], password)
-            except Exception: pass
-            return user, "ok (basic/local)"
-    except Exception:
-        pass
+    # Own network-drive password (Profile -> Network drive password). The
+    # account password is deliberately NOT accepted here any more.
+    user = _resolve_user(username)
+    if user:
+        stored = db.get_relay_secret(user["id"])
+        if stored and hmac.compare_digest(stored.encode(), password.encode()):
+            return user, "ok (basic/relay password)"
     from rmm_mod_relay import relay_storage as _rs
     user = _rs.device_user(username, password)          # client app: device token instead of password
     if user:

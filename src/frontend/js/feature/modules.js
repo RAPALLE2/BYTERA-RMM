@@ -107,12 +107,21 @@ export function renderModules(body, win) {
     } catch (e) { window.notify?.(e.message, "error"); }
   }
   function appButtons(m, small = false) {
-    if (!m.enabled) return "";
+    // "Permissions": opens the permissions app at this module's folder
+    const permBtn = `<button class="btn ${small ? "btn-sm" : ""}" data-permcat="module.${esc(m.id)}" title="Show the permissions of this module">🔐 Permissions</button>`;
+    if (!m.enabled) return permBtn;
     const apps = appsOf(m);
-    return apps.map((a) => `<button class="btn ${small ? "btn-sm " : ""}btn-primary" data-app="${esc(a.id)}" title="Open ${esc(a.label || a.id)}">▶ ${apps.length > 1 ? esc(a.label || a.id) : "Open app"}</button>`).join(" ");
+    return apps.map((a) => `<button class="btn ${small ? "btn-sm " : ""}btn-primary" data-app="${esc(a.id)}" title="Open ${esc(a.label || a.id)}">▶ ${apps.length > 1 ? esc(a.label || a.id) : "Open app"}</button>`).join(" ") + " " + permBtn;
   }
   function wireAppButtons(scope) {
     scope.querySelectorAll("[data-app]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); openApp(b.dataset.app); }));
+    scope.querySelectorAll("[data-permcat]").forEach((b) => b.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const cat = b.dataset.permcat;
+      const w = await import("../app/windowmanager.js");
+      w.openWindow({ key: "permissions", appId: "permissions", title: "Permissions", props: { category: cat }, w: 980, h: 680 });
+      setTimeout(() => window.dispatchEvent(new CustomEvent("rmm:perm-category", { detail: cat })), 300);
+    }));
   }
 
   // ------------------------------------------------------------------ list

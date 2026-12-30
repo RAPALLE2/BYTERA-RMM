@@ -156,6 +156,7 @@ export function renderEditClient(body, win) {
       <div style="display:flex;gap:8px;margin-top:16px">
         <button class="btn-primary" id="ec-save">${tr("save")}</button>
         <button class="action-btn btn-danger" id="ec-delete">${tr("delete")}</button>
+        <button class="action-btn" id="ec-keyreset" title="${tr("The device logs in with its own, constantly changing key. Only reset it if the agent was re-installed and is now refused.")}">🔑 ${tr("Reset agent key")}</button>
       </div>
 
       <h3 style="margin-top:22px">🔗 ${tr("ec_websites")}</h3>
@@ -461,6 +462,18 @@ export function renderEditClient(body, win) {
       });
       closeWindow(win.key);
       if (onChanged) await onChanged();
+    } catch (e) {
+      const err = body.querySelector("#ec-error");
+      err.textContent = e.message;
+      err.classList.remove("hidden");
+    }
+  });
+
+  body.querySelector("#ec-keyreset")?.addEventListener("click", async () => {
+    if (!(await uiConfirm(tr("Reset the agent key of {name}? The next login with the shared agent token is accepted again once.", { name: client.hostname }),
+      { okText: tr("Reset agent key"), danger: true }))) return;
+    try {
+      await api.resetAgentKey(client.id);
     } catch (e) {
       const err = body.querySelector("#ec-error");
       err.textContent = e.message;

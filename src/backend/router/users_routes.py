@@ -10,18 +10,91 @@ Endpoints:
                                "set a final password directly")
   PUT    /api/users/{id}   -> edit master data (name, email, tenant)
   DELETE /api/users/{id}   -> delete a user
+
+  GET/PUT/DELETE /api/users/me/wallpaper -> own desktop background image
+                               (every logged-in user, raw image body on PUT)
 """
 
 import secrets
 import string
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from app import db
 from app.auth import get_current_user, hash_password, require_admin, require_perm, is_super_admin
 
 router = APIRouter(prefix="/api/users", tags=["users"])
+
+
+# ------------------------------------------------------------------
+# Own desktop background (wallpaper). One image per user under
+# storage/wallpapers/<user id>.<ext>; blur/dim/on-off are UI prefs
+# (frontend, synced like the other UI settings).
+# ------------------------------------------------------------------
+_WP_MAX = 12 * 1024 * 1024
+_WP_TYPES = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp", "gif": "image/gif"}
+
+
+def _wp_dir():
+    from app.paths import STORAGE_DIR
+    d = STORAGE_DIR / "wallpapers"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _wp_find(user_id: str):
+    for ext in _WP_TYPES:
+        f = _wp_dir() / f"{user_id}.{ext}"
+        if f.is_file():
+            return f, ext
+    return None, None
+
+
+def _wp_sniff(data: bytes) -> str | None:
+    if data[:3] == b"\xff\xd8\xff":
+        return "jpg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "gif"
+    return None
+
+
+@router.get("/me/wallpaper")
+def get_wallpaper(user: dict = Depends(get_current_user)):
+    f, ext = _wp_find(user["id"])
+    if not f:
+        raise HTTPException(404, "No wallpaper")
+    return FileResponse(f, media_type=_WP_TYPES[ext], headers={"Cache-Control": "no-store"})
+
+
+@router.put("/me/wallpaper")
+async def set_wallpaper(request: Request, user: dict = Depends(get_current_user)):
+    data = await request.body()
+    if not data:
+        raise HTTPException(400, "Empty image")
+    if len(data) > _WP_MAX:
+        raise HTTPException(413, "Image too large (max. 12 MB)")
+    ext = _wp_sniff(data)
+    if not ext:
+        raise HTTPException(400, "Unsupported image - use JPG, PNG, WebP or GIF")
+    old, _ = _wp_find(user["id"])
+    if old:
+        old.unlink(missing_ok=True)
+    (_wp_dir() / f"{user['id']}.{ext}").write_bytes(data)
+    return {"ok": True, "type": _WP_TYPES[ext], "size": len(data)}
+
+
+@router.delete("/me/wallpaper")
+def delete_wallpaper(user: dict = Depends(get_current_user)):
+    f, _ = _wp_find(user["id"])
+    if f:
+        f.unlink(missing_ok=True)
+    return {"ok": True}
 
 
 class CreateUserBody(BaseModel):
@@ -180,6 +253,12 @@ def remove_user(user_id: str, user: dict = Depends(get_current_user)):
         raise HTTPException(400, "You cannot delete yourself")
     gone = db.get_user_by_id(user_id) or {}
     db.delete_user(user_id)
+    try:
+        wp, _ = _wp_find(user_id)          # own wallpaper goes with the account
+        if wp:
+            wp.unlink(missing_ok=True)
+    except OSError:
+        pass
     db.add_audit_entry(user["username"], "user.deleted", target=user_id)
     # Let modules clean up (e.g. "client": sign out devices)
     try:

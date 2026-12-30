@@ -78,7 +78,7 @@ export function renderClientLogins(body, win) {
     }
     tableEl.innerHTML = html + "</tbody>";
     const failed = entries.filter((e) => !e.ok).length;
-    footEl.innerHTML = `<span>${list.length} of ${entries.length} entries</span> · <span>${failed} failed</span>`;
+    footEl.innerHTML = `<span>${list.length} of ${rmmPlural(entries.length, "entry", "entries")}</span> · <span>${failed} failed</span>`;
   }
 
   async function load() {

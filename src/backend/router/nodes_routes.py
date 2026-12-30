@@ -23,7 +23,7 @@ from fastapi.responses import Response
 
 from app import bgjobs, db, modules, node_manager
 from app.auth import get_current_user, is_super_admin, require_perm, user_has_permission
-from app.config import AGENT_TOKEN
+from app.config import AGENT_TOKEN, agent_token_ok
 
 router = APIRouter(prefix="/api/nodes", tags=["nodes"])
 
@@ -89,7 +89,7 @@ async def list_nodes(user: dict = Depends(get_current_user)):
 @router.get("/package")
 def package(x_agent_token: str | None = Header(default=None)):
     """The AGENT fetches the node package (not the browser) - protected by the agent token."""
-    if not x_agent_token or not hmac.compare_digest(x_agent_token, AGENT_TOKEN):
+    if not agent_token_ok(x_agent_token):
         raise HTTPException(status_code=403, detail="Agent token missing or wrong")
     return Response(node_manager.package_zip(), media_type="application/zip",
                     headers={"X-Node-Hash": node_manager.package_hash()})

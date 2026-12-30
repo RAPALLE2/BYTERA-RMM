@@ -26,7 +26,7 @@ import bcrypt
 import jwt
 from fastapi import Header, HTTPException
 
-from app.config import JWT_SECRET, JWT_EXPIRE_HOURS
+from app.config import JWT_SIGN_SECRET, JWT_EXPIRE_HOURS
 from app import db
 
 # Note: we use the "bcrypt" library directly (instead of passlib). bcrypt has
@@ -95,24 +95,117 @@ def authenticate_realm(username: str, password: str, realm_id: str) -> dict | No
     return ldap.authenticate_realm(username, password, realm_id)
 
 
+# ---------------------------------------------------------------------------
+# Login tokens: own signing key PER USER, constantly renewed
+# ---------------------------------------------------------------------------
+# Every user has a random salt (users.jwt_salt). Their tokens are signed with
+# HMAC(JWT_SIGN_SECRET, user id + salt):
+#   * a new salt (password change, "sign out everywhere") makes ALL tokens of
+#     exactly this user worthless at once - nobody else is affected,
+#   * even someone who knows one user's signing key cannot forge tokens for
+#     another user.
+# On top of that tokens are renewed while in use ("sliding"): a request with
+# a token older than REFRESH_SEC gets a fresh one in the response header
+# X-Refresh-Token, which the dashboard takes over immediately. A token that
+# leaked therefore only lives as long as nobody refreshes it... and never
+# longer than JWT_EXPIRE_HOURS.
+import hmac as _hmac
+import hashlib as _hashlib
+import secrets as _secrets
+
+REFRESH_SEC = 15 * 60
+_salt_cache: dict = {}          # user id -> (salt, read at)
+_SALT_TTL = 30.0
+
+
+_salt_col = False
+
+
+def _ensure_salt_column() -> None:
+    global _salt_col
+    if _salt_col:
+        return
+    try:
+        db._migrate_add_column("users", "jwt_salt", "TEXT")
+        _salt_col = True
+    except Exception:
+        pass
+
+
+def _user_salt(user_id) -> str:
+    hit = _salt_cache.get(user_id)
+    if hit and time.time() - hit[1] < _SALT_TTL:
+        return hit[0]
+    _ensure_salt_column()
+    row = db._conn.execute("SELECT jwt_salt FROM users WHERE id = ?", (user_id,)).fetchone()
+    salt = (row[0] if row else None) or ""
+    if row is not None and not salt:
+        salt = _secrets.token_urlsafe(24)
+        db._conn.execute("UPDATE users SET jwt_salt = ? WHERE id = ? AND (jwt_salt IS NULL OR jwt_salt = '')",
+                         (salt, user_id))
+        db._conn.commit()
+        row = db._conn.execute("SELECT jwt_salt FROM users WHERE id = ?", (user_id,)).fetchone()
+        salt = row[0] if row else salt
+    _salt_cache[user_id] = (salt, time.time())
+    return salt
+
+
+def rotate_user_sessions(user_id) -> None:
+    """New salt -> every token of this user is invalid immediately (all devices)."""
+    _ensure_salt_column()
+    db._conn.execute("UPDATE users SET jwt_salt = ? WHERE id = ?", (_secrets.token_urlsafe(24), user_id))
+    db._conn.commit()
+    _salt_cache.pop(user_id, None)
+
+
+def _signing_key(user_id) -> bytes:
+    return _hmac.new(JWT_SIGN_SECRET.encode(), f"user:{user_id}:{_user_salt(user_id)}".encode(),
+                     _hashlib.sha256).digest()
+
+
+def sign_token(payload: dict) -> str:
+    """Signs a token payload (needs 'sub') with the user's own key."""
+    payload = dict(payload)
+    payload.setdefault("iat", int(time.time()))
+    return jwt.encode(payload, _signing_key(payload["sub"]), algorithm="HS256")
+
+
 def create_access_token(user: dict) -> str:
     """Creates a signed JWT for a logged-in user."""
     payload = {
         "sub": user["id"],              # "subject" = user ID
         "username": user["username"],
         "role": user["role"],
+        "iat": int(time.time()),
         "exp": int(time.time()) + JWT_EXPIRE_HOURS * 3600,  # expiry
     }
-    return jwt.encode(payload, JWT_SECRET, algorithm="HS256")
+    return sign_token(payload)
+
+
+def refreshed_token(token: str) -> str | None:
+    """New token with the same claims if the given one is older than REFRESH_SEC."""
+    try:
+        p = decode_access_token(token)
+    except Exception:
+        return None
+    if time.time() - int(p.get("iat") or 0) < REFRESH_SEC:
+        return None
+    p = {k: v for k, v in p.items() if k not in ("iat", "exp")}
+    p["iat"] = int(time.time())
+    p["exp"] = p["iat"] + JWT_EXPIRE_HOURS * 3600
+    return sign_token(p)
 
 
 def decode_access_token(token: str) -> dict:
     """Checks a JWT for validity and returns its content."""
     try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+        sub = jwt.decode(token, options={"verify_signature": False}).get("sub")
+        if sub is None:
+            raise jwt.InvalidTokenError("no subject")
+        payload = jwt.decode(token, _signing_key(sub), algorithms=["HS256"])
     except jwt.ExpiredSignatureError:
         raise HTTPException(401, "Session expired, please sign in again")
-    except jwt.InvalidTokenError:
+    except (jwt.InvalidTokenError, ValueError, TypeError):
         raise HTTPException(401, "Invalid token")
     # Session of a client app (module "client"): the device must still be
     # registered. "Remove" under Profile -> My devices takes effect immediately
@@ -158,6 +251,15 @@ def get_current_user(authorization: str | None = Header(default=None)) -> dict:
         realm = None
     if realm and not sso_enabled():
         raise HTTPException(401, "Directory login (SSO) is disabled.")
+    # Emergency stop (app/emergency.py): only full administrators get in.
+    try:
+        from app import emergency
+        if emergency.active() and not is_super_admin(user):
+            raise HTTPException(401, "Emergency stop active - only administrators can sign in right now")
+    except HTTPException:
+        raise
+    except Exception:
+        pass
     return user
 
 
@@ -261,6 +363,11 @@ def _resolve(grants: list[dict], perm: str, client_id: str | None) -> bool:
         # "Default Proxmox" (pve:*) applies to Proxmox rights of an agent WITH a connected Proxmox
         if perm.startswith("pve_") and _pve_connected(client_id):
             scopes.append(db.DEFAULT_PVE_SCOPE)
+        # client groups: every group of the client is its own scope ("cg:<id>")
+        try:
+            scopes += [db.CLIENT_GROUP_SCOPE_PREFIX + g for g in db.client_group_ids(client_id)]
+        except Exception:
+            pass
         scopes.append(client_id)
     # 1./3. specific right. 'deny' on 'perm' itself beats everything.
     specific = _aggregate_effect(grants, perm, scopes)

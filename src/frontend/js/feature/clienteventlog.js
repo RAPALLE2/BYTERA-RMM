@@ -108,7 +108,7 @@ export function renderClientEventlog(body, win) {
     }
     tableEl.innerHTML = html + "</tbody>";
     const errs = entries.filter((e) => e.level === "error" || e.level === "critical").length;
-    footEl.innerHTML = `<span>${list.length} of ${entries.length} entries</span> · <span>${errs} errors</span> · <span>Click a row to show the whole message</span>`;
+    footEl.innerHTML = `<span>${list.length} of ${rmmPlural(entries.length, "entry", "entries")}</span> · <span>${errs} errors</span> · <span>Click a row to show the whole message</span>`;
   }
 
   async function load(quiet = false) {

@@ -80,6 +80,18 @@ def _bootstrap_deps() -> None:
         return
     print(f"[agent-bootstrap] Installing missing packages: {', '.join(missing_specs)}")
     req = Path(__file__).resolve().parent / "requirements.txt"
+    # Package source: the RMM's own cache first (PIP_* lines of the .env, e.g.
+    # PIP_FIND_LINKS=<backend>/dist/offline/) - python-dotenv may be the very
+    # package that is missing, so the .env is read by hand here.
+    _pip_env = dict(os.environ)
+    try:
+        _envf = Path(__file__).resolve().parent / ".env"
+        for _ln in _envf.read_text(encoding="utf-8", errors="replace").splitlines():
+            _k, _sep, _v = _ln.strip().partition("=")
+            if _sep and _k.startswith("PIP_") and _k not in _pip_env:
+                _pip_env[_k] = _v.strip().strip('"').strip("'")
+    except Exception:
+        pass
     # Here too, do not let a console window flash up (Windows). _run is not
     # defined this early, so the flags are inline.
     _boot_kw = {}
@@ -91,10 +103,10 @@ def _bootstrap_deps() -> None:
     try:
         if req.is_file():
             subprocess.run([sys.executable, "-m", "pip", "install", "-r", str(req)],
-                           check=False, timeout=600, **_boot_kw)
+                           check=False, timeout=600, env=_pip_env, **_boot_kw)
         else:
             subprocess.run([sys.executable, "-m", "pip", "install", *missing_specs],
-                           check=False, timeout=600, **_boot_kw)
+                           check=False, timeout=600, env=_pip_env, **_boot_kw)
     except Exception as e:
         print(f"[agent-bootstrap] pip failed: {e}")
 
@@ -1018,11 +1030,36 @@ def _e2e_unpack(data: bytes):
     return str(head["e"]), walk(head.get("a") or [])
 
 
+# ---------------------------------------------------------------------------
+# Own agent key (backend: app/agentkeys.py)
+# ---------------------------------------------------------------------------
+# After registration the backend hands out a device-specific key and replaces
+# it regularly. It lives in ".agent-key" next to agent.py and is only ever sent
+# inside the end-to-end encrypted handshake / over pinned TLS - the shared
+# AGENT_TOKEN is then only needed for the very first contact.
+_KEY_FILE = Path(__file__).resolve().parent / ".agent-key"
+
+
+def _agent_key() -> str:
+    try:
+        return _KEY_FILE.read_text(encoding="utf-8").strip()
+    except Exception:
+        return ""
+
+
+def _auth_inner() -> dict:
+    d = {"token": AGENT_TOKEN, "ts": time.time()}
+    k = _agent_key()
+    if k:
+        d["cid"], d["key"] = DEVICE_ID, k
+    return d
+
+
 def _e2e_auth() -> "tuple[dict, _E2EChan]":
     import base64 as _b64
     import json as _js
     ch, epk, salt, kid = _e2e_new_channel()
-    box = ch.seal(_js.dumps({"token": AGENT_TOKEN, "ts": time.time()}).encode(), aad=b"auth")
+    box = ch.seal(_js.dumps(_auth_inner()).encode(), aad=b"auth")
     return ({"e2e": {"v": 1, "kid": kid, "epk": _b64.b64encode(epk).decode(),
                      "n": _b64.b64encode(salt).decode(), "t": _b64.b64encode(box).decode()}}, ch)
 
@@ -1206,6 +1243,8 @@ async def _sio_connect_secure() -> None:
             _E2E["ch"] = ch
         else:
             auth, ch = {"token": AGENT_TOKEN}, None
+            if kind == "tls":
+                auth = _auth_inner()      # pinned TLS: own key is protected in transit
             _E2E["ch"] = None
         try:
             await _set_transport(kind)
@@ -1237,6 +1276,41 @@ async def _sio_connect_secure() -> None:
         raise last_err
 
 
+# Every HTTP request of the agent gets an own User-Agent. Python's default
+# ("Python-urllib/3.x") is refused with "403 Forbidden" by many reverse
+# proxies/WAFs in front of the backend (Cloudflare tunnel/Browser Integrity
+# Check, nginx bot rules, NAS reverse proxies) - the socket connection still
+# worked, but node installation and driver downloads failed with 403.
+def _install_agent_user_agent() -> None:
+    try:
+        import urllib.request as _ur
+        opener = _ur.build_opener()
+        opener.addheaders = [("User-Agent", f"Mozilla/5.0 (compatible; BYTERA-RMM-Agent/{globals().get('AGENT_VERSION', '')})"),
+                             ("Accept", "*/*")]
+        _ur.install_opener(opener)
+    except Exception:
+        pass
+
+
+_install_agent_user_agent()
+
+
+def _http_error_text(e) -> str:
+    """'HTTP 403: <reason from the server>' instead of the bare 'Forbidden' -
+    tells apart a wrong agent token (backend) from a blocking proxy."""
+    detail = ""
+    try:
+        body = e.read(4096).decode("utf-8", "replace")
+        try:
+            import json as _js
+            detail = str(_js.loads(body).get("detail") or "")
+        except Exception:
+            detail = "refused by a proxy/firewall in front of the backend" if "<html" in body.lower() else body[:160]
+    except Exception:
+        pass
+    return f"HTTP {getattr(e, 'code', '?')}: {detail or getattr(e, 'reason', '')}"
+
+
 def _backend_fetch(path: str, timeout: int = 120, limit: int = 64 * 1024 * 1024) -> bytes:
     """GET a backend file with the agent token - end-to-end encrypted when possible."""
     import base64 as _b64
@@ -1246,17 +1320,30 @@ def _backend_fetch(path: str, timeout: int = 120, limit: int = 64 * 1024 * 1024)
         ch, epk, salt, kid = _e2e_new_channel()
         req = {"m": "GET", "p": path, "h": {"X-Agent-Token": AGENT_TOKEN}, "ts": time.time()}
         body = b"BXE1" + bytes.fromhex(kid) + epk + salt + ch.seal(_js.dumps(req).encode(), aad=b"req")
+        import urllib.error
         r = urllib.request.Request(BACKEND_URL.rstrip("/") + "/api/e2e", data=body, method="POST",
                                    headers={"Content-Type": "application/octet-stream"})
-        with urllib.request.urlopen(r, timeout=timeout) as resp:
-            out = _js.loads(ch.open(resp.read(), aad=b"resp"))
+        try:
+            with urllib.request.urlopen(r, timeout=timeout) as resp:
+                out = _js.loads(ch.open(resp.read(), aad=b"resp"))
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(_http_error_text(e)) from None
         if int(out.get("s") or 0) != 200:
-            raise RuntimeError(f"HTTP {out.get('s')}")
+            _d = ""
+            try:
+                _d = str(_js.loads(_b64.b64decode(out.get("b") or "")).get("detail") or "")
+            except Exception:
+                pass
+            raise RuntimeError(f"HTTP {out.get('s')}{': ' + _d if _d else ''}")
         data = _b64.b64decode(out.get("b") or "")
     else:
+        import urllib.error
         r = urllib.request.Request(BACKEND_URL.rstrip("/") + path, headers={"X-Agent-Token": AGENT_TOKEN})
-        with urllib.request.urlopen(r, timeout=timeout) as resp:
-            data = resp.read(limit + 1)
+        try:
+            with urllib.request.urlopen(r, timeout=timeout) as resp:
+                data = resp.read(limit + 1)
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(_http_error_text(e)) from None
     if len(data) > limit:
         raise RuntimeError("download unexpectedly large")
     return data
@@ -1498,12 +1585,41 @@ async def connect():
             "device_type": DETECTED_DEVICE_TYPE,   # "vm"/"lxc"/"physical"/None (auto-detection)
             "device_kind": DETECTED_DEVICE_KIND,   # icon: laptop/pc/server/hypervisor/vm/lxc/docker
             "last_crash": _read_and_clear_last_crash(),  # traceback of the last crash (if any)
+            "agent_keys": 1,                       # understands own, rotating keys (agent-key)
         },
         namespace="/agent",
     )
     if _JUST_UPDATED:
         _print(f"[agent] {_at('log_update_sent')}")
         _JUST_UPDATED = False  # report only once, not on every reconnect
+
+
+@sio.on("agent-key", namespace="/agent")
+async def on_agent_key(data=None):
+    """New own key from the backend: store it FIRST, then confirm it. Until the
+    confirmation arrives the backend also accepts the previous key."""
+    global AGENT_TOKEN
+    import hashlib as _hl
+    key = str((data or {}).get("key") or "").strip()
+    if not key:
+        return
+    try:
+        tmp = _KEY_FILE.with_suffix(".tmp")
+        tmp.write_text(key, encoding="utf-8")
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp, _KEY_FILE)
+    except Exception as e:
+        _print(f"[agent] could not store the agent key: {e}")
+        return
+    tok = str((data or {}).get("token") or "").strip()
+    if tok and tok != AGENT_TOKEN:          # old example token -> the server's real one
+        _env_store({"AGENT_TOKEN": tok})
+        AGENT_TOKEN = tok
+    hint = _hl.sha256(("bytera-agent-key:" + key).encode()).hexdigest()[:16]
+    await sio.emit("agent-key-ack", {"id": DEVICE_ID, "hint": hint}, namespace="/agent")
 
 
 @sio.on("register-ack", namespace="/agent")
@@ -2541,6 +2657,7 @@ async def on_exec(data):
     elevated = bool(data.get("elevated", False))
 
     loop = asyncio.get_event_loop()
+    _job_progress(request_id, detail="Command running on the device …")
     stdout, stderr, exit_code = await loop.run_in_executor(
         None, _run_shell_command, command, session_id, shell, elevated
     )
@@ -5586,6 +5703,30 @@ async def on_blackbox_config(data):
         t.start()
 
 
+def _job_progress(request_id, pct=None, detail=None, line=None, done=None, total=None):
+    """Generic progress for the backend job that sent a request
+    ("job-progress" -> progress bar in the task display). Works from the
+    event loop AND from worker threads; never raises."""
+    if not request_id:
+        return
+    payload = {"requestId": request_id}
+    for k, v in (("pct", pct), ("detail", detail), ("line", line), ("done", done), ("total", total)):
+        if v is not None:
+            payload[k] = v
+    try:
+        loop = _AGENT_LOOP
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is not None:
+            running.create_task(sio.emit("job-progress", payload, namespace="/agent"))
+        elif loop is not None:
+            asyncio.run_coroutine_threadsafe(sio.emit("job-progress", payload, namespace="/agent"), loop)
+    except Exception:
+        pass
+
+
 @sio.on("software-install", namespace="/agent")
 async def on_software_install(data):
     """Software rollout (module "software"): download the installation files
@@ -5603,8 +5744,11 @@ async def on_software_install(data):
         tdir = _tf.mkdtemp(prefix="bytera-sw-")
         try:
             first = ""
-            for f in data.get("files") or []:
+            files = data.get("files") or []
+            for i, f in enumerate(files):
                 name = os.path.basename(str(f.get("name") or "file"))
+                _job_progress(request_id, pct=5 + 55 * i / max(1, len(files)),
+                              detail=f"Download {name} ({i + 1}/{len(files)})")
                 blob = _backend_fetch(str(f.get("path") or ""), timeout=600,
                                       limit=2 * 1024 * 1024 * 1024)
                 p = os.path.join(tdir, name)
@@ -5626,6 +5770,7 @@ async def on_software_install(data):
                     cmd = f'rpm -i "{first}"'
             if not cmd:
                 return "No install command specified", 2
+            _job_progress(request_id, pct=65, detail="Installing …", line=cmd[:300])
             res = _sp.run(cmd, shell=True, cwd=tdir, capture_output=True,
                           text=True, errors="replace", timeout=1800)
             out = ((res.stdout or "") + (res.stderr or ""))[-6000:]
@@ -9415,10 +9560,14 @@ def _vdisplay_install(url: str, sha256: str = "") -> dict:
         return {"ok": True, "detail": "Virtual display installed.", **st}
     except Exception as e:
         msg = str(e)
-        if "403" in msg:
-            msg += (" - the download was refused. Place the driver ZIP on the server "
-                    "(storage/headless-screen/driver.zip) or set another driver_url "
-                    "in the module settings; the server then serves it to the agents itself.")
+        if "403" in msg and "Agent token" in msg:
+            msg += (" - the agent token of this device does not match the server "
+                    "(re-install the agent with a new link).")
+        elif "403" in msg:
+            msg += (" - the download was refused (often a reverse proxy/firewall in front of the "
+                    "backend). Update the agent (it now sends its own User-Agent), or place the "
+                    "driver ZIP on the server (storage/headless-screen/driver.zip) / set another "
+                    "driver_url in the module settings.")
         return {"ok": False, "error": f"Installation failed: {msg}"}
 
 

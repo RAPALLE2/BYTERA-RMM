@@ -1,0 +1,10 @@
+{
+  "id": "classic_compact",
+  "name": "Classic Compact",
+  "description": "Like Tactical RMM: no sidebar, all tenants, locations, folders and devices as one folder tree (like tree /f) with status, values and action buttons in every row.",
+  "order": 30,
+  "bodyClass": "design-standard style-compact",
+  "layout": "none",
+  "css": ["../classic/style.css", "style.css"],
+  "js": "compact.js"
+}

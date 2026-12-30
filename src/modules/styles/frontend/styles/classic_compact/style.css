@@ -1,0 +1,26 @@
+/* Classic Compact: no sidebar, the device tree fills the main area */
+body.style-compact #sidebar { display: none !important; }
+body.style-compact .main-content, body.style-compact #main-content { margin-left: 0 !important; left: 0 !important; width: 100% !important; }
+.cc { display: flex; flex-direction: column; height: 100%; min-height: 0; font-size: 13px; }
+.cc-bar { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.cc-bar .cc-count { color: var(--subtext); font-size: 12px; }
+.cc-wrap { flex: 1; overflow: auto; min-height: 0; }
+.cc-t { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.cc-t th { position: sticky; top: 0; z-index: 1; background: var(--panel, #131c2b); text-align: left; font-size: 11px; font-weight: 600;
+  color: var(--subtext); padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.cc-t td { padding: 3px 8px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.cc-t tr.cc-grp td { background: color-mix(in srgb, var(--panel-2, #1b2740) 60%, transparent); font-weight: 600; }
+.cc-t tr.cc-row:hover td { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.cc-t tr.cc-sel td { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.cc-tree { font-family: ui-monospace, Menlo, Consolas, monospace; color: var(--subtext); white-space: pre; }
+.cc-name { cursor: pointer; }
+.cc-name b { font-weight: 600; color: var(--text); }
+.cc-tog { cursor: pointer; display: inline-block; width: 14px; text-align: center; color: var(--subtext); }
+.cc-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+.cc-act { display: flex; gap: 3px; justify-content: flex-end; }
+.cc-act button { padding: 1px 6px; font-size: 12px; line-height: 18px; min-width: 26px; }
+.cc-bar-m { display: inline-block; width: 46px; height: 6px; border-radius: 3px; background: var(--border); vertical-align: middle; margin-right: 4px; overflow: hidden; }
+.cc-bar-m > i { display: block; height: 100%; background: var(--accent); }
+.cc-bar-m > i.hi { background: #f5a524; } .cc-bar-m > i.crit { background: var(--danger, #ff4d6d); }
+.cc-back { display: flex; gap: 8px; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--border); }
