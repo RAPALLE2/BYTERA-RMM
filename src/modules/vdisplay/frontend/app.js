@@ -100,7 +100,7 @@ export function renderVdisplay(body) {
   const rowState = (a) => {
     if (running[a.id]) return pill("#2563eb", running[a.id].action === "install" ? "Installing …" : "Removing …");
     if (!a.online) return pill("#64748b", "Offline");
-    if (a.problem) return pill("#d97706", "Agent outdated");
+    if (a.problem) return pill("#d97706", a.outdated ? "Agent outdated" : "Agent not answering");
     const s = STATE[a.status?.state];
     return s ? pill(s.color, s.label) : pill("#64748b", "?");
   };
@@ -153,7 +153,7 @@ export function renderVdisplay(body) {
       ${a.problem ? `<div class="vd-note warn">${esc(a.problem)}</div>` : ""}
       ${st?.warning ? `<div class="vd-note warn">${esc(st.warning)}</div>` : ""}
       ${facts.length ? `<div class="vd-facts">${facts.map(([k, v]) => `<span>${esc(k)}</span><span>${esc(v)}</span>`).join("")}</div>` : ""}
-      ${a.online && !a.problem ? `<div class="vd-actions">
+      ${a.online && !a.outdated ? `<div class="vd-actions">
         <button class="btn-primary btn-sm" data-act="install" ${run ? "disabled" : ""}>${esc(there ? "Repair / install again" : "Install")}</button>
         ${there ? `<button class="btn btn-sm btn-danger" data-act="remove" ${run ? "disabled" : ""}>${esc("Remove")}</button>` : ""}
         <button class="btn btn-sm" data-act="refresh" ${run ? "disabled" : ""}>${esc("Check again")}</button>
@@ -169,7 +169,7 @@ export function renderVdisplay(body) {
   };
 
   const refreshOne = async (a) => {
-    try { a.status = await call(`/agents/${encodeURIComponent(a.id)}`); a.problem = ""; } catch (e) { a.problem = e.message; }
+    try { a.status = await call(`/agents/${encodeURIComponent(a.id)}`); a.problem = ""; a.outdated = false; } catch (e) { a.problem = e.message; a.outdated = /too old/.test(e.message); }
     drawList(); drawSide();
   };
 

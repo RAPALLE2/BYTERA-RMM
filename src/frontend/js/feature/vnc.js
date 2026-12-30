@@ -942,6 +942,12 @@ export function renderVnc(body, win) {
   function onMode(data) {
     if (data.id !== clientId) return;
     if (data.mode === "shell") switchToShell(agentText(data));
+    if (data.mode === "info") {
+      // e.g. a disconnected RDP session was moved to the console screen
+      statusEl.textContent = agentText(data);
+      statusEl.style.color = "var(--subtext)";
+      window.notify?.(agentText(data), "info", 6000);
+    }
     if (data.mode === "consent") {
       // Consent is currently being requested at the device - the user there
       // may take long, so the start watchdog must not restart meanwhile.

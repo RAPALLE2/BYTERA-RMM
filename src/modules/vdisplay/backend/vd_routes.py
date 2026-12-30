@@ -32,12 +32,28 @@ def _allowed(user: dict, client_id: str | None = None) -> None:
         raise HTTPException(403, "No access to this client")
 
 
+def _outdated(client_id: str) -> bool:
+    """True only if the agent really runs old code (code checksum differs)."""
+    try:
+        from app import sockets as _s
+        latest = _s._latest_agent_hash()
+        got = _s._agent_code_hashes.get(client_id, "")
+        return bool(latest and got and got != latest)
+    except Exception:
+        return False
+
+
+BUSY = ("The agent did not answer in time. It is connected and up to date, but busy "
+        "(e.g. a remote screen start that hangs). Try \"Check again\" in a moment; if it stays "
+        "like this, restart the agent.")
+
+
 async def _ask(client_id: str, event: str, data: dict, timeout: float) -> dict:
     from app.sockets import request_fs_op
     try:
         res = await request_fs_op(client_id, event, data, timeout)
     except asyncio.TimeoutError:
-        raise HTTPException(504, OUTDATED) from None
+        raise HTTPException(504, OUTDATED if _outdated(client_id) else BUSY) from None
     except RuntimeError as e:
         raise HTTPException(409, str(e)) from None
     if res.get("result") is None:
@@ -92,6 +108,7 @@ async def fleet(user: dict = Depends(get_current_user)):
     async def probe(r):
         if not r["online"]:
             return
+        r["outdated"] = _outdated(r["id"])
         try:
             r["status"] = await _ask(r["id"], "vd2-status", {}, 20)
         except HTTPException as e:

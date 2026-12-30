@@ -1622,7 +1622,17 @@ async def _do_register(sid, payload) -> tuple[bool, str]:
 
     async def _updated_flag():
         if not payload.get("updated"):
-            return
+            # The update marker can get lost (update via fallback path, the
+            # watchdog restarts the agent before the marker is written, manual
+            # update ...). Then the job waited the full 7 minutes and reported a
+            # timeout although the new agent was long running. So: a waiting
+            # update job also counts as done when the agent comes back with
+            # EXACTLY the code of the current agent version.
+            job = state.update_jobs.get(client_id)
+            latest = _latest_agent_hash()
+            got = str(payload.get("agent_code_hash") or "")
+            if not (job and not job.get("updated") and latest and got == latest):
+                return
         state.update_confirmed[client_id] = time.monotonic()
         job = state.update_jobs.get(client_id)
         if job:

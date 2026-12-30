@@ -10145,6 +10145,23 @@ def _vd2_remove() -> dict:
     return {"ok": False, "error": "Only Windows and Linux (X11)."}
 
 
+def _vd2_in_thread(fn, *args):
+    """Run in an OWN thread, not in the shared executor: a hanging remote
+    screen start can occupy all executor threads - the status request then
+    waited in the queue and the dashboard reported "agent outdated"."""
+    loop = asyncio.get_running_loop()
+    fut = loop.create_future()
+
+    def work():
+        try:
+            res = fn(*args)
+        except Exception as e:      # noqa: BLE001
+            res = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+        loop.call_soon_threadsafe(lambda: fut.done() or fut.set_result(res))
+    threading.Thread(target=work, daemon=True, name="vdisplay").start()
+    return fut
+
+
 async def _vd2_reply(rid, res: dict):
     try:
         await sio.emit("fs-op-result", {"requestId": rid, "result": res}, namespace="/agent")
@@ -10155,7 +10172,7 @@ async def _vd2_reply(rid, res: dict):
 @sio.on("vd2-status", namespace="/agent")
 async def on_vd2_status(data):
     rid = (data or {}).get("requestId")
-    res = await asyncio.get_running_loop().run_in_executor(None, _vd2_status)
+    res = await _vd2_in_thread(_vd2_status)
     await _vd2_reply(rid, res)
 
 
@@ -10163,15 +10180,15 @@ async def on_vd2_status(data):
 async def on_vd2_install(data):
     d = data or {}
     rid = d.get("requestId")
-    res = await asyncio.get_running_loop().run_in_executor(
-        None, _vd2_install, d.get("url") or "", d.get("sha256") or "", bool(d.get("force")), rid)
+    res = await _vd2_in_thread(_vd2_install, d.get("url") or "", d.get("sha256") or "",
+                               bool(d.get("force")), rid)
     await _vd2_reply(rid, res)
 
 
 @sio.on("vd2-remove", namespace="/agent")
 async def on_vd2_remove(data):
     rid = (data or {}).get("requestId")
-    res = await asyncio.get_running_loop().run_in_executor(None, _vd2_remove)
+    res = await _vd2_in_thread(_vd2_remove)
     await _vd2_reply(rid, res)
 
 
@@ -10809,6 +10826,60 @@ async def on_screen_session_chat(data):
         helper.send({"cmd": "session-chat", "text": str(text)[:2000]})
 
 
+def _win_nobody_connected() -> bool:
+    """Windows: users may be logged in, but no session is CONNECTED (RDP closed,
+    console at the sign-in screen). Then nobody can answer a consent prompt -
+    it would wait invisibly in a disconnected session until the timeout."""
+    if not IS_WINDOWS:
+        return False
+    try:
+        return not _win_user_sessions_by_state(0)
+    except Exception:
+        return False
+
+
+def _win_attach_to_console(loop) -> int | None:
+    """A disconnected session (typical: RDP window closed on a headless
+    server/VM) has NO screen any more - capturing it times out, even with the
+    virtual display. Such a session is moved onto the console (tscon, as
+    SYSTEM no password needed): it becomes active again and shows on the
+    console display - with the virtual display installed on that one.
+    Only if no other user is active on the console. -> moved session ID."""
+    if not IS_WINDOWS or not _needs_session_helper():
+        return None
+    try:
+        active = set(_win_user_sessions_by_state(0))
+        disconnected = _win_user_sessions_by_state(4)
+        if not disconnected:
+            return None
+        console = _win_console_session_id()
+        if console in active and _win_session_user(console):
+            return None                       # somebody works at the console - leave it alone
+        pref = _PREFERRED_SESSION[0]
+        sid = pref if pref in disconnected else (None if pref in active else disconnected[0])
+        if sid is None:
+            return None
+        windir = os.environ.get("SystemRoot") or r"C:\Windows"
+        tscon = os.path.join(windir, "System32", "tscon.exe")
+        r = _run([tscon if os.path.exists(tscon) else "tscon", str(sid), "/dest:console"], timeout=30)
+        if r.returncode != 0:
+            _print(f"[screen] tscon {sid} failed (code {r.returncode}): {(r.stdout or '') + (r.stderr or '')}")
+            return None
+        for _ in range(20):                   # wait until the session is active on the console
+            time.sleep(0.5)
+            if sid in _win_user_sessions_by_state(0):
+                break
+        _set_preferred_session(sid)
+        _print(f"[screen] disconnected session {sid} moved to the console (screen capture possible)")
+        _notify_screen_mode(loop, "info", f"The disconnected session of {_win_session_user(sid) or 'the user'} "
+                                          "was moved to the console screen for the remote screen.",
+                            code="agent_mode_tscon", params={"session": sid})
+        return sid
+    except Exception as e:      # noqa: BLE001
+        _print(f"[screen] moving the session to the console failed: {e}")
+        return None
+
+
 @sio.on("screen-start", namespace="/agent")
 async def on_screen_start(data):
     """Starts the screen streaming - or signals shell mode on headless."""
@@ -10879,6 +10950,15 @@ async def on_screen_start(data):
     if require_consent and not await loop.run_in_executor(None, _someone_logged_in):
         _print(f"[agent] {_at('log_nobody_home')}")
         require_consent = False
+    # Logged in, but no session connected (RDP closed): nobody could answer.
+    if require_consent and await loop.run_in_executor(None, _win_nobody_connected):
+        _print("[agent] users are logged in, but no session is connected - nobody can confirm, "
+               "connecting without a prompt.")
+        require_consent = False
+    # A disconnected session has no screen: move it to the console (virtual display).
+    moved = await loop.run_in_executor(None, _win_attach_to_console, loop)
+    if moved is not None:
+        _screen_stream["tscon_session"] = moved
     # Marker for THIS request. If a "screen-stop" arrives during the prompt
     # (dashboard window closed), on_screen_stop increments the counter and we
     # abort afterwards instead of streaming into the void.
@@ -11088,6 +11168,17 @@ async def on_screen_stop(data):
     _screen_stream["epoch"] += 1
     _close_session_window()
     _session.update(active=False, granted=False)
+    # A session that WE moved to the console is locked again at the end -
+    # otherwise its desktop would stay open on the console screen.
+    moved = _screen_stream.pop("tscon_session", None)
+    if moved is not None and IS_WINDOWS:
+        def _lock():
+            try:
+                _win_start_in_user_session(["rundll32.exe", "user32.dll,LockWorkStation"])
+                _print(f"[screen] session {moved} locked again after the remote screen")
+            except Exception as e:      # noqa: BLE001
+                _print(f"[screen] locking session {moved} failed: {e}")
+        threading.Thread(target=_lock, daemon=True).start()
     _print(f"[agent] {_at('log_screen_stopped')}")
 
 
