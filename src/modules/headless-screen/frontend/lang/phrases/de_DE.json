@@ -29,6 +29,7 @@
  "The virtual display gives a device without a monitor a screen to capture. It can be installed": "Die virtuelle Anzeige gibt einem Gerät ohne Monitor einen Bildschirm zum Übertragen. Sie lässt sich jederzeit installieren",
  "The virtual display is only needed when": "Der virtuelle Bildschirm wird nur gebraucht, wenn",
  "The virtual display is only supported on Windows.": "Virtueller Bildschirm wird nur unter Windows unterstützt.",
+ "This agent is outdated - the status shown may be wrong. Update the agent of this device first (client panel → Update agent).": "Dieser Agent ist veraltet – der angezeigte Status kann falsch sein. Bitte zuerst den Agent dieses Geräts aktualisieren (Client-Panel → Agent aktualisieren).",
  "Waiting time for permission (seconds)": "Wartezeit auf die Zustimmung (Sekunden)",
  "at any time – also while somebody is signed in; signed-in users then see it as an additional monitor.": "– auch wenn jemand angemeldet ist; angemeldete Benutzer sehen sie dann als zusätzlichen Monitor.",
  "in the module settings.": "in den Moduleinstellungen.",

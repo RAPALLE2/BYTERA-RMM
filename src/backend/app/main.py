@@ -215,10 +215,11 @@ class _BuildVersioning:
             try:
                 # Marker for the support case "the new version does not arrive":
                 # does the headless-screen app on THIS server already have the
-                # always-visible install button (round 19+)?
+                # always-visible install button?
                 from app.paths import MODULES_DIR as _MD
                 hs = (_MD / "headless-screen" / "frontend" / "app.js").read_text(encoding="utf-8", errors="replace")
-                info["headless_ui"] = "new" if "Repair / reinstall" in hs else "old"
+                # round 19+: install button always visible + warning for outdated agents
+                info["headless_ui"] = "new" if "const oldAgent" in hs else "old"
             except Exception:
                 pass
             body = _json.dumps(info).encode()

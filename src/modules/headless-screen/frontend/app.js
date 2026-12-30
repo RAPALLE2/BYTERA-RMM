@@ -84,14 +84,17 @@ export function renderHeadless(body) {
           ? `<span style="color:var(--warn,#d97706)">● driver in the driver store, no display device</span>`
           : `<span style="color:var(--subtext)">○ not installed</span>`;
     const canRemove = st.installed || st.present;
+    // New agents report "admin" (Windows) or "package" (Linux) - older ones guessed by name.
+    const oldAgent = !("admin" in st) && !("package" in st);
     statusBox.innerHTML = `
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
         <b>${esc(c.hostname)}</b> ${badge}
         ${typeof st.monitors === "number" ? `<span style="color:var(--subtext);font-size:12px">Displays: ${st.monitors}</span>` : ""}
         <span style="flex:1"></span>
-        ${!working ? `<button class="btn-primary btn-sm" data-install>${canRemove ? "Repair / reinstall" : "Install virtual display"}</button>` : ""}
+        <button class="btn-primary btn-sm" data-install>${canRemove ? "Repair / reinstall" : "Install virtual display"}</button>
         ${canRemove ? `<button class="btn btn-sm btn-danger" data-remove>Remove</button>` : ""}
       </div>
+      ${oldAgent ? `<div style="color:var(--warn,#d97706);font-size:12px;margin-top:8px">⚠ ${esc("This agent is outdated - the status shown may be wrong. Update the agent of this device first (client panel → Update agent).")}</div>` : ""}
       ${st.error ? `<div style="color:var(--danger);font-size:12px;margin-top:8px">${esc(st.error)}</div>` : ""}
       ${Array.isArray(st.devices) && st.devices.length ? `<div style="color:var(--subtext);font-size:11px;margin-top:6px">${st.devices.map((d) => esc(`${d.id} · ${d.status || "?"}${d.code ? " · code " + d.code : ""}`)).join("<br>")}</div>` : ""}
       <div data-msg style="font-size:12px;margin-top:8px"></div>`;
