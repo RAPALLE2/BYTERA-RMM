@@ -204,34 +204,6 @@ class _BuildVersioning:
             return await self.app(scope, receive, send)
         path = scope.get("path") or ""
         from app import buildid as _bid
-        if path == "/_build":
-            # Public, harmless: which frontend build does THIS server deliver?
-            # boot.js compares it with the build of the loaded page - if a cache
-            # in between (browser, proxy, Cloudflare) delivered an old page, it
-            # reloads under a fresh address.
-            import json as _json
-            build = await _asyncio.to_thread(_bid.current, True)
-            info = {"build": build}
-            try:
-                # Marker for the support case "the new version does not arrive":
-                # does the headless-screen app on THIS server already have the
-                # always-visible install button?
-                from app.paths import MODULES_DIR as _MD
-                hs = (_MD / "headless-screen" / "frontend" / "app.js").read_text(encoding="utf-8", errors="replace")
-                # round 19+: install button always visible + warning for outdated agents
-                info["headless_ui"] = "new" if "const oldAgent" in hs else "old"
-            except Exception:
-                pass
-            body = _json.dumps(info).encode()
-            await send({"type": "http.response.start", "status": 200, "headers": [
-                (b"content-type", b"application/json"),
-                (b"cache-control", b"no-store, max-age=0"),
-                (b"cdn-cache-control", b"no-store"),
-                (b"cloudflare-cdn-cache-control", b"no-store"),
-                (b"x-bytera-build", build.encode()),
-                (b"content-length", str(len(body)).encode())]})
-            await send({"type": "http.response.body", "body": body})
-            return
         if path in ("/", "/index.html") and scope.get("method") in ("GET", "HEAD"):
             try:
                 from app.paths import FRONTEND_DIR as _FD

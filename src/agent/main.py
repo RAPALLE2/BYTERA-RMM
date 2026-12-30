@@ -1574,7 +1574,6 @@ async def connect():
             # the backend know whether the stream continues or must be restarted.
             "screen_active": bool(_screen_stream.get("active")),
             "screen_flow": 1,                      # knows ACK flow control
-            "vdisplay": _ttl("vdisplay", 120, _vdisplay_status) if (IS_WINDOWS or IS_LINUX_LIKE()) else {"supported": False},
             "multiuser_select": IS_WINDOWS,
             "registry": IS_WINDOWS,
             "wu_auto": wu_auto_status() if IS_WINDOWS else {"supported": False},
@@ -9612,53 +9611,56 @@ def _notify_screen_mode(loop, mode, reason="", code=None, params=None):
 
 
 # ====================================================================
-# Virtual display (headless)
+# Virtual display (module "headless-screen", version 2)
 # --------------------------------------------------------------------
-# Windows: an "Indirect Display Driver" (IDD) gives the system a screen even
-# without a monitor - only then does a headless server/VM have a desktop the
-# remote screen can capture. Default driver: the open-source, signed
-# "Virtual Display Driver" (github.com/VirtualDrivers/Virtual-Display-Driver,
-# MIT, hardware ID Root\MttVDD). The ZIP comes from the RMM server (module
-# "headless-screen"). Installing = driver into the store (pnputil) AND creating
-# the root-enumerated device node (SetupAPI, like "devcon install") - pnputil
-# alone only stages the driver and no display appears.
-# Linux: the Xorg "dummy" video driver (xserver-xorg-video-dummy, MIT, part of
-# X.Org) with a 1920x1080 config - for X11 servers/VMs without a monitor. No
-# package from the RMM server is needed; the agent installs it via apt/dnf/zypper.
+# Gives a device without a monitor a screen the remote screen can capture.
+#
+# Windows: the open-source, signed "Virtual Display Driver" (VirtualDrivers/
+#   Virtual-Display-Driver, IddCx, hardware ID Root\MttVDD). The RMM server
+#   holds the package (x64/ and ARM64/ folder); installing means
+#     1. driver package into the driver store      (pnputil /add-driver)
+#     2. root device node with our hardware ID     (SetupAPI, like "devcon install")
+#     3. bind the driver to that device            (UpdateDriverForPlugAndPlayDevices,
+#                                                   fallback pnputil /add-driver /install)
+#   Without step 2+3 Windows only "knows" the driver - no display appears;
+#   a node without step 3 is the dreaded "code 28" (no driver installed).
+#   Status is determined ONLY by the exact hardware ID / INF name - never by
+#   guessing names (that once reported other drivers as "installed").
+#   If anything fails, the result carries a diagnosis: device state + problem
+#   code, signature state, OS build and the matching part of setupapi.dev.log.
+#
+# Linux: the Xorg "dummy" video driver with a 1920x1080 configuration (X11).
+#
+# Requests from the backend (request/response, answer "fs-op-result"):
+#   vd2-status   -> state
+#   vd2-install  {url, sha256, force}
+#   vd2-remove
 # ====================================================================
-_VDISPLAY_DIR = Path(os.environ.get("ProgramData") or r"C:\ProgramData") / "ByteraRMM" / "vdisplay" \
-    if platform.system() == "Windows" else Path("/var/lib/bytera-rmm/vdisplay")
-_VDISPLAY_HWIDS = ("Root\\MttVDD", "Root\\ByteraIddSampleDriver", "Root\\IddSampleDriver")
-_VDISPLAY_HWID_FILE = _VDISPLAY_DIR / "hwid.txt"
+_VD2_DIR = (Path(os.environ.get("ProgramData") or r"C:\ProgramData") / "ByteraRMM" / "vdisplay"
+            if platform.system() == "Windows" else Path("/var/lib/bytera-rmm/vdisplay"))
+_VD2_HWIDS = ("Root\\MttVDD", "MttVDD")
+_VD2_INF_NAMES = ("mttvdd.inf",)
 _XORG_DUMMY_CONF = Path("/etc/X11/xorg.conf.d/10-bytera-headless.conf")
 
-
-def _vd_hwid() -> str:
-    try:
-        v = _VDISPLAY_HWID_FILE.read_text(encoding="utf-8").strip()
-        if v:
-            return v
-    except Exception:
-        pass
-    return _VDISPLAY_HWIDS[0]
-
-
-def _vd_inf_hwid(inf: Path) -> str:
-    """Root-enumerated hardware ID from the INF (e.g. Root\\MttVDD)."""
-    import re as _re
-    try:
-        raw = inf.read_bytes()
-        txt = raw.decode("utf-16") if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else raw.decode("utf-8", "replace")
-        m = _re.search(r"(?i)\b(root\\[a-z0-9_\-]+)", txt)
-        if m:
-            return m.group(1)
-    except Exception:
-        pass
-    return _VDISPLAY_HWIDS[0]
+_VD2_PROBLEMS = {
+    1: "the device is not configured correctly (code 1)",
+    10: "the device cannot start (code 10)",
+    18: "the driver must be reinstalled (code 18)",
+    22: "the device is disabled (code 22)",
+    28: "no driver is bound to the device (code 28)",
+    31: "Windows cannot load the driver (code 31)",
+    37: "the driver returned an error while loading (code 37)",
+    39: "Windows cannot load the driver - damaged or missing (code 39)",
+    43: "the driver reported a problem (code 43)",
+    52: "Windows blocks the driver because of its signature (code 52)",
+}
 
 
-def _vd_ps(script: str, timeout: int = 90) -> str:
-    """Run a PowerShell snippet, return stdout ('' on error)."""
+def IS_LINUX_LIKE() -> bool:
+    return platform.system() == "Linux"
+
+
+def _vd2_ps(script: str, timeout: int = 90) -> str:
     try:
         r = _run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                   "-Command", script], timeout=timeout)
@@ -9668,89 +9670,7 @@ def _vd_ps(script: str, timeout: int = 90) -> str:
         return ""
 
 
-def _vd_ids() -> list:
-    return list(dict.fromkeys([_vd_hwid(), *_VDISPLAY_HWIDS]))
-
-
-def _vd_devices(include_ghosts: bool = False) -> list:
-    """Virtual display devices with one of OUR hardware IDs.
-    -> [{"id", "present", "status", "code"}]. Matching is exact on the hardware
-    ID - no name guessing, so nothing else is ever reported as "our" display."""
-    ids = _vd_ids()
-    ps = ("$ids=@(" + ",".join("'" + i.replace("'", "''") + "'" for i in ids) + ");"
-          "Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue | Where-Object { "
-          "$h=$_.HardwareID; $h -and ($h | Where-Object { $ids -contains $_ }) } | ForEach-Object { "
-          "$_.PNPDeviceID + '|' + $_.Status + '|' + $_.ConfigManagerErrorCode + '|1' };"
-          + ("Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { -not $_.Present -and "
-             "($_.HardwareID | Where-Object { $ids -contains $_ }) } | ForEach-Object { "
-             "$_.InstanceId + '|ghost|0|0' }" if include_ghosts else ""))
-    out, seen = [], set()
-    for line in _vd_ps(ps).splitlines():
-        parts = line.strip().split("|")
-        if len(parts) < 4 or not parts[0] or parts[0] in seen:
-            continue
-        seen.add(parts[0])
-        try:
-            code = int(parts[2] or 0)
-        except ValueError:
-            code = 0
-        out.append({"id": parts[0], "present": parts[3] == "1", "status": parts[1], "code": code})
-    return out
-
-
-def _vd_inf_names() -> set:
-    """Original INF file names that belong to OUR virtual display driver."""
-    names = {"mttvdd.inf", "iddsampledriver.inf", "byteraiddsampledriver.inf"}
-    try:
-        v = (_VDISPLAY_DIR / "inf.txt").read_text(encoding="utf-8").strip().lower()
-        if v:
-            names.add(v)
-    except Exception:
-        pass
-    return names
-
-
-def _vd_store_packages() -> list:
-    """Driver packages of OUR driver in the driver store -> [(published, original)].
-    pnputil prints its field names in the system language, so the blocks are
-    parsed by their VALUES: the oemNN.inf is the published name, the other
-    *.inf the original name - compared exactly with our INF names."""
-    import re as _re
-    try:
-        r = _run(["pnputil", "/enum-drivers"], timeout=90)
-        text = r.stdout or ""
-    except Exception:
-        return []
-    names, found = _vd_inf_names(), []
-    for block in _re.split(r"\r?\n\s*\r?\n", text):
-        vals = [ln.split(":", 1)[1].strip() for ln in block.splitlines() if ":" in ln]
-        pub = next((v for v in vals if _re.fullmatch(r"(?i)oem\d+\.inf", v)), None)
-        orig = next((v for v in vals if v.lower().endswith(".inf") and v != pub), None)
-        if pub and orig and orig.lower() in names:
-            found.append((pub, orig))
-    return found
-
-
-def _vd_store_folder() -> bool:
-    """Fallback without pnputil: does the driver store hold our package?"""
-    repo = Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32" / "DriverStore" / "FileRepository"
-    try:
-        return any(any(repo.glob(n + "_*")) for n in _vd_inf_names())
-    except Exception:
-        return False
-
-
-_VD_PROBLEMS = {
-    10: "the device cannot start (code 10) - IddCx needs Windows 10 1903 or newer",
-    28: "no driver is installed on the device (code 28)",
-    31: "Windows cannot load the driver (code 31)",
-    39: "Windows cannot load the driver (code 39)",
-    43: "the driver reported a problem (code 43)",
-    52: "Windows blocks the driver signature (code 52) - Secure Boot/HVCI/driver policy",
-}
-
-
-def _vd_admin() -> bool:
+def _vd2_admin() -> bool:
     try:
         import ctypes
         return bool(ctypes.windll.shell32.IsUserAnAdmin())
@@ -9758,89 +9678,387 @@ def _vd_admin() -> bool:
         return False
 
 
-def _vd_linux_status() -> dict:
-    out = {"supported": True, "kind": "xorg-dummy", "installed": False, "present": False,
-           "active": False, "error": "", "package": False}
-    import shutil as _sh
-    out["package"] = any(Path(p).exists() for p in (
-        "/usr/lib/xorg/modules/drivers/dummy_drv.so", "/usr/lib64/xorg/modules/drivers/dummy_drv.so"))
-    # "installed" = OUR configuration is in place (the dummy_drv.so alone is
-    # often part of the standard Xorg packages and says nothing).
-    out["installed"] = out["present"] = _XORG_DUMMY_CONF.exists() and out["package"]
-    out["active"] = out["present"] and bool(os.environ.get("DISPLAY") or _sh.which("Xorg"))
-    if not _sh.which("Xorg") and not Path("/usr/lib/xorg/Xorg").exists():
-        out["error"] = "No X.Org server installed (Wayland-only or no desktop) - the dummy display needs X11."
+def _vd2_build() -> str:
+    try:
+        v = sys.getwindowsversion()
+        return f"{v.major}.{v.minor}.{v.build}"
+    except Exception:
+        return platform.version()
+
+
+def _vd2_pnputil(args: list, ok=(0, 3010, 259)) -> tuple:
+    try:
+        r = _run(["pnputil", *args], timeout=300)
+    except Exception as e:      # noqa: BLE001
+        return False, -1, str(e)
+    txt = ((r.stdout or "") + (r.stderr or "")).strip()
+    return r.returncode in ok, r.returncode, txt
+
+
+def _vd2_devices() -> list:
+    """All device nodes (present AND left-over) with our hardware ID.
+    -> [{"id", "present", "status", "code"}]"""
+    ids = ",".join("'" + i + "'" for i in _VD2_HWIDS)
+    ps = ("$ids=@(" + ids + "); "
+          "$cim=@{}; Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue | ForEach-Object { "
+          "$cim[$_.PNPDeviceID]=$_ }; "
+          "Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { "
+          "$h=$_.HardwareID; $h -and ($h | Where-Object { $ids -contains $_ }) } | ForEach-Object { "
+          "$c=$cim[$_.InstanceId]; $code= if ($c) { $c.ConfigManagerErrorCode } else { 0 }; "
+          "$_.InstanceId + '|' + [int][bool]$_.Present + '|' + $_.Status + '|' + $code }")
+    out, seen = [], set()
+    for line in _vd2_ps(ps).splitlines():
+        p = line.strip().split("|")
+        if len(p) < 4 or not p[0] or p[0] in seen:
+            continue
+        seen.add(p[0])
+        try:
+            code = int(p[3] or 0)
+        except ValueError:
+            code = 0
+        out.append({"id": p[0], "present": p[1] == "1", "status": p[2], "code": code})
     return out
 
 
-def _vdisplay_status() -> dict:
-    """-> {supported, installed, present, active, monitors, devices, error}."""
-    if IS_LINUX_LIKE():
-        return _vd_linux_status()
-    if not IS_WINDOWS:
-        return {"supported": False, "installed": False, "present": False, "active": False,
-                "error": "Only available on Windows and Linux (X11)"}
-    out = {"supported": True, "kind": "idd", "installed": False, "present": False, "active": False,
-           "error": "", "admin": _vd_admin(), "session": _win_session_id()}
-    devs = [d for d in _vd_devices() if d["present"]]
-    pkgs = _vd_store_packages()
-    out["packages"] = [p for p, _o in pkgs]
-    out["installed"] = bool(pkgs) or _vd_store_folder()
-    out["present"] = bool(devs)
-    out["devices"] = devs
-    ok_dev = [d for d in devs if (d["status"] or "").upper() == "OK" and not d["code"]]
-    out["active"] = bool(ok_dev)
-    if devs and not ok_dev:
-        c = devs[0]["code"]
-        out["error"] = "Display device present but not working: " + _VD_PROBLEMS.get(
-            c, f"status {devs[0]['status'] or '?'} (code {c})")
+def _vd2_packages() -> list:
+    """Our driver packages in the driver store -> [(published, original)].
+    pnputil prints field names in the system language, so the values are
+    used: oemNN.inf = published name, the other *.inf = original name."""
+    import re as _re
+    ok, _rc, text = _vd2_pnputil(["/enum-drivers"], ok=(0,))
+    found = []
+    for block in _re.split(r"\r?\n\s*\r?\n", text or ""):
+        vals = [ln.split(":", 1)[1].strip() for ln in block.splitlines() if ":" in ln]
+        pub = next((v for v in vals if _re.fullmatch(r"(?i)oem\d+\.inf", v)), None)
+        orig = next((v for v in vals if v.lower().endswith(".inf") and v != pub), None)
+        if pub and orig and orig.lower() in _VD2_INF_NAMES:
+            found.append((pub, orig))
+    return found
+
+
+def _vd2_monitors() -> int:
     try:
         import ctypes
-        out["monitors"] = int(ctypes.windll.user32.GetSystemMetrics(80))   # SM_CMONITORS
+        return int(ctypes.windll.user32.GetSystemMetrics(80))      # SM_CMONITORS
     except Exception:
-        pass
-    if not out["admin"]:
-        out["error"] = (out["error"] + " " if out["error"] else "") + (
-            "The agent runs WITHOUT administrator rights - it cannot install or remove drivers "
-            "(update/start the agent as a service, e.g. elevate.ps1).")
-    return out
+        return -1
 
 
-def IS_LINUX_LIKE() -> bool:
-    return platform.system() == "Linux"
+def _vd2_status_windows() -> dict:
+    devs = _vd2_devices()
+    present = [d for d in devs if d["present"]]
+    working = [d for d in present if (d["status"] or "").upper() == "OK" and not d["code"]]
+    pkgs = _vd2_packages()
+    st = {"supported": True, "platform": "windows", "admin": _vd2_admin(), "os": _vd2_build(),
+          "session": _win_session_id(), "monitors": _vd2_monitors(),
+          "packages": [p for p, _o in pkgs], "devices": devs,
+          "state": "missing", "detail": ""}
+    if working:
+        st["state"] = "active"
+        st["detail"] = "Virtual display installed and working."
+    elif present:
+        st["state"] = "broken"
+        c = present[0]["code"]
+        st["detail"] = "Display device present, but " + _VD2_PROBLEMS.get(c, f"status {present[0]['status']} (code {c})") + "."
+    elif pkgs:
+        st["state"] = "staged"
+        st["detail"] = "Driver is in the driver store, but there is no display device."
+    else:
+        st["detail"] = "Not installed."
+    if not st["admin"]:
+        st["warning"] = ("The agent runs WITHOUT administrator rights - it cannot install or remove "
+                         "drivers. Run elevate.ps1 once on the device so the agent runs as a service.")
+    return st
 
 
-def _vd_linux_install(force: bool = False) -> dict:
+def _vd2_status_linux() -> dict:
     import shutil as _sh
-    if os.geteuid() != 0:
-        return {"ok": False, "error": "The agent needs root rights to install the dummy display."}
-    if not _vd_linux_status()["package"]:
-        for mgr, cmd in (("apt-get", ["apt-get", "install", "-y", "xserver-xorg-video-dummy"]),
-                         ("dnf", ["dnf", "install", "-y", "xorg-x11-drv-dummy"]),
-                         ("yum", ["yum", "install", "-y", "xorg-x11-drv-dummy"]),
-                         ("zypper", ["zypper", "--non-interactive", "install", "xf86-video-dummy"]),
-                         ("pacman", ["pacman", "-S", "--noconfirm", "xf86-video-dummy"])):
-            if _sh.which(mgr):
-                env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=900, env=env)
-                if r.returncode != 0:
-                    return {"ok": False, "error": f"{mgr} could not install the dummy driver: "
-                                                  f"{((r.stdout or '') + (r.stderr or ''))[-400:]}"}
-                break
-        else:
-            return {"ok": False, "error": "No supported package manager found (apt, dnf, yum, zypper, pacman)."}
-    # With a connected monitor the dummy config replaces the real screen at the
-    # next X start - only on explicit request ("install anyway").
+    pkg = any(Path(p).exists() for p in ("/usr/lib/xorg/modules/drivers/dummy_drv.so",
+                                         "/usr/lib64/xorg/modules/drivers/dummy_drv.so"))
+    xorg = bool(_sh.which("Xorg") or Path("/usr/lib/xorg/Xorg").exists())
+    conf = _XORG_DUMMY_CONF.exists()
+    st = {"supported": True, "platform": "linux", "admin": os.geteuid() == 0, "os": platform.release(),
+          "package": pkg, "xorg": xorg, "config": conf, "state": "missing", "detail": "Not installed."}
+    if conf and pkg:
+        st["state"] = "active"
+        st["detail"] = "Dummy display configured (active after the next X11 start)."
+    elif conf:
+        st["state"] = "broken"
+        st["detail"] = "Configuration present, but the dummy driver package is missing."
+    if not xorg:
+        st["warning"] = "No X.Org server installed (Wayland only or no desktop) - the dummy display needs X11."
+    return st
+
+
+def _vd2_status() -> dict:
+    if IS_WINDOWS:
+        return _vd2_status_windows()
+    if IS_LINUX_LIKE():
+        return _vd2_status_linux()
+    return {"supported": False, "state": "unsupported", "detail": "Only Windows and Linux (X11)."}
+
+
+# --- Windows: helpers for the installation -----------------------------------
+def _vd2_pick_inf(xdir: Path):
+    """INF for THIS processor: x64/ or ARM64/ folder of the package."""
+    arm = "arm" in (platform.machine() or "").lower()
+    infs = [p for p in xdir.rglob("*.inf") if p.name.lower() in _VD2_INF_NAMES] or list(xdir.rglob("*.inf"))
+    infs = [p for p in infs if "audio" not in str(p).lower()]
+    infs.sort(key=lambda p: 0 if (("arm" in str(p).lower()) == arm) else 1)
+    return infs[0] if infs else None
+
+
+def _vd2_trust(xdir: Path) -> str:
+    """Signer of the driver catalog -> "Trusted Publishers" of the machine.
+    Without it Windows wants to ask "install this device software?" - nobody
+    can answer that as SYSTEM, the driver is then NOT bound (code 28).
+    Only a VALID signature (trusted chain) is taken over. -> state text."""
+    ps = ("Get-ChildItem -LiteralPath '" + str(xdir).replace("'", "''") + "' -Recurse -Filter *.cat | "
+          "ForEach-Object { $s=Get-AuthenticodeSignature -LiteralPath $_.FullName; "
+          "if ($s.Status -eq 'Valid' -and $s.SignerCertificate) { "
+          "$st=New-Object System.Security.Cryptography.X509Certificates.X509Store('TrustedPublisher','LocalMachine'); "
+          "$st.Open('ReadWrite'); $st.Add($s.SignerCertificate); $st.Close(); "
+          "'Valid: ' + $s.SignerCertificate.Subject } else { [string]$s.Status + ': ' + $s.StatusMessage } }")
+    return _vd2_ps(ps, timeout=60).strip()[:400]
+
+
+def _vd2_create_node(inf: Path, hwid: str) -> None:
+    """Root device node with our hardware ID (devcon install, part 1)."""
+    import ctypes
+    from ctypes import wintypes
+    setupapi = ctypes.WinDLL("setupapi", use_last_error=True)
+
+    class GUID(ctypes.Structure):
+        _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD),
+                    ("Data4", ctypes.c_ubyte * 8)]
+
+    class SP_DEVINFO_DATA(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("ClassGuid", GUID), ("DevInst", wintypes.DWORD),
+                    ("Reserved", ctypes.c_void_p)]
+
+    HDI = ctypes.c_void_p
+    setupapi.SetupDiGetINFClassW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(GUID), wintypes.LPWSTR,
+                                             wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+    setupapi.SetupDiCreateDeviceInfoList.argtypes = [ctypes.POINTER(GUID), wintypes.HWND]
+    setupapi.SetupDiCreateDeviceInfoList.restype = HDI
+    setupapi.SetupDiCreateDeviceInfoW.argtypes = [HDI, wintypes.LPCWSTR, ctypes.POINTER(GUID), wintypes.LPCWSTR,
+                                                 wintypes.HWND, wintypes.DWORD, ctypes.POINTER(SP_DEVINFO_DATA)]
+    setupapi.SetupDiSetDeviceRegistryPropertyW.argtypes = [HDI, ctypes.POINTER(SP_DEVINFO_DATA), wintypes.DWORD,
+                                                          ctypes.c_void_p, wintypes.DWORD]
+    setupapi.SetupDiCallClassInstaller.argtypes = [wintypes.DWORD, HDI, ctypes.POINTER(SP_DEVINFO_DATA)]
+    setupapi.SetupDiDestroyDeviceInfoList.argtypes = [HDI]
+    guid = GUID()
+    cls = ctypes.create_unicode_buffer(256)
+    if not setupapi.SetupDiGetINFClassW(str(inf), ctypes.byref(guid), cls, 256, None):
+        raise OSError(f"SetupDiGetINFClass failed (error {ctypes.get_last_error()})")
+    hdi = setupapi.SetupDiCreateDeviceInfoList(ctypes.byref(guid), None)
+    if not hdi or hdi == ctypes.c_void_p(-1).value:
+        raise OSError(f"SetupDiCreateDeviceInfoList failed (error {ctypes.get_last_error()})")
     try:
-        st = [Path(p).read_text().strip() for p in Path("/sys/class/drm").glob("card*-*/status")]
-    except Exception:
-        st = []
-    if "connected" in st and not force:
-        return {"ok": False, "need_force": True,
-                "error": "A monitor (or a VM console screen) is connected - the dummy display replaces it "
-                         "at the next X11 start. Use \"Install anyway\" if that is intended."}
-    _XORG_DUMMY_CONF.parent.mkdir(parents=True, exist_ok=True)
-    _XORG_DUMMY_CONF.write_text("""# BYTERA RMM - virtual display for headless devices (Xorg dummy driver)
+        dev = SP_DEVINFO_DATA()
+        dev.cbSize = ctypes.sizeof(SP_DEVINFO_DATA)
+        # DICD_GENERATE_ID (1): instance ROOT\DISPLAY\000n
+        if not setupapi.SetupDiCreateDeviceInfoW(hdi, cls.value, ctypes.byref(guid), None, None, 1,
+                                                 ctypes.byref(dev)):
+            raise OSError(f"SetupDiCreateDeviceInfo failed (error {ctypes.get_last_error()})")
+        multi = hwid + "\0\0"                                    # REG_MULTI_SZ
+        buf = ctypes.create_unicode_buffer(multi, len(multi))
+        if not setupapi.SetupDiSetDeviceRegistryPropertyW(hdi, ctypes.byref(dev), 1, buf, len(multi) * 2):
+            raise OSError(f"setting the hardware ID failed (error {ctypes.get_last_error()})")
+        if not setupapi.SetupDiCallClassInstaller(0x19, hdi, ctypes.byref(dev)):     # DIF_REGISTERDEVICE
+            raise OSError(f"registering the device failed (error {ctypes.get_last_error()})")
+    finally:
+        setupapi.SetupDiDestroyDeviceInfoList(hdi)
+
+
+def _vd2_bind(inf: Path, hwid: str) -> str:
+    """Bind the driver to the device node (devcon install, part 2). -> '' or error text."""
+    import ctypes
+    from ctypes import wintypes
+    newdev = ctypes.WinDLL("newdev", use_last_error=True)
+    newdev.UpdateDriverForPlugAndPlayDevicesW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR,
+                                                         wintypes.DWORD, ctypes.POINTER(wintypes.BOOL)]
+    reboot = wintypes.BOOL(False)
+    if newdev.UpdateDriverForPlugAndPlayDevicesW(None, hwid, str(inf), 1, ctypes.byref(reboot)):   # INSTALLFLAG_FORCE
+        return ""
+    err = ctypes.get_last_error()
+    names = {0xE0000203: "no matching device (ERROR_NO_SUCH_DEVINST)",
+             0xE0000247: "the publisher is not trusted (ERROR_AUTHENTICODE_PUBLISHER_NOT_TRUSTED)",
+             0xE0000244: "unknown publisher (ERROR_AUTHENTICODE_TRUST_NOT_ESTABLISHED)",
+             0xE0000242: "the signature is invalid (ERROR_AUTHENTICODE_DISALLOWED)",
+             0xE000022F: "the driver package has no valid signature (ERROR_NO_CATALOG_FOR_OEM_INF)",
+             0xE0000235: "the driver is not for this processor (ERROR_IN_WOW64)",
+             1460: "timeout", 5: "access denied"}
+    return f"UpdateDriverForPlugAndPlayDevices: {names.get(err & 0xFFFFFFFF, 'error 0x%08X' % (err & 0xFFFFFFFF))}"
+
+
+def _vd2_setupapi_log(lines: int = 60) -> str:
+    """The part of C:\\Windows\\INF\\setupapi.dev.log about our driver - there
+    Windows writes WHY a driver was not installed."""
+    p = Path(os.environ.get("SystemRoot") or r"C:\Windows") / "INF" / "setupapi.dev.log"
+    try:
+        with open(p, "rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(max(0, size - 1_500_000))
+            text = f.read().decode("utf-8", "replace")
+    except Exception as e:      # noqa: BLE001
+        return f"(setupapi.dev.log not readable: {e})"
+    sections = text.split("\n>>>  ")
+    hits = [s for s in sections if "mttvdd" in s.lower()]
+    if not hits:
+        return "(no entry about MttVDD in setupapi.dev.log)"
+    last = hits[-1].splitlines()
+    keep = [ln for ln in last if any(k in ln.lower() for k in ("!", "fail", "error", "sig:", "dvi:", "ndv:", "<<<", "exit status"))]
+    return "\n".join((keep or last)[-lines:])
+
+
+def _vd2_wait(seconds: int) -> dict:
+    end = time.time() + seconds
+    st = _vd2_status_windows()
+    while st["state"] != "active" and time.time() < end:
+        time.sleep(2)
+        st = _vd2_status_windows()
+    return st
+
+
+def _vd2_fetch_package(url: str, sha256: str) -> bytes:
+    import hashlib
+    import urllib.request
+    full = url if "://" in url else (BACKEND_URL.rstrip("/") + "/" + url.lstrip("/"))
+    if full.startswith(BACKEND_URL.rstrip("/") + "/"):        # own server: agent token, encrypted
+        blob = _backend_fetch("/" + full[len(BACKEND_URL.rstrip("/")):].lstrip("/"), timeout=600,
+                              limit=1024 * 1024 * 1024)
+    else:
+        req = urllib.request.Request(full, headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) BYTERA-RMM-Agent", "Accept": "*/*"})
+        with urllib.request.urlopen(req, timeout=300) as resp:
+            blob = resp.read(1024 * 1024 * 1024 + 1)
+    if sha256 and hashlib.sha256(blob).hexdigest().lower() != sha256.lower():
+        raise RuntimeError("checksum of the driver package does not match")
+    if blob[:2] != b"PK":
+        raise RuntimeError("the driver package is not a ZIP file")
+    return blob
+
+
+def _vd2_install_windows(url: str, sha256: str, rid=None) -> dict:
+    import shutil as _sh
+    import zipfile
+    import io as _io
+    steps = []
+
+    def step(txt, pct=None):
+        steps.append(txt)
+        _print(f"[vdisplay] {txt}")
+        _job_progress(rid, pct=pct, detail=txt)
+
+    def fail(msg, **extra):
+        st = _vd2_status_windows()
+        diag = {"steps": steps, "status": st, "setupapi": _vd2_setupapi_log(), **extra}
+        return {"ok": False, "error": msg, "state": st, "diagnosis": diag}
+
+    if os.environ.get("RMM_SCREEN_HELPER") == "1":
+        return {"ok": False, "error": "Only the agent service can install the driver."}
+    if not _vd2_admin():
+        return {"ok": False, "error": "The agent runs without administrator rights - drivers cannot be "
+                                      "installed. Run elevate.ps1 once on the device."}
+    if not url:
+        return {"ok": False, "error": "No driver package on the server (module \"Headless screen\")."}
+    try:
+        step("downloading the driver package from the server", 5)
+        blob = _vd2_fetch_package(url, sha256)
+        xdir = _VD2_DIR / "pkg"
+        _sh.rmtree(xdir, ignore_errors=True)
+        xdir.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(_io.BytesIO(blob)) as zf:
+            for name in zf.namelist():
+                if name.startswith(("/", "\\")) or ".." in Path(name).parts:
+                    return {"ok": False, "error": f"unsafe path in the package: {name}"}
+            zf.extractall(xdir)
+        inf = _vd2_pick_inf(xdir)
+        if not inf:
+            return {"ok": False, "error": "the driver package contains no MttVDD.inf"}
+        hwid = _VD2_HWIDS[0]
+        step(f"package {len(blob) // 1024} KB, INF {inf.relative_to(xdir)} ({platform.machine()})", 15)
+        # Settings file of the Virtual Display Driver (read from C:\VirtualDisplayDriver)
+        cfg = next(iter(inf.parent.glob("vdd_settings.xml")), None)
+        if cfg:
+            try:
+                dst = Path(r"C:\VirtualDisplayDriver")
+                dst.mkdir(exist_ok=True)
+                if not (dst / "vdd_settings.xml").exists():
+                    _sh.copyfile(cfg, dst / "vdd_settings.xml")
+            except Exception:
+                pass
+        sig = _vd2_trust(inf.parent)
+        step(f"signature: {sig or 'no catalog found'}", 25)
+        # 1) fresh start: remove every old device node of ours (also "code 28" ones)
+        for d in _vd2_devices():
+            ok, rc, txt = _vd2_pnputil(["/remove-device", d["id"]])
+            step(f"old device {d['id']} removed" if ok else f"old device {d['id']}: pnputil code {rc}")
+        # 2) driver into the store
+        ok, rc, txt = _vd2_pnputil(["/add-driver", str(inf), "/install"])
+        if not ok and not _vd2_packages():
+            return fail(f"pnputil could not add the driver (code {rc}): {txt[-300:]}", signature=sig)
+        step("driver added to the driver store", 40)
+        # 3) device node
+        try:
+            _vd2_create_node(inf, hwid)
+        except Exception as e:      # noqa: BLE001
+            return fail(f"the display device could not be created: {e}", signature=sig)
+        step("display device created", 55)
+        # 4) bind the driver - three ways, until the device works
+        err = _vd2_bind(inf, hwid)
+        step("driver bound to the device" if not err else f"bind via SetupAPI failed: {err}", 70)
+        st = _vd2_wait(8)
+        if st["state"] != "active":
+            ok, rc, txt = _vd2_pnputil(["/add-driver", str(inf), "/install"])
+            step(f"bind via pnputil /install: code {rc}", 80)
+            st = _vd2_wait(8)
+        if st["state"] != "active":
+            _vd2_pnputil(["/scan-devices"])
+            step("device scan requested", 85)
+            st = _vd2_wait(15)
+        if st["state"] != "active":
+            return fail("The virtual display does not work: " + st.get("detail", ""), signature=sig, bind=err)
+        step("virtual display active", 100)
+        detail = "Virtual display installed and active."
+        if st.get("monitors", 0) > 1:
+            detail += " Signed-in users see it as an additional monitor."
+        return {"ok": True, "detail": detail, "state": st, "diagnosis": {"steps": steps}}
+    except Exception as e:      # noqa: BLE001
+        msg = str(e)
+        if "403" in msg:
+            msg += " - the server refused the download (update the backend or check the module)."
+        return fail(f"Installation failed: {msg}")
+
+
+def _vd2_remove_windows() -> dict:
+    if not _vd2_admin():
+        return {"ok": False, "error": "The agent runs without administrator rights - drivers cannot be removed."}
+    devs, pkgs = _vd2_devices(), _vd2_packages()
+    if not devs and not pkgs:
+        return {"ok": True, "detail": "Nothing to remove - no virtual display is installed.",
+                "state": _vd2_status_windows()}
+    notes = []
+    for d in devs:
+        ok, rc, txt = _vd2_pnputil(["/remove-device", d["id"]])
+        if not ok:
+            notes.append(f"device {d['id']}: code {rc} {txt[-120:]}")
+    for pub, orig in pkgs:
+        ok, rc, txt = _vd2_pnputil(["/delete-driver", pub, "/uninstall", "/force"])
+        if not ok:
+            notes.append(f"{pub} ({orig}): code {rc} {txt[-120:]}")
+    st = _vd2_status_windows()
+    if st["devices"] or st["packages"]:
+        return {"ok": False, "state": st, "error": "Removal incomplete: " + ("; ".join(notes) or
+                "still present - a restart of the device may be needed.")}
+    return {"ok": True, "state": st,
+            "detail": f"Virtual display removed ({len(devs)} device(s), {len(pkgs)} driver package(s))."}
+
+
+# --- Linux -------------------------------------------------------------------
+_XORG_DUMMY_TEXT = """# BYTERA RMM - virtual display for headless devices (Xorg dummy driver)
 Section "Device"
     Identifier  "ByteraDummy"
     Driver      "dummy"
@@ -9862,221 +10080,99 @@ Section "Screen"
         Modes "1920x1080"
     EndSubSection
 EndSection
-""", encoding="utf-8")
-    st2 = _vd_linux_status()
-    if not st2["installed"]:
-        return {"ok": False, "error": "Configuration written, but the dummy driver is still missing.", **st2}
-    return {"ok": True, "detail": "Dummy display configured (1920x1080). Restart the display manager "
-                                  "or the device so that X11 starts with it.", **st2}
+"""
 
 
-def _vd_pick_inf(xdir: Path):
-    """INF of the display driver for THIS processor (releases also hold ARM64
-    builds and an audio driver; 25.7.23 called the x64 build "x86")."""
-    arm = "arm" in (platform.machine() or "").lower()
-    def score(p: Path):
-        low = str(p).lower()
-        s = 0
-        if "audio" in low or "control" in low:
-            s -= 100
-        is_arm = "arm" in low
-        s += 10 if is_arm == arm else -10
-        if p.name.lower() in ("mttvdd.inf", "iddsampledriver.inf"):
-            s += 5
-        return -s
-    infs = sorted(xdir.rglob("*.inf"), key=score)
-    return infs[0] if infs else None
-
-
-def _vd_trust_publisher(xdir: Path) -> str:
-    """Put the signer of the driver catalog into "Trusted Publishers" of the
-    machine. Without it Windows asks "Would you like to install this device
-    software?" - as SYSTEM (session 0) nobody can answer that, the dialog ends
-    up invisibly in the signed-in session or the install simply fails. Only a
-    VALID signature (trusted chain) is taken over - never a self-signed one."""
-    ps = ("$r=@(); Get-ChildItem -LiteralPath '" + str(xdir).replace("'", "''") + "' -Recurse -Filter *.cat | "
-          "ForEach-Object { $s=Get-AuthenticodeSignature -LiteralPath $_.FullName; "
-          "if ($s.Status -eq 'Valid' -and $s.SignerCertificate) { "
-          "$st=New-Object System.Security.Cryptography.X509Certificates.X509Store('TrustedPublisher','LocalMachine'); "
-          "$st.Open('ReadWrite'); $st.Add($s.SignerCertificate); $st.Close(); "
-          "'OK|' + $_.Name + '|' + $s.SignerCertificate.Subject } else { 'BAD|' + $_.Name + '|' + $s.Status } }")
-    out = _vd_ps(ps, timeout=60)
-    bad = [ln for ln in out.splitlines() if ln.startswith("BAD|")]
-    good = [ln for ln in out.splitlines() if ln.startswith("OK|")]
-    _print(f"[vdisplay] catalog signatures: {out.strip()[:300]}")
-    if bad and not good:
-        return "catalog signature not valid (" + bad[0].split("|")[-1] + ")"
-    return ""
-
-
-def _vd_pnputil(args: list, ok_codes=(0, 3010, 259)) -> tuple:
-    r = _run(["pnputil", *args], timeout=300)
-    txt = ((r.stdout or "") + (r.stderr or "")).strip()
-    return r.returncode in ok_codes, r.returncode, txt
-
-
-def _vd_wait_active(seconds: int = 20) -> dict:
-    st = _vdisplay_status()
-    end = time.time() + seconds
-    while not st.get("active") and time.time() < end:
-        time.sleep(2)
-        st = _vdisplay_status()
-    return st
-
-
-def _vdisplay_install(url: str, sha256: str = "", force: bool = False) -> dict:
-    """Fetch the driver ZIP from the server, verify, extract and create as a device.
-    Works whether or not somebody is signed in - signed-in users then get the
-    virtual display as an additional monitor."""
-    if IS_LINUX_LIKE():
-        try:
-            return _vd_linux_install(force)
-        except Exception as e:
-            return {"ok": False, "error": f"Installation failed: {e}"}
-    if not IS_WINDOWS:
-        return {"ok": False, "error": "The virtual display is only supported on Windows and Linux (X11)."}
-    if os.environ.get("RMM_SCREEN_HELPER") == "1":
-        return {"ok": False, "error": "Only the agent service can install the driver."}
-    if not _vd_admin():
-        return {"ok": False, "error": "The agent runs without administrator rights (session "
-                f"{_win_session_id()}) - drivers cannot be installed. Run elevate.ps1 once on the device "
-                "so the agent runs as a service (SYSTEM)."}
-    if not url:
-        return {"ok": False, "error": "No driver package stored on the server "
-                "(activate the \"Headless screen\" module first)."}
-    try:
-        import hashlib
-        import shutil as _sh
-        import urllib.request
-        import zipfile
-        _VDISPLAY_DIR.mkdir(parents=True, exist_ok=True)
-        zpath = _VDISPLAY_DIR / "driver.zip"
-        full = url if "://" in url else (BACKEND_URL.rstrip("/") + "/" + url.lstrip("/"))
-        _print(f"[vdisplay] downloading driver package: {full.split('?')[0]}")
-        if full.startswith(BACKEND_URL.rstrip("/") + "/"):   # own server: token/ticket, encrypted
-            # Driver releases contain several builds (x64, ARM64, audio, tools) and
-            # are well above the 64 MB default - the server accepts up to 256 MB.
-            blob = _backend_fetch("/" + full[len(BACKEND_URL.rstrip("/")):].lstrip("/"), timeout=600,
-                                  limit=1024 * 1024 * 1024)
+def _vd2_install_linux(force: bool) -> dict:
+    import shutil as _sh
+    if os.geteuid() != 0:
+        return {"ok": False, "error": "The agent needs root rights to install the dummy display."}
+    if not _vd2_status_linux()["package"]:
+        for mgr, cmd in (("apt-get", ["apt-get", "install", "-y", "xserver-xorg-video-dummy"]),
+                         ("dnf", ["dnf", "install", "-y", "xorg-x11-drv-dummy"]),
+                         ("yum", ["yum", "install", "-y", "xorg-x11-drv-dummy"]),
+                         ("zypper", ["zypper", "--non-interactive", "install", "xf86-video-dummy"]),
+                         ("pacman", ["pacman", "-S", "--noconfirm", "xf86-video-dummy"])):
+            if _sh.which(mgr):
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=900,
+                                   env=dict(os.environ, DEBIAN_FRONTEND="noninteractive"))
+                if r.returncode != 0:
+                    return {"ok": False, "error": f"{mgr} could not install the dummy driver: "
+                                                  f"{((r.stdout or '') + (r.stderr or ''))[-400:]}"}
+                break
         else:
-            req = urllib.request.Request(full, headers={
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) BYTERA-RMM-Agent",
-                "Accept": "*/*"})
-            with urllib.request.urlopen(req, timeout=120) as resp:
-                blob = resp.read()
-        if sha256 and hashlib.sha256(blob).hexdigest().lower() != sha256.lower():
-            return {"ok": False, "error": "Driver package checksum does not match - aborting."}
-        zpath.write_bytes(blob)
-        xdir = _VDISPLAY_DIR / "pkg"
-        _sh.rmtree(xdir, ignore_errors=True)
-        with zipfile.ZipFile(zpath) as zf:
-            for name in zf.namelist():
-                if name.startswith(("/", "\\")) or ".." in Path(name).parts:
-                    return {"ok": False, "error": f"Unsafe path in the package: {name}"}
-            zf.extractall(xdir)
-        inf = _vd_pick_inf(xdir)
-        if not inf:
-            return {"ok": False, "error": "The driver package contains no INF file."}
-        hwid = _vd_inf_hwid(inf)
-        _VDISPLAY_HWID_FILE.write_text(hwid, encoding="utf-8")
-        (_VDISPLAY_DIR / "inf.txt").write_text(inf.name, encoding="utf-8")
-        _print(f"[vdisplay] INF {inf.relative_to(xdir)} hwid={hwid} session={_win_session_id()}")
-        # Settings file of the Virtual Display Driver (it reads C:\VirtualDisplayDriver\vdd_settings.xml)
-        cfg = next(iter(xdir.rglob("vdd_settings.xml")), None)
-        if cfg:
-            dst = Path(r"C:\VirtualDisplayDriver")
-            try:
-                dst.mkdir(exist_ok=True)
-                if not (dst / "vdd_settings.xml").exists():
-                    _sh.copyfile(cfg, dst / "vdd_settings.xml")
-            except Exception:
-                pass
-        sig_note = _vd_trust_publisher(xdir)
-        # 0) leftovers of earlier attempts (device nodes without hardware)
-        for d in _vd_devices(include_ghosts=True):
-            if not d["present"] or d["code"] == 28:
-                _vd_pnputil(["/remove-device", d["id"]])
-        # 1) driver into the driver store (+ onto existing devices)
-        ok, rc, log = _vd_pnputil(["/add-driver", str(inf), "/install"])
-        _print(f"[vdisplay] add-driver rc={rc}: {log[:300]}")
-        if not ok and _vd_store_packages():
-            ok = True          # package is in the store (pnputil reports "no device updated" as an error)
-        if not ok:
-            return {"ok": False, "error": f"pnputil could not add the driver (code {rc})"
-                                          + (f", {sig_note}" if sig_note else "") + f": {log[-300:]}"}
-        # 2) the device node (devcon install) if none is there yet
-        note = ""
-        if not [d for d in _vd_devices() if d["present"]]:
-            try:
-                note = _vd_create_device(inf, hwid)
-            except Exception as e:
-                for d in _vd_devices():
-                    if d["code"] == 28:
-                        _vd_pnputil(["/remove-device", d["id"]])
-                return {"ok": False, "error": f"Driver added, but the display device could not be created: {e}"
-                                              + (f" ({sig_note})" if sig_note else "")}
-        st = _vd_wait_active(20)
-        if not st.get("active"):
-            err = st.get("error") or ("Installation went through but no virtual display is active. "
-                                      "Possible reason: driver signature blocked (Secure Boot/HVCI) or an "
-                                      "old Windows (IddCx needs Windows 10 1903+).")
-            if note:
-                err += f" ({note})"
-            return {"ok": False, **st, "error": err}
-        detail = "Virtual display installed and active."
-        if (st.get("monitors") or 0) > 1:
-            detail += " Signed-in users see it as an additional monitor."
-        if note:
-            detail += f" ({note})"
-        return {**st, "ok": True, "detail": detail}
-    except Exception as e:
-        msg = str(e)
-        if "403" in msg:
-            msg += (" - the download was refused. Update the backend (download tickets) or place the "
-                    "driver ZIP on the server (storage/headless-screen/driver.zip).")
-        return {"ok": False, "error": f"Installation failed: {msg}"}
-
-
-def _vdisplay_remove() -> dict:
-    if IS_LINUX_LIKE():
-        try:
-            if not _XORG_DUMMY_CONF.exists():
-                return {"ok": True, "nothing": True, "detail": "Nothing to remove - no dummy display configured.",
-                        **_vd_linux_status()}
-            _XORG_DUMMY_CONF.unlink()
-            return {"ok": True, "detail": "Dummy display removed - takes effect after restarting X11.",
-                    **_vd_linux_status()}
-        except Exception as e:
-            return {"ok": False, "error": f"Removal failed: {e}"}
-    if not IS_WINDOWS:
-        return {"ok": False, "error": "Windows and Linux only."}
-    if not _vd_admin():
-        return {"ok": False, "error": "The agent runs without administrator rights - drivers cannot be removed."}
+            return {"ok": False, "error": "No supported package manager (apt, dnf, yum, zypper, pacman)."}
     try:
-        devs = _vd_devices(include_ghosts=True)
-        pkgs = _vd_store_packages()
-        if not devs and not pkgs:
-            return {"ok": True, "nothing": True, "detail": "Nothing to remove - no virtual display driver "
-                    "is installed.", **_vdisplay_status()}
-        errors = []
-        for d in devs:
-            ok, rc, txt = _vd_pnputil(["/remove-device", d["id"]])
-            if not ok:
-                errors.append(f"device {d['id']}: code {rc} {txt[-150:]}")
-        for pub, orig in pkgs:
-            ok, rc, txt = _vd_pnputil(["/delete-driver", pub, "/uninstall", "/force"])
-            if not ok:
-                errors.append(f"{pub} ({orig}): code {rc} {txt[-150:]}")
-        st = _vdisplay_status()
-        if st.get("installed") or st.get("present"):
-            return {"ok": False, **st, "error": "Removal incomplete: " + ("; ".join(errors) or
-                    "the driver is still in the driver store (restart may be needed).")}
-        detail = f"Virtual display removed ({len(devs)} device(s), {len(pkgs)} driver package(s))."
-        if errors:
-            detail += " Notes: " + "; ".join(errors)
-        return {**st, "ok": True, "detail": detail}
-    except Exception as e:
+        drm = [Path(p).read_text().strip() for p in Path("/sys/class/drm").glob("card*-*/status")]
+    except Exception:
+        drm = []
+    if "connected" in drm and not force:
+        return {"ok": False, "need_force": True, "state": _vd2_status_linux(),
+                "error": "A monitor (or a VM console screen) is connected - the dummy display replaces it "
+                         "at the next X11 start. Use \"Install anyway\" if that is intended."}
+    _XORG_DUMMY_CONF.parent.mkdir(parents=True, exist_ok=True)
+    _XORG_DUMMY_CONF.write_text(_XORG_DUMMY_TEXT, encoding="utf-8")
+    st = _vd2_status_linux()
+    if st["state"] != "active":
+        return {"ok": False, "state": st, "error": st["detail"]}
+    return {"ok": True, "state": st, "detail": "Dummy display configured (1920x1080). Restart the display "
+                                               "manager or the device so that X11 starts with it."}
+
+
+def _vd2_remove_linux() -> dict:
+    if not _XORG_DUMMY_CONF.exists():
+        return {"ok": True, "state": _vd2_status_linux(), "detail": "Nothing to remove - no dummy display configured."}
+    try:
+        _XORG_DUMMY_CONF.unlink()
+    except Exception as e:      # noqa: BLE001
         return {"ok": False, "error": f"Removal failed: {e}"}
+    return {"ok": True, "state": _vd2_status_linux(), "detail": "Dummy display removed - takes effect after restarting X11."}
+
+
+def _vd2_install(url: str, sha256: str, force: bool, rid=None) -> dict:
+    if IS_WINDOWS:
+        return _vd2_install_windows(url, sha256, rid)
+    if IS_LINUX_LIKE():
+        return _vd2_install_linux(force)
+    return {"ok": False, "error": "Only Windows and Linux (X11)."}
+
+
+def _vd2_remove() -> dict:
+    if IS_WINDOWS:
+        return _vd2_remove_windows()
+    if IS_LINUX_LIKE():
+        return _vd2_remove_linux()
+    return {"ok": False, "error": "Only Windows and Linux (X11)."}
+
+
+async def _vd2_reply(rid, res: dict):
+    try:
+        await sio.emit("fs-op-result", {"requestId": rid, "result": res}, namespace="/agent")
+    except Exception as e:      # noqa: BLE001
+        _print(f"[vdisplay] answer not sent: {e}")
+
+
+@sio.on("vd2-status", namespace="/agent")
+async def on_vd2_status(data):
+    rid = (data or {}).get("requestId")
+    res = await asyncio.get_running_loop().run_in_executor(None, _vd2_status)
+    await _vd2_reply(rid, res)
+
+
+@sio.on("vd2-install", namespace="/agent")
+async def on_vd2_install(data):
+    d = data or {}
+    rid = d.get("requestId")
+    res = await asyncio.get_running_loop().run_in_executor(
+        None, _vd2_install, d.get("url") or "", d.get("sha256") or "", bool(d.get("force")), rid)
+    await _vd2_reply(rid, res)
+
+
+@sio.on("vd2-remove", namespace="/agent")
+async def on_vd2_remove(data):
+    rid = (data or {}).get("requestId")
+    res = await asyncio.get_running_loop().run_in_executor(None, _vd2_remove)
+    await _vd2_reply(rid, res)
 
 
 # ====================================================================
@@ -11078,35 +11174,6 @@ async def on_screen_users(data):
         pass
 
 
-@sio.on("vdisplay-status", namespace="/agent")
-async def on_vdisplay_status(data):
-    """Report the state of the virtual display driver (headless)."""
-    loop = asyncio.get_event_loop()
-    st = await loop.run_in_executor(None, _vdisplay_status)
-    try:
-        await sio.emit("vdisplay-status", {"id": DEVICE_ID, **st}, namespace="/agent")
-    except Exception:
-        pass
-
-
-@sio.on("vdisplay-install", namespace="/agent")
-async def on_vdisplay_install(data):
-    """Install the virtual display driver (Windows only, as SYSTEM)."""
-    loop = asyncio.get_event_loop()
-    url = (data or {}).get("url") or ""
-    sha = (data or {}).get("sha256") or ""
-    force = bool((data or {}).get("force"))
-    res = await loop.run_in_executor(None, _vdisplay_install, url, sha, force)
-    _ttl_cache.pop("vdisplay", None)
-    try:
-        await sio.emit("vdisplay-result", {"id": DEVICE_ID, "action": "install", **res},
-                       namespace="/agent")
-    except Exception:
-        pass
-    st = await loop.run_in_executor(None, _vdisplay_status)
-    await sio.emit("vdisplay-status", {"id": DEVICE_ID, **st}, namespace="/agent")
-
-
 @sio.on("registry", namespace="/agent")
 async def on_registry(data):
     """Registry action (list/get/set/delete). Reply via 'registry-result'."""
@@ -11132,21 +11199,6 @@ async def on_wu_auto(data):
         await sio.emit("wu-auto", {"id": DEVICE_ID, **res}, namespace="/agent")
     except Exception:
         pass
-
-
-@sio.on("vdisplay-remove", namespace="/agent")
-async def on_vdisplay_remove(data):
-    """Remove the virtual display driver again."""
-    loop = asyncio.get_event_loop()
-    res = await loop.run_in_executor(None, _vdisplay_remove)
-    _ttl_cache.pop("vdisplay", None)
-    try:
-        await sio.emit("vdisplay-result", {"id": DEVICE_ID, "action": "remove", **res},
-                       namespace="/agent")
-    except Exception:
-        pass
-    st = await loop.run_in_executor(None, _vdisplay_status)
-    await sio.emit("vdisplay-status", {"id": DEVICE_ID, **st}, namespace="/agent")
 
 
 # Conversion table for special keys from the browser to pynput

@@ -2,8 +2,8 @@
   "schema": 1,
   "id": "headless-screen",
   "name": "Headless screen",
-  "version": "1.1.0",
-  "description": "Remote screen even without a monitor: installs a virtual display on request, so headless servers/VMs have a desktop to capture: Windows – open-source, signed “Virtual Display Driver” (IddCx, Root\\MttVDD); Linux – Xorg “dummy” driver (X11). Also a multi-user choice – if several users are signed in, you first choose one; that user gets the permission prompt, and their screen is seen and controlled.",
+  "version": "2.0.0",
+  "description": "Remote screen even without a monitor: installs a virtual display on an agent, so servers/VMs without a monitor have a desktop to capture. Windows – open-source, signed “Virtual Display Driver” (IddCx, Root\\MttVDD), standard release 26.12.3; Linux – Xorg “dummy” driver (X11). Installing also works while somebody is signed in.",
   "author": "BYTERA",
   "category": "Fernzugriff",
   "icon": "🖥️",
@@ -25,8 +25,8 @@
       "entry": "app.js",
       "export": "renderHeadless",
       "perm": "manage_headless_screen",
-      "w": 920,
-      "h": 640
+      "w": 940,
+      "h": 680
     }
   ],
   "settings": [
@@ -49,27 +49,21 @@
           "label": "Own URL (below)"
         }
       ],
-      "help": "Standard is the tested release 26.12.3 (small driver-only packages). \"Newest release\" always takes the current GitHub release, \"Own URL\" the ZIP entered below."
+      "help": "Standard is the tested release 26.12.3 (small driver-only packages, x64 and ARM64). \"Newest release\" always takes the current GitHub release, \"Own URL\" the ZIP entered below."
     },
     {
       "key": "driver_url",
       "type": "string",
-      "label": "Driver package URL (ZIP)",
+      "label": "Own driver package URL (ZIP)",
       "default": "",
-      "help": "Only used with the driver source \"Own URL\": ZIP with the INF of an own display driver."
+      "help": "Only with the driver source \"Own URL\": ZIP that contains MttVDD.inf (optionally in x64/ and ARM64/ folders)."
     },
     {
       "key": "driver_sha256",
       "type": "string",
-      "label": "SHA256 of the driver package",
+      "label": "SHA256 of the own package",
       "default": "",
-      "help": "Only checked together with an own URL."
-    },
-    {
-      "key": "consent_timeout",
-      "type": "number",
-      "label": "Waiting time for permission (seconds)",
-      "default": 30
+      "help": "Optional, only checked together with an own URL."
     }
   ]
 }

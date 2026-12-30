@@ -1,12 +1,11 @@
-# module.py (Modul "headless-screen")
-# On enabling, provide the driver package for the virtual display
-# (if no own URL is set). The actual installation runs per
-# agent on request (dashboard -> agent, see hs_routes/sockets).
-from . import vdriver
+# module.py (module "headless-screen", version 2)
+# When the module starts, make sure the driver package for the chosen source
+# is on the server (in the background). Everything else: hs_routes.py.
+from . import package
 
 
 def on_startup(ctx):
     try:
-        vdriver.ensure_async(ctx)
+        package.ensure_async(ctx.log)
     except Exception as e:      # noqa: BLE001
-        ctx.log(f"driver provisioning skipped: {e}")
+        ctx.log(f"driver package skipped: {e}")
