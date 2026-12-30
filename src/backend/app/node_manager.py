@@ -163,6 +163,13 @@ def _add_log(client_id: str, line: str) -> None:
 # Enable / disable (via the agent)
 # =========================================================================
 
+def _pkg_path(client_id: str) -> str:
+    """Download path of the node package with a ticket for this agent
+    (works even if the agent's stored AGENT_TOKEN differs - see dltickets.py)."""
+    from app import dltickets
+    return dltickets.with_ticket(client_id, "/api/nodes/package")
+
+
 async def enable(client_id: str) -> dict:
     client = await db.call(db.get_client, client_id)
     if not client:
@@ -173,7 +180,7 @@ async def enable(client_id: str) -> dict:
     await db.call(db.node_create, client_id, _hash(token))
     _add_log(client_id, f"{_ts()} Node is being installed ...")
     ok = await send_to_agent(client_id, "node-install", {
-        "path": "/api/nodes/package", "token": token, "client_id": client_id,
+        "path": _pkg_path(client_id), "token": token, "client_id": client_id,
         "hash": package_hash(), "version": node_version(),
     })
     if not ok:
@@ -229,7 +236,7 @@ async def _ensure_later(client_id: str) -> None:
     if not rec or rec["state"] == "removing" or not state.is_online(client_id):
         return
     await send_to_agent(client_id, "node-ensure", {
-        "path": "/api/nodes/package", "hash": package_hash(), "version": node_version()})
+        "path": _pkg_path(client_id), "hash": package_hash(), "version": node_version()})
 
 
 @sio.on("node-agent-result", namespace="/agent")
@@ -384,7 +391,7 @@ async def update(client_id: str) -> dict:
     if not await db.call(db.node_get, client_id):
         raise NodeError("No node on this client")
     if not await send_to_agent(client_id, "node-ensure", {
-            "path": "/api/nodes/package", "hash": package_hash(), "version": node_version()}):
+            "path": _pkg_path(client_id), "hash": package_hash(), "version": node_version()}):
         raise NodeError("The agent of this client is offline")
     _add_log(client_id, f"{_ts()} Node update requested")
     return await get_state(client_id)

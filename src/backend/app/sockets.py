@@ -3106,8 +3106,12 @@ async def dashboard_vdisplay_install(sid, data):
         await sio.emit("vdisplay-result", {"id": client_id, "action": "install", "ok": False,
                        "error": "No permission (manage_headless_screen)."}, namespace="/dashboard")
         return
-    pkg = await _vdisplay_pkg_ready()
-    if not pkg.get("url"):
+    _cl = (await _db.call(_db.get_client, client_id)) or {}
+    if "linux" in str(_cl.get("platform") or "").lower():
+        pkg = {"url": "", "sha256": "", "linux": True}      # Xorg dummy driver: the agent installs it itself
+    else:
+        pkg = await _vdisplay_pkg_ready()
+    if not pkg.get("url") and not pkg.get("linux"):
         await sio.emit("vdisplay-result", {"id": client_id, "action": "install", "ok": False,
                        "error": "No driver package on the server: " + (_vdisplay_err() or
                                  "enable the module \"Headless screen\".")},
@@ -3115,6 +3119,10 @@ async def dashboard_vdisplay_install(sid, data):
         return
     await _db.call(_db.add_audit_entry, data.get("username", "?"), "headless.vdisplay_install",
                    target=client_id)
+    if pkg.get("relative"):
+        # download ticket in the path: works even if the agent's token differs (dltickets.py)
+        from app import dltickets as _dl
+        pkg = {**pkg, "url": _dl.with_ticket(client_id, pkg["url"])}
     await _vdisplay_job("install", client_id, data.get("username"), pkg)
 
 

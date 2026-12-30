@@ -87,10 +87,13 @@ async def list_nodes(user: dict = Depends(get_current_user)):
 
 
 @router.get("/package")
-def package(x_agent_token: str | None = Header(default=None)):
-    """The AGENT fetches the node package (not the browser) - protected by the agent token."""
-    if not agent_token_ok(x_agent_token):
-        raise HTTPException(status_code=403, detail="Agent token missing or wrong")
+def package(x_agent_token: str | None = Header(default=None), dl: str | None = None):
+    """The AGENT fetches the node package (not the browser) - protected by the agent
+    token OR the download ticket in the path the backend sent (app/dltickets.py)."""
+    from app import dltickets
+    if not dltickets.agent_download_ok(x_agent_token, dl, "/api/nodes/package"):
+        raise HTTPException(status_code=403, detail="Agent token missing or wrong and no valid download ticket"
+                                                    " - deactivate and activate the node again")
     return Response(node_manager.package_zip(), media_type="application/zip",
                     headers={"X-Node-Hash": node_manager.package_hash()})
 

@@ -299,6 +299,37 @@ class SjBrowser {
     document.addEventListener("mousedown", this.onDocDown, true);
     this.onFrameMsg = (e) => this.frameMessage(e);
     window.addEventListener("message", this.onFrameMsg);
+    // Password manager unlocked (or entries changed) later -> fill pending login forms.
+    this.onPmReady = () => { for (const t of this.tabs) if (t._login && !t._filled) this.tryAutofill(t); };
+    window.addEventListener("rmm:pm-autofill", this.onPmReady);
+  }
+
+  // ------------------------------------------------------------ password autofill
+  // The page reports a login form; if the password manager is open + unlocked
+  // and has an entry with "autofill" for this domain/IP, it is filled in.
+  tryAutofill(t, pick) {
+    const pm = window.__rmmPmAutofill;
+    if (!pm || !t._login) return;
+    let list = [];
+    try { list = pm.find(t._login) || []; } catch { list = []; }
+    if (!list.length) return;
+    const e = pick || list[0];
+    let host = "";
+    try { host = new URL(t._login).host; } catch { return; }
+    t._filled = e.id;
+    t._afList = list;
+    this.frameCmd(t.id, { cmd: "fill", host, username: e.username, password: e.password });
+    t._afName = e.name || e.username || host;
+  }
+
+  autofillMenu(anchor) {
+    const t = this.tab;
+    const list = (t && t._afList) || [];
+    if (!list.length) return;
+    this.openMenu([{ header: "Password manager" }, ...list.map((e) => ({
+      icon: "🔑", label: `${e.name || "(no name)"}${e.username ? " – " + e.username : ""}${e.id === t._filled ? "  ✓" : ""}`,
+      run: () => this.tryAutofill(t, e),
+    }))], anchor);
   }
 
   destroy() {
@@ -306,6 +337,7 @@ class SjBrowser {
     this.saveSession(true);
     document.removeEventListener("mousedown", this.onDocDown, true);
     window.removeEventListener("message", this.onFrameMsg);
+    window.removeEventListener("rmm:pm-autofill", this.onPmReady);
     for (const f of this.frames.values()) f.el.remove();
     this.frames.clear();
   }
@@ -557,6 +589,16 @@ class SjBrowser {
       }
       case "open": if (d.url) this.newTab({ url: d.url, network: t.network, next: true }); break;
       case "key": this.handleShortcut({ key: d.key, ctrlKey: d.ctrl, metaKey: d.meta, altKey: d.alt, shiftKey: d.shift, preventDefault() {}, stopPropagation() {} }); break;
+      case "loginform":
+        if (d.url && d.url !== t._login) { t._login = String(d.url); t._filled = null; t._afList = null; }
+        this.tryAutofill(t);
+        break;
+      case "filled":
+        if (d.ok) {
+          this.toast(`🔑 <span>Filled in from the password manager</span>: <b>${esc(t._afName || "")}</b>${(t._afList || []).length > 1 ? ` – <a href="#" data-afother>Other account</a>` : ""}`, 6000);
+          setTimeout(() => this.root.querySelectorAll("[data-afother]").forEach((a) => { a.onclick = (ev) => { ev.preventDefault(); this.autofillMenu(a); }; }), 0);
+        } else if (d.reason === "host") { t._filled = null; }
+        break;
       case "find": this.el.findCount.textContent = this.el.findInput.value ? (d.found ? "" : "Phrase not found") : ""; break;
       case "error":
         clearTimeout(f.timer);

@@ -78,8 +78,9 @@ async def install(client_id: str, package_id: str, timeout: float = 1800.0) -> d
         return {"ok": False, "error": "Client not found"}
 
     from urllib.parse import quote
+    from app import dltickets
     files = [{"name": f["name"],
-              "path": f"/api/software/agent-file/{package_id}/{quote(f['name'])}"}
+              "path": dltickets.with_ticket(client_id, f"/api/software/agent-file/{package_id}/{quote(f['name'])}")}
              for f in pkg.get("files", [])]
     request_id = uuid.uuid4().hex
     from app import bgjobs

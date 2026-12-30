@@ -103,6 +103,7 @@ class BmBody(BaseModel):
     url: str = ""
     folder: str | None = None
     index: int | None = None
+    network: str | None = None      # browser network (direct / agent:<id> / client:<id>), "" = current tab
 
 
 @router.get("/bookmarks")
@@ -116,14 +117,15 @@ def add_bm(body: BmBody, user: dict = Depends(get_current_user)):
     _need(user)
     if not body.url.strip():
         raise HTTPException(400, "Address is missing")
-    return store.add_bookmark(user["id"], body.title, body.url.strip(), body.folder or "toolbar")
+    return store.add_bookmark(user["id"], body.title, body.url.strip(), body.folder or "toolbar",
+                              body.network or "")
 
 
 @router.put("/bookmarks/{bid}")
 def edit_bm(bid: str, body: BmBody, user: dict = Depends(get_current_user)):
     _need(user)
     b = store.edit_bookmark(user["id"], bid, title=body.title or None, url=body.url or None,
-                            folder=body.folder, index=body.index)
+                            folder=body.folder, index=body.index, network=body.network)
     if not b:
         raise HTTPException(404, "Bookmark not found")
     return b

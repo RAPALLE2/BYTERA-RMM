@@ -1101,8 +1101,9 @@ class FxBrowser {
       if (e.key === "Enter" && inp.value.trim()) this.send({ cmd: "navigate", tab: t.id, url: inp.value.trim() });
     });
     el.querySelectorAll("[data-u]").forEach((x) => x.addEventListener("click", (e) => {
-      if (e.ctrlKey || e.metaKey) this.send({ cmd: "new-tab", url: x.dataset.u, background: true, next: true });
-      else this.send({ cmd: "navigate", tab: t.id, url: x.dataset.u });
+      const bm = tiles.find((b) => b.url === x.dataset.u) || { url: x.dataset.u };
+      if (e.ctrlKey || e.metaKey) this.openBm(bm, { newTab: true, background: true, next: true });
+      else this.openBm(bm);
     }));
     setTimeout(() => { if (document.activeElement !== this.el.url) inp.focus(); }, 30);
   }
@@ -1133,8 +1134,8 @@ class FxBrowser {
       + `<span style="flex:1"></span><button class="fxb-mark" data-folder="menu" title="Other bookmarks">📁 Other Bookmarks</button>`;
     if (!bar.length && !folders.length) el.insertAdjacentHTML("afterbegin", `<span style="color:var(--fx-sub);font-size:12px;padding:0 6px">For quick access, place your bookmarks here on the bookmarks toolbar.</span>`);
     const open = (b, e) => {
-      if (e.button === 1 || e.ctrlKey || e.metaKey) this.send({ cmd: "new-tab", url: b.url, background: true, next: true });
-      else this.send({ cmd: "navigate", tab: this.active, url: b.url });
+      if (e.button === 1 || e.ctrlKey || e.metaKey) this.openBm(b, { newTab: true, background: true, next: true });
+      else this.openBm(b);
     };
     el.querySelectorAll("[data-b]").forEach((x) => {
       const b = this.bookmarks.items.find((i) => i.id === x.dataset.b);
@@ -1144,16 +1145,31 @@ class FxBrowser {
     });
     el.querySelectorAll("[data-folder]").forEach((x) => x.addEventListener("click", () => {
       const items = this.bookmarks.items.filter((b) => b.folder === x.dataset.folder);
-      this.openMenu(items.length ? items.map((b) => ({ icon: "☆", label: b.title || b.url, run: () => this.send({ cmd: "navigate", tab: this.active, url: b.url }) }))
-        .concat(["-", { label: "Open All in Tabs", run: () => items.forEach((b) => this.send({ cmd: "new-tab", url: b.url, background: true })) }])
+      this.openMenu(items.length ? items.map((b) => ({ icon: b.network ? "🔗" : "☆", label: b.title || b.url, run: () => this.openBm(b) }))
+        .concat(["-", { label: "Open All in Tabs", run: () => items.forEach((b) => this.openBm(b, { newTab: true, background: true })) }])
         : [{ label: "(Empty)", disabled: true }], x);
     }));
   }
 
+  // Open a bookmark. A bookmark with its own network (VPN / agent / client)
+  // opens in that network: in the current tab if it already uses it,
+  // otherwise in a new tab with that network.
+  openBm(b, { newTab = false, background = false, next = false } = {}) {
+    if (!b) return;
+    const net = b.network && this.networks.some((n) => n.id === b.network) ? b.network : "";
+    const cur = this.tab?.network;
+    if (!newTab && (!net || net === cur)) return this.send({ cmd: "navigate", tab: this.active, url: b.url });
+    const msg = { cmd: "new-tab", url: b.url };
+    if (net) msg.network = net;
+    if (background) msg.background = true;
+    if (next) msg.next = true;
+    this.send(msg);
+  }
+
   bookmarkMenu(b, e) {
     this.openMenu([
-      { label: "Open", run: () => this.send({ cmd: "navigate", tab: this.active, url: b.url }) },
-      { label: "Open in New Tab", run: () => this.send({ cmd: "new-tab", url: b.url, next: true }) },
+      { label: "Open", run: () => this.openBm(b) },
+      { label: "Open in New Tab", run: () => this.openBm(b, { newTab: true, next: true }) },
       { label: "Open in network …", run: () => setTimeout(() => this.networkMenu(e, (net) => this.send({ cmd: "new-tab", url: b.url, network: net }), "Open in")) },
       "-",
       { label: "Edit Bookmark …", run: () => this.editBookmark(b) },
@@ -1182,7 +1198,8 @@ class FxBrowser {
     if (!t || !isWeb(t.url)) return;
     const b = this.bookmarks.items.find((x) => x.url === t.url);
     if (b) { this.editBookmark(b, true); return; }
-    bq("/bookmarks", { method: "POST", body: { title: t.title, url: t.url, folder: "toolbar" } })
+    bq("/bookmarks", { method: "POST", body: { title: t.title, url: t.url, folder: "toolbar",
+      network: t.network && t.network !== "direct" ? t.network : "" } })
       .then(async (nb) => { await this.loadBookmarks(); this.editBookmark(nb, true, true); })
       .catch((e) => this.toast(`⚠️ ${esc(e.message)}`));
   }
@@ -1199,6 +1216,9 @@ class FxBrowser {
       <label style="font-size:12px;color:var(--fx-sub);display:block;margin-top:8px">Folder</label>
       <select data-f>${folders.map((f) => `<option value="${esc(f)}" ${f === b.folder ? "selected" : ""}>${esc(label(f))}</option>`).join("")}
         <option value="__new">New folder …</option></select>
+      ${this.networks.length > 1 ? `<label style="font-size:12px;color:var(--fx-sub);display:block;margin-top:8px">Network (VPN / proxy)</label>
+      <select data-net><option value="">Network of the current tab</option>
+        ${this.networks.map((n) => `<option value="${esc(n.id)}" ${n.id === b.network ? "selected" : ""}>${esc(n.name)}${n.kind === "agent" && !n.online ? " (agent offline)" : ""}</option>`).join("")}</select>` : ""}
       <div class="row ui-modal-foot"><button class="btn btn-danger" data-del style="margin-right:auto">Remove bookmark</button>
         <button class="btn" data-no>Cancel</button><button class="btn btn-primary" data-yes>Save</button></div></div>`;
     this.root.appendChild(ov);
@@ -1219,7 +1239,8 @@ class FxBrowser {
     ov.querySelector("[data-yes]").onclick = async () => {
       try {
         await bq(`/bookmarks/${b.id}`, { method: "PUT", body: { title: ov.querySelector("[data-n]").value,
-          url: ov.querySelector("[data-u]").value, folder: sel.value === "__new" ? b.folder : sel.value } });
+          url: ov.querySelector("[data-u]").value, folder: sel.value === "__new" ? b.folder : sel.value,
+          ...(ov.querySelector("[data-net]") ? { network: ov.querySelector("[data-net]").value } : {}) } });
         close(); await this.loadBookmarks();
         if (this.panel?.dataset.kind === "bookmarks") this.library("bookmarks");
       } catch (e) { this.toast(`⚠️ ${esc(e.message)}`); }
@@ -1278,7 +1299,8 @@ class FxBrowser {
         }).join("");
         pb.querySelectorAll("[data-b]").forEach((el) => el.addEventListener("click", (e) => {
           if (e.target.closest("button")) return;
-          openUrl(this.bookmarks.items.find((b) => b.id === el.dataset.b).url, e);
+          const bm = this.bookmarks.items.find((b) => b.id === el.dataset.b);
+          if (e.ctrlKey || e.metaKey || e.button === 1) this.openBm(bm, { newTab: true, background: true }); else this.openBm(bm);
         }));
         pb.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => this.editBookmark(this.bookmarks.items.find((x) => x.id === b.dataset.edit)));
         pb.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => { await this.deleteBookmark(b.dataset.del); draw(); });

@@ -251,6 +251,7 @@ async def deploy(st: dict, pull_images: bool = True, log: list | None = None) ->
     t = st["target"]
     # log: optionally a "live" list (e.g. JobLog) that passes on every line right away
     log = log if log is not None else []
+    await publish.resolve_conflicts(st, pl, log)    # taken host ports -> free port (+ reverse proxy)
     log.extend(f"ℹ {n}" for n in notes)
     for img in sorted({c["image"] for c in pl["containers"]}):
         if pull_images or not await _image_present(t, img):

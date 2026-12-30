@@ -835,7 +835,7 @@ async function drawRedirect(box) {
 // ---------------------------------------------------------------
 // What only the browser knows about the frontend: its RAM, CPU threads, screen,
 // network. Goes into system.txt of the log bundle (the backend cleans it again).
-function collectBrowserInfo() {
+export function collectBrowserInfo() {
   const nav = navigator, mem = performance.memory, con = nav.connection || {};
   const nt = performance.getEntriesByType?.("navigation")?.[0];
   const mb = (n) => (n ? Math.round(n / 1048576) : undefined);

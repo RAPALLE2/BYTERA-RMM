@@ -125,7 +125,7 @@ def bookmarks(uid: str) -> dict:
         return d
 
 
-def add_bookmark(uid: str, title: str, url: str, folder: str = "toolbar") -> dict:
+def add_bookmark(uid: str, title: str, url: str, folder: str = "toolbar", network: str = "") -> dict:
     with _lock:
         d = bookmarks(uid)
         folder = (folder or "toolbar").strip()[:60] or "toolbar"
@@ -133,12 +133,15 @@ def add_bookmark(uid: str, title: str, url: str, folder: str = "toolbar") -> dic
             d["folders"].append(folder)
         b = {"id": secrets.token_hex(6), "title": (title or url)[:200], "url": url[:4000],
              "folder": folder, "ts": int(time.time())}
+        if network:
+            b["network"] = str(network)[:120]     # "" = network of the current tab
         d["items"].append(b)
         _write(_udir(uid) / "bookmarks.json", d)
         return b
 
 
-def edit_bookmark(uid: str, bid: str, title=None, url=None, folder=None, index=None) -> dict | None:
+def edit_bookmark(uid: str, bid: str, title=None, url=None, folder=None, index=None,
+                  network=None) -> dict | None:
     with _lock:
         d = bookmarks(uid)
         b = next((x for x in d["items"] if x["id"] == bid), None)
@@ -152,6 +155,11 @@ def edit_bookmark(uid: str, bid: str, title=None, url=None, folder=None, index=N
             b["folder"] = str(folder)[:60]
             if b["folder"] not in d["folders"]:
                 d["folders"].append(b["folder"])
+        if network is not None:                  # "" = network of the current tab
+            if network:
+                b["network"] = str(network)[:120]
+            else:
+                b.pop("network", None)
         if index is not None:                    # move inside the folder
             d["items"].remove(b)
             same = [i for i, x in enumerate(d["items"]) if x["folder"] == b["folder"]]

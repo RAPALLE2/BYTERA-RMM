@@ -101,3 +101,141 @@ def new_entry(mode: str, service: str, port: int, name: str = "", public_port: i
     else:
         e["public_port"] = int(public_port)
     return e
+
+
+# ------------------------------------------------------------------ port conflicts
+# Deploying a stack whose compose file publishes a host port that is already
+# taken (another stack, another container, or - when the RMM runs directly on
+# the host - any program) used to fail with "port is already allocated".
+# resolve_conflicts() fixes that before deploying:
+#   1. the conflicting host port is moved to the next free port (logged), and
+#   2. if the module "Webserver" is active, the service additionally gets a
+#      reverse-proxy address /docker/<project>-<service>/ (only for logged-in
+#      RMM users, not public) - so nobody has to remember the new port.
+
+async def _ports_in_use(st: dict) -> dict[int, str]:
+    """host port -> who uses it (container name / stack / "host")."""
+    used: dict[int, str] = {}
+    try:
+        lst = await engine.call(st["target"], "GET", "/containers/json") or []
+    except DockerError:
+        lst = []
+    for c in lst:
+        if (c.get("Labels") or {}).get("rmm.stack") == st["id"]:
+            continue                                   # own containers are recreated anyway
+        who = ((c.get("Names") or ["?"])[0] or "?").lstrip("/")
+        for p in c.get("Ports") or []:
+            if p.get("PublicPort"):
+                used[int(p["PublicPort"])] = f"container {who}"
+    for other in stacks.all_stacks():
+        if other["id"] == st["id"] or other.get("target") != st.get("target"):
+            continue
+        for p in other.get("publish") or []:
+            if p.get("mode") == "port" and p.get("public_port"):
+                used.setdefault(int(p["public_port"]), f"stack {other.get('name')}")
+    return used
+
+
+def _host_port_free(port: int) -> bool:
+    """Only meaningful when the RMM runs directly on the Docker host."""
+    import socket
+    for fam, addr in ((socket.AF_INET, "0.0.0.0"),):
+        s = socket.socket(fam, socket.SOCK_STREAM)
+        try:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.bind((addr, port))
+        except OSError:
+            return False
+        finally:
+            s.close()
+    return True
+
+
+async def resolve_conflicts(st: dict, plan: dict, log: list) -> None:
+    if st.get("port_conflicts") == "fail":           # stack option: keep the old behaviour
+        return
+    used = await _ports_in_use(st)
+    check_host = False
+    if st.get("target") == "local":
+        try:
+            from app import docker_services
+            check_host = await asyncio.get_running_loop().run_in_executor(None, docker_services._self_container) is None
+        except Exception:
+            check_host = False
+    taken_here: set[int] = set()
+
+    def busy(port: int) -> str | None:
+        if port in taken_here:
+            return "this stack"
+        if port in used:
+            return used[port]
+        if check_host and not _host_port_free(port):
+            return "a program on the host"
+        return None
+
+    # Ports this stack asks for itself - a moved port must not land on one of them.
+    wanted: set[int] = set()
+    for c in plan["containers"]:
+        for lst in (c["config"].get("HostConfig", {}).get("PortBindings") or {}).values():
+            for b in lst:
+                if str(b.get("HostPort") or "").isdigit():
+                    wanted.add(int(b["HostPort"]))
+    moved = []
+    for c in plan["containers"]:
+        binds = c["config"].get("HostConfig", {}).get("PortBindings") or {}
+        for key, lst in binds.items():
+            for b in lst:
+                try:
+                    hp = int(b.get("HostPort") or 0)
+                except ValueError:
+                    continue
+                if not hp:
+                    continue
+                who = busy(hp)
+                if who:
+                    new = next((p for p in range(hp + 1, min(hp + 2000, 65535)) if p not in wanted and not busy(p)), 0)
+                    if not new:
+                        raise DockerError(f"Host port {hp} of “{c['service']}” is taken ({who}) and no free port was found", 409)
+                    b["HostPort"] = str(new)
+                    log.append(f"⚠ Port conflict: host port {hp} is used by {who} → “{c['service']}” now uses port {new}")
+                    moved.append((c["service"], int(key.split("/")[0]), key.split("/")[1] if "/" in key else "tcp"))
+                    hp = new
+                taken_here.add(hp)
+    if moved:
+        _proxy_for_moved(st, moved, log)
+
+
+def _proxy_for_moved(st: dict, moved: list, log: list) -> None:
+    from app import modules
+    if not modules.is_enabled("webserver"):
+        log.append("ℹ Tip: with the module “Webserver” moved services also get a reverse-proxy address (/docker/<name>/)")
+        return
+    ws = modules.use("webserver", "sites")
+    if ws is None:
+        return
+    entries = list(st.get("publish") or [])
+    changed = False
+    for service, port, proto in moved:
+        if proto != "tcp":
+            continue
+        if any(p.get("mode") == "path" and p.get("service") == service and int(p.get("port") or 0) == port for p in entries):
+            continue
+        import re as _re
+        base = _re.sub(r"[^a-z0-9-]+", "-", f"{st['project']}-{service}".lower()).strip("-")[:56] or "docker"
+        name = base
+        for i in range(2, 20):
+            try:
+                ws.create(name, f"{st['name']} ({service})", {"username": "system"}, kind="proxy", public=False,
+                          ns="docker", upstream={"provider": "docker", "ref": {"stack": st["id"], "service": service, "port": port}})
+                break
+            except ValueError:
+                name = f"{base}-{i}"
+        else:
+            log.append(f"⚠ No reverse-proxy address could be created for “{service}”")
+            continue
+        entries.append(new_entry("path", service, port, name=name))
+        changed = True
+        log.append(f"↪ “{service}” is also reachable via the reverse proxy: /docker/{name}/ (RMM login)")
+    if changed:
+        st["publish"] = entries
+        stacks.update(st["id"], {"publish": entries})

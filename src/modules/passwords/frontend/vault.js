@@ -16,6 +16,60 @@ export function mount(root, ctx, H) {
   }
   const vkey = (vid) => ctx.vaultKeys.get(vid);
 
+  // ============================================================ Browser autofill
+  // While the vault is UNLOCKED (and this window is open) the built-in browser
+  // asks window.__rmmPmAutofill.find(url) for entries with "autofill" enabled
+  // whose website (domain or IP) matches the page. Passwords never leave this
+  // browser tab; on lock / closing the window the provider disappears.
+  const afIndex = new Map();                       // vault id -> [{id, name, username, password, site}]
+  function indexVault(vid, entries) {
+    afIndex.set(vid, (entries || []).filter((e) => e._d && e._d.autofill && e._d.site)
+      .map((e) => ({ id: e.id, vault: vid, name: e._d.name || "", username: e._d.username || "",
+                     password: e._d.password || "", site: String(e._d.site).trim().toLowerCase() })));
+    publishAutofill();
+  }
+  function siteMatch(site, url) {
+    let u; try { u = new URL(url); } catch { return 0; }
+    if (!/^https?:$/.test(u.protocol)) return 0;
+    const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, ""), port = u.port;
+    let s = site.replace(/^[a-z]+:\/\//, "").split("/")[0];
+    let sp = "";
+    const m6 = s.match(/^\[(.+)\](?::(\d+))?$/);
+    if (m6) { s = m6[1]; sp = m6[2] || ""; }
+    else if ((s.match(/:/g) || []).length === 1) { [s, sp] = s.split(":"); }
+    s = s.replace(/^\*\./, "");
+    if (sp && sp !== (port || (u.protocol === "https:" ? "443" : "80"))) return 0;
+    if (host === s) return 3;                       // exact host / IP
+    if (!/^[\d.]+$/.test(s) && !s.includes(":") && host.endsWith("." + s)) return 2;   // subdomain of the domain
+    return 0;
+  }
+  function publishAutofill() {
+    if (!ctx.session) { if (window.__rmmPmAutofill?._root === root) delete window.__rmmPmAutofill; return; }
+    window.__rmmPmAutofill = {
+      _root: root,
+      find(url) {
+        if (!root.isConnected || !ctx.session) { if (window.__rmmPmAutofill?._root === root) delete window.__rmmPmAutofill; return []; }
+        const out = [];
+        for (const list of afIndex.values()) for (const e of list) {
+          const score = siteMatch(e.site, url);
+          if (score) out.push({ ...e, score });
+        }
+        return out.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+      },
+    };
+    window.dispatchEvent(new CustomEvent("rmm:pm-autofill"));
+  }
+  async function indexAllVaults() {
+    for (const v of ctx.vaults) {
+      const vk = vkey(v.id); if (!vk) continue;
+      try {
+        const r = await api(`/vaults/${v.id}/data`);
+        for (const e of r.entries) { try { e._d = await C.decJson(vk, e.blob); } catch { e._d = null; } }
+        indexVault(v.id, r.entries);
+      } catch { /* vault not readable - skip */ }
+    }
+  }
+
   // ============================================================ Unlock / Setup
   async function boot() {
     root.innerHTML = `<div style="padding:40px;text-align:center;color:var(--subtext)">Loading …</div>`;
@@ -75,12 +129,14 @@ export function mount(root, ctx, H) {
 
   function lock() {
     ctx.session = null; ctx.vaultKeys.clear(); curVault = null; data = null; curEntry = null;
+    afIndex.clear(); publishAutofill();
     if (clip) { clearTimeout(clip); clip = null; }
     boot();
   }
 
   async function afterUnlock() {
     await loadVaults();
+    indexAllVaults();                                // browser autofill (in the background)
     // When opened from the client button: pre-select the matching entry/vault
     if (ctx.focusClient) { renderMain(); openClientLookup(ctx.focusClient); }
     else { curVault = ctx.vaults[0]?.id || null; renderMain(); if (curVault) openVault(curVault); }
@@ -154,6 +210,7 @@ export function mount(root, ctx, H) {
       for (const g of r.groups) { try { g._name = await C.decText(vk, g.name_enc); } catch { g._name = "(?)"; } }
       for (const e of r.entries) { try { e._d = await C.decJson(vk, e.blob); } catch { e._d = { name: "(cannot decrypt)" }; } }
       data = r;
+      indexVault(vid, r.entries);
     } catch (e) { if (el) el.innerHTML = err(e); return; }
     drawTree(); drawList(); renderDetail();
   }
@@ -202,6 +259,7 @@ export function mount(root, ctx, H) {
           <button class="btn btn-sm btn-icon" data-reveal title="Show">${icon("eye", 14)}</button><button class="btn btn-sm btn-icon" data-copyp title="Copy password">${icon("copy", 14)}</button>
           <button class="btn btn-sm btn-icon" data-fill title="Insert into the focused field / RMM dialog">${icon("fill", 14)}</button></div></div>
       ${field("URL", d.url, "url", true)}
+      ${d.autofill && d.site ? `<div style="margin-bottom:12px"><div style="font-size:11px;color:var(--subtext)">Browser autofill</div><div>${icon("fill", 14)} ${esc(d.site)}</div></div>` : ""}
       ${cl ? `<div style="margin-bottom:12px"><div style="font-size:11px;color:var(--subtext)">Linked client</div><div style="display:flex;gap:6px;align-items:center">${icon("device", 15)} ${esc(cl.hostname || e.client_id)}</div></div>` : ""}
       ${e.service ? field("Service", e.service, "service", false) : ""}
       ${d.notes ? `<div style="margin-bottom:12px"><div style="font-size:11px;color:var(--subtext)">Notes</div><div style="white-space:pre-wrap">${esc(d.notes)}</div></div>` : ""}
@@ -230,6 +288,9 @@ export function mount(root, ctx, H) {
         <label>Username</label><input data-f="username" value="${esc(d.username || "")}">
         <label>Password</label><div style="display:flex;gap:6px"><input data-f="password" type="text" value="${esc(d.password || "")}" style="flex:1;font-family:monospace"><button class="btn btn-icon" data-gen title="Generate">${icon("dice", 15)}</button></div>
         <label>URL</label><input data-f="url" value="${esc(d.url || "")}" placeholder="https://…">
+        <label>Autofill</label><label style="display:flex;gap:7px;align-items:center;cursor:pointer"><input type="checkbox" data-af ${d.autofill ? "checked" : ""}> Fill in automatically in the RMM browser</label>
+        <label data-siterow>Website</label><div data-siterow><input data-f="site" value="${esc(d.site || "")}" placeholder="Domain or IP, e.g. example.com, 192.168.1.1:8443" style="width:100%">
+          <div data-siteerr style="font-size:11.5px;color:var(--danger);margin-top:3px" hidden></div></div>
         <label>Linked client</label><select data-f="client_id"><option value="">— none —</option>${clients.map((c) => `<option value="${esc(c.id)}" ${e && e.client_id === c.id ? "selected" : ""}>${esc(c.hostname || c.id)}</option>`).join("")}</select>
         <label>Service</label><input data-f="service" value="${esc((e && e.service) || "")}" placeholder="e.g. SSH, RDP, web admin">
         <label style="align-self:start">Notes</label><textarea data-f="notes" rows="3">${esc(d.notes || "")}</textarea>
@@ -241,6 +302,23 @@ export function mount(root, ctx, H) {
     const cwrap = ov.querySelector("[data-custom]");
     const addField = (k = "", v = "") => { const row = document.createElement("div"); row.style.cssText = "display:flex;gap:6px;margin-bottom:5px"; row.innerHTML = `<input placeholder="Field name" value="${esc(k)}" data-ck style="width:40%"><input placeholder="Value" value="${esc(v)}" data-cv style="flex:1;font-family:monospace"><button class="btn btn-danger" data-rm >${icon("close", 14)}</button>`; row.querySelector("[data-rm]").addEventListener("click", () => row.remove()); cwrap.appendChild(row); };
     customRows.forEach(([k, v]) => addField(k, v));
+    // Autofill needs a website (domain or IP): suggested from the URL, checked on blur.
+    const afBox = ov.querySelector("[data-af]"), siteIn = ov.querySelector('[data-f="site"]'), siteErr = ov.querySelector("[data-siteerr]");
+    const syncSite = () => ov.querySelectorAll("[data-siterow]").forEach((x) => { x.style.display = afBox.checked ? "" : "none"; });
+    const hostFromUrl = (u) => { try { return new URL(/^[a-z]+:\/\//i.test(u) ? u : "http://" + u).host; } catch { return ""; } };
+    afBox.addEventListener("change", () => {
+      if (afBox.checked && !siteIn.value.trim()) siteIn.value = hostFromUrl(ov.querySelector('[data-f="url"]').value.trim());
+      syncSite(); if (afBox.checked) siteIn.focus();
+    });
+    const siteProblem = () => {
+      const v = siteIn.value.trim().toLowerCase().replace(/^[a-z]+:\/\//, "").split("/")[0];
+      if (!v) return "Autofill needs a website: a domain or an IP address.";
+      const ok = /^(\*\.)?([a-z0-9-]+\.)*[a-z0-9-]+(:\d{1,5})?$/.test(v) || /^\[[0-9a-f:]+\](:\d{1,5})?$/.test(v);
+      return ok ? "" : "That is not a domain or IP address (examples: example.com, 10.0.0.5, nas.local:5001).";
+    };
+    siteIn.addEventListener("blur", () => { const p = afBox.checked ? siteProblem() : ""; siteErr.textContent = p; siteErr.hidden = !p; });
+    siteIn.addEventListener("input", () => { if (!siteErr.hidden && !siteProblem()) siteErr.hidden = true; });
+    syncSite();
     ov.querySelector("[data-addf]").addEventListener("click", () => addField());
     ov.querySelector("[data-gen]").addEventListener("click", () => generatorDialog((pw) => { ov.querySelector('[data-f="password"]').value = pw; }));
     ov.querySelector("[data-ok]").addEventListener("click", async () => {
@@ -248,6 +326,14 @@ export function mount(root, ctx, H) {
       const fields = {}; cwrap.querySelectorAll("div").forEach((r) => { const k = r.querySelector("[data-ck]").value.trim(); const v = r.querySelector("[data-cv]").value; if (k) fields[k] = v; });
       const obj = { name: g("name").trim(), username: g("username"), password: g("password"), url: g("url"), notes: g("notes"), fields };
       if (!obj.name) { toast("Name is missing", "error"); return; }
+      if (afBox.checked) {
+        const p = siteProblem();
+        if (p) { siteErr.textContent = p; siteErr.hidden = false; siteIn.focus(); return; }
+        obj.autofill = true;
+        obj.site = siteIn.value.trim().toLowerCase().replace(/^[a-z]+:\/\//, "").split("/")[0];
+      } else if (siteIn.value.trim()) {
+        obj.site = siteIn.value.trim().toLowerCase();   // keep it for later, but autofill stays off
+      }
       try {
         const blob = await C.encJson(vkey(curVault), obj);
         const payload = { group_id: g("group_id"), client_id: g("client_id"), service: g("service").trim(), blob };

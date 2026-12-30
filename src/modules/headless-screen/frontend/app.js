@@ -20,13 +20,15 @@ async function hq(path) {
 }
 
 const winOnline = (c) => c.online && (c.platform || "").toLowerCase().includes("win");
+// Windows: Virtual Display Driver (IDD) · Linux: Xorg dummy driver (X11)
+const vdSupported = (c) => /win|linux/.test((c.platform || "").toLowerCase());
 
 export function renderHeadless(body) {
   body.innerHTML = `
     <div style="padding:14px 16px;font-size:13px;display:flex;flex-direction:column;gap:12px;height:100%;overflow:auto">
       <div data-pkg></div>
       <div>
-        <div style="font-weight:600;margin-bottom:4px">Choose an agent (Windows)</div>
+        <div style="font-weight:600;margin-bottom:4px">Choose an agent (Windows or Linux)</div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <select data-client style="min-width:260px"></select>
           <button class="btn" data-refresh>Get status</button>
@@ -36,8 +38,10 @@ export function renderHeadless(body) {
         <span style="color:var(--subtext)">Please choose an agent.</span>
       </div>
       <div style="color:var(--subtext);font-size:12px;line-height:1.6">
-        The virtual display is only needed when <b>no monitor</b> is attached to a Windows PC and
-        <b>nobody</b> is signed in – otherwise there is no desktop to capture. If somebody is signed in
+        The virtual display is only needed when <b>no monitor</b> is attached and
+        <b>nobody</b> is signed in – otherwise there is no desktop to capture.
+        Windows: open-source “Virtual Display Driver” (signed, Root\\MttVDD).
+        Linux: Xorg “dummy” driver (X11 only, takes effect after restarting the display manager). If somebody is signed in
         (also via RDP), the remote screen works without a driver. If several users are signed in,
         the remote screen window asks automatically whose session to connect.
       </div>
@@ -50,8 +54,8 @@ export function renderHeadless(body) {
     const prev = sel.value;
     const list = [...(state.clients || [])].sort((a, b) => (a.hostname || "").localeCompare(b.hostname || ""));
     sel.innerHTML = list.map((c) => {
-      const win = (c.platform || "").toLowerCase().includes("win");
-      const tag = win ? (c.online ? "" : " (offline)") : " (no Windows)";
+      const win = vdSupported(c);
+      const tag = win ? (c.online ? "" : " (offline)") : " (not supported)";
       return `<option value="${esc(c.id)}" ${win && c.online ? "" : "disabled"}>${esc(c.hostname)}${tag}</option>`;
     }).join("") || `<option value="">No agents</option>`;
     if (prev) sel.value = prev;
@@ -66,7 +70,7 @@ export function renderHeadless(body) {
     if (!cid || !c) { statusBox.innerHTML = `<span style="color:var(--subtext)">No agent chosen.</span>`; return; }
     if (!st) { statusBox.innerHTML = `<span style="color:var(--subtext)">⏳ Asking ${esc(c.hostname)} …</span>`; return; }
     if (st.supported === false) {
-      statusBox.innerHTML = `<b>${esc(c.hostname)}</b><div style="color:var(--subtext);margin-top:4px">The virtual display is only supported on Windows.</div>`;
+      statusBox.innerHTML = `<b>${esc(c.hostname)}</b><div style="color:var(--subtext);margin-top:4px">${esc(st.error || "The virtual display is only supported on Windows and Linux (X11).")}</div>`;
       return;
     }
     const badge = st.present

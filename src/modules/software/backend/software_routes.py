@@ -200,9 +200,11 @@ async def deploy(body: DeployBody, background: bool = False,
 
 
 @router.get("/agent-file/{pid}/{name}")
-def agent_file(pid: str, name: str, x_agent_token: str | None = Header(default=None)):
-    """Installation file for the AGENT (not public, only with an agent token)."""
-    if not x_agent_token or not hmac.compare_digest(x_agent_token, AGENT_TOKEN):
+def agent_file(pid: str, name: str, x_agent_token: str | None = Header(default=None), dl: str | None = None):
+    """Installation file for the AGENT (not public, only with an agent token or the
+    download ticket the backend put into the path, see app/dltickets.py)."""
+    from app import dltickets
+    if not dltickets.agent_download_ok(x_agent_token, dl, f"/api/software/agent-file/{pid}/"):
         raise HTTPException(403, "Agent token missing or wrong")
     safe = NAME_RE.sub("_", name)[:120]
     p = (FILES_DIR / pid / safe).resolve()

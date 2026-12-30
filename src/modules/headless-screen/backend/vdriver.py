@@ -87,8 +87,22 @@ def _local_matches() -> bool:
     if custom:
         return src == custom
     # No own URL: any package from the default source - or an older/hand-placed
-    # driver.zip without a source note - is fine.
+    # driver.zip without a source note - is fine, as long as it really holds a
+    # DISPLAY driver (an earlier resolver could pick the audio driver or the
+    # control app of a release -> then load it again).
+    if src == DEFAULT_MARK and not _zip_has_display_inf():
+        return False
     return src in ("", DEFAULT_MARK) or not src.startswith(("http://", "https://"))
+
+
+def _zip_has_display_inf() -> bool:
+    import zipfile
+    try:
+        with zipfile.ZipFile(ZIP) as z:
+            infs = [n.lower() for n in z.namelist() if n.lower().endswith(".inf")]
+    except Exception:
+        return False
+    return any("audio" not in n and "arm64" not in n for n in infs)
 
 
 def package_info() -> dict:
@@ -138,16 +152,23 @@ def _get(url: str, timeout: int = 30, accept: str = "*/*"):
 
 
 def _score(name: str) -> int:
+    """Pick the DISPLAY driver for x64 from a release. Releases also contain the
+    control app (VDD.Control*.zip, *.exe), an audio driver and ARM64 builds;
+    release 25.7.23 named the x64 build "x86"."""
     n = name.lower()
-    s = 0
-    if n.endswith(".zip"):
-        s += 5
-    if "x64" in n or "amd64" in n:
-        s += 2
-    if "driver" in n or "vdd" in n or "virtual" in n:
+    if not n.endswith(".zip"):
+        return -99
+    s = 5
+    if "virtualdisplaydriver" in n or "signed-driver" in n or "iddsample" in n:
+        s += 4
+    if "driver.only" in n or "driver" in n:
         s += 1
+    if "x64" in n or "amd64" in n or "x86" in n:
+        s += 2
     if "arm" in n:
-        s -= 3
+        s -= 6
+    if "audio" in n or "control" in n:
+        s -= 10
     return s
 
 

@@ -195,6 +195,74 @@
     if (checkError(doc, url)) return;
     hookDocument(doc);
     favicon(doc, url);
+    watchLogin(doc);
+  }
+
+  // ------------------------------------------------------------------ password autofill
+  // The dashboard (password manager, when unlocked) fills login forms. This page
+  // only REPORTS that a password field exists ("loginform") and fills on the
+  // command "fill" - the host must still match, so a page that navigated away in
+  // between never receives the credentials.
+  var loginObs = null, loginSent = "";
+  function visible(el) {
+    try { var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !el.disabled && !el.readOnly; } catch (e) { return false; }
+  }
+  function pwFields(doc) {
+    return Array.prototype.filter.call(doc.querySelectorAll('input[type="password"]'), visible);
+  }
+  function watchLogin(doc) {
+    loginSent = "";
+    if (loginObs) { try { loginObs.disconnect(); } catch (e) { /* ignore */ } loginObs = null; }
+    var check = function () {
+      var url = safeUrl();
+      if (loginSent === url) return;
+      if (pwFields(doc).length) { loginSent = url; post({ type: "loginform", url: url }); }
+    };
+    check();
+    var t = null;
+    try {
+      loginObs = new MutationObserver(function () { clearTimeout(t); t = setTimeout(check, 400); });
+      loginObs.observe(doc.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["type", "style", "class", "hidden"] });
+      setTimeout(function () { if (loginObs) loginObs.disconnect(); }, 60000);   // SPAs: watch the first minute
+    } catch (e) { /* ignore */ }
+  }
+  function setVal(el, v) {
+    var proto = Object.getPrototypeOf(el);
+    var desc = Object.getOwnPropertyDescriptor(proto, "value") || Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+    try { desc && desc.set ? desc.set.call(el, v) : (el.value = v); } catch (e) { el.value = v; }
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function userFieldFor(pw, doc) {
+    var scope = pw.form || doc;
+    var cands = Array.prototype.filter.call(scope.querySelectorAll('input'), function (i) {
+      var ty = (i.type || "text").toLowerCase();
+      return (ty === "text" || ty === "email" || ty === "tel" || ty === "") && visible(i);
+    });
+    var pref = cands.filter(function (i) {
+      var k = ((i.autocomplete || "") + " " + (i.name || "") + " " + (i.id || "")).toLowerCase();
+      return /user|mail|login|account|benutzer|name/.test(k);
+    });
+    var before = function (list) {
+      var hit = null;
+      list.forEach(function (i) { if (i.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING) hit = i; });
+      return hit;
+    };
+    return before(pref) || before(cands) || pref[0] || null;
+  }
+  function fillLogin(d) {
+    var doc = cdoc(); if (!doc) return post({ type: "filled", ok: false });
+    var host = "";
+    try { host = new URL(safeUrl()).host.toLowerCase(); } catch (e) { host = ""; }
+    if (!d.host || host !== String(d.host).toLowerCase()) return post({ type: "filled", ok: false, reason: "host" });
+    var pws = pwFields(doc);
+    if (!pws.length) return post({ type: "filled", ok: false, reason: "nofield" });
+    var pw = pws[0];
+    var uf = userFieldFor(pw, doc);
+    if (uf && d.username != null && d.username !== "") setVal(uf, String(d.username));
+    setVal(pw, String(d.password || ""));
+    // "new password + repeat" forms: fill only the first field
+    post({ type: "filled", ok: true });
   }
 
   // Scramjet's error page ("Uh oh!") and our own page from sw.js: tell the
@@ -308,6 +376,7 @@
       case "find-clear": try { w && w.getSelection().removeAllRanges(); } catch (x) { /* ignore */ } break;
       case "zoom": frame.frame.style.zoom = String(Math.min(3, Math.max(0.3, Number(d.level) || 1))); break;
       case "focus": try { frame.frame.focus(); } catch (x) { /* ignore */ } break;
+      case "fill": fillLogin(d); break;
       case "clear-data": clearData(); break;
       case "restart": restart(); break;
     }

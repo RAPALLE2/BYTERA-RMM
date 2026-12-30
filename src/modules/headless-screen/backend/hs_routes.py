@@ -22,9 +22,10 @@ def status(user: dict = Depends(get_current_user)):
 
 @router.get("/driver.zip")
 def driver_zip(x_agent_token: str | None = Header(default=None),
-               authorization: str | None = Header(default=None)):
-    # The agent downloads with the agent token (it is not signed in as a user).
-    agent_ok = agent_token_ok(x_agent_token)
+               authorization: str | None = Header(default=None), dl: str | None = None):
+    # The agent downloads with the agent token or the download ticket in the path.
+    from app import dltickets
+    agent_ok = dltickets.agent_download_ok(x_agent_token, dl, "/api/headless-screen/driver.zip")
     if not agent_ok and not authorization:
         raise HTTPException(403, "Agent token missing or wrong")
     if not vdriver.have_local():

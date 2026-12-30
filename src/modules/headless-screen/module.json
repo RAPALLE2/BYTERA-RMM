@@ -3,7 +3,7 @@
   "id": "headless-screen",
   "name": "Headless screen",
   "version": "1.0.0",
-  "description": "Remote screen even without a monitor: installs a virtual display driver on request (Windows only), so headless servers/VMs have a desktop to capture. Also a multi-user choice – if several users are signed in, you first choose one; that user gets the permission prompt, and their screen is seen and controlled.",
+  "description": "Remote screen even without a monitor: installs a virtual display on request, so headless servers/VMs have a desktop to capture: Windows – open-source, signed “Virtual Display Driver” (IddCx, Root\\MttVDD); Linux – Xorg “dummy” driver (X11). Also a multi-user choice – if several users are signed in, you first choose one; that user gets the permission prompt, and their screen is seen and controlled.",
   "author": "BYTERA",
   "category": "Fernzugriff",
   "icon": "🖥️",

@@ -19,6 +19,18 @@ import { state } from "./state.js";
 import { addPin } from "./sidebar.js";
 import { t } from "./i18n.js";
 import { getModules, isModuleOn } from "./modules.js";
+import { getToken } from "./api.js";
+import { BACKEND_URL } from "./config.js";
+
+// Networks of the internal browser (direct / agent links / client networks)
+// for website favourites - loaded once per dialog.
+async function loadBrowserNetworks() {
+  try {
+    const r = await fetch(`${BACKEND_URL}/api/browser/networks`, { headers: { Authorization: `Bearer ${getToken()}` } });
+    if (!r.ok) return [];
+    return (await r.json()).networks || [];
+  } catch { return []; }
+}
 
 // Apps that know a sensible sub-page. The key is the appId, the
 // value the list of possible props.tab values with a display name.
@@ -182,8 +194,23 @@ export function openAddFavoriteDialog() {
         <select id="fa-mode" style="${FIELD_CSS}">
           ${opt("internal", "🪟 internal browser window")}
           ${opt("external", "🔗 new browser tab")}
-        </select>`;
+        </select>
+        <div id="fa-net-row" style="display:none">
+          <label style="display:block;font-size:12px;color:var(--subtext);margin:10px 0 4px">${esc(t("Network (VPN / proxy)"))}</label>
+          <select id="fa-net" style="${FIELD_CSS}"><option value="">${esc(t("Automatic"))}</option></select>
+          <div style="font-size:11.5px;color:var(--subtext);margin-top:4px">${esc(t("The page opens through this network – e.g. an internal address via the VPN of a client."))}</div>
+        </div>`;
       fields.querySelector("#fa-url").addEventListener("input", suggestLabel);
+      const modeSel = fields.querySelector("#fa-mode");
+      const netRow = fields.querySelector("#fa-net-row");
+      const syncNet = () => { netRow.style.display = modeSel.value === "internal" && netRow.dataset.ok ? "" : "none"; };
+      modeSel.addEventListener("change", syncNet);
+      if (isModuleOn("browser")) loadBrowserNetworks().then((nets) => {
+        const sel = fields.querySelector("#fa-net");
+        if (!sel || !nets.length) return;
+        sel.insertAdjacentHTML("beforeend", nets.map((n) => `<option value="${esc(n.id)}">${esc(n.name)}${n.kind === "client" || n.kind === "agent" ? ` (${esc(n.client || n.kind)})` : ""}${n.online === false ? " – offline" : ""}</option>`).join(""));
+        netRow.dataset.ok = "1"; syncNet();
+      });
     } else if (kind === "client") {
       fields.innerHTML = `
         <label style="display:block;font-size:12px;color:var(--subtext);margin-bottom:4px">Client</label>
@@ -242,7 +269,8 @@ export function openAddFavoriteDialog() {
       const open_mode = fields.querySelector("#fa-mode")?.value || "internal";
       let name = url;
       try { name = new URL(url).hostname || url; } catch {}
-      return { kind: "website", url, open_mode, label: name, sub: url };
+      const network = open_mode === "internal" ? (fields.querySelector("#fa-net")?.value || "") : "";
+      return { kind: "website", url, open_mode, label: name, sub: url, ...(network ? { network } : {}) };
     }
     const targetId = fields.querySelector("#fa-target")?.value;
     if (kind === "client") {

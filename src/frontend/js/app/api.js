@@ -298,6 +298,7 @@ async function _request(path, options = {}) {
     }
     // Make network errors understandable: "Failed to fetch" tells nobody
     // anything, "server not reachable" does.
+    import("./errorlog.js").then((m) => m.noteRequestError(method, path, 0, err?.message || err)).catch(() => {});
     throw new Error(`Server not reachable (${path}): ${err?.message || err}`);
   } finally {
     if (timer) clearTimeout(timer);
@@ -322,6 +323,9 @@ async function _request(path, options = {}) {
     // So it is caught centrally here - that way it applies to EVERY call
     // without every app having to build it in itself.
     if (res.status === 403) _permissionDialog(message, path);
+    if (!path.startsWith("/api/audit/log-error")) {
+      import("./errorlog.js").then((m) => m.noteRequestError(method, path, res.status, message)).catch(() => {});
+    }
     throw new Error(message);
   }
 
@@ -817,6 +821,8 @@ export const api = {
   diagBundleUrl: () => `${BACKEND_URL}/api/diag/bundle`,
   // Support bundle (POST): logs of backend/frontend/agents, exact error code, layout.
   diagLogBundleUrl: () => `${BACKEND_URL}/api/diag/logbundle`,
+  diagErrorLookup: (id) => request(`/api/diag/error/${encodeURIComponent(id)}`),
+  diagRecentErrors: () => request("/api/diag/errors/recent"),
 
   // --- Nodes (a separate process on the client, see feature/node.js) ---
   listNodes: () => request("/api/nodes"),

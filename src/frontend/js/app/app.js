@@ -8,6 +8,7 @@
 //   5. "content router": decides which app function renders the content of a
 //      window (renderWindowContent)
 
+import "./errorlog.js";
 import "./uistates.js";
 import { state } from "./state.js";
 import { hasAnyClientPerm, hasClientPerm, hasGlobalPerm, isAdmin } from "./state.js";

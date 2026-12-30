@@ -647,8 +647,10 @@ def clean_browser(info) -> dict | None:
     return out or None
 
 
-def build(hours: int = DEFAULT_HOURS, browser: dict | None = None, username: str = "") -> bytes:
-    """Builds the bundle. Never throws."""
+def build(hours: int = DEFAULT_HOURS, browser: dict | None = None, username: str = "",
+          extra=None, readme_extra: str = "") -> bytes:
+    """Builds the bundle. Never throws.
+    extra(b): optional callback that adds own files (error bundle, errorbundle.py)."""
     hours = max(MIN_HOURS, min(int(hours or DEFAULT_HOURS), MAX_HOURS))
     now = time.time()
     cutoff = now - hours * 3600
@@ -774,8 +776,11 @@ def build(hours: int = DEFAULT_HOURS, browser: dict | None = None, username: str
     except Exception as e:             # noqa: BLE001
         b.problem("system.txt", e)
 
+    if extra is not None:
+        guard("error bundle", lambda: extra(b))
+
     # ----------------------------------------------------------- README + problems
-    readme = f"""BYTERA log bundle
+    readme = readme_extra + f"""BYTERA log bundle
 =================
 Created:     {_iso(now)}   by {username or '-'}
 Period:      the last {hours} hours

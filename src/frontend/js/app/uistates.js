@@ -69,6 +69,7 @@ export function errorState(what, err, { retry = true } = {}) {
   const id = `E-${Date.now().toString(36).toUpperCase()}-${(++_errSeq).toString(36).toUpperCase()}`;
   try { console.error(`[${id}] ${what}:`, err); } catch { /* ignore */ }
   const msg = (err && (err.message || String(err))) || "";
+  _report(id, `${what}${msg ? ": " + msg : ""}`, null);
   return `<div class="ui-error" role="alert"><b>⚠ ${esc(what)}</b>
     ${msg ? `<div class="ui-error-msg">${esc(msg)}</div>` : ""}
     <div class="ui-error-act">${retry ? `<button class="btn btn-sm" data-ui-retry>↻ ${esc(t("Try again"))}</button>` : ""}
@@ -153,6 +154,15 @@ try {
 //    content area (only child, no form fields around it) inside an app window
 //    gets "Try again" (draws the app again) and a copyable error ID.
 let _eSeq = 0;
+const _seenErr = new Map();
+// Register a shown error ID (error bundle, Settings -> Errors) with its window/app/client.
+function _report(id, text, winKey) {
+  import("./state.js").then(({ state }) => {
+    const w = winKey ? (state.windows || []).find((x) => x.key === winKey) : null;
+    const ctx = w ? { win: w.key, app: w.appId, clientId: (w.props && (w.props.clientId || w.props.client_id)) || "" } : {};
+    return import("./errorlog.js").then((m) => m.reportErrorId(id, text, ctx));
+  }).catch(() => {});
+}
 function decorateError(el) {
   if (!(el instanceof HTMLElement) || el.dataset.uiErr) return;
   const st = el.getAttribute("style") || "";
@@ -165,8 +175,17 @@ function decorateError(el) {
   const txt = (el.textContent || "").trim();
   if (!txt || txt.length > 400) return;
   el.dataset.uiErr = "1";
-  const id = `E-${Date.now().toString(36).toUpperCase()}-${(++_eSeq).toString(36).toUpperCase()}`;
-  try { console.error(`[${id}]`, txt); } catch { /* */ }
+  // The same error in the same window (auto refresh re-renders it) keeps its
+  // ID for 5 minutes - one ID per problem, not one per redraw.
+  const dk = `${key}|${txt}`, prev = _seenErr.get(dk), now = Date.now();
+  const id = prev && now - prev.ts < 300000 ? prev.id
+    : `E-${now.toString(36).toUpperCase()}-${(++_eSeq).toString(36).toUpperCase()}`;
+  if (!prev || prev.id !== id) {
+    try { console.error(`[${id}]`, txt); } catch { /* */ }
+    _report(id, txt, key);
+    _seenErr.set(dk, { id, ts: now });
+    if (_seenErr.size > 200) _seenErr.delete(_seenErr.keys().next().value);
+  }
   const act = document.createElement("div");
   act.className = "ui-error-act";
   act.innerHTML = `${key ? `<button class="btn btn-sm" data-ui-reload="${esc(key)}">↻ ${esc(t("Try again"))}</button>` : ""}

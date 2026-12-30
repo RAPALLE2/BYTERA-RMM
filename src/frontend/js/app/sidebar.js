@@ -143,7 +143,7 @@ export async function openPin(pin) {
     }
     if (pin.kind === "website") {
       const m = await import("./modules.js");   // browser module, otherwise a new tab
-      m.openWebsiteEntry({ url: pin.url, name: pin.label || pin.url, open_mode: pin.open_mode || "internal" });
+      m.openWebsiteEntry({ url: pin.url, name: pin.label || pin.url, open_mode: pin.open_mode || "internal", network: pin.network || "" });
       return;
     }
     if (pin.kind === "client") { revealClient(pin.targetId); select("client", pin.targetId); return; }

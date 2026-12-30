@@ -121,6 +121,54 @@ def diag_logbundle(body: LogBundleBody, user: dict = Depends(get_current_user)):
         headers={"Content-Disposition": f'attachment; filename="bytera-logbundle-{stamp}.zip"'})
 
 
+class ErrorBundleBody(BaseModel):
+    error_id: str
+    browser: dict | None = None
+    frontend_log: list | None = None     # ring buffer of this browser tab (errorlog.js)
+    context: dict | None = None          # {client_id, app, win} known in the browser
+
+
+@router.get("/api/diag/error/{error_id}")
+def diag_error_lookup(error_id: str, user: dict = Depends(get_current_user)):
+    """What is known about an error ID (before downloading the bundle)."""
+    _require(user)
+    from app import errorbundle
+    if not errorbundle.valid_id(error_id):
+        raise HTTPException(400, "Not an error ID (format E-XXXXXXXX-N or RMM-XXXX-N)")
+    return errorbundle.locate(error_id)
+
+
+@router.get("/api/diag/errors/recent")
+def diag_recent_errors(limit: int = 50, user: dict = Depends(get_current_user)):
+    """Recent error IDs reported by dashboards (newest first)."""
+    _require(user)
+    rows = db._conn.execute(
+        "SELECT ts, username, details FROM audit_log WHERE action IN ('error.reported','error.warn') "
+        "AND details LIKE '%[E-%' ORDER BY ts DESC LIMIT ?", (max(1, min(int(limit), 200)),)).fetchall()
+    import re as _re
+    out = []
+    for r in rows:
+        m = _re.search(r"\[(E-[A-Z0-9]+-[A-Z0-9]+)\]\s*(.*)", r["details"] or "")
+        if m:
+            out.append({"id": m.group(1), "ts": r["ts"], "user": r["username"], "text": m.group(2)[:300]})
+    return {"errors": out}
+
+
+@router.post("/api/diag/errorbundle")
+def diag_errorbundle(body: ErrorBundleBody, user: dict = Depends(get_current_user)):
+    """Error bundle: logs of backend, frontend, agents, nodes, audit, jobs and
+    the DB rows that belong to ONE error ID, for the time around it."""
+    _require(user)
+    from app import errorbundle
+    if not errorbundle.valid_id(body.error_id):
+        raise HTTPException(400, "Not an error ID (format E-XXXXXXXX-N or RMM-XXXX-N)")
+    data = errorbundle.build(body.error_id, body.frontend_log, body.browser, user["username"], body.context)
+    eid = body.error_id.strip().upper()
+    db.add_audit_entry(user["username"], "diag.errorbundle", target=eid, details=f"{len(data) // 1024} KB")
+    return Response(content=data, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="bytera-error-{eid}.zip"'})
+
+
 @router.post("/api/diag/clear")
 def diag_clear(user: dict = Depends(get_current_user)):
     _require(user)

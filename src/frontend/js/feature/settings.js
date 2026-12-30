@@ -15,7 +15,9 @@ import { condenseHints } from "../app/help.js";
 import { buildSubTabs } from "../app/subtabs.js";
 import { t } from "../app/i18n.js";
 import { isAdmin, hasGlobalPerm } from "../app/state.js";
-import { renderSource } from "./source.js";
+import { renderSource, collectBrowserInfo } from "./source.js";
+import { getToken } from "../app/api.js";
+import { saveUrlAs } from "../app/utils.js";
 import { registerCleanup } from "../app/windowmanager.js";
 import { getModuleApi, moduleRequest } from "../app/modules.js";
 import { fillStyleSelect } from "../app/styles.js";
@@ -42,13 +44,14 @@ export function renderSettings(body, win) {
       users: admin || hasGlobalPerm("create_users"),
       branding: admin || hasGlobalPerm("manage_branding"),
       source: admin || hasGlobalPerm("see_source"),
+      errors: admin || hasGlobalPerm("see_source"),
+      credits: true,          // "About & credits" - everybody
       security: admin,
       activation: admin || hasGlobalPerm("manage_modules"),
       modstore: admin || hasGlobalPerm("manage_modules"),
       migration: admin,
-      credits: true,          // "About & credits" - everybody
     };
-    const order = ["general", "users", "branding", "security", "activation", "modstore", "migration", "source", "credits"];
+    const order = ["general", "users", "branding", "security", "activation", "modstore", "migration", "source", "errors", "credits"];
     const allowed = order.filter((k) => canTab[k]);
     if (!allowed.includes(activeTab)) activeTab = allowed[0] || "general";
     const tabLabel = { general: t("tab_general"), users: t("tab_users"),
@@ -58,7 +61,8 @@ export function renderSettings(body, win) {
       modstore: "🧩 Module store",
       migration: "📦 Migration",
       source: "Source",
-      credits: "ℹ️ About & credits" };
+      errors: "🧯 " + t("Errors"),
+      credits: "ℹ️ " + t("About & credits") };
     body.innerHTML = `
       <div style="display:flex;flex-direction:column;height:100%">
         <div class="tab-bar" style="padding:10px 14px;border-bottom:1px solid var(--border);gap:6px">
@@ -78,9 +82,10 @@ export function renderSettings(body, win) {
     else if (activeTab === "activation") renderActivationTab(content);
     else if (activeTab === "modstore") renderModStoreTab(content);
     else if (activeTab === "migration") renderMigrationTab(content);
+    else if (activeTab === "errors") renderErrorsTab(content, win && win.props && win.props.errorId);
     else if (activeTab === "credits") {
       import("./credits.js").then((m) => m.renderCreditsTab(content))
-        .catch((e) => { content.textContent = "About page could not be loaded: " + e.message; });
+        .catch((e) => { content.innerHTML = `<div class="settings-section" style="color:var(--danger)">${esc(e.message)}</div>`; });
     }
     else if (activeTab === "source") {
       // Source has no inner padding of its own -> otherwise everything sticks to the window edge
@@ -89,6 +94,81 @@ export function renderSettings(body, win) {
       content.appendChild(wrap);
       sourceCleanup = renderSource(wrap);
     }
+  }
+
+  // ---------------- ERRORS: error bundle for ONE error ID ----------------
+  // Logs of all components involved (backend, frontend, agents, nodes, audit,
+  // jobs, DB rows) for the time around the error -> one ZIP for support.
+  async function renderErrorsTab(root, presetId) {
+    const { recentErrorIds, getFrontendLog } = await import("../app/errorlog.js");
+    const local = recentErrorIds();
+    root.innerHTML = `
+      <div class="settings-section" style="max-width:820px">
+        <h3>🧯 ${esc(t("Error bundle"))}</h3>
+        <p style="color:var(--subtext);font-size:13px;line-height:1.5;margin:0 0 12px">${esc(t("Enter the error ID that was shown with the error (e.g. E-MY9GIB4F-1 or RMM-SCR-12). The bundle contains the logs of all components involved for the time around the error: backend, this browser, the agents and nodes of the device, the audit log, backend jobs and the database rows of the device. Passwords and tokens are removed."))}</p>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <input id="eb-id" placeholder="E-XXXXXXXX-N" value="${esc(presetId || "")}" style="flex:1;min-width:220px;font-family:monospace;text-transform:uppercase">
+          <button class="btn" id="eb-check">${esc(t("Check"))}</button>
+          <button class="btn-primary" id="eb-dl">📦 ${esc(t("Download error bundle"))}</button>
+        </div>
+        <div id="eb-err" class="form-error hidden" style="margin-top:8px"></div>
+        <div id="eb-info" style="margin-top:10px;font-size:12.5px"></div>
+        <h4 style="margin:18px 0 6px">${esc(t("Recent errors"))}</h4>
+        <div id="eb-list" style="border:1px solid var(--border);border-radius:9px;max-height:340px;overflow:auto"><div style="padding:10px;color:var(--subtext)">${esc(t("Loading …"))}</div></div>
+      </div>`;
+    const idIn = root.querySelector("#eb-id"), errEl = root.querySelector("#eb-err"), info = root.querySelector("#eb-info");
+    const RX = /^(E-[A-Z0-9]+-[A-Z0-9]+|RMM-[A-Z0-9]+-\d+)$/;
+    const val = () => idIn.value.trim().toUpperCase();
+    const showErr = (m) => { errEl.textContent = m; errEl.classList.toggle("hidden", !m); };
+    idIn.addEventListener("blur", () => showErr(val() && !RX.test(val()) ? t("That is not an error ID (format E-XXXXXXXX-N or RMM-XXXX-N).") : ""));
+    idIn.addEventListener("input", () => { if (!errEl.classList.contains("hidden") && RX.test(val())) showErr(""); });
+    const ctxFor = (id) => local.find((x) => x.id === id) || {};
+    root.querySelector("#eb-check").addEventListener("click", async () => {
+      if (!RX.test(val())) { showErr(t("That is not an error ID (format E-XXXXXXXX-N or RMM-XXXX-N).")); return; }
+      showErr("");
+      try {
+        const r = await api.diagErrorLookup(val());
+        info.innerHTML = r.found
+          ? `✅ ${esc(t("Found"))}: ${esc(r.where)} · ${r.ts ? esc(new Date(r.ts * 1000).toLocaleString()) : "—"}${r.user ? " · " + esc(r.user) : ""}${r.client_id ? " · Client " + esc(r.client_id) : ""}<div style="color:var(--subtext);margin-top:4px;word-break:break-word">${esc(r.details || "")}</div>`
+          : `⚠ ${esc(t("Not found in the logs – the bundle covers the time from the ID or the last hour."))}`;
+      } catch (e) { showErr(e.message); }
+    });
+    root.querySelector("#eb-dl").addEventListener("click", async (ev) => {
+      if (!RX.test(val())) { showErr(t("That is not an error ID (format E-XXXXXXXX-N or RMM-XXXX-N).")); idIn.focus(); return; }
+      showErr("");
+      const btn = ev.currentTarget, label = btn.textContent;
+      btn.style.width = btn.offsetWidth + "px"; btn.disabled = true; btn.textContent = "⏳ …";
+      try {
+        const c = ctxFor(val());
+        const res = await fetch("/api/diag/errorbundle", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken() || ""}` },
+          body: JSON.stringify({ error_id: val(), browser: collectBrowserInfo(), frontend_log: getFrontendLog(),
+                                 context: { client_id: c.clientId || "", app: c.app || "", win: c.win || "" } }),
+        });
+        if (!res.ok) { let m = `${t("error")} ${res.status}`; try { m = (await res.json()).detail || m; } catch {} throw new Error(m); }
+        const u = URL.createObjectURL(await res.blob());
+        saveUrlAs(u, `bytera-error-${val()}.zip`);
+        setTimeout(() => URL.revokeObjectURL(u), 60000);
+        window.notify?.(t("Error bundle downloaded"), "success", 4000);
+      } catch (e) { showErr(e.message); }
+      finally { btn.disabled = false; btn.textContent = label; btn.style.width = ""; }
+    });
+    // recent errors: this browser + reported by all dashboards
+    let remote = [];
+    try { remote = (await api.diagRecentErrors()).errors || []; } catch { /* no permission / offline */ }
+    const seen = new Set();
+    const all = [...local.map((x) => ({ ...x, here: true })), ...remote].filter((x) => !seen.has(x.id) && seen.add(x.id))
+      .sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 60);
+    const list = root.querySelector("#eb-list");
+    list.innerHTML = all.length ? all.map((x) => `<a data-eid="${esc(x.id)}" style="display:flex;gap:10px;padding:7px 10px;border-bottom:1px solid var(--border);cursor:pointer;min-width:0">
+        <code style="flex:0 0 auto">${esc(x.id)}</code>
+        <span style="flex:0 0 auto;color:var(--subtext)">${x.ts ? esc(new Date(x.ts).toLocaleString()) : "—"}</span>
+        <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(x.text || "")}">${esc(x.text || "")}</span>
+        <span style="flex:0 0 auto;color:var(--subtext)">${x.here ? esc(t("this browser")) : esc(x.user || "")}</span></a>`).join("")
+      : `<div class="ui-empty" style="padding:18px"><div class="ui-empty-ic">✅</div><h4>${esc(t("No errors"))}</h4><p>${esc(t("No error IDs were shown recently."))}</p></div>`;
+    list.querySelectorAll("[data-eid]").forEach((a) => a.addEventListener("click", () => { idIn.value = a.dataset.eid; showErr(""); root.querySelector("#eb-check").click(); }));
+    if (presetId) root.querySelector("#eb-check").click();
   }
 
   // ---------------- ACTIVATION (redeem a code - no function yet) ----------------
@@ -861,8 +941,17 @@ export function renderSettings(body, win) {
           : `<option value="">${t("set_no_releases")}</option>`;
         upInfoLoaded = true;
         loading.classList.add("hidden"); content.classList.remove("hidden");
+        // GitHub failed but an older result exists: show it with the reason.
+        // Own text nodes so autotrans.js can translate both sentences.
+        const upErr = root.querySelector("#up-error");
+        if (info.stale) {
+          upErr.innerHTML = `<span>Showing the last known state from GitHub.</span> <span>${esc(info.stale_reason || "")}</span>`;
+          upErr.classList.remove("hidden");
+        } else {
+          upErr.classList.add("hidden");
+        }
       } catch (e) {
-        loading.textContent = `${t("error")}: ${e.message}`;
+        loading.innerHTML = `${esc(t("error"))}: <span>${esc(e.message)}</span>`;
       }
     }
 

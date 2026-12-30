@@ -1,76 +1,79 @@
 // feature/credits.js
 // ------------------
-// Settings -> "About & credits": who made BYTERA RMM, direct links to the
-// developer (GitHub, Discord, website), versions, licence and the open-source
-// libraries that ship with the frontend/backend.
-// Visible for everyone who can open the settings (no permission needed).
+// Settings -> "About & credits": who made BYTERA RMM, links to the developer
+// (GitHub, Discord, website, licence), versions and the open-source components
+// that ship with BYTERA or that it installs. Visible for everybody who can open
+// the settings (no permission needed).
+//
+// Look: a dark hero card; ALL links are white and never underlined (only the
+// card/row highlights on hover) - same in light and dark themes.
 
 import { api } from "../app/api.js";
 import { esc } from "../app/utils.js";
+import { t } from "../app/i18n.js";
 
 const LINKS = [
-  { icon: "🐙", label: "GitHub", sub: "RAPALLE2/BYTERA-RMM – source code, releases, issues", url: "https://github.com/RAPALLE2/BYTERA-RMM" },
-  { icon: "💬", label: "Discord", sub: "Community, support & feature requests", url: "https://dc.rapalle.net" },
+  { icon: "🐙", label: "GitHub", get sub() { return t("Source code, releases, issues"); }, url: "https://github.com/RAPALLE2/BYTERA-RMM" },
+  { icon: "💬", label: "Discord", get sub() { return t("Community, support & ideas"); }, url: "https://dc.rapalle.net" },
   { icon: "🌐", label: "Website", sub: "rapalle.net", url: "https://rapalle.net" },
-  { icon: "📄", label: "License", sub: "MIT – © 2026 RAPALLE2", url: "https://github.com/RAPALLE2/BYTERA-RMM/blob/main/LICENSE" },
+  { icon: "📄", get label() { return t("License"); }, sub: "MIT · © 2026 Rapalle", url: "https://github.com/RAPALLE2/BYTERA-RMM/blob/main/LICENSE" },
 ];
 
-// Open-source components that are part of BYTERA (frontend vendor folder +
-// the main backend packages). Name, purpose, licence, homepage.
+// [name, used for, licence, homepage, group]
 const THIRD_PARTY = [
-  ["xterm.js", "Terminal emulator", "MIT", "https://xtermjs.org"],
-  ["Socket.IO", "Live connection browser ↔ backend", "MIT", "https://socket.io"],
-  ["Apache Guacamole (common-js)", "RDP/VNC/SSH in the browser", "Apache-2.0", "https://guacamole.apache.org"],
-  ["Scramjet", "Web browser module (proxy)", "MIT", "https://github.com/MercuryWorkshop/scramjet"],
-  ["bare-mux / epoxy-transport", "Transport for the browser module", "MIT / MIT", "https://github.com/MercuryWorkshop"],
-  ["FastAPI", "Backend web framework", "MIT", "https://fastapi.tiangolo.com"],
-  ["Uvicorn", "ASGI server", "BSD-3-Clause", "https://www.uvicorn.org"],
-  ["python-socketio", "Socket.IO server", "MIT", "https://github.com/miguelgrinberg/python-socketio"],
-  ["WireGuard", "VPN module", "GPL-2.0 / MIT (tools)", "https://www.wireguard.com"],
-  ["cloudflared", "Cloudflare tunnel module", "Apache-2.0", "https://github.com/cloudflare/cloudflared"],
+  ["xterm.js", "Terminal in the browser", "MIT", "https://xtermjs.org", "Frontend"],
+  ["Socket.IO", "Live connection browser ↔ backend", "MIT", "https://socket.io", "Frontend"],
+  ["Apache Guacamole (common-js)", "RDP / VNC / SSH in the browser", "Apache-2.0", "https://guacamole.apache.org", "Frontend"],
+  ["Scramjet", "Built-in web browser", "MIT", "https://github.com/MercuryWorkshop/scramjet", "Frontend"],
+  ["bare-mux · epoxy-transport", "Transport of the web browser", "MIT", "https://github.com/MercuryWorkshop", "Frontend"],
+  ["FastAPI", "Backend web framework", "MIT", "https://fastapi.tiangolo.com", "Backend"],
+  ["Uvicorn", "ASGI server", "BSD-3-Clause", "https://www.uvicorn.org", "Backend"],
+  ["python-socketio", "Socket.IO server", "MIT", "https://github.com/miguelgrinberg/python-socketio", "Backend"],
+  ["cryptography", "Encryption (end to end, keys)", "Apache-2.0 / BSD", "https://cryptography.io", "Backend"],
+  ["pykeepass", "KeePass import/export (passwords)", "GPL-3.0", "https://github.com/libkeepass/pykeepass", "Modules"],
+  ["WireGuard", "VPN module", "GPL-2.0 / MIT", "https://www.wireguard.com", "Modules"],
+  ["cloudflared", "Cloudflare tunnel module", "Apache-2.0", "https://github.com/cloudflare/cloudflared", "Modules"],
+  ["restic", "Backups", "BSD-2-Clause", "https://restic.net", "Modules"],
+  ["Virtual Display Driver", "Headless screen (Windows)", "MIT", "https://github.com/VirtualDrivers/Virtual-Display-Driver", "Modules"],
+  ["X.Org dummy driver", "Headless screen (Linux)", "MIT/X11", "https://gitlab.freedesktop.org/xorg/driver/xf86-video-dummy", "Modules"],
 ];
 
 export function renderCreditsTab(root) {
+  const groups = [...new Set(THIRD_PARTY.map((x) => x[4]))];
   root.innerHTML = `
     <div class="settings-section credits">
       <div class="cr-hero">
         <div class="cr-logo">BYTR</div>
-        <div>
+        <div class="cr-head">
           <div class="cr-title">BYTERA <span>RMM</span></div>
-          <div class="cr-sub">Made by <b>Rapalle</b> · created 03.07.2026</div>
+          <div class="cr-sub">${esc(t("Made by"))} <b>Rapalle</b> · ${esc(t("created"))} 03.07.2026</div>
           <div class="cr-ver" id="cr-ver">…</div>
         </div>
+        <div class="cr-links">
+          ${LINKS.map((l) => `
+            <a class="cr-link" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" title="${esc(l.url)}">
+              <span class="cr-ic">${l.icon}</span>
+              <span class="cr-txt"><b>${esc(l.label)}</b><small>${esc(l.sub)}</small></span>
+              <span class="cr-go">↗</span>
+            </a>`).join("")}
+        </div>
+        <p class="cr-note">${esc(t("Questions, bugs or ideas: write on Discord or open an issue on GitHub – that reaches the developer directly."))}</p>
       </div>
 
-      <h3>Contact the developer</h3>
-      <div class="cr-links">
-        ${LINKS.map((l) => `
-          <a class="cr-link" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">
-            <span class="cr-ic">${l.icon}</span>
-            <span class="cr-txt"><b>${esc(l.label)}</b><small>${esc(l.sub)}</small></span>
-            <span class="cr-go">↗</span>
-          </a>`).join("")}
-      </div>
-      <p class="cr-note">Questions, bugs or ideas: open a ticket on Discord or an issue on GitHub –
-        that reaches the developer directly.</p>
-
-      <h3>Open-source components</h3>
-      <div style="overflow-x:auto">
-        <table class="data-table cr-table">
-          <thead><tr><th>Component</th><th>Used for</th><th>License</th></tr></thead>
-          <tbody>
-            ${THIRD_PARTY.map(([n, what, lic, url]) => `<tr>
-              <td><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(n)}</a></td>
-              <td>${esc(what)}</td><td>${esc(lic)}</td></tr>`).join("")}
-          </tbody>
-        </table>
-      </div>
-      <p class="cr-note">BYTERA RMM is a personal project, provided "as is" without warranty – see README and LICENSE.
-        Parts of it were written with the help of AI.</p>
+      <h3>${esc(t("Open-source components"))}</h3>
+      ${groups.map((g) => `
+        <div class="cr-group">${esc(t(g))}</div>
+        <div class="cr-list">
+          ${THIRD_PARTY.filter((x) => x[4] === g).map(([n, what, lic, url]) => `
+            <a class="cr-row" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(url)}">
+              <span class="cr-name">${esc(n)}</span><span class="cr-what">${esc(t(what))}</span><span class="cr-lic">${esc(lic)}</span>
+            </a>`).join("")}
+        </div>`).join("")}
+      <p class="cr-foot">${esc(t("BYTERA RMM is a personal project, provided “as is” without warranty – see README and LICENSE. Parts of it were written with the help of AI."))}</p>
     </div>`;
 
   api.getVersions().then((v) => {
     const el = root.querySelector("#cr-ver");
-    if (el) el.textContent = `Backend ${v.backend || "?"} · Agent ${v.agent || "?"}`;
+    if (el) el.textContent = `Backend ${v.backend || "—"} · Agent ${v.agent || "—"}`;
   }).catch(() => { const el = root.querySelector("#cr-ver"); if (el) el.textContent = ""; });
 }
