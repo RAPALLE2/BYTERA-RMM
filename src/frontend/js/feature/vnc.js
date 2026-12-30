@@ -608,6 +608,15 @@ export function renderVnc(body, win) {
       window.notify?.(t("vnc_file_received", { name: st.name }), "success");
     }
   }
+  let _blockedAt = 0;
+  function onSessBlocked(d) {
+    if (d.id !== clientId) return;
+    const now = Date.now();
+    if (now - _blockedAt < 8000) return;
+    _blockedAt = now;
+    addChat(null, t("vnc_input_blocked"), true);
+    window.notify?.(t("vnc_input_blocked"), "warning", 6000);
+  }
   function onSessDisc(d) {
     if (d.id !== clientId) return;
     addChat(null, t("vnc_chat_user_left"), true);
@@ -616,6 +625,7 @@ export function renderVnc(body, win) {
   dashboardSocket.on("screen-session-chat", onSessChat);
   dashboardSocket.on("screen-session-grant", onSessGrant);
   dashboardSocket.on("screen-session-disconnect", onSessDisc);
+  dashboardSocket.on("screen-session-blocked", onSessBlocked);
   dashboardSocket.on("screen-session-perms", onSessPerms);
   dashboardSocket.on("screen-file-ack", onFileAck);
   dashboardSocket.on("screen-file-out", onFileOut);
@@ -677,6 +687,7 @@ export function renderVnc(body, win) {
     dashboardSocket.off("screen-clipboard", onClipboard);
     dashboardSocket.off("screen-session-chat", onSessChat);
     dashboardSocket.off("screen-session-grant", onSessGrant);
+    dashboardSocket.off("screen-session-blocked", onSessBlocked);
     dashboardSocket.off("screen-session-disconnect", onSessDisc);
     dashboardSocket.off("screen-session-perms", onSessPerms);
     dashboardSocket.off("screen-file-ack", onFileAck);
@@ -1405,6 +1416,7 @@ export function renderVnc(body, win) {
     dashboardSocket.off("screen-clipboard", onClipboard);
     dashboardSocket.off("screen-session-chat", onSessChat);
     dashboardSocket.off("screen-session-grant", onSessGrant);
+    dashboardSocket.off("screen-session-blocked", onSessBlocked);
     dashboardSocket.off("screen-session-disconnect", onSessDisc);
     dashboardSocket.off("screen-session-perms", onSessPerms);
     dashboardSocket.off("screen-file-ack", onFileAck);

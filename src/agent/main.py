@@ -7159,6 +7159,7 @@ TEXTS = {
         "sess_req_allow": "Erlauben",
         "sess_req_deny": "Ablehnen",
         "sess_req_denied": "Anfrage nach Administrator-Rechten abgelehnt.",
+        "sess_remote_blocked": "Fernsteuerung dieses Fensters gesperrt – nur Sie können es bedienen.",
         "perm_files": "Dateien",
         "perm_on_files": "Datei-Uebertragung erlaubt.",
         "perm_off_files": "Datei-Uebertragung gesperrt.",
@@ -7211,6 +7212,7 @@ TEXTS = {
         "sess_req_allow": "Allow",
         "sess_req_deny": "Deny",
         "sess_req_denied": "Request for administrator rights denied.",
+        "sess_remote_blocked": "Remote control of this window is blocked - only you can operate it.",
         "perm_files": "Files",
         "perm_on_files": "File transfer allowed.",
         "perm_off_files": "File transfer blocked.",
@@ -7246,6 +7248,111 @@ def ht(key, **kw):
 # thread; all other threads hand their Tk work there via ui_call().
 import queue as _queue
 _UI = {"root": None, "q": _queue.Queue(), "ok": False, "ready": threading.Event()}
+
+
+# --- Our own windows are for the USER only -----------------------------------
+# The session window (switches for control/clipboard/files/admin rights, the
+# "allow admin rights" request) and the consent prompt must never be operated
+# by the remote input of the dashboard - otherwise the administrator could
+# simply click "allow" himself and grant himself rights. The UI thread keeps the
+# screen rectangles (and on Windows the window handles) of these windows up to
+# date; do_input drops clicks/scrolling on them and every keystroke while one of
+# them has the focus. As a second line the buttons themselves refuse a click
+# that came right after an injected remote click.
+_GUARD = {"wins": [], "rects": [], "hwnds": set(), "focus": False,
+          "last_inj": 0.0, "notified": 0.0, "notify": None}
+
+
+def guard_add(win):
+    # UI thread. Registers a Toplevel as "only the user may operate this".
+    if win not in _GUARD["wins"]:
+        _GUARD["wins"].append(win)
+    guard_refresh()
+
+
+def guard_refresh():
+    # UI thread only (Tk calls). Called by the pump every 40 ms.
+    rects, hwnds, focus, alive = [], set(), False, []
+    root = _UI.get("root")
+    try:
+        fw = root.focus_get() if root is not None else None
+    except Exception:
+        fw = None
+    for w in _GUARD["wins"]:
+        try:
+            if not w.winfo_exists():
+                continue
+        except Exception:
+            continue
+        alive.append(w)
+        try:
+            if sys.platform == "win32":
+                try: hwnds.add(int(w.wm_frame(), 16))
+                except Exception: pass
+                try: hwnds.add(int(w.winfo_id()))
+                except Exception: pass
+            if w.state() in ("withdrawn", "iconic"):
+                continue
+            x, y = w.winfo_rootx(), w.winfo_rooty()
+            # Generous margin: title bar (close/minimize) and border belong to it.
+            rects.append((x - 12, y - 48, x + w.winfo_width() + 12, y + w.winfo_height() + 12))
+            if fw is not None and str(fw).startswith(str(w)):
+                focus = True
+        except Exception:
+            pass
+    if sys.platform == "win32" and hwnds and not focus:
+        try:
+            import ctypes
+            fg = ctypes.windll.user32.GetForegroundWindow()
+            if fg and int(fg) in hwnds:
+                focus = True
+        except Exception:
+            pass
+    _GUARD["wins"], _GUARD["rects"], _GUARD["hwnds"], _GUARD["focus"] = alive, rects, hwnds, focus
+
+
+def guard_hit(x, y):
+    # Any thread. True = the point lies on one of the protected windows.
+    for (x1, y1, x2, y2) in list(_GUARD["rects"]):
+        if x1 <= x <= x2 and y1 <= y <= y2:
+            return True
+    hw = _GUARD["hwnds"]
+    if sys.platform == "win32" and hw:
+        try:
+            import ctypes
+            from ctypes import wintypes
+            u32 = ctypes.windll.user32
+            u32.WindowFromPoint.restype = wintypes.HWND
+            u32.WindowFromPoint.argtypes = [wintypes.POINT]
+            u32.GetAncestor.restype = wintypes.HWND
+            u32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+            h = u32.WindowFromPoint(wintypes.POINT(int(x), int(y)))
+            if h:
+                top = u32.GetAncestor(h, 2) or h       # GA_ROOT
+                if int(top) in hw or int(h) in hw:
+                    return True
+        except Exception:
+            pass
+    return False
+
+
+def guard_blocked(what):
+    # A remote input was dropped: tell the user window and (throttled) the admin.
+    now = time.time()
+    if now - _GUARD["notified"] < 3:
+        return
+    _GUARD["notified"] = now
+    log("remote input on the user window blocked (%s)" % what)
+    cb = _GUARD.get("notify")
+    if cb is not None:
+        try: cb(what)
+        except Exception: pass
+
+
+def guard_recent_remote():
+    # True = a remote click was injected a moment ago - a button press now is
+    # most likely that click and not the user.
+    return time.time() - _GUARD["last_inj"] < 0.7
 
 
 def ui_call(fn, wait=True, timeout=None):
@@ -7287,6 +7394,8 @@ def ui_loop(state):
             except Exception: pass
             return
         root.after(40, pump)
+        try: guard_refresh()
+        except Exception: pass
         while True:
             try:
                 fn, box = _UI["q"].get_nowait()
@@ -7484,6 +7593,8 @@ class SessionWindow:
         self.log.bind("<Button-1>", lambda e: self.entry.focus_set())
 
         w.protocol("WM_DELETE_WINDOW", self._minimize)       # X minimizes (like AnyDesk), does not disconnect
+        guard_add(w)
+        _GUARD["notify"] = self._remote_blocked
         self._paint_perms()
         self._sys(ht("sess_sub", who=who))
         self._tick()
@@ -7543,7 +7654,26 @@ class SessionWindow:
         try: self.reply({"session": "chat", "text": txt})
         except Exception: pass
 
+    def _remote_blocked(self, what):
+        # Any thread -> UI thread: short hint in the history + to the admin.
+        def _do():
+            if not self.closed:
+                self._sys(ht("sess_remote_blocked"))
+        try: ui_call(_do, wait=False)
+        except Exception: pass
+        try: self.reply({"session": "blocked", "what": str(what)})
+        except Exception: pass
+
+    def _user_click(self):
+        # False = this button press came from the remote input, not the user.
+        if guard_recent_remote():
+            guard_blocked("button")
+            return False
+        return True
+
     def _toggle(self, key, value=None):
+        if value is None and not self._user_click():
+            return
         v = (not self.perms.get(key)) if value is None else bool(value)
         self.perms[key] = v
         self._paint_perms()
@@ -7557,6 +7687,8 @@ class SessionWindow:
             pass
 
     def _answer_request(self, ok):
+        if ok and not self._user_click():
+            return
         self.req.pack_forget()
         if ok:
             if not self.perms.get("admin"):
@@ -7694,6 +7826,10 @@ def consent_dialog(who, timeout_s):
     countdown.pack(pady=(10, 0))
     row = tk.Frame(top, bg="#131c2b"); row.pack(pady=18)
     def yes():
+        # A click injected by the remote side never counts as "allow".
+        if guard_recent_remote():
+            guard_blocked("consent")
+            return
         result["ok"] = True; top.destroy()
     def no():
         top.destroy()
@@ -7724,6 +7860,7 @@ def consent_dialog(who, timeout_s):
         top.focus_force()
     except Exception:
         pass
+    guard_add(top)
     root.wait_window(top)
     return result["ok"]
 
@@ -7910,6 +8047,9 @@ def main():
             return
         if k in ("key", "combo", "text") and keyboard is None:
             return
+        if k in ("key", "combo", "text") and _GUARD["focus"]:
+            guard_blocked("keyboard")
+            return
         if k == "text":
             keyboard.type(d.get("text", ""))
             return
@@ -7938,6 +8078,20 @@ def main():
         ox, oy = state["left"], state["top"]
         def pos(x):
             return (int(x["x"]) + ox, int(x["y"]) + oy)
+        if k in ("click", "down", "double", "dblclick", "scroll"):
+            try:
+                if k == "scroll":
+                    cp = mouse.position
+                    hit = guard_hit(int(cp[0]), int(cp[1]))
+                else:
+                    hit = guard_hit(*pos(d))
+            except Exception:
+                hit = False
+            if hit:
+                guard_blocked("mouse")
+                return
+            if k != "scroll":
+                _GUARD["last_inj"] = time.time()
         btn = {"left": "left", "right": "right", "middle": "middle"}.get(
             d.get("button", "left"), "left")
         b = getattr(MB, btn)
@@ -10304,6 +10458,8 @@ def _handle_session_reply(loop, obj: dict) -> None:
             return
         _session_emit(loop, "screen-file-out", {k: obj.get(k) for k in
                                                 ("tid", "name", "size", "seq", "data", "last")})
+    elif kind == "blocked":
+        _session_emit(loop, "screen-session-blocked", {"what": str(obj.get("what") or "")[:20]})
     elif kind == "disconnect":
         _print("[agent] user disconnected the remote session.")
         _session_emit(loop, "screen-session-disconnect", {})

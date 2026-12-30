@@ -3008,6 +3008,17 @@ async def on_session_grant(sid, payload):
     await sio.emit("screen-session-grant", payload, namespace="/dashboard")
 
 
+@sio.on("screen-session-blocked", namespace="/agent")
+async def on_session_blocked(sid, payload):
+    """Remote input on the user's own session window/consent prompt was dropped
+    by the helper (nobody may grant himself rights) -> audit + dashboard."""
+    from app import db as _db
+    cid = (payload or {}).get("id")
+    await _db.call(_db.add_audit_entry, "system", "screen.input_blocked",
+                   target=cid, details=str((payload or {}).get("what") or "")[:20])
+    await sio.emit("screen-session-blocked", payload, namespace="/dashboard")
+
+
 @sio.on("screen-session-disconnect", namespace="/agent")
 async def on_session_disconnect(sid, payload):
     # User disconnected the remote support -> stop recording + inform the dashboard.
