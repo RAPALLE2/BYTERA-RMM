@@ -9,7 +9,7 @@
 //
 // Data and realtime: core.js (REST /api/chat, socket events, voice engine).
 
-import { api, ensureBound, on, voice, fileUrl } from "./core.js";
+import { api, ensureBound, on, voice, fileUrl, devices, testSpeaker, micMeter } from "./core.js";
 import { esc, uiConfirm, uiPrompt, uiModal } from "/js/app/utils.js";
 
 const EMOJI = ["👍", "❤️", "😂", "🎉", "😮", "😢", "🔥", "✅", "👀", "🙏"];
@@ -36,6 +36,23 @@ const CSS = `
 .chat-ch .bd { background:#ef4444; color:#fff; border-radius:9px; font-size:11px; padding:0 6px; }
 .chat-ch .gear { opacity:0; background:none; border:0; color:inherit; cursor:pointer; }
 .chat-ch:hover .gear { opacity:.7; }
+.chat-ch.th { padding:3px 8px 3px 30px; font-size:13px; position:relative; }
+.chat-ch.th::before { content:""; position:absolute; left:16px; top:-6px; height:18px; width:10px; border-left:2px solid var(--border); border-bottom:2px solid var(--border); border-bottom-left-radius:7px; }
+.chat-forum { flex:1; overflow:auto; padding:16px 18px; display:flex; flex-direction:column; gap:10px; }
+.chat-forum .fbar { display:flex; align-items:center; gap:10px; background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:8px 10px; }
+.chat-forum .fbar input { flex:1; border:0; background:none; font-size:15px; outline:none; color:var(--text); }
+.chat-forum .fsort { align-self:flex-start; }
+.chat-post { border:1px solid var(--border); border-radius:10px; padding:12px 14px; background:var(--panel); cursor:pointer; }
+.chat-post:hover { border-color:color-mix(in srgb,var(--accent) 50%,var(--border)); }
+.chat-post.on { border-color:var(--accent); }
+.chat-post h3 { margin:0 0 4px; font-size:16px; display:flex; align-items:center; gap:8px; }
+.chat-post .new { font-size:10.5px; font-weight:800; background:#5865f2; color:#fff; border-radius:6px; padding:1px 6px; }
+.chat-post .pv { color:var(--subtext); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.chat-post .pv b { color:var(--text); }
+.chat-post .mt { display:flex; align-items:center; gap:12px; margin-top:8px; font-size:12.5px; color:var(--subtext); }
+.chat-post .mt .rc { background:color-mix(in srgb,var(--text) 8%,transparent); border-radius:6px; padding:1px 7px; }
+.chat-dev .meter { height:8px; border-radius:4px; background:color-mix(in srgb,var(--text) 10%,transparent); overflow:hidden; margin-top:6px; }
+.chat-dev .meter div { height:100%; width:0; background:#22c55e; transition:width .05s; }
 .chat-vp { padding:2px 8px 4px 34px; display:flex; flex-direction:column; gap:2px; font-size:12.5px; color:var(--subtext); }
 .chat-vp span { display:flex; align-items:center; gap:6px; }
 .chat-av { width:26px; height:26px; border-radius:50%; display:inline-grid; place-items:center; font-size:12px; font-weight:800; color:#fff; flex:none; position:relative; }
@@ -152,6 +169,8 @@ export function renderChat(body, win) {
     view: "home",        // "home" or server id
     channel: null,       // selected channel object
     thread: null,        // open thread (right pane)
+    threadRoot: null,    // starter message of the open thread
+    forum: { q: "", sort: "activity", list: null },
     msgs: [], threadMsgs: [],
     right: "members",    // members | thread | threads | null
     reply: null, edit: null, files: [],
@@ -196,6 +215,7 @@ export function renderChat(body, win) {
     const c = S.channel;
     if (!c) { drawHomeMain(); drawRight(); return; }
     if (c.kind === "voice" || c.kind === "stage") { drawVoiceMain(); drawRight(); return; }
+    if (c.kind === "forum") { S.forum.list = null; drawForumMain(); drawRight(); markRead(c.id); return; }
     $("[data-main]").innerHTML = `<div class="chat-empty">…</div>`;
     try {
       const r = await api(`/channels/${encodeURIComponent(c.id)}/messages`);
@@ -260,16 +280,24 @@ export function renderChat(body, win) {
         ${cat ? `<div class="chat-cat"><span>${esc(cat)}</span>${canManage() ? `<button data-addch="${esc(cat)}" title="Create channel">＋</button>` : ""}</div>` : ""}
         ${S.server.channels.filter((c) => (c.category || "") === cat).map((c) => {
           const un = S.server.unread?.[c.id];
-          const ic = c.kind === "voice" ? "🔊" : c.kind === "stage" ? "🎙" : "#";
+          const ic = c.kind === "voice" ? "🔊" : c.kind === "stage" ? "🎙" : c.kind === "forum" ? "🗨" : "#";
+          const ths = c.kind === "text" ? (S.server.threads?.[c.id] || []) : [];
           return `<div class="chat-ch ${S.channel?.id === c.id ? "on" : ""} ${un ? "un" : ""}" data-ch="${esc(c.id)}">
             <span class="ic">${ic}</span><span class="nm">${esc(c.name)}</span>
             ${un?.mentions ? `<span class="bd">${un.mentions}</span>` : ""}
             ${canManage() ? `<button class="gear" data-edch="${esc(c.id)}" title="Edit channel">⚙</button>` : ""}</div>
-            ${c.kind !== "text" ? voiceList(c.id) : ""}`;
+            ${c.kind === "voice" || c.kind === "stage" ? voiceList(c.id) : ""}
+            ${ths.map((t) => `<div class="chat-ch th ${S.thread?.id === t.id ? "on" : ""} ${t.unread || t.new ? "un" : ""}" data-thch="${esc(c.id)}" data-th="${esc(t.id)}" title="${esc(t.name)}">
+              <span class="nm">${esc(t.name)}</span>${t.unread ? `<span class="bd">${t.unread}</span>` : ""}</div>`).join("")}`;
         }).join("")}`).join("") + (canManage() && !cats.length ? `<div class="chat-cat"><button data-addch="">＋ Create channel</button></div>` : "");
       list.querySelectorAll("[data-addch]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); addChannel(b.dataset.addch); });
       list.querySelectorAll("[data-edch]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); editChannel(b.dataset.edch); });
     }
+    list.querySelectorAll("[data-thch]").forEach((el) => el.onclick = async () => {
+      const c = S.server.channels.find((x) => x.id === el.dataset.thch);
+      if (S.channel?.id !== c.id) { S.channel = c; await openChannel(); }
+      openThread(el.dataset.th);
+    });
     list.querySelectorAll("[data-ch]").forEach((el) => el.onclick = () => {
       const pool = S.view === "home" ? S.st.dms : S.server.channels;
       S.channel = pool.find((c) => c.id === el.dataset.ch);
@@ -296,7 +324,9 @@ export function renderChat(body, win) {
     if (!S.st) return;
     $("[data-me]").innerHTML = `${av(me())}<span class="nm">${esc(uname(me()))}</span>
       <button data-mm title="Microphone">${voice.muted ? "🔇" : "🎙"}</button>
-      <button data-dd title="Sound">${voice.deaf ? "🔕" : "🎧"}</button>`;
+      <button data-dd title="Sound">${voice.deaf ? "🔕" : "🎧"}</button>
+      <button data-dev title="Voice &amp; video settings">⚙</button>`;
+    $("[data-me] [data-dev]").onclick = deviceSettings;
     $("[data-me] [data-mm]").onclick = () => voice.toggleMute();
     $("[data-me] [data-dd]").onclick = () => voice.toggleDeaf();
   }
@@ -530,9 +560,14 @@ export function renderChat(body, win) {
   async function openThread(tid) {
     try {
       const r = await api(`/channels/${encodeURIComponent(S.channel.id)}/messages?thread=${encodeURIComponent(tid)}`);
-      S.thread = r.thread; S.threadMsgs = r.messages; S.right = "thread";
+      S.thread = r.thread; S.threadRoot = r.root || null; S.right = "thread";
+      S.threadMsgs = r.root ? [{ ...r.root, _root: true }, ...r.messages] : r.messages;
       drawRight();
       markRead(tid);
+      for (const list of Object.values(S.server?.threads || {})) { const t = list.find((x) => x.id === tid); if (t) { t.unread = 0; t.new = false; } }
+      const ft = S.forum.list?.find((x) => x.id === tid); if (ft) { ft.unread = 0; ft.new = false; }
+      drawSide();
+      if (S.channel?.kind === "forum") drawForumList();
     } catch (e) { window.notify?.(e.message, "error"); }
   }
 
@@ -543,9 +578,13 @@ export function renderChat(body, win) {
     r.hidden = false;
     r.classList.toggle("wide", S.right === "thread" || S.right === "threads");
     if (S.right === "thread" && S.thread) {
-      r.innerHTML = `<div class="chat-head"><b>🧵 ${esc(S.thread.name)}</b><span class="tp"></span><button data-closeth title="Close">✕</button></div>
-        <div class="chat-msgs" data-tmsgs>${msgsHtml(S.threadMsgs, true)}</div><div data-comp></div>`;
-      r.querySelector("[data-closeth]").onclick = () => { S.right = "members"; S.thread = null; drawRight(); };
+      const forum = c.kind === "forum";
+      const root = S.threadMsgs[0]?._root ? S.threadMsgs[0] : null;
+      const replies = root ? S.threadMsgs.length - 1 : S.threadMsgs.length;
+      r.innerHTML = `<div class="chat-head"><b>${forum ? "🗨" : "🧵"} ${esc(S.thread.name)}</b><span class="tp"></span><button data-closeth title="Close">✕</button></div>
+        <div class="chat-msgs" data-tmsgs>${root ? msgHtml(root, null, true) + `<div class="chat-sys" style="border-top:1px solid var(--border);margin:6px 0">${replies} ${replies === 1 ? "reply" : "replies"}</div>` : ""}${
+          (root ? S.threadMsgs.slice(1) : S.threadMsgs).map((m, i, arr) => msgHtml(m, arr[i - 1], true)).join("") || (root ? "" : msgsHtml([], true))}</div><div data-comp></div>`;
+      r.querySelector("[data-closeth]").onclick = () => { S.right = forum ? null : "members"; S.thread = null; S.threadRoot = null; drawRight(); drawSide(); if (forum) drawForumList(); };
       const box = r.querySelector("[data-tmsgs]");
       bindMsgs(box, true);
       box.scrollTop = box.scrollHeight;
@@ -557,7 +596,9 @@ export function renderChat(body, win) {
       r.querySelector("[data-x]").onclick = () => { S.right = null; drawRight(); if (S.channel?.kind === "text") drawTextMain(); };
       try {
         const { threads } = await api(`/channels/${encodeURIComponent(c.id)}/threads`);
-        r.querySelector("[data-tl]").innerHTML = threads.map((t) => `<div class="chat-ch" data-th="${esc(t.id)}"><span class="ic">🧵</span><span class="nm">${esc(t.name)}</span><small>${t.count}</small></div>`).join("")
+        r.querySelector("[data-tl]").innerHTML = threads.map((t) => `<div class="chat-ch ${t.unread || t.new ? "un" : ""}" data-th="${esc(t.id)}"><span class="ic">🧵</span>
+          <span class="nm">${esc(t.name)}<br><small style="font-weight:400;color:var(--subtext)">${esc(uname(t.author_id))} · ${t.count} ${t.count === 1 ? "reply" : "replies"} · ${esc(ago(t.last_at))}</small></span>
+          ${t.unread ? `<span class="bd">${t.unread}</span>` : ""}</div>`).join("")
           || `<div style="color:var(--subtext);padding:8px">No threads yet. Hover a message → 🧵.</div>`;
         r.querySelectorAll("[data-th]").forEach((el) => el.onclick = () => openThread(el.dataset.th));
       } catch (e) { r.querySelector("[data-tl]").textContent = e.message; }
@@ -619,9 +660,10 @@ export function renderChat(body, win) {
       <button data-v="deaf" class="${voice.deaf ? "off" : ""}" title="Sound">${voice.deaf ? "🔕" : "🎧"}</button>
       ${mineSpeaker ? `<button data-v="cam" class="${voice.local.cam ? "on" : ""}" title="Camera">📷</button>
       <button data-v="screen" class="${voice.local.screen ? "on" : ""}" title="Share screen">🖥</button>` : ""}
+      <button data-v="dev" title="Voice &amp; video settings">⚙</button>
       <button data-v="leave" class="lv" title="Leave">📞</button>`;
     host.querySelectorAll("[data-v]").forEach((b) => b.onclick = () => ({
-      mute: voice.toggleMute, deaf: voice.toggleDeaf, cam: voice.toggleCamera, screen: voice.toggleScreen, leave: voice.leave,
+      mute: voice.toggleMute, deaf: voice.toggleDeaf, cam: voice.toggleCamera, screen: voice.toggleScreen, leave: voice.leave, dev: deviceSettings,
     })[b.dataset.v]());
   }
 
@@ -655,12 +697,13 @@ export function renderChat(body, win) {
             : `<button data-v="hand" class="${meP.hand ? "on" : ""}" title="${meP.hand ? "Lower hand" : "Raise hand to speak"}">✋</button>
                ${mod ? `<button data-v="up" title="Speak yourself">🎤</button>` : ""}`}
           <button data-v="deaf" class="${voice.deaf ? "off" : ""}" title="Sound">${voice.deaf ? "🔕" : "🎧"}</button>
+          <button data-v="dev" title="Voice &amp; video settings">⚙</button>
           <button data-v="leave" class="lv" title="Leave quietly">📞</button></div></div>`;
       const run = (a, u) => voice.stage(a, u).catch((e) => window.notify?.(e.message, "error"));
       $("[data-main]").querySelectorAll("[data-spk]").forEach((b) => b.onclick = () => run("speak", b.dataset.spk));
       $("[data-main]").querySelectorAll("[data-aud]").forEach((b) => b.onclick = () => run("audience", b.dataset.aud));
       $("[data-main]").querySelectorAll("[data-v]").forEach((b) => b.onclick = () => ({
-        mute: voice.toggleMute, deaf: voice.toggleDeaf, screen: voice.toggleScreen, leave: voice.leave,
+        mute: voice.toggleMute, deaf: voice.toggleDeaf, screen: voice.toggleScreen, leave: voice.leave, dev: deviceSettings,
         hand: () => run(meP.hand ? "lower" : "raise"), up: () => run("speak", me()), down: () => run("audience", me()),
       })[b.dataset.v]());
       const vid = speakers.some((p) => p.screen || p.video);
@@ -686,6 +729,170 @@ export function renderChat(body, win) {
     $("[data-main]").querySelectorAll("[data-dmu]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); openDm([b.dataset.dmu]); });
   }
 
+  // ================================================================ thread activity / forum
+  let _srvTimer = null;
+  function refreshServerSoon() {
+    clearTimeout(_srvTimer);
+    _srvTimer = setTimeout(async () => {
+      if (!S.server) return;
+      try { await loadServer(S.server.server.id); drawSide(); } catch { /* ignore */ }
+    }, 400);
+  }
+
+  function threadActivity(server, channel, m) {
+    if (!server || S.server?.server.id !== server) return;
+    const list = S.server.threads?.[channel];
+    const t = list?.find((x) => x.id === m.thread_id);
+    if (!t) { refreshServerSoon(); return; }
+    t.count += 1; t.last_at = m.created_at;
+    if (m.author_id !== me() && S.thread?.id !== t.id) t.unread = (t.unread || 0) + 1;
+    S.server.threads[channel] = [t, ...list.filter((x) => x !== t)];
+    drawSide();
+    if (S.channel?.id === channel && S.channel.kind === "forum") refreshForum();
+  }
+
+  function ago(ts) {
+    const s = Math.max(0, Date.now() / 1000 - ts);
+    if (s < 60) return "just now";
+    if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+    if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+    const d = Math.floor(s / 86400);
+    return d === 1 ? "1 day ago" : `${d} days ago`;
+  }
+
+  let _forumTimer = null;
+  function refreshForum() {
+    clearTimeout(_forumTimer);
+    _forumTimer = setTimeout(async () => {
+      const c = S.channel;
+      if (!c || c.kind !== "forum") return;
+      try { S.forum.list = (await api(`/channels/${encodeURIComponent(c.id)}/threads`)).threads; } catch { return; }
+      if (S.channel?.id === c.id) drawForumList();
+    }, 250);
+  }
+
+  function drawForumMain() {
+    const c = S.channel;
+    $("[data-main]").innerHTML = `
+      <div class="chat-head"><b>🗨 ${esc(c.name)}</b><span class="tp">${esc(c.topic || "")}</span>
+        <button data-members class="${S.right === "members" ? "on" : ""}" title="Member list">👥</button></div>
+      <div class="chat-forum">
+        <div class="fbar">🔍<input data-fq placeholder="Search or create a post …" value="${esc(S.forum.q)}">
+          <button class="btn-primary btn-sm" data-newpost>💬 New post</button></div>
+        <select class="fsort" data-fsort>
+          <option value="activity" ${S.forum.sort === "activity" ? "selected" : ""}>Sort: latest activity</option>
+          <option value="created" ${S.forum.sort === "created" ? "selected" : ""}>Sort: creation date</option>
+          <option value="replies" ${S.forum.sort === "replies" ? "selected" : ""}>Sort: most replies</option>
+        </select>
+        <div data-posts style="display:flex;flex-direction:column;gap:10px"><div class="chat-sys">…</div></div>
+      </div>`;
+    const q = $("[data-main] [data-fq]");
+    q.oninput = () => { S.forum.q = q.value; drawForumList(); };
+    q.onkeydown = (e) => { if (e.key === "Enter") newPost(q.value.trim()); };
+    $("[data-main] [data-newpost]").onclick = () => newPost(q.value.trim());
+    $("[data-main] [data-fsort]").onchange = (e) => { S.forum.sort = e.target.value; drawForumList(); };
+    $("[data-main] [data-members]").onclick = () => { S.right = S.right === "members" ? null : "members"; drawForumMain(); drawRight(); };
+    if (S.forum.list) drawForumList(); else refreshForum();
+  }
+
+  function drawForumList() {
+    const host = $("[data-main] [data-posts]");
+    if (!host || !S.forum.list) return;
+    const q = S.forum.q.trim().toLowerCase();
+    let list = S.forum.list.filter((t) => !q || t.name.toLowerCase().includes(q) || (t.preview || "").toLowerCase().includes(q));
+    const key = { activity: (t) => -t.last_at, created: (t) => -t.created_at, replies: (t) => -t.count }[S.forum.sort];
+    list = [...list].sort((a, b) => key(a) - key(b));
+    host.innerHTML = list.map((t) => `<div class="chat-post ${S.thread?.id === t.id ? "on" : ""}" data-post="${esc(t.id)}">
+        <h3>${esc(t.name)}${t.new ? `<span class="new">NEW</span>` : ""}</h3>
+        <div class="pv"><b style="color:${colorOf(t.author_id)}">${esc(uname(t.author_id))}:</b> ${esc((t.preview || "").replace(/\s+/g, " "))}${t.files ? " 📎" : ""}</div>
+        <div class="mt">${t.reaction ? `<span class="rc">${esc(t.reaction.emoji)} ${t.reaction.count}</span>` : ""}
+          <span>💬 ${t.count}</span>${t.unread ? `<span class="bd" style="background:#ef4444;color:#fff;border-radius:9px;padding:0 6px">${t.unread} new</span>` : ""}
+          <span>· ${esc(ago(t.created_at))}</span>${t.last_at - t.created_at > 60 ? `<span>· last activity ${esc(ago(t.last_at))}</span>` : ""}</div></div>`).join("")
+      || `<div class="chat-sys" style="padding:40px">${q ? `No post matches. Press Enter to create “${esc(S.forum.q.trim())}”.` : "No posts yet. Create the first one."}</div>`;
+    host.querySelectorAll("[data-post]").forEach((el) => el.onclick = () => openThread(el.dataset.post));
+  }
+
+  function newPost(title) {
+    const c = S.channel;
+    const m = uiModal("New post", `
+      <div class="form-row"><label>Title</label><input data-pt value="${esc(title || "")}" maxlength="100"></div>
+      <div class="form-row"><label>Message</label><textarea data-px rows="6" style="width:100%"></textarea></div>
+      <div data-pf style="font-size:12.5px;color:var(--subtext)"></div>
+      <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" data-pa>📎 Add file</button><input type="file" data-pfi multiple hidden><span style="flex:1"></span>
+        <button class="btn" data-cancel>Cancel</button><button class="btn-primary" data-ok>Post</button></div>`, { width: 560 });
+    const files = [];
+    const fi = m.el.querySelector("[data-pfi]");
+    m.el.querySelector("[data-pa]").onclick = () => fi.click();
+    fi.onchange = async () => {
+      for (const f of fi.files) {
+        const fd = new FormData(); fd.append("file", f);
+        try { files.push(await api(`/channels/${encodeURIComponent(c.id)}/upload`, { method: "POST", body: fd })); }
+        catch (e) { window.notify?.(`${f.name}: ${e.message}`, "error"); }
+      }
+      m.el.querySelector("[data-pf]").textContent = files.map((f) => "📎 " + f.name).join("  ");
+    };
+    setTimeout(() => m.el.querySelector(title ? "[data-px]" : "[data-pt]")?.focus(), 30);
+    m.el.querySelector("[data-ok]").onclick = async () => {
+      const t = m.el.querySelector("[data-pt]").value.trim();
+      if (!t) { m.el.querySelector("[data-pt]").focus(); return; }
+      try {
+        const th = await api(`/channels/${encodeURIComponent(c.id)}/posts`, { method: "POST", body: { title: t, text: m.el.querySelector("[data-px]").value, files } });
+        m.close();
+        S.forum.q = ""; const q = $("[data-main] [data-fq]"); if (q) q.value = "";
+        refreshForum(); openThread(th.id);
+      } catch (e) { window.notify?.(e.message, "error"); }
+    };
+  }
+
+  // ================================================================ devices
+  async function deviceSettings() {
+    const m = uiModal("Voice &amp; video", `<div class="chat-dev"><div data-dl style="color:var(--subtext)">…</div></div>
+      <div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="btn-primary" data-cancel>Close</button></div>`, { width: 480 });
+    let stopMeter = null;
+    const stop = () => { try { stopMeter?.(); } catch { /* ignore */ } stopMeter = null; };
+    const obs = new MutationObserver(() => { if (!m.el.isConnected) { stop(); obs.disconnect(); } });
+    obs.observe(document.body, { childList: true, subtree: true });
+    let d;
+    try { d = await devices.list(); } catch (e) { m.el.querySelector("[data-dl]").textContent = e.message; return; }
+    const sel = (kind, items, label, note = "") => `<div class="form-row"><label>${label}</label>
+      <select data-dev="${kind}" style="width:100%"><option value="">Default (system)</option>${items.filter((x) => x.id).map((x) =>
+        `<option value="${esc(x.id)}" ${devices.get(kind) === x.id ? "selected" : ""}>${esc(x.label)}</option>`).join("")}</select>${note}</div>`;
+    m.el.querySelector("[data-dl]").outerHTML = `
+      ${sel("mic", d.mic, "Microphone (audio in)", `<div class="meter"><div data-lvl></div></div>`)}
+      ${d.sinkSupported ? sel("spk", d.spk, "Speaker (audio out)", `<button class="btn btn-sm" data-tsp style="margin-top:6px">🔈 Test sound</button>`)
+        : `<div class="form-row"><label>Speaker (audio out)</label><div style="color:var(--subtext);font-size:12.5px">This browser cannot choose the output device here – it uses the system setting.</div></div>`}
+      ${sel("cam", d.cam, "Camera")}
+      <video data-prev autoplay playsinline muted style="width:100%;border-radius:8px;background:#000;display:none;margin-top:4px"></video>
+      ${!d.mic.length && !d.cam.length ? `<div style="color:#f59e0b;font-size:12.5px">No devices found or access denied (needs HTTPS and the browser permission).</div>` : ""}`;
+    const lvl = m.el.querySelector("[data-lvl]");
+    const startMeter = async () => {
+      stop();
+      try { stopMeter = await micMeter(devices.get("mic"), (v) => { lvl.style.width = (v * 100).toFixed(0) + "%"; }); } catch { /* no mic */ }
+    };
+    startMeter();
+    let prevStream = null;
+    const prev = m.el.querySelector("[data-prev]");
+    const showPreview = async () => {
+      prevStream?.getTracks().forEach((t) => t.stop());
+      const id = devices.get("cam");
+      try {
+        prevStream = await navigator.mediaDevices.getUserMedia({ video: id ? { deviceId: { exact: id } } : true });
+        prev.srcObject = prevStream; prev.style.display = "block";
+      } catch { prev.style.display = "none"; }
+    };
+    const camSel = m.el.querySelector('[data-dev="cam"]');
+    camSel.insertAdjacentHTML("afterend", `<button class="btn btn-sm" data-cprev style="margin-top:6px">📷 Preview</button>`);
+    m.el.querySelector("[data-cprev]").onclick = showPreview;
+    const obs2 = new MutationObserver(() => { if (!m.el.isConnected) { prevStream?.getTracks().forEach((t) => t.stop()); obs2.disconnect(); } });
+    obs2.observe(document.body, { childList: true, subtree: true });
+    m.el.querySelectorAll("[data-dev]").forEach((s) => s.onchange = async () => {
+      try { await devices.set(s.dataset.dev, s.value); } catch (e) { window.notify?.(e.message, "error"); }
+      if (s.dataset.dev === "mic") startMeter();
+      if (s.dataset.dev === "cam" && prevStream) showPreview();
+    });
+    m.el.querySelector("[data-tsp]")?.addEventListener("click", () => testSpeaker().catch((e) => window.notify?.(e.message, "error")));
+  }
+
   // ================================================================ dialogs
   async function createServer() {
     const name = await uiPrompt("Name of the new server", { placeholder: "e.g. IT team" });
@@ -696,44 +903,49 @@ export function renderChat(body, win) {
     } catch (e) { window.notify?.(e.message, "error"); }
   }
 
-  async function openDm(users, name = "") {
+  async function openDm(users, name = "", group = false) {
     try {
-      const ch = await api("/dms", { method: "POST", body: { users, name } });
+      const ch = await api("/dms", { method: "POST", body: { users, name, group } });
       await loadState(); await select("home", ch.id);
     } catch (e) { window.notify?.(e.message, "error"); }
   }
 
-  function userPicker(title, multi, exclude, onPick) {
+  function userPicker(title, multi, exclude, onPick, { groupOpt = false } = {}) {
     const list = (S.st.users || []).filter((u) => !exclude.includes(u.id));
     const m = uiModal(title, `<input data-q placeholder="Search…" style="width:100%;margin-bottom:8px">
       <div data-ul style="max-height:320px;overflow:auto">${list.map((u) => `<label class="chat-mem" style="cursor:pointer;padding:6px 4px">
         <input type="${multi ? "checkbox" : "radio"}" name="up" value="${esc(u.id)}"> ${av(u.id)} <span>${esc(u.name)} <small>@${esc(u.username)}</small></span></label>`).join("")
         || `<div style="color:var(--subtext)">Nobody else has the chat right.</div>`}</div>
-      ${multi ? `<input data-gn placeholder="Group name (optional, for 3+ people)" style="width:100%;margin-top:8px">` : ""}
+      ${groupOpt ? `<label style="display:flex;align-items:center;gap:8px;margin-top:10px;cursor:pointer"><input type="checkbox" data-asg> Create as a group (also with only one person or just you)</label>
+        <input data-gn placeholder="Group name (optional)" style="width:100%;margin-top:8px">` : ""}
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" data-cancel>Cancel</button><button class="btn-primary" data-ok>OK</button></div>`, { width: 440 });
     m.el.querySelector("[data-q]").oninput = (e) => {
       const q = e.target.value.toLowerCase();
       m.el.querySelectorAll("label").forEach((l) => { l.hidden = !l.textContent.toLowerCase().includes(q); });
     };
+    const gn = m.el.querySelector("[data-gn]"), asg = m.el.querySelector("[data-asg]");
+    gn?.addEventListener("input", () => { if (gn.value.trim()) asg.checked = true; });
     m.el.querySelector("[data-ok]").onclick = () => {
       const ids = [...m.el.querySelectorAll("input[name=up]:checked")].map((i) => i.value);
-      if (!ids.length) return;
+      const group = !!asg?.checked || (groupOpt && !ids.length);
+      if (!ids.length && !group) return;
       m.close();
-      onPick(ids, m.el.querySelector("[data-gn]")?.value.trim() || "");
+      onPick(ids, gn?.value.trim() || "", group);
     };
   }
 
-  const newDm = () => userPicker("New conversation", true, [me()], (ids, gname) => openDm(ids, ids.length > 1 ? gname : ""));
+  const newDm = () => userPicker("New conversation", true, [me()],
+    (ids, gname, group) => openDm(ids, group || ids.length > 1 ? gname : "", group || ids.length > 1), { groupOpt: true });
 
   async function addChannel(category) {
     const m = uiModal("Create channel", `
-      <div class="form-row"><label>Kind</label><select data-k><option value="text"># Text</option><option value="voice">🔊 Voice</option><option value="stage">🎙 Stage</option></select></div>
+      <div class="form-row"><label>Kind</label><select data-k><option value="text"># Text</option><option value="forum">🗨 Forum (threads)</option><option value="voice">🔊 Voice</option><option value="stage">🎙 Stage</option></select></div>
       <div class="form-row"><label>Name</label><input data-n placeholder="new-channel"></div>
       <div class="form-row"><label>Category</label><input data-c value="${esc(category || "")}"></div>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" data-cancel>Cancel</button><button class="btn-primary" data-ok>Create</button></div>`, { width: 420 });
     m.el.querySelector("[data-k]").onchange = (e) => {
       const c = m.el.querySelector("[data-c]");
-      if (!c.value || ["Text channels", "Voice channels"].includes(c.value)) c.value = e.target.value === "text" ? "Text channels" : "Voice channels";
+      if (!c.value || ["Text channels", "Voice channels"].includes(c.value)) c.value = ["text", "forum"].includes(e.target.value) ? "Text channels" : "Voice channels";
     };
     m.el.querySelector("[data-ok]").onclick = async () => {
       try {
@@ -822,8 +1034,10 @@ export function renderChat(body, win) {
         if (S.thread?.id === m.thread_id) { S.threadMsgs.push(m); drawRight(); markRead(m.thread_id); }
         const root = S.msgs.find((x) => x.thread?.id === m.thread_id);
         if (root) { root.thread.count += 1; }
+        threadActivity(d.server, d.channel, m);
         return;
       }
+      if (S.channel.kind === "forum") { refreshForum(); markRead(d.channel); return; }
       S.msgs.push(m);
       if (S.typing[d.channel]) delete S.typing[d.channel][m.author_id];
       const box = $("[data-msgs]");
@@ -837,6 +1051,8 @@ export function renderChat(body, win) {
       }
       drawTyping();
       if (!document.hidden) markRead(d.channel);
+    } else if (m.thread_id) {
+      threadActivity(d.server, d.channel, m);
     } else if (!m.thread_id && m.author_id !== me()) {
       if (d.server) {
         if (S.server?.server.id === d.server) {
@@ -862,17 +1078,20 @@ export function renderChat(body, win) {
       const i = pool.findIndex((x) => x.id === m.id);
       if (i >= 0) pool[i] = m;
     }
+    if (S.threadMsgs[0]?.id === m.id && !S.threadMsgs[0]._root) S.threadMsgs[0] = { ...m, _root: true };
     if (S.channel?.id === d.channel) {
-      const el = (m.thread_id ? $("[data-right]") : $("[data-msgs]"))?.querySelector(`[data-msg="${m.id}"]`);
-      if (el) {
-        const pool = m.thread_id ? S.threadMsgs : S.msgs;
+      for (const [host, inTh] of [[$("[data-msgs]"), false], [$("[data-right] [data-tmsgs]"), true]]) {
+        const el = host?.querySelector(`[data-msg="${m.id}"]`);
+        if (!el) continue;
+        const pool = inTh ? S.threadMsgs : S.msgs;
         const idx = pool.findIndex((x) => x.id === m.id);
         const tmp = document.createElement("div");
-        tmp.innerHTML = msgHtml(m, pool[idx - 1], !!m.thread_id);
+        tmp.innerHTML = msgHtml(inTh && idx === 0 && pool[0]._root ? pool[0] : m, idx > 0 ? pool[idx - 1] : null, inTh);
         const n = tmp.firstElementChild;
         el.replaceWith(n);
-        bindMsgs(n, !!m.thread_id);
+        bindMsgs(n, inTh);
       }
+      if (S.channel.kind === "forum") refreshForum();
     }
   }));
   offs.push(on("chat:typing", (d) => {
@@ -901,6 +1120,10 @@ export function renderChat(body, win) {
     if (d.deleted && S.view === d.server) { await select("home"); return; }
     if (S.view === d.server) { await loadServer(d.server); if (!S.server.channels.some((c) => c.id === S.channel?.id)) S.channel = S.server.channels[0] || null; }
     drawRail(); drawSide();
+  }));
+  offs.push(on("chat:thread", (d) => {
+    if (S.server?.server.id === d.server) refreshServerSoon();
+    if (S.channel?.id === d.channel && S.channel.kind === "forum") refreshForum();
   }));
   offs.push(on("chat:dms", async () => { await loadState(); drawRail(); drawSide(); }));
   offs.push(voice.subscribe(() => {

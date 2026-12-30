@@ -168,13 +168,13 @@ def dm_members(channel_id: str) -> list[str]:
     return [x["user_id"] for x in q("SELECT user_id FROM dm_members WHERE channel_id=?", (channel_id,))]
 
 
-def find_or_create_dm(users: list[str], by: str, name: str = "") -> dict:
+def find_or_create_dm(users: list[str], by: str, name: str = "", group: bool = False) -> dict:
     users = sorted(set(users))
-    if len(users) == 2 and not name:
+    if len(users) == 2 and not name and not group:
         for c in q("SELECT c.id FROM channels c WHERE c.kind='dm'"):
             if sorted(dm_members(c["id"])) == users:
                 return get_channel(c["id"])
-    kind = "dm" if len(users) == 2 and not name else "group"
+    kind = "dm" if len(users) == 2 and not name and not group else "group"
     ch = add_channel(None, kind, name, "", by, 0)
     for u in users:
         run("INSERT OR IGNORE INTO dm_members(channel_id,user_id) VALUES(?,?)", (ch["id"], u))
@@ -266,6 +266,44 @@ def get_thread(tid: str) -> dict | None:
 
 def threads(channel_id: str) -> list[dict]:
     return q("SELECT * FROM threads WHERE channel_id=? ORDER BY last_at DESC", (channel_id,))
+
+
+def _thread_unread(user: str, t: dict) -> dict:
+    """{"new": never opened and started by someone else, "unread": replies since the last visit}."""
+    r = one("SELECT at FROM reads WHERE user_id=? AND target=?", (user, t["id"]))
+    since = r["at"] if r else 0
+    n = one("SELECT COUNT(*) AS n FROM messages WHERE thread_id=? AND created_at>? AND author_id<>? AND deleted=0",
+            (t["id"], since, user))["n"]
+    return {"new": not r and t["created_by"] != user, "unread": n}
+
+
+def threads_overview(channel_id: str, user: str) -> list[dict]:
+    """Threads/posts of a channel with starter message, counts and read state (forum view, threads list)."""
+    out = []
+    for t in threads(channel_id):
+        root = get_message(t["root_id"]) or {}
+        rx = root.get("reactions") or {}
+        top = max(rx.items(), key=lambda kv: len(kv[1]), default=None)
+        out.append({**t, **_thread_unread(user, t),
+                    "author_id": root.get("author_id") or t["created_by"],
+                    "preview": "" if root.get("deleted") else (root.get("text") or "")[:300],
+                    "files": len(root.get("files") or []),
+                    "reaction": {"emoji": top[0], "count": len(top[1])} if top else None,
+                    "reactions": sum(len(v) for v in rx.values())})
+    return out
+
+
+def active_threads(channel_ids: list[str], user: str, days: float = 7, per_channel: int = 8) -> dict[str, list[dict]]:
+    """Sidebar: recently active threads below their text channel (like Discord)."""
+    cut = now() - days * 86400
+    out: dict[str, list[dict]] = {}
+    for cid in channel_ids:
+        rows = q("SELECT * FROM threads WHERE channel_id=? AND last_at>=? ORDER BY last_at DESC LIMIT ?",
+                 (cid, cut, per_channel))
+        if rows:
+            out[cid] = [{"id": t["id"], "name": t["name"], "count": t["count"], "last_at": t["last_at"],
+                         **_thread_unread(user, t)} for t in rows]
+    return out
 
 
 # ------------------------------------------------------------------ unread

@@ -106,6 +106,106 @@ function syncTracks(entry) {
   }
 }
 
+// ---------------------------------------------------------------- devices
+// Chosen camera / microphone / speaker per browser (device ids are local to
+// this machine, so they are NOT in persist.js). "" = system default.
+const DEV_KEY = { mic: "rmm_chat_dev_mic", cam: "rmm_chat_dev_cam", spk: "rmm_chat_dev_spk" };
+export const devices = {
+  get(kind) { try { return localStorage.getItem(DEV_KEY[kind]) || ""; } catch { return ""; } },
+  _store(kind, id) { try { id ? localStorage.setItem(DEV_KEY[kind], id) : localStorage.removeItem(DEV_KEY[kind]); } catch { /* ignore */ } },
+  /** {mic:[{id,label}], cam:[…], spk:[…], sinkSupported}. Labels need one granted permission. */
+  async list() {
+    const md = navigator.mediaDevices;
+    if (!md?.enumerateDevices) return { mic: [], cam: [], spk: [], sinkSupported: false };
+    let all = await md.enumerateDevices();
+    if (all.some((d) => d.kind !== "audiooutput" && !d.label)) {
+      for (const c of [{ audio: true, video: true }, { audio: true }, { video: true }]) {
+        try { const st = await md.getUserMedia(c); st.getTracks().forEach((t) => t.stop()); break; } catch { /* try next */ }
+      }
+      all = await md.enumerateDevices();
+    }
+    const pick = (k, fb) => all.filter((d) => d.kind === k && d.deviceId !== "communications")
+      .map((d, i) => ({ id: d.deviceId === "default" ? "" : d.deviceId, label: d.label || `${fb} ${i + 1}` }))
+      .filter((d, i, arr) => arr.findIndex((x) => x.id === d.id) === i);
+    return { mic: pick("audioinput", "Microphone"), cam: pick("videoinput", "Camera"), spk: pick("audiooutput", "Speaker"),
+      sinkSupported: typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype };
+  },
+  /** Apply a new choice; running calls switch immediately. */
+  async set(kind, id) {
+    this._store(kind, id);
+    if (kind === "spk") { for (const el of _audioEls.values()) await applySink(el); return; }
+    if (kind === "mic" && voice.local.mic) {
+      const st = await getMic();
+      if (st) { st.getAudioTracks().forEach((t) => { t.enabled = !voice.muted; }); await setLocal("mic", st); }
+    }
+    if (kind === "cam" && voice.local.cam) {
+      const st = await getCam();
+      if (st) await setLocal("cam", st);
+    }
+  },
+};
+
+async function applySink(el) {
+  const id = devices.get("spk");
+  if (!el.setSinkId) return;
+  try { await el.setSinkId(id || ""); } catch (e) { console.warn("chat: speaker", e); }
+}
+
+async function getMic() {
+  const base = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+  const id = devices.get("mic");
+  try { return await navigator.mediaDevices.getUserMedia({ audio: id ? { ...base, deviceId: { exact: id } } : base }); }
+  catch (e) {
+    if (!id) throw e;
+    devices._store("mic", "");                  // device gone -> default
+    return navigator.mediaDevices.getUserMedia({ audio: base });
+  }
+}
+
+async function getCam() {
+  const base = { width: { ideal: 1280 }, height: { ideal: 720 } };
+  const id = devices.get("cam");
+  try { return await navigator.mediaDevices.getUserMedia({ video: id ? { ...base, deviceId: { exact: id } } : base }); }
+  catch (e) {
+    if (!id) throw e;
+    devices._store("cam", "");
+    return navigator.mediaDevices.getUserMedia({ video: base });
+  }
+}
+
+/** Test tone on the chosen speaker. */
+export async function testSpeaker() {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const dst = ctx.createMediaStreamDestination();
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.value = 660; g.gain.value = 0.15;
+  o.connect(g); g.connect(dst);
+  const el = new Audio();
+  el.srcObject = dst.stream;
+  await applySink(el);
+  o.start(); await el.play().catch(() => {});
+  setTimeout(() => { o.stop(); el.pause(); ctx.close(); }, 700);
+}
+
+/** Live microphone level 0..1 for the settings dialog; returns stop(). */
+export async function micMeter(deviceId, onLevel) {
+  const st = await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { deviceId: { exact: deviceId } } : true });
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const an = ctx.createAnalyser(); an.fftSize = 512;
+  ctx.createMediaStreamSource(st).connect(an);
+  const buf = new Uint8Array(an.fftSize);
+  let run = true;
+  const loop = () => {
+    if (!run) return;
+    an.getByteTimeDomainData(buf);
+    let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v - 128));
+    onLevel(Math.min(1, m / 90));
+    requestAnimationFrame(loop);
+  };
+  loop();
+  return () => { run = false; st.getTracks().forEach((t) => t.stop()); ctx.close(); };
+}
+
 function playRemote(uid, stream) {
   let el = _audioEls.get(uid);
   if (!el) {
@@ -114,6 +214,7 @@ function playRemote(uid, stream) {
     el.style.display = "none";
     document.body.appendChild(el);
     _audioEls.set(uid, el);
+    applySink(el);
   }
   el.srcObject = stream;
   el.muted = voice.deaf;
@@ -217,7 +318,7 @@ voice.join = async (channel, me) => {
   voice.me = me;
   await ensureBound();
   try {
-    voice.local.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    voice.local.mic = await getMic();
   } catch (e) {
     voice.error = "Microphone not available: " + e.message + " (needs HTTPS or localhost)";
     voice.local.mic = null;
@@ -263,7 +364,7 @@ async function setLocal(kind, stream) {
 
 voice.toggleCamera = async () => {
   if (voice.local.cam) return setLocal("cam", null);
-  try { await setLocal("cam", await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } })); }
+  try { await setLocal("cam", await getCam()); }
   catch (e) { voice.error = "Camera not available: " + e.message; changed(); }
 };
 

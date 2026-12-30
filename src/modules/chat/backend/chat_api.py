@@ -49,6 +49,12 @@ router = APIRouter(prefix="/api/chat", tags=["chat"])
 RIGHT = "use_chat"
 
 
+# Channel kinds that hold messages (unread counters). In a forum the "messages"
+# of the channel itself are the starter posts; replies live in the post's thread.
+MSG_KINDS = ("text", "forum")
+CHANNEL_KINDS = ("text", "forum", "voice", "stage")
+
+
 def _u(user: dict) -> str:
     require_perm(user, RIGHT)
     return user["id"]
@@ -117,7 +123,7 @@ def unread_summary(user: dict) -> dict:
             items.append({"name": d["name"] or ", ".join(other) or "—", "unread": un[d["id"]]["unread"],
                           "mention": True, "target": d["id"]})
     for srv in store.my_servers(uid):
-        chs = [c for c in store.channels(srv["id"]) if c["kind"] == "text"]
+        chs = [c for c in store.channels(srv["id"]) if c["kind"] in MSG_KINDS]
         u2 = store.unread(uid, [c["id"] for c in chs])
         for c in chs:
             if c["id"] in u2 and u2[c["id"]]["mentions"]:
@@ -134,7 +140,7 @@ def state(user: dict = Depends(get_current_user)):
     ids = [d["id"] for d in dms]
     srv_unread = {}
     for s in servers:
-        chs = [c["id"] for c in store.channels(s["id"]) if c["kind"] == "text"]
+        chs = [c["id"] for c in store.channels(s["id"]) if c["kind"] in MSG_KINDS]
         u = store.unread(uid, chs)
         srv_unread[s["id"]] = {"unread": sum(x["unread"] for x in u.values()),
                                "mentions": sum(x["mentions"] for x in u.values())}
@@ -179,9 +185,9 @@ def get_server(sid: str, user: dict = Depends(get_current_user)):
     if not srv or not store.role(sid, uid):
         raise HTTPException(404, "Server not found")
     chs = store.channels(sid)
-    un = store.unread(uid, [c["id"] for c in chs if c["kind"] == "text"])
+    un = store.unread(uid, [c["id"] for c in chs if c["kind"] in MSG_KINDS])
     return {"server": srv, "role": store.role(sid, uid), "channels": chs, "members": store.members(sid),
-            "unread": un, "voice": {c["id"]: live.voice_view(c["id"]) for c in chs if c["id"] in live.voice}}
+            "unread": un, "threads": store.active_threads([c["id"] for c in chs if c["kind"] == "text"], uid), "voice": {c["id"]: live.voice_view(c["id"]) for c in chs if c["id"] in live.voice}}
 
 
 @router.patch("/servers/{sid}")
@@ -253,10 +259,10 @@ class ChannelBody(BaseModel):
 async def add_channel(sid: str, body: ChannelBody, user: dict = Depends(get_current_user)):
     uid = _u(user)
     _manager(sid, uid)
-    if body.kind not in ("text", "voice", "stage"):
-        raise HTTPException(400, "kind must be text, voice or stage")
+    if body.kind not in CHANNEL_KINDS:
+        raise HTTPException(400, "kind must be text, forum, voice or stage")
     name = (body.name or "").strip()[:60]
-    if body.kind == "text":
+    if body.kind in MSG_KINDS:
         name = re.sub(r"\s+", "-", name.lower())
     if not name:
         raise HTTPException(400, "Name missing")
@@ -297,8 +303,9 @@ async def delete_channel(cid: str, user: dict = Depends(get_current_user)):
 
 
 class DmBody(BaseModel):
-    users: list[str]
+    users: list[str] = []
     name: str = ""
+    group: bool = False      # True: always a group, also with one other person or only yourself
 
 
 @router.post("/dms")
@@ -306,9 +313,8 @@ async def open_dm(body: DmBody, user: dict = Depends(get_current_user)):
     uid = _u(user)
     known = {u["id"] for u in _users()}
     others = [u for u in body.users if u in known and u != uid]
-    if not others:
-        raise HTTPException(400, "Choose at least one other person")
-    ch = store.find_or_create_dm([uid, *others], uid, body.name.strip()[:60])
+    group = body.group or bool(body.name.strip()) or not others
+    ch = store.find_or_create_dm([uid, *others], uid, body.name.strip()[:60], group=group)
     ch["members"] = store.dm_members(ch["id"])
     await live.to_users(ch["members"], "chat:dms", {"channel": ch["id"]})
     return ch
@@ -343,8 +349,9 @@ def list_messages(cid: str, before: float | None = None, thread: str | None = No
         th = store.get_thread(thread)
         if not th or th["channel_id"] != cid:
             raise HTTPException(404, "Thread not found")
-    return {"channel": ch, "messages": store.messages(cid, thread, before),
-            "thread": store.get_thread(thread) if thread else None}
+    th = store.get_thread(thread) if thread else None
+    return {"channel": ch, "messages": store.messages(cid, thread, before), "thread": th,
+            "root": store.get_message(th["root_id"]) if th and not before else None}
 
 
 @router.post("/channels/{cid}/messages")
@@ -360,6 +367,8 @@ async def send_message(cid: str, body: MsgBody, user: dict = Depends(get_current
         th = store.get_thread(body.thread)
         if not th or th["channel_id"] != cid:
             raise HTTPException(404, "Thread not found")
+    elif ch["kind"] == "forum":
+        raise HTTPException(400, "In a forum, write inside a post or create a new post")
     msg = store.add_message(cid, body.thread, uid, text, body.reply_to, files, _mentions(text, ch, uid))
     await live.to_users(live.audience(ch), "chat:message", {"channel": cid, "server": ch["server_id"],
                                                             "kind": ch["kind"], "message": msg})
@@ -431,6 +440,7 @@ async def start_thread(mid: str, body: ThreadBody, user: dict = Depends(get_curr
     name = (body.name or m["text"][:40] or "Thread").strip()[:80]
     th = store.create_thread(ch["id"], mid, name, uid)
     await live.to_users(live.audience(ch), "chat:message-edit", {"channel": ch["id"], "message": store.get_message(mid)})
+    await live.to_users(live.audience(ch), "chat:thread", {"channel": ch["id"], "server": ch["server_id"], "thread": th})
     return th
 
 
@@ -438,7 +448,34 @@ async def start_thread(mid: str, body: ThreadBody, user: dict = Depends(get_curr
 def list_threads(cid: str, user: dict = Depends(get_current_user)):
     uid = _u(user)
     _channel(cid, uid)
-    return {"threads": store.threads(cid)}
+    return {"threads": store.threads_overview(cid, uid)}
+
+
+class PostBody(BaseModel):
+    title: str
+    text: str = ""
+    files: list[dict] = []
+
+
+@router.post("/channels/{cid}/posts")
+async def create_post(cid: str, body: PostBody, user: dict = Depends(get_current_user)):
+    """Forum: new post = starter message + thread with the title."""
+    uid = _u(user)
+    ch = _channel(cid, uid)
+    if ch["kind"] != "forum":
+        raise HTTPException(400, "Posts only exist in forum channels")
+    title = (body.title or "").strip()[:100]
+    if not title:
+        raise HTTPException(400, "Title missing")
+    text = (body.text or "").strip()[:4000]
+    files = [{"id": str(f.get("id")), "name": str(f.get("name"))[:200], "size": int(f.get("size") or 0),
+              "mime": str(f.get("mime") or "")[:100]} for f in (body.files or [])[:10] if f.get("id")]
+    msg = store.add_message(cid, None, uid, text or title, None, files, _mentions(text, ch, uid))
+    th = store.create_thread(cid, msg["id"], title, uid)
+    await live.to_users(live.audience(ch), "chat:message", {"channel": cid, "server": ch["server_id"],
+                                                            "kind": ch["kind"], "message": store.get_message(msg["id"])})
+    await live.to_users(live.audience(ch), "chat:thread", {"channel": cid, "server": ch["server_id"], "thread": th})
+    return th
 
 
 class ReadBody(BaseModel):
