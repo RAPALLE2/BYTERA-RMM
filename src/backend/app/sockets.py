@@ -3148,6 +3148,8 @@ async def dashboard_vdisplay_install(sid, data):
                                  "enable the module \"Headless screen\".")},
                        namespace="/dashboard")
         return
+    if data.get("force"):
+        pkg = {**pkg, "force": True}
     await _db.call(_db.add_audit_entry, data.get("username", "?"), "headless.vdisplay_install",
                    target=client_id)
     if pkg.get("relative"):
