@@ -2577,6 +2577,7 @@
  "Update cancelled": "Update abgebrochen",
  "Update failed": "Update fehlgeschlagen",
  "Update failed: {0}": "Update fehlgeschlagen: {0}",
+ "Update installed - the web console reloads in a moment.": "Update installiert – die Web-Konsole lädt gleich neu.",
  "Update node": "Node aktualisieren",
  "Update not possible: {0}": "Update nicht möglich: {0}",
  "Update now": "Jetzt aktualisieren",

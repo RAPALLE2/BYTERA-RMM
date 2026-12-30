@@ -30,15 +30,56 @@ dashboardSocket.on("notify", ({ message, level }) => {
   if (window.notify && message) window.notify(message, level || "info", 8000, { source: "webhook" });
 });
 
-dashboardSocket.on("boot:id", ({ boot_id }) => {
+// --- always the newest frontend (backend/app/buildid.py) ------------------
+// index.html carries the build ID of the server (window.__rmmBuild) and loads
+// every module via versioned URLs. If the server reports a different build -
+// after an update, a hotfix ZIP, a module change or a backend restart - the
+// page clears every cache it can reach and reloads, so nobody keeps working
+// with old files.
+let _knownBuild = (typeof window !== "undefined" && window.__rmmBuild) || null;
+let _reloading = false;
+
+export async function freshReload(reason = "update") {
+  if (_reloading) return;
+  _reloading = true;
+  try {
+    window.notify?.(t("Update installed - the web console reloads in a moment."), "info", 4000);
+  } catch { /* ignore */ }
+  const jobs = [];
+  try {
+    if (window.caches?.keys) jobs.push(caches.keys().then((ks) => Promise.all(ks.map((k) => caches.delete(k)))));
+  } catch { /* ignore */ }
+  try {
+    // Service workers (internal browser) only fetch their new script - no
+    // unregister, otherwise open browser tabs would lose their proxy.
+    if (navigator.serviceWorker?.getRegistrations) {
+      jobs.push(navigator.serviceWorker.getRegistrations().then((rs) => Promise.all(rs.map((r) => r.update().catch(() => {})))));
+    }
+  } catch { /* ignore */ }
+  try { localStorage.removeItem("rmm_lang_cache"); localStorage.removeItem("rmm_phrase_cache"); } catch { /* ignore */ }
+  console.info(`[build] ${reason} - clearing caches and reloading.`);
+  await Promise.race([Promise.allSettled(jobs), new Promise((r) => setTimeout(r, 2500))]);
+  setTimeout(() => location.reload(), 1200);
+}
+
+function _checkBuild(build) {
+  if (!build) return false;
+  if (_knownBuild === null) { _knownBuild = build; return false; }
+  if (build !== _knownBuild) { freshReload("new frontend build " + build); return true; }
+  return false;
+}
+
+dashboardSocket.on("boot:id", ({ boot_id, build }) => {
+  if (_checkBuild(build)) return;
   if (!boot_id) return;
   if (_knownBootId === null) {
     _knownBootId = boot_id;             // first connection: only remember
   } else if (boot_id !== _knownBootId) {
-    console.info("[boot] Backend restarted - reloading the web console.");
-    location.reload();
+    freshReload("backend restarted");
   }
 });
+
+dashboardSocket.on("frontend:build", ({ build } = {}) => { _checkBuild(build); });
 
 // --- relay closed automatically (expiry reached) -----------------
 // If the backend closes an explorer relay automatically (relay_expires_at),

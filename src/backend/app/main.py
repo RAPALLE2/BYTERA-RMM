@@ -187,6 +187,59 @@ api.add_middleware(_RequestWatch)
 from app.hostlock import HostLockMiddleware as _HostLock
 api.add_middleware(_HostLock)
 
+
+class _BuildVersioning:
+    """Every user always gets the newest frontend (app/buildid.py):
+      /  and /index.html   -> index.html with import map onto /_v/<build>/...
+                              (never cached)
+      /_v/<build>/<path>   -> the normal file under <path>; for the CURRENT
+                              build "immutable" (cached forever - a new build
+                              has new URLs), for an old build "no-cache"."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            return await self.app(scope, receive, send)
+        path = scope.get("path") or ""
+        from app import buildid as _bid
+        if path in ("/", "/index.html") and scope.get("method") in ("GET", "HEAD"):
+            try:
+                from app.paths import FRONTEND_DIR as _FD
+                build = await _asyncio.to_thread(_bid.current)
+                html = (_FD / "index.html").read_text(encoding="utf-8")
+                body = _bid.render_index(html, build).encode("utf-8")
+            except Exception as e:      # noqa: BLE001 - fall back to the plain file
+                print(f"[frontend] index with build ID failed: {e}")
+                return await self.app(scope, receive, send)
+            await send({"type": "http.response.start", "status": 200, "headers": [
+                (b"content-type", b"text/html; charset=utf-8"),
+                (b"cache-control", b"no-store"),
+                (b"content-length", str(len(body)).encode())]})
+            await send({"type": "http.response.body",
+                        "body": b"" if scope.get("method") == "HEAD" else body})
+            return
+        bid, rest = _bid.split_versioned(path)
+        if bid is None:
+            return await self.app(scope, receive, send)
+        immutable = bid == _bid.current()
+        scope = dict(scope)
+        scope["path"] = rest
+        scope["raw_path"] = rest.encode("utf-8")
+
+        async def _send(msg):
+            if msg.get("type") == "http.response.start" and msg.get("status") in (200, 304):
+                headers = [(k, v) for k, v in (msg.get("headers") or []) if k.lower() != b"cache-control"]
+                headers.append((b"cache-control", b"public, max-age=31536000, immutable"
+                                if immutable else b"no-cache"))
+                msg = {**msg, "headers": headers}
+            await send(msg)
+        return await self.app(scope, receive, _send)
+
+
+api.add_middleware(_BuildVersioning)
+
 # --- Error texts in the user's language ------------------------------------
 # The backend still throws its HTTPExceptions with text in one language. This
 # handler translates the text just before sending - ONE place instead of 200+
@@ -675,6 +728,8 @@ async def _start_background_tasks():
     # Warranty check loop: now runs in the "notify" module (ctx.spawn)
     _supervise("server-auto-update", _server_auto_update_engine)
     _supervise("db-sync", _db_sync_engine)
+    from app import buildid as _buildid
+    _supervise("frontend-build-watch", _buildid.watch_loop)
     # Maintenance mode: end expired time windows and report to agents.
     from app.sockets import maintenance_expiry_loop as _maint_loop
     _supervise("maintenance-expiry", _maint_loop)
@@ -885,7 +940,9 @@ class _RevalidatingStatic(StaticFiles):
 
     REVALIDATE = (".js", ".mjs", ".css", ".json", ".map")
     ALWAYS_FRESH = (".html",)
-    DEFAULT_MAX_AGE = 60
+    # 0 = always revalidate: modules come via the versioned /_v/<build>/ URLs
+    # (cached forever, no request burst), unversioned requests are few now.
+    DEFAULT_MAX_AGE = 0
 
     def _max_age(self) -> int:
         try:

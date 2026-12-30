@@ -2581,7 +2581,8 @@ async def dashboard_connect(sid, environ, auth):
     # per-second polling of /api/boot-id.
     try:
         from app.main import BOOT_ID
-        await sio.emit("boot:id", {"boot_id": BOOT_ID}, to=sid, namespace="/dashboard")
+        from app import buildid as _bid
+        await sio.emit("boot:id", {"boot_id": BOOT_ID, "build": _bid.current()}, to=sid, namespace="/dashboard")
     except Exception:
         pass
 
