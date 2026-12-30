@@ -3506,6 +3506,7 @@ GLOBAL_PERM_KEYS = [
     "use_finance",
     "manage_finance",
     "manage_toolbox",  # module "toolbox": shared links, hide built-in entries
+    "send_announcements",  # announcements to users (maintenance notice ...)
     # module "console": use the RMM console (SSH, dashboard, client app) - per command additionally the matching right
     "use_console",
     "create_users",

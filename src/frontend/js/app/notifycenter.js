@@ -57,6 +57,9 @@ export function recordNotification(message, level = "info", source = "app") {
   return id;
 }
 
+/** All stored notifications (newest first) - e.g. for the personal home. */
+export function listNotifications() { return load(); }
+
 export function markRead(id) {
   const list = load();
   const n = list.find((x) => x.id === id);

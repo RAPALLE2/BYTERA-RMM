@@ -75,6 +75,7 @@ function _stopRing() {
 
 function _ringTone() {
   // Subtle ring tone via WebAudio (no file needed, works offline).
+  if (window.rmmSilent?.()) return null;      // silent mode (user menu)
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     const gain = ctx.createGain(); gain.gain.value = 0.06; gain.connect(ctx.destination);

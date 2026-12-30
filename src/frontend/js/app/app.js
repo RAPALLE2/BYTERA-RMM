@@ -27,7 +27,7 @@ import { installGlobalContextGuard } from "./contextmenu.js";
 import { initHelp } from "./help.js";
 import { setContentRenderer, setOnWindowsChanged, openWindow, minimizeAll, closeWindow } from "./windowmanager.js";
 import { recordMetrics } from "./metricshistory.js";
-import { notify, notifyError, getDnd, setDnd, DND_MODES } from "./notify.js";
+import { notify, notifyError, getDnd, getSilent, setSilent } from "./notify.js";
 import { configurePersistence, scheduleSave, saveNow, loadState, applyExpanded, setOrgDefaults, setOrgProfilePresets, hydrateFromServer } from "./persist.js";
 import { initBars } from "./bars.js";
 import { initCrashGuard } from "./crashguard.js";
@@ -112,6 +112,8 @@ const FEATURE_MODULES = {
   audit:         ["../feature/audit.js", "renderAudit"],
   profile:       ["../feature/profile.js", "renderProfile"],
   emergency:     ["../feature/emergency.js", "renderEmergency"],
+  announce:      ["../feature/announce.js", "renderAnnounce"],
+  home:          ["../feature/home.js", "renderHome"],
   tagmanager:    ["../feature/tagmanager.js", "renderTagManager"],
   panelpart:     ["../feature/panelpart.js", "renderPanelPart"],
   fleetwidget:   ["../feature/fleetwidget.js", "renderFleetWidget"],
@@ -737,6 +739,10 @@ function initMenusAndButtons() {
     clearToken();
     location.reload();
   });
+  document.getElementById("btn-open-home")?.addEventListener("click", () => {
+    userMenu.classList.add("hidden");
+    openWindow({ key: "home", appId: "home", title: t("My home"), w: 980, h: 720 });
+  });
   document.getElementById("btn-open-profile").addEventListener("click", () => {
     userMenu.classList.add("hidden");
     openWindow({ key: "profile", appId: "profile", title: "Profile", w: 460, h: 560 });
@@ -745,22 +751,20 @@ function initMenusAndButtons() {
     userMenu.classList.add("hidden");
     openWindow({ key: "notifycenter", appId: "notifycenter", title: "Notifications", w: 520, h: 600 });
   });
-  // Do not disturb: one click cycles off -> flexible -> on (notify.js).
+  // Silent mode (user menu): no sounds. Do not disturb lives in the
+  // notification centre; the user-menu button still shows both states.
   {
-    const dndBtn = document.getElementById("btn-dnd");
-    const labels = { off: ["🔔", "Do not disturb: off"], flexible: ["🔉", "Only warnings & errors"], on: ["🔕", "Do not disturb: on"] };
+    const silBtn = document.getElementById("btn-silent");
     const paint = () => {
-      const [ic, txt] = labels[getDnd()] || labels.off;
-      if (dndBtn) dndBtn.textContent = `${ic} ${t(txt)}`;
-      userMenuBtn?.classList.toggle("dnd-active", getDnd() !== "off");
+      const on = getSilent();
+      if (silBtn) silBtn.textContent = on ? `🔇 ${t("Silent mode: on")}` : `🔊 ${t("Silent mode: off")}`;
+      userMenuBtn?.classList.toggle("dnd-active", getDnd() !== "off" || on);
+      if (userMenuBtn) userMenuBtn.title = [on ? t("Silent mode: on") : "", getDnd() !== "off" ? t("Do not disturb: on") : ""].filter(Boolean).join(" · ");
     };
-    dndBtn?.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const order = DND_MODES;
-      setDnd(order[(order.indexOf(getDnd()) + 1) % order.length]);
-    });
+    silBtn?.addEventListener("click", (e) => { e.stopPropagation(); setSilent(!getSilent()); });
+    window.addEventListener("rmm:silent", paint);
     window.addEventListener("rmm:dnd", paint);
-    window.addEventListener("storage", (e) => { if (e.key === "rmm_dnd") paint(); });
+    window.addEventListener("storage", (e) => { if (e.key === "rmm_dnd" || e.key === "rmm_silent") paint(); });
     paint();
   }
   // Dot on the user-menu button + on the menu entry while unread
@@ -771,6 +775,20 @@ function initMenusAndButtons() {
     userMenu.classList.add("hidden");
     openWindow({ key: "settings", appId: "settings", title: t("settings"), w: 560, h: 620 });
   });
+  // Announcements: show the ones meant for me + composer (permission send_announcements)
+  {
+    import("./announce.js").then((m) => m.initAnnouncements(dashboardSocket)).catch(() => {});
+    const anBtn = document.getElementById("btn-announce");
+    if (anBtn) {
+      const vis = () => { anBtn.style.display = isAdmin() || hasGlobalPerm("send_announcements") ? "" : "none"; };
+      vis();
+      userMenuBtn?.addEventListener("click", vis);
+      anBtn.addEventListener("click", () => {
+        userMenu.classList.add("hidden");
+        openWindow({ key: "announce", appId: "announce", title: t("Announcements"), w: 720, h: 680 });
+      });
+    }
+  }
   // Emergency stop (admins only) + banner while active (feature/emergency.js)
   {
     const emBtn = document.getElementById("btn-emergency");
@@ -821,7 +839,8 @@ function initMenusAndButtons() {
   function openAppFromMenu(app) {
     startMenu.classList.add("hidden");
     if (openModuleApp(app)) return true;         // app of an active module
-    if (app === "nodes") openWindow({ key: "nodes", appId: "node", title: "Nodes", w: 760, h: 560 });
+    if (app === "home") openWindow({ key: "home", appId: "home", title: t("My home"), w: 980, h: 720 });
+    else if (app === "nodes") openWindow({ key: "nodes", appId: "node", title: "Nodes", w: 760, h: 560 });
     else if (app === "modules") openWindow({ key: "modules", appId: "modules", title: "Modules", w: 980, h: 680 });
     else if (app === "manage") openWindow({ key: "manage", appId: "manage", title: "Manage tenants & locations", w: 560, h: 620 });
     else if (app === "settings") openWindow({ key: "settings", appId: "settings", title: t("settings"), w: 560, h: 620 });
@@ -853,7 +872,7 @@ function initMenusAndButtons() {
     runFunction: (name, _parts, _query) => {
       const n = String(name || "").toLowerCase();
       const map = { settings: "settings", audit: "audit", permissions: "permissions", modules: "modules",
-                    nodes: "nodes", manage: "manage", dist: "dist", clients: "clients", profile: "profile" };
+                    nodes: "nodes", manage: "manage", dist: "dist", clients: "clients", profile: "profile", home: "home" };
       if (map[n]) return openAppFromMenu(map[n]);
       return openAppFromMenu(n);     // possibly a module app
     },

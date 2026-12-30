@@ -67,6 +67,8 @@ export const APP_ICON = {
   audioplayer: "🎵",
   recordings: "🎥",
   notifycenter: "🔔",
+  announce: "📣",
+  home: "🏠",
   // games
   gaminghub: "🎮",
   towerdefense: "🏰",

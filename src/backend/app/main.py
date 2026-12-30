@@ -32,6 +32,8 @@ from app.sockets import sio
 # fetched individually.
 from router import (
     emergency_routes,
+    announce_routes,
+    home_routes,
     tags_routes,
     modules_routes,
     nodes_routes,
@@ -273,6 +275,8 @@ def _mount(name, module) -> None:
 # A broken section is then missing - all others run.
 # Module management (Core): module app API + frontend files of active modules
 _mount("emergency_routes", emergency_routes)
+_mount("announce_routes", announce_routes)       # announcements to users (admin -> team)
+_mount("home_routes", home_routes)               # personal home (widgets)
 _mount("tags_routes", tags_routes)            # client tags + client groups   # emergency stop (app/emergency.py)
 _mount("modules_routes", modules_routes)
 _mount("nodes_routes", nodes_routes)      # nodes (separate process on the client)

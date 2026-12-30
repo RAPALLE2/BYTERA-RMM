@@ -11058,13 +11058,29 @@ def _run_dist_command(kind: str):
                 return {"stage": "launched", "detail": f"SYSTEM task '{taskname}' started."}
 
             # (C) Fallback: detached PowerShell with the agent's rights (only
-            #     enough if the agent already runs elevated).
+            #     enough if the agent already runs elevated). Antivirus/ASR rules
+            #     or the job object of the task often refuse this with
+            #     "[WinError 5] Access is denied" -> (D).
             flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | NEW_PROCESS_GROUP
-            subprocess.Popen(
-                ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
-                 "-Command", inner_ps],
-                creationflags=flags, close_fds=True,
-            )
+            try:
+                subprocess.Popen(
+                    ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                     "-Command", inner_ps],
+                    creationflags=flags, close_fds=True,
+                )
+            except OSError as e:
+                _print(f"[agent] starting PowerShell refused ({e}) - Python updater.")
+                if kind == "update":
+                    try:
+                        return _py_self_update()
+                    except Exception as e2:
+                        return {"stage": "error", "detail": (
+                            f"Update could not be started. SYSTEM task: {'missing' if not task_exists else 'trigger failed'}"
+                            f"{(' (' + schtasks_err[:160] + ')') if schtasks_err else ''}; PowerShell: {e}; "
+                            f"Python updater: {e2}. Fix once as administrator on the device: "
+                            f"powershell -NoProfile -ExecutionPolicy Bypass -Command "
+                            f"\"iwr '{BACKEND_URL}/agent-dist/elevate.ps1' -UseBasicParsing | iex\"")}
+                raise
             _print(f"[agent] {kind} command (Windows fallback, detached) started.")
             return {"stage": "launched-fallback",
                     "detail": ("No elevated path available (agent not running as admin and "
@@ -11110,6 +11126,120 @@ def _run_dist_command(kind: str):
         _print(f"[agent] {kind} command failed: {e}")
         return {"stage": "error", "detail": str(e)}
     return {"stage": "launched", "detail": ""}
+
+
+# --------------------------------------------------------------
+# Python self-update (Windows fallback without PowerShell)
+# --------------------------------------------------------------
+# Used when neither the SYSTEM maintenance task nor a PowerShell process can
+# be started (e.g. "[WinError 5] Access is denied" from antivirus/ASR rules).
+# The agent downloads agent.zip ITSELF, unpacks it next to the installation and
+# starts a small updater with ITS OWN Python (python -> python is allowed where
+# python -> powershell is blocked). The updater waits for the agent to exit,
+# keeps a backup of the replaced files, copies the new version (identity files
+# .env/.device-id/.agent-key and the venv stay), updates the packages and starts
+# the agent task again. Not connected within 180 s -> restore the backup and
+# write .update_failed (the old agent reports it to the dashboard).
+_PY_UPDATER = r"""
+import os, sys, time, shutil, subprocess, pathlib
+inst = pathlib.Path(sys.argv[1]); new = pathlib.Path(sys.argv[2]); pid = int(sys.argv[3]); task = sys.argv[4]
+bak = new.parent / "backup"
+log = open(new.parent / "py-update.log", "a", encoding="utf-8")
+def p(*a):
+    print(time.strftime("%H:%M:%S"), *a, file=log, flush=True)
+def alive(pid):
+    try:
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, timeout=20).stdout
+        return str(pid) in out
+    except Exception:
+        return False
+KEEP = {".env", ".device-id", ".agent-key", "venv", "agent.log", ".connected", ".updated", ".update_failed", "node"}
+def fail(reason):
+    p("ROLLBACK:", reason)
+    try:
+        if bak.exists():
+            for f in bak.iterdir():
+                d = inst / f.name
+                if d.is_dir() and not d.is_symlink(): shutil.rmtree(d, ignore_errors=True)
+                (shutil.copytree if f.is_dir() else shutil.copy2)(f, d)
+        (inst / ".update_failed").write_text(reason, encoding="utf-8")
+    except Exception as e:
+        p("rollback error", e)
+    subprocess.run(["schtasks", "/run", "/tn", task], capture_output=True)
+    sys.exit(1)
+p("waiting for agent pid", pid)
+for _ in range(60):
+    if not alive(pid): break
+    time.sleep(1)
+subprocess.run(["schtasks", "/end", "/tn", task], capture_output=True)
+time.sleep(2)
+try:
+    shutil.rmtree(bak, ignore_errors=True); bak.mkdir(parents=True)
+    for f in new.iterdir():
+        if f.name in KEEP: continue
+        d = inst / f.name
+        if d.exists():
+            (shutil.copytree if d.is_dir() else shutil.copy2)(d, bak / f.name)
+    for f in new.iterdir():
+        if f.name in KEEP: continue
+        d = inst / f.name
+        if d.is_dir() and not d.is_symlink(): shutil.rmtree(d, ignore_errors=True)
+        (shutil.copytree if f.is_dir() else shutil.copy2)(f, d)
+except Exception as e:
+    fail(f"copying the new files failed: {e}")
+py = inst / "venv" / "Scripts" / "python.exe"
+if py.exists() and (inst / "requirements.txt").exists():
+    r = subprocess.run([str(py), "-m", "pip", "install", "-r", str(inst / "requirements.txt"), "--quiet"],
+                       capture_output=True, text=True, timeout=900)
+    p("pip rc", r.returncode, (r.stdout + r.stderr)[-800:])
+for f in (".connected", ".update_failed"):
+    try: (inst / f).unlink()
+    except FileNotFoundError: pass
+(inst / ".updated").write_text("py-updater", encoding="utf-8")
+subprocess.run(["schtasks", "/run", "/tn", task], capture_output=True)
+for _ in range(180):
+    if (inst / ".connected").exists():
+        p("new agent connected"); shutil.rmtree(bak, ignore_errors=True); sys.exit(0)
+    time.sleep(1)
+fail("new version did not connect to the server within 180 s (Python updater)")
+"""
+
+
+def _py_self_update() -> dict:
+    import io
+    import zipfile
+    inst = Path(__file__).resolve().parent
+    work = Path(os.environ.get("ProgramData") or r"C:\ProgramData") / "ByteraRmmAgent-update"
+    shutil.rmtree(work, ignore_errors=True)
+    (work / "new").mkdir(parents=True, exist_ok=True)
+    blob = _backend_fetch("/agent-dist/agent.zip", timeout=300)
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        for n in z.namelist():
+            if n.startswith(("/", "\\")) or ".." in Path(n).parts:
+                raise RuntimeError(f"unsafe path in agent.zip: {n}")
+        z.extractall(work / "x")
+    src = work / "x" / "agent"
+    if not (src / "agent.py").exists():
+        raise RuntimeError("agent.zip is incomplete (agent/agent.py missing)")
+    shutil.rmtree(work / "new", ignore_errors=True)
+    shutil.copytree(src, work / "new")
+    (work / "updater.py").write_text(_PY_UPDATER, encoding="utf-8")
+    pyw = Path(sys.executable)                       # venv pythonw.exe (windowless) of the agent
+    task = "ByteraRmmAgent"
+    args = [str(pyw), str(work / "updater.py"), str(inst), str(work / "new"), str(os.getpid()), task]
+    base = 0x00000008 | 0x00000200 | 0x08000000      # DETACHED | NEW_PROCESS_GROUP | NO_WINDOW
+    try:
+        subprocess.Popen(args, creationflags=base | 0x01000000, close_fds=True)   # + BREAKAWAY_FROM_JOB
+    except OSError:
+        subprocess.Popen(args, creationflags=base, close_fds=True)
+    _print("[agent] Python updater started - the agent exits in 3 s for the swap.")
+    def _bye():
+        time.sleep(3)
+        os._exit(0)
+    threading.Thread(target=_bye, daemon=True).start()
+    return {"stage": "launched-fallback",
+            "detail": "PowerShell was refused ([WinError 5]) - Python updater started "
+                      f"(log: {work}\\py-update.log)."}
 
 
 # --------------------------------------------------------------

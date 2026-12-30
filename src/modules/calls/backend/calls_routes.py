@@ -149,6 +149,60 @@ class InviteBody(BaseModel):
     room: str = ""      # set: invite another person into a running call
 
 
+# ------------------------------------------------------------------ call log
+# Who called whom and what came of it - for "missed calls" (personal home).
+#   ringing -> answered (joined) | declined | missed (caller hung up / nobody
+#   answered within RING_TIMEOUT / callee was offline)
+RING_TIMEOUT = 60
+_log_ready = False
+
+
+def _log_init():
+    global _log_ready
+    if _log_ready:
+        return
+    db._conn.execute("""CREATE TABLE IF NOT EXISTS calls_log (
+        id TEXT PRIMARY KEY, room TEXT, caller TEXT, callee TEXT, ts INTEGER,
+        status TEXT, video INTEGER, seen INTEGER DEFAULT 0)""")
+    db._conn.commit()
+    _log_ready = True
+
+
+def _log_set(room: str, callee: str | None, status: str, only_ringing: bool = True):
+    _log_init()
+    q = "UPDATE calls_log SET status = ? WHERE room = ?"
+    args = [status, room]
+    if callee:
+        q += " AND callee = ?"
+        args.append(callee)
+    if only_ringing:
+        q += " AND status = 'ringing'"
+    db._conn.execute(q, args)
+    db._conn.commit()
+
+
+@router.get("/missed")
+def missed_calls(user: dict = Depends(get_current_user)):
+    """Missed calls of ME that I have not looked at yet (newest first)."""
+    _log_init()
+    now = int(time.time())
+    db._conn.execute("UPDATE calls_log SET status = 'missed' WHERE status = 'ringing' AND ts < ?",
+                     (now - RING_TIMEOUT,))
+    db._conn.commit()
+    rows = db._conn.execute(
+        "SELECT id, caller, ts, video FROM calls_log WHERE callee = ? AND status = 'missed' AND seen = 0 "
+        "ORDER BY ts DESC LIMIT 50", (user["username"],)).fetchall()
+    return {"missed": [dict(r) for r in rows]}
+
+
+@router.post("/missed/seen")
+def missed_seen(user: dict = Depends(get_current_user)):
+    _log_init()
+    db._conn.execute("UPDATE calls_log SET seen = 1 WHERE callee = ? AND status = 'missed'", (user["username"],))
+    db._conn.commit()
+    return {"ok": True}
+
+
 @router.post("/invite")
 async def invite(body: InviteBody, user: dict = Depends(get_current_user)):
     targets = [t for t in dict.fromkeys(body.to or []) if t and t != user["username"]]
@@ -171,6 +225,14 @@ async def invite(body: InviteBody, user: dict = Depends(get_current_user)):
                            {"video": r["video"], "group": len(targets) > 1 or len(r["members"]) > 1,
                             "members": sorted(r["members"])})
         rang.append({"user": t, "online": n > 0})
+        try:
+            _log_init()
+            db._conn.execute("INSERT INTO calls_log (id, room, caller, callee, ts, status, video) VALUES (?,?,?,?,?,?,?)",
+                             (uuid.uuid4().hex, room_id, user["username"], t, int(time.time()),
+                              "ringing" if n > 0 else "missed", 1 if r["video"] else 0))
+            db._conn.commit()
+        except Exception:
+            pass
     db.add_audit_entry(user["username"], "calls.invite", None,
                        f"{', '.join(targets)} ({'Video' if r['video'] else 'Audio'})")
     return {"room": room_id, "video": r["video"], "rang": rang}
@@ -185,6 +247,10 @@ async def join(body: RoomBody, user: dict = Depends(get_current_user)):
     r = _room(body.room)
     others = sorted(r["members"] - {user["username"]})
     r["members"].add(user["username"])
+    try:
+        _log_set(body.room, user["username"], "answered")
+    except Exception:
+        pass
     # Existing participants build the connection TO the new one (they send the
     # offer) - the new one waits for offers. That way there are no glare conflicts.
     for o in others:
@@ -195,6 +261,10 @@ async def join(body: RoomBody, user: dict = Depends(get_current_user)):
 @router.post("/decline")
 async def decline(body: RoomBody, user: dict = Depends(get_current_user)):
     r = _rooms.get(body.room)
+    try:
+        _log_set(body.room, user["username"], "declined")
+    except Exception:
+        pass
     if r:
         for m in sorted(r["members"]):
             await _deliver("declined", body.room, user["username"], m, {})
@@ -209,6 +279,11 @@ async def leave(body: RoomBody, user: dict = Depends(get_current_user)):
     r["members"].discard(user["username"])
     for m in sorted(r["members"]):
         await _deliver("peer-leave", body.room, user["username"], m, {})
+    if not r["members"] or user["username"] == r.get("by"):
+        try:                                # caller hung up: whoever still rings missed it
+            _log_set(body.room, None, "missed")
+        except Exception:
+            pass
     if not r["members"]:
         _rooms.pop(body.room, None)
     return {"ok": True}

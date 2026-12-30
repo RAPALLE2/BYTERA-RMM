@@ -170,6 +170,7 @@ PERM_LABELS = {
     "manage_finance": "Manage ALL wallets incl. team wallets of every group - \"Finance\" module",
     "manage_toolbox": "Maintain the shared toolbox entries (hide/add for everybody) - \"Toolbox\" module",
     "use_browser": "Use the server browser (load websites via the server, VPN access)",
+    "send_announcements": "Send announcements to users (e.g. maintenance notice as popup or banner)",
     "manage_toolbox": "Maintain the toolbox: shared links, hide built-in entries - \"Toolbox\" module",
     "use_console": "Use the RMM console (SSH, dashboard, client app) - plus the matching permission per command",
     "create_users": "Create users",

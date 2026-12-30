@@ -109,6 +109,7 @@ export function stopwatchReset() { lsSet(LS_SW, { running: false, startedAt: 0, 
 let audioCtx = null;
 let ringLoop = null;
 function beep() {
+  if (window.rmmSilent?.()) return;            // silent mode (user menu)
   try {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
     const now = audioCtx.currentTime;

@@ -111,9 +111,11 @@
           <span id="user-menu-name">...</span> ▾
         </button>
         <div id="user-menu" class="user-menu hidden">
+          <button id="btn-open-home">🏠 My home</button>
           <button id="btn-open-profile">Profile / change password</button>
           <button id="btn-open-notifications">Notifications</button>
-          <button id="btn-dnd" title="Do not disturb: click to switch (off → only warnings &amp; errors → on)">🔔 Do not disturb: off</button>
+          <button id="btn-silent" title="Silent mode: no sounds (calls, alarms, modules). Which notifications pop up is set under “Do not disturb” in the notification centre.">🔊 Silent mode: off</button>
+          <button id="btn-announce" style="display:none">📣 Announcement to users</button>
           <button id="btn-open-settings">Settings</button>
           <button id="btn-emergency" style="display:none;color:#ff4d6d">🛑 Emergency stop</button>
           <hr />
@@ -195,6 +197,7 @@
       <div class="start-menu-panel">
         <div class="start-menu-header">Applications</div>
         <div class="start-menu-grid">
+          <button data-app="home"><span class="app-icon">🏠</span><span>My home</span></button>
           <button data-app="clients"><span class="app-icon">📊</span><span>Device overview</span></button>
           <button data-app="manage"><span class="app-icon">🏢</span><span>Tenants &amp; locations</span></button>
           <button data-app="audit"><span class="app-icon">📝</span><span>Audit-Log</span></button>

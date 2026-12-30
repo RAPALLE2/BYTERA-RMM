@@ -60,6 +60,24 @@ export function setDnd(mode) {
   window.dispatchEvent(new CustomEvent("rmm:dnd", { detail: mode }));
 }
 
+// ---------------------------------------------------------------------------
+// Silent mode (user menu, top right): mutes ALL sounds of the dashboard -
+// ring tone of calls, alarms/timers of the clock, sounds of modules.
+// Independent of "do not disturb" (that one is in the notification centre
+// and decides which notifications pop up). Stored per user (persist.js).
+// Modules ask window.rmmSilent() before playing a sound.
+// ---------------------------------------------------------------------------
+const SILENT_KEY = "rmm_silent";
+export function getSilent() {
+  try { return localStorage.getItem(SILENT_KEY) === "1"; } catch { return false; }
+}
+export function setSilent(on) {
+  try { localStorage.setItem(SILENT_KEY, on ? "1" : "0"); } catch { /* ignore */ }
+  try { import("./persist.js").then((p) => p.syncToServerSoon?.()).catch(() => {}); } catch { /* ignore */ }
+  window.dispatchEvent(new CustomEvent("rmm:silent", { detail: !!on }));
+}
+window.rmmSilent = getSilent;
+
 function _dndBlocks(level, opts) {
   if (opts && opts.force) return false;          // e.g. confirmations the user waits for
   const m = getDnd();
