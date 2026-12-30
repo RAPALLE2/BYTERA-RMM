@@ -159,9 +159,9 @@ async function drawPkg(host) {
   const ok = st.custom_url || st.have_local;
   host.innerHTML = `<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--panel-2)">
     ${ok
-      ? `✅ Driver package ready${st.custom_url ? " (own source)" : " (open-source default driver)"}.`
+      ? `✅ Driver package ready${st.custom_url ? " (own source)" : st.mode === "pinned" ? ` (Virtual Display Driver ${esc(st.pinned_tag || "")}, x64 + ARM64)` : " (newest release of the Virtual Display Driver)"}.`
       : st.downloading
-        ? `⏳ Downloading the default display driver …`
+        ? `⏳ Downloading the display driver … (reload the status in a moment)`
         : st.auto_default
           ? `⏳ On enabling, the open-source, signed default driver is loaded automatically – nothing else needed. If it does not arrive (no internet?), you can give an own <code>driver_url</code> in the module settings.`
           : `⚠ No driver package on the server. Give a <code>driver_url</code> (signed ZIP with INF) in the module settings or put a <code>driver.zip</code> into <code>storage/headless-screen/</code>.`}

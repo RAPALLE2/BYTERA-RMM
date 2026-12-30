@@ -9957,7 +9957,7 @@ def _vdisplay_install(url: str, sha256: str = "", force: bool = False) -> dict:
             # Driver releases contain several builds (x64, ARM64, audio, tools) and
             # are well above the 64 MB default - the server accepts up to 256 MB.
             blob = _backend_fetch("/" + full[len(BACKEND_URL.rstrip("/")):].lstrip("/"), timeout=600,
-                                  limit=300 * 1024 * 1024)
+                                  limit=1024 * 1024 * 1024)
         else:
             req = urllib.request.Request(full, headers={
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) BYTERA-RMM-Agent",

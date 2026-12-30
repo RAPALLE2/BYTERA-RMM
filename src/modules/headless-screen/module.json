@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "headless-screen",
   "name": "Headless screen",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Remote screen even without a monitor: installs a virtual display on request, so headless servers/VMs have a desktop to capture: Windows – open-source, signed “Virtual Display Driver” (IddCx, Root\\MttVDD); Linux – Xorg “dummy” driver (X11). Also a multi-user choice – if several users are signed in, you first choose one; that user gets the permission prompt, and their screen is seen and controlled.",
   "author": "BYTERA",
   "category": "Fernzugriff",
@@ -31,11 +31,32 @@
   ],
   "settings": [
     {
+      "key": "driver_source",
+      "type": "select",
+      "label": "Driver source",
+      "default": "pinned",
+      "options": [
+        {
+          "value": "pinned",
+          "label": "Standard: Virtual Display Driver 26.12.3 (tested, x64 + ARM64)"
+        },
+        {
+          "value": "latest",
+          "label": "Newest release of the Virtual Display Driver"
+        },
+        {
+          "value": "custom",
+          "label": "Own URL (below)"
+        }
+      ],
+      "help": "Standard is the tested release 26.12.3 (small driver-only packages). \"Newest release\" always takes the current GitHub release, \"Own URL\" the ZIP entered below."
+    },
+    {
       "key": "driver_url",
       "type": "string",
       "label": "Driver package URL (ZIP)",
       "default": "",
-      "help": "Leave empty (recommended): on enabling, the module automatically downloads the open-source, signed “Virtual Display Driver” – ideal for beginners. Only enter a ZIP URL here for a driver source of your own."
+      "help": "Only used with the driver source \"Own URL\": ZIP with the INF of an own display driver."
     },
     {
       "key": "driver_sha256",
