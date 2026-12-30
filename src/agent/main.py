@@ -10826,14 +10826,44 @@ async def on_screen_session_chat(data):
         helper.send({"cmd": "session-chat", "text": str(text)[:2000]})
 
 
+def _win_session_locked(session_id: int) -> bool:
+    """Is this session locked (lock screen)? WTSSessionInfoEx -> SessionFlags
+    (0 = WTS_SESSIONSTATE_LOCK, 1 = UNLOCK). Unknown -> False."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        wts = ctypes.windll.wtsapi32
+        buf = ctypes.c_void_p()
+        size = wintypes.DWORD(0)
+        # 25 = WTSSessionInfoEx
+        if not wts.WTSQuerySessionInformationW(0, wintypes.DWORD(session_id), 25,
+                                               ctypes.byref(buf), ctypes.byref(size)):
+            return False
+        try:
+            vals = ctypes.cast(buf, ctypes.POINTER(ctypes.c_int32))
+            # WTSINFOEXW: Level, then LEVEL1: SessionId, SessionState, SessionFlags
+            if vals[0] != 1:
+                return False
+            return vals[3] == 0
+        finally:
+            wts.WTSFreeMemory(buf)
+    except Exception:
+        return False
+
+
 def _win_nobody_connected() -> bool:
-    """Windows: users may be logged in, but no session is CONNECTED (RDP closed,
-    console at the sign-in screen). Then nobody can answer a consent prompt -
-    it would wait invisibly in a disconnected session until the timeout."""
+    """Windows: nobody could answer a consent prompt - no session is CONNECTED
+    (RDP closed, console at the sign-in screen) or every connected session is
+    LOCKED (lock screen; the prompt would wait invisibly behind it until the
+    timeout)."""
     if not IS_WINDOWS:
         return False
     try:
-        return not _win_user_sessions_by_state(0)
+        active = _win_user_sessions_by_state(0)
+        free = [x for x in active if not _win_session_locked(x)]
+        if active and not free:
+            _print(f"[agent] connected sessions {active} are all locked")
+        return not free
     except Exception:
         return False
 
@@ -10952,8 +10982,8 @@ async def on_screen_start(data):
         require_consent = False
     # Logged in, but no session connected (RDP closed): nobody could answer.
     if require_consent and await loop.run_in_executor(None, _win_nobody_connected):
-        _print("[agent] users are logged in, but no session is connected - nobody can confirm, "
-               "connecting without a prompt.")
+        _print("[agent] users are logged in, but no session is connected and unlocked - nobody can "
+               "confirm, connecting without a prompt.")
         require_consent = False
     # A disconnected session has no screen: move it to the console (virtual display).
     moved = await loop.run_in_executor(None, _win_attach_to_console, loop)
@@ -11404,6 +11434,28 @@ async def _emit_action_log(kind: str, stage: str, detail: str = ""):
         _offline_queue_add("agent-action-log", payload)
 
 
+def _win_task_started(name: str, wait_s: int = 20) -> bool:
+    """Did the scheduled task really start (running now, or last run within
+    the last 2 minutes with a result other than "has not run yet")?"""
+    ps = ("$i=Get-ScheduledTaskInfo -TaskName '" + name.replace("'", "''") + "' -ErrorAction SilentlyContinue; "
+          "$t=Get-ScheduledTask -TaskName '" + name.replace("'", "''") + "' -ErrorAction SilentlyContinue; "
+          "if($t -and $t.State -eq 'Running'){'RUN'} elseif($i -and $i.LastRunTime -gt (Get-Date).AddMinutes(-2) "
+          "-and $i.LastTaskResult -ne 267011){'RAN ' + $i.LastTaskResult} else {'NO'}")
+    end = time.time() + wait_s
+    while True:
+        try:
+            r = _run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], timeout=30)
+            out = (r.stdout or "").strip()
+            if out.startswith(("RUN", "RAN")):
+                _print(f"[agent] task '{name}': {out}")
+                return True
+        except Exception:
+            pass
+        if time.time() > end:
+            return False
+        time.sleep(2)
+
+
 def _run_dist_command(kind: str):
     """
     Starts the update or uninstall command as a STANDALONE process that
@@ -11447,7 +11499,14 @@ def _run_dist_command(kind: str):
                 task_exists = (q.returncode == 0)
             except Exception:
                 task_exists = False
-            if task_exists:
+            # With admin rights (agent as service = SYSTEM) the agent creates
+            # the task itself with the CURRENT command (B) and checks that it
+            # really starts. The pre-installed event task (A) is only for agents
+            # without admin rights: it was created once by elevate.ps1, may hold
+            # an old command/address - and if its event subscription does not
+            # fire, nothing happened and the dashboard waited 7 minutes.
+            admin = _vd2_admin()
+            if task_exists and not admin:
                 triggered = False
                 trig_err = ""
                 # Primary: Write-EventLog -> the provider is guaranteed 'ByteraRMM'
@@ -11477,27 +11536,43 @@ def _run_dist_command(kind: str):
                             trig_err = (ev.stderr or ev.stdout or "").strip()
                     except Exception as e:
                         trig_err = str(e)
-                if triggered:
+                if triggered and _win_task_started(taskname, 25):
                     _print(f"[agent] {kind}: SYSTEM task '{taskname}' triggered via event {event_id} (elevated).")
                     return {"stage": "launched",
                             "detail": f"SYSTEM task '{taskname}' triggered via event (elevated)."}
+                if triggered:
+                    _print(f"[agent] event {event_id} written, but task '{taskname}' did not start - "
+                           f"trying schtasks /run")
+                    try:
+                        _run(["schtasks", "/run", "/tn", taskname], capture_output=True, text=True)
+                    except Exception:
+                        pass
+                    if _win_task_started(taskname, 20):
+                        return {"stage": "launched",
+                                "detail": f"SYSTEM task '{taskname}' started directly (event did not fire)."}
                 else:
                     _print(f"[agent] event trigger failed: {trig_err}")
 
             # (B) Otherwise: create the SYSTEM task directly (only works if the agent is elevated).
+            #     Own task name, so the event task of elevate.ps1 stays untouched.
             created = False
             schtasks_err = ""
+            now_task = taskname + "Now"
             try:
                 r = _run(
-                    ["schtasks", "/create", "/tn", taskname, "/ru", "SYSTEM",
+                    ["schtasks", "/create", "/tn", now_task, "/ru", "SYSTEM",
                      "/rl", "HIGHEST", "/sc", "ONCE", "/st", "00:00", "/f", "/tr", tr],
                     capture_output=True, text=True,
                 )
                 if r.returncode == 0:
-                    _run(["schtasks", "/run", "/tn", taskname],
+                    _run(["schtasks", "/run", "/tn", now_task],
                                    capture_output=True, text=True)
-                    created = True
-                    _print(f"[agent] {kind} command started as SYSTEM task '{taskname}'.")
+                    created = _win_task_started(now_task, 25)
+                    if created:
+                        _print(f"[agent] {kind} command started as SYSTEM task '{now_task}'.")
+                    else:
+                        schtasks_err = f"task '{now_task}' was created but did not start"
+                        _print(f"[agent] {schtasks_err} - fallback.")
                 else:
                     schtasks_err = (r.stderr or r.stdout or "").strip()
                     _print(f"[agent] schtasks (SYSTEM) failed: {schtasks_err} - fallback.")
@@ -11505,7 +11580,7 @@ def _run_dist_command(kind: str):
                 schtasks_err = str(e)
                 _print(f"[agent] schtasks call failed ({e}) - fallback.")
             if created:
-                return {"stage": "launched", "detail": f"SYSTEM task '{taskname}' started."}
+                return {"stage": "launched", "detail": f"SYSTEM task '{now_task}' started (current update command)."}
 
             # (C) Fallback: detached PowerShell with the agent's rights (only
             #     enough if the agent already runs elevated). Antivirus/ASR rules

@@ -10,8 +10,7 @@ own: a missing module, a missing right or an error affects only that widget
   clients   "my" devices: clients of my open tickets + clients I have an
             explicit permission for (user or group grant on that client)
   finance   balance per currency over my visible wallets + next due entries
-  calls     missed calls I have not looked at yet
-  chat      unread messages (per conversation)
+  chat      unread messages / mentions (module "chat": channels, DMs, threads)
 """
 
 from __future__ import annotations
@@ -104,17 +103,10 @@ def home(user: dict = Depends(get_current_user)):
                     "wallets": len(o.get("wallets") or [])}
         out["finance"] = _section(_finance)
 
-    # ---------------------------------------------------------------- calls
-    calls = _mod("calls", "calls_routes")
-    if calls is None:
-        out["calls"] = {"state": "off"}
-    else:
-        out["calls"] = _section(lambda: {"items": calls.missed_calls(user=user)["missed"]})
-
     # ---------------------------------------------------------------- chat
-    chat = _mod("collab", "chat_routes")
+    chat = _mod("chat", "chat_api")
     if chat is None:
         out["chat"] = {"state": "off"}
     else:
-        out["chat"] = _section(lambda: chat.unread_summary(user=user))
+        out["chat"] = _section(lambda: chat.unread_summary(user))
     return out

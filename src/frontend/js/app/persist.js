@@ -133,6 +133,7 @@ const SYNC_PREFIXES = [
   "rmm_notifications", // Benachrichtigungs-Center
   "rmm_dnd",           // do not disturb (notify.js)
   "rmm_silent",        // silent mode - no sounds (notify.js)
+  "rmm_home_grid",     // "My home" widget grid (feature/home.js)
   "rmm_home_layout",   // widgets of "My home" (feature/home.js)
   "rmm_bars:",         // auto-hide header bar/taskbar (bars.js)
   "rmm_pve_never:",    // Proxmox sorting: "Do not ask again" (module proxmox)

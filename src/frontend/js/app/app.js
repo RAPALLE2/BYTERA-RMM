@@ -28,7 +28,7 @@ import { initHelp } from "./help.js";
 import { setContentRenderer, setOnWindowsChanged, openWindow, minimizeAll, closeWindow } from "./windowmanager.js";
 import { recordMetrics } from "./metricshistory.js";
 import { notify, notifyError, getDnd, getSilent, setSilent } from "./notify.js";
-import { configurePersistence, scheduleSave, saveNow, loadState, applyExpanded, setOrgDefaults, setOrgProfilePresets, hydrateFromServer } from "./persist.js";
+import { configurePersistence, scheduleSave, saveNow, loadState, applyExpanded, setOrgDefaults, setOrgProfilePresets, hydrateFromServer, getDashEdit, setDashEdit } from "./persist.js";
 import { initBars } from "./bars.js";
 import { initCrashGuard } from "./crashguard.js";
 
@@ -462,22 +462,6 @@ async function startSession(user) {
   // "On login" (Profile): open the chosen apps / start music - once per tab session.
   try { runAutostart(); } catch (e) { try { console.error("[startSession] autostart failed:", e); } catch {} }
 
-  // Show unread chat messages as a notification on login
-  // (only with the 'use_chat' permission; errors here are non-critical).
-  try {
-    if (isAdmin() || hasGlobalPerm("use_chat")) {
-      const unread = await api.chatUnread();
-      if (unread && unread.total > 0) {
-        const lines = (unread.conversations || []).slice(0, 5)
-          .map((c) => `• ${c.name}: ${t("app_unread_n", { n: c.unread })}`).join("\n");
-        const more = unread.conversations.length > 5
-          ? "\n… " + t("app_and_more", { n: unread.conversations.length - 5 }) : "";
-        window.notify?.(
-          `💬 ${t("app_unread_chats", { n: unread.total })}\n${lines}${more}`,
-          "info", 12000, { source: "chat" });
-      }
-    }
-  } catch (e) { try { console.error("[chat] unread check failed:", e); } catch {} }
 }
 
 // Reopens the most recently open windows in their saved order, geometry and
@@ -752,6 +736,28 @@ function initMenusAndButtons() {
     userMenu.classList.add("hidden");
     openWindow({ key: "notifycenter", appId: "notifycenter", title: "Notifications", w: 520, h: 600 });
   });
+  // Layout edit mode (dashboard, client panels, start menu, My home) - the
+  // same switch as in the profile; only with the permission customize_dashboard.
+  {
+    const edBtn = document.getElementById("btn-edit-layout");
+    const paintEd = () => {
+      if (!edBtn) return;
+      edBtn.hidden = !hasGlobalPerm("customize_dashboard");
+      edBtn.textContent = getDashEdit() ? `✎ ${t("Edit layout: on")}` : `✎ ${t("Edit layout: off")}`;
+    };
+    edBtn?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setDashEdit(!getDashEdit());
+      scheduleSave(state);
+      paintEd();
+      try { renderMainContent(); } catch { /* ignore */ }
+      try { window.dispatchEvent(new CustomEvent("dashedit-changed")); } catch { /* ignore */ }
+    });
+    window.addEventListener("dashedit-changed", paintEd);
+    window.addEventListener("rmm:perms-changed", paintEd);
+    paintEd();
+    setTimeout(paintEd, 1500);
+  }
   // Silent mode (user menu): no sounds. Do not disturb lives in the
   // notification centre; the user-menu button still shows both states.
   {
@@ -1080,19 +1086,6 @@ function initLiveUpdates() {
     if (!wasOnline) renderSidebar();
   });
 
-  // Chat: new message -> toast if I am a member and not the sender myself.
-  // (The chat app itself updates via the same event.)
-  dashboardSocket.on("chat:message", (d) => {
-    try {
-      const me = state.user?.id;
-      if (!me || d.sender_id === me) return;
-      if (!(d.member_ids || []).includes(me)) return;
-      window.notify?.(
-        `💬 ${d.conversation_type === "group"
-          ? `${d.sender_name} in "${d.conversation_name}"` : d.sender_name}:\n${d.preview || ""}`,
-        "info", 8000, { source: "chat", tag: `chat:${d.conversation_id}` });
-    } catch {}
-  });
 
   // Notification rules with channel "Dashboard": the server pushes finished
   // notifications (head/body/level) to all connected dashboards.

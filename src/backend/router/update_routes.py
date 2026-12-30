@@ -357,11 +357,12 @@ class RunBody(BaseModel):
 
 
 @router.get("/info")
-async def update_info(user: dict = Depends(get_current_user)):
+async def update_info(force: bool = False, user: dict = Depends(get_current_user)):
     require_perm(user, "admin_settings")
     loop = asyncio.get_event_loop()
     # Cached (5 min) and with clear error messages - see _github_state_cached().
-    gh = await loop.run_in_executor(None, _github_state_cached)
+    # force=1 ("Reload" button): ask GitHub again right now.
+    gh = await loop.run_in_executor(None, _github_state_cached, force)
     return {
         "current_version": _current_version(),
         "current_commit": db.get_setting("server_current_commit", "") or "",

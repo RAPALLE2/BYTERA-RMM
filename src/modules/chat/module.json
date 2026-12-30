@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "id": "chat",
+  "name": "Chat",
+  "version": "1.0.0",
+  "description": "Chat in the style of Discord: servers with text, voice and stage channels in categories, threads, direct messages and group conversations, mentions, reactions, replies, files and pictures, unread markers, typing indicator, online state. Voice channels and calls in direct messages with microphone, camera and screen sharing (WebRTC directly between the browsers, the backend only relays the signaling). Stage channels with speakers, audience and raised hands. Replaces the former chat and the module “Calls”.",
+  "author": "BYTERA",
+  "category": "Zusammenarbeit",
+  "icon": "💬",
+  "requires": [],
+  "pip": [],
+  "entry": "module",
+  "routers": [
+    "chat_api"
+  ],
+  "hooks": {
+    "startup": "on_startup"
+  },
+  "init": {
+    "entry": "init.js",
+    "export": "init"
+  },
+  "apps": [
+    {
+      "id": "chat",
+      "label": "Chat",
+      "icon": "💬",
+      "title": "Chat",
+      "entry": "app.js",
+      "export": "renderChat",
+      "perm": "use_chat",
+      "w": 1220,
+      "h": 760
+    }
+  ],
+  "settings": [
+    {
+      "key": "ice_servers",
+      "type": "string",
+      "label": "STUN/TURN servers for voice and video",
+      "default": "",
+      "help": "Empty = only direct connections (enough inside one network). Over the internet enter e.g. stun:stun.l.google.com:19302 and/or turn:turn.example.org:3478 (several separated by spaces)."
+    },
+    {
+      "key": "turn_username",
+      "type": "string",
+      "label": "TURN user name",
+      "default": ""
+    },
+    {
+      "key": "turn_password",
+      "type": "string",
+      "label": "TURN password",
+      "default": ""
+    },
+    {
+      "key": "max_upload_mb",
+      "type": "number",
+      "label": "Maximum file size per upload (MB)",
+      "default": 25
+    }
+  ]
+}

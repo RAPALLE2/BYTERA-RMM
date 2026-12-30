@@ -1,0 +1,927 @@
+// app.js (module "chat") - the chat window, Discord style
+// ---------------------------------------------------------------------------
+//  rail      | sidebar                 | main                       | right
+//  DMs,      | server: categories with | text: messages + composer  | members
+//  servers,  | #text, 🔊 voice (with   | voice: video/avatar tiles  | or thread
+//  + server  | participants), 🎙 stage | stage: speakers + audience |
+//            | DMs: conversations      |                            |
+//            | bottom: voice + me      |                            |
+//
+// Data and realtime: core.js (REST /api/chat, socket events, voice engine).
+
+import { api, ensureBound, on, voice, fileUrl } from "./core.js";
+import { esc, uiConfirm, uiPrompt, uiModal } from "/js/app/utils.js";
+
+const EMOJI = ["👍", "❤️", "😂", "🎉", "😮", "😢", "🔥", "✅", "👀", "🙏"];
+const CSS = `
+.chat-app { display:grid; grid-template-columns:68px 250px minmax(0,1fr) auto; height:100%; font-size:14px; background:var(--bg,#0f1724); }
+.chat-rail { background:color-mix(in srgb,var(--panel) 70%,#000); display:flex; flex-direction:column; align-items:center; gap:8px; padding:10px 0; overflow:auto; }
+.chat-rail .sv { width:46px; height:46px; border-radius:50%; display:grid; place-items:center; cursor:pointer; background:var(--panel-2,var(--panel)); font-weight:800; font-size:16px; position:relative; transition:border-radius .15s, background .15s; border:0; color:inherit; }
+.chat-rail .sv:hover, .chat-rail .sv.on { border-radius:14px; background:var(--accent); color:#051b17; }
+.chat-rail .sv .bd { position:absolute; right:-3px; bottom:-3px; min-width:18px; height:18px; border-radius:9px; background:#ef4444; color:#fff; font-size:11px; display:grid; place-items:center; padding:0 4px; border:3px solid color-mix(in srgb,var(--panel) 70%,#000); }
+.chat-rail .sv .dot { position:absolute; left:-10px; width:6px; height:6px; border-radius:3px; background:var(--text); }
+.chat-rail hr { width:32px; border:0; border-top:2px solid var(--border); margin:2px 0; }
+.chat-side { background:var(--panel); display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--border); }
+.chat-side-head { padding:12px 14px; font-weight:800; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:8px; }
+.chat-side-head button { margin-left:auto; }
+.chat-chans { flex:1; overflow:auto; padding:8px 6px; }
+.chat-cat { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--subtext); padding:12px 8px 4px; display:flex; align-items:center; }
+.chat-cat button { margin-left:auto; background:none; border:0; color:var(--subtext); cursor:pointer; font-size:15px; }
+.chat-ch { display:flex; align-items:center; gap:7px; padding:6px 8px; border-radius:6px; cursor:pointer; color:var(--subtext); }
+.chat-ch:hover { background:color-mix(in srgb,var(--text) 7%,transparent); color:var(--text); }
+.chat-ch.on { background:color-mix(in srgb,var(--text) 12%,transparent); color:var(--text); }
+.chat-ch.un { color:var(--text); font-weight:700; }
+.chat-ch .ic { width:18px; text-align:center; opacity:.8; }
+.chat-ch .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.chat-ch .bd { background:#ef4444; color:#fff; border-radius:9px; font-size:11px; padding:0 6px; }
+.chat-ch .gear { opacity:0; background:none; border:0; color:inherit; cursor:pointer; }
+.chat-ch:hover .gear { opacity:.7; }
+.chat-vp { padding:2px 8px 4px 34px; display:flex; flex-direction:column; gap:2px; font-size:12.5px; color:var(--subtext); }
+.chat-vp span { display:flex; align-items:center; gap:6px; }
+.chat-av { width:26px; height:26px; border-radius:50%; display:inline-grid; place-items:center; font-size:12px; font-weight:800; color:#fff; flex:none; position:relative; }
+.chat-av.s { width:20px; height:20px; font-size:10px; }
+.chat-av.l { width:40px; height:40px; font-size:16px; }
+.chat-av.xl { width:84px; height:84px; font-size:32px; }
+.chat-av .st { position:absolute; right:-2px; bottom:-2px; width:10px; height:10px; border-radius:50%; border:2px solid var(--panel); background:#64748b; }
+.chat-av .st.on { background:#22c55e; }
+.chat-me { border-top:1px solid var(--border); padding:8px 10px; display:flex; align-items:center; gap:8px; background:color-mix(in srgb,var(--panel) 80%,#000); }
+.chat-me .nm { flex:1; min-width:0; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.chat-me button, .chat-vbox button { background:none; border:0; color:inherit; cursor:pointer; font-size:16px; padding:3px 5px; border-radius:6px; }
+.chat-me button:hover, .chat-vbox button:hover { background:color-mix(in srgb,var(--text) 10%,transparent); }
+.chat-vbox { border-top:1px solid var(--border); padding:8px 10px; font-size:12.5px; }
+.chat-vbox b { color:#22c55e; }
+.chat-main { display:flex; flex-direction:column; min-width:0; min-height:0; }
+.chat-head { padding:10px 16px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:10px; min-height:48px; box-sizing:border-box; }
+.chat-head .tp { color:var(--subtext); font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; min-width:0; }
+.chat-head button { background:none; border:0; color:var(--subtext); cursor:pointer; font-size:17px; padding:4px 6px; border-radius:6px; }
+.chat-head button:hover, .chat-head button.on { color:var(--text); background:color-mix(in srgb,var(--text) 8%,transparent); }
+.chat-msgs { flex:1; overflow:auto; padding:12px 0 6px; }
+.chat-msg { display:grid; grid-template-columns:56px 1fr; padding:2px 16px 2px 0; position:relative; }
+.chat-msg:hover { background:color-mix(in srgb,var(--text) 4%,transparent); }
+.chat-msg.first { margin-top:12px; }
+.chat-msg .g { display:flex; justify-content:center; padding-top:2px; }
+.chat-msg .tm { font-size:10.5px; color:var(--subtext); opacity:0; padding-top:4px; }
+.chat-msg:hover .tm { opacity:1; }
+.chat-msg .au { font-weight:700; margin-right:6px; }
+.chat-msg .ts { font-size:11px; color:var(--subtext); }
+.chat-msg .tx { white-space:pre-wrap; word-break:break-word; line-height:1.45; }
+.chat-msg .tx code { background:color-mix(in srgb,var(--text) 10%,transparent); padding:1px 4px; border-radius:4px; font-size:12.5px; }
+.chat-msg .tx pre { background:color-mix(in srgb,#000 30%,var(--panel)); padding:8px 10px; border-radius:6px; overflow:auto; margin:4px 0; }
+.chat-msg .tx .mn { background:color-mix(in srgb,var(--accent) 22%,transparent); color:var(--accent); border-radius:4px; padding:0 3px; font-weight:600; }
+.chat-msg.me-mentioned { background:color-mix(in srgb,#f59e0b 9%,transparent); box-shadow:inset 3px 0 0 #f59e0b; }
+.chat-msg .del { color:var(--subtext); font-style:italic; }
+.chat-msg .rp { font-size:12px; color:var(--subtext); margin-bottom:2px; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.chat-msg .rx { display:flex; gap:4px; flex-wrap:wrap; margin-top:4px; }
+.chat-msg .rx button { border:1px solid var(--border); background:var(--panel-2,var(--panel)); color:inherit; border-radius:8px; padding:1px 7px; cursor:pointer; font-size:12.5px; }
+.chat-msg .rx button.mine { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,transparent); }
+.chat-msg .th { margin-top:4px; display:inline-flex; gap:8px; align-items:center; border:1px solid var(--border); border-radius:8px; padding:4px 10px; cursor:pointer; font-size:12.5px; }
+.chat-msg .tools { position:absolute; right:16px; top:-14px; display:none; background:var(--panel); border:1px solid var(--border); border-radius:8px; box-shadow:0 4px 14px rgba(0,0,0,.3); }
+.chat-msg:hover .tools { display:flex; }
+.chat-msg .tools button { background:none; border:0; cursor:pointer; padding:5px 7px; color:inherit; font-size:14px; }
+.chat-msg .tools button:hover { background:color-mix(in srgb,var(--text) 10%,transparent); }
+.chat-files { display:flex; flex-direction:column; gap:6px; margin-top:4px; }
+.chat-files img { max-width:360px; max-height:280px; border-radius:8px; cursor:zoom-in; display:block; }
+.chat-file { display:inline-flex; align-items:center; gap:8px; border:1px solid var(--border); border-radius:8px; padding:8px 12px; background:var(--panel-2,var(--panel)); width:fit-content; cursor:pointer; }
+.chat-sys { text-align:center; font-size:12px; color:var(--subtext); padding:8px; }
+.chat-typing { height:20px; font-size:12px; color:var(--subtext); padding:0 16px; }
+.chat-comp { margin:0 16px 4px; background:var(--panel-2,var(--panel)); border:1px solid var(--border); border-radius:10px; }
+.chat-comp .bar { display:flex; align-items:flex-end; gap:6px; padding:6px 8px; }
+.chat-comp textarea { flex:1; resize:none; border:0; background:transparent; color:inherit; font:inherit; max-height:200px; min-height:22px; padding:6px 4px; outline:none; }
+.chat-comp button { background:none; border:0; color:var(--subtext); cursor:pointer; font-size:18px; padding:4px 6px; }
+.chat-comp .ctx { display:flex; align-items:center; gap:8px; padding:6px 12px; border-bottom:1px solid var(--border); font-size:12.5px; color:var(--subtext); }
+.chat-comp .ctx button { font-size:13px; margin-left:auto; }
+.chat-comp .att { display:flex; gap:6px; flex-wrap:wrap; padding:6px 10px 0; }
+.chat-comp .att span { border:1px solid var(--border); border-radius:6px; padding:2px 8px; font-size:12px; }
+.chat-right { width:240px; border-left:1px solid var(--border); background:var(--panel); overflow:auto; display:flex; flex-direction:column; min-height:0; }
+.chat-right.wide { width:380px; }
+.chat-right h4 { margin:0; font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--subtext); padding:14px 14px 6px; }
+.chat-mem { display:flex; align-items:center; gap:9px; padding:5px 14px; }
+.chat-mem.off { opacity:.45; }
+.chat-mem small { color:var(--subtext); font-size:11px; }
+.chat-voice { flex:1; display:flex; flex-direction:column; min-height:0; background:#000a; }
+.chat-tiles { flex:1; display:grid; gap:10px; padding:14px; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); align-content:center; overflow:auto; }
+.chat-tile { position:relative; background:var(--panel); border-radius:12px; aspect-ratio:16/9; display:grid; place-items:center; overflow:hidden; border:2px solid transparent; }
+.chat-tile.talk { border-color:#22c55e; }
+.chat-tile video { width:100%; height:100%; object-fit:contain; background:#000; }
+.chat-tile .lb { position:absolute; left:8px; bottom:8px; background:#000a; color:#fff; border-radius:6px; padding:2px 8px; font-size:12px; display:flex; gap:6px; align-items:center; }
+.chat-ctrl { display:flex; justify-content:center; gap:10px; padding:12px; }
+.chat-ctrl button { width:48px; height:48px; border-radius:50%; border:0; cursor:pointer; font-size:19px; background:var(--panel-2,var(--panel)); color:var(--text); }
+.chat-ctrl button.off { background:#ef4444; color:#fff; }
+.chat-ctrl button.on { background:var(--accent); color:#051b17; }
+.chat-ctrl button.lv { background:#ef4444; color:#fff; width:64px; border-radius:24px; }
+.chat-stage { padding:16px; overflow:auto; flex:1; }
+.chat-stage h5 { margin:12px 0 8px; font-size:12px; text-transform:uppercase; color:var(--subtext); letter-spacing:.06em; }
+.chat-stage .grid { display:flex; flex-wrap:wrap; gap:14px; }
+.chat-stage .p { display:flex; flex-direction:column; align-items:center; gap:6px; width:110px; text-align:center; font-size:12.5px; }
+.chat-stage .p .act { display:flex; gap:4px; }
+.chat-empty { flex:1; display:grid; place-items:center; color:var(--subtext); text-align:center; padding:30px; }
+.chat-ring { position:fixed; right:18px; bottom:70px; z-index:9800; display:flex; align-items:center; gap:10px; min-width:300px; padding:12px 14px; border-radius:12px; background:var(--panel); border:1px solid var(--accent); box-shadow:0 10px 30px rgba(0,0,0,.4); animation:chat-pulse 1.2s infinite; }
+.chat-ring-ic { font-size:26px; }
+@keyframes chat-pulse { 50% { box-shadow:0 0 0 6px color-mix(in srgb,var(--accent) 25%,transparent), 0 10px 30px rgba(0,0,0,.4); } }
+.chat-voicebar { position:fixed; right:18px; bottom:70px; z-index:9700; display:flex; align-items:center; gap:8px; padding:8px 12px; border-radius:12px; background:var(--panel); border:1px solid var(--border); box-shadow:0 8px 24px rgba(0,0,0,.35); }
+.chat-dot { width:9px; height:9px; border-radius:50%; background:#22c55e; }
+`;
+
+const COLORS = ["#5865f2", "#3ba55c", "#faa61a", "#ed4245", "#eb459e", "#00a8fc", "#9b59b6", "#1abc9c"];
+const colorOf = (id) => COLORS[[...String(id || "")].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
+
+function fmtTime(ts) {
+  const d = new Date(ts * 1000);
+  const today = new Date().toDateString() === d.toDateString();
+  return today ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : d.toLocaleDateString() + " " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+export function renderChat(body, win) {
+  if (!document.getElementById("chat-css")) {
+    const st = document.createElement("style");
+    st.id = "chat-css"; st.textContent = CSS;
+    document.head.appendChild(st);
+  }
+  body.innerHTML = `<div class="chat-app">
+    <nav class="chat-rail" data-rail></nav>
+    <aside class="chat-side"><div class="chat-side-head" data-shead></div><div class="chat-chans" data-chans></div>
+      <div data-vbox></div><div class="chat-me" data-me></div></aside>
+    <main class="chat-main" data-main><div class="chat-empty">…</div></main>
+    <aside class="chat-right" data-right hidden></aside>
+  </div>`;
+  const $ = (s) => body.querySelector(s);
+  const S = {
+    st: null,            // /state
+    server: null,        // /servers/{id} for the selected server (null = DMs)
+    view: "home",        // "home" or server id
+    channel: null,       // selected channel object
+    thread: null,        // open thread (right pane)
+    msgs: [], threadMsgs: [],
+    right: "members",    // members | thread | threads | null
+    reply: null, edit: null, files: [],
+    typing: {},          // channel -> {uid: ts}
+    voiceMap: {},        // channel -> participants
+  };
+  const me = () => S.st?.me;
+  const user = (id) => S.st?.users?.find((u) => u.id === id);
+  const uname = (id) => user(id)?.name || "Unknown";
+  const isOn = (id) => (S.st?.online || []).includes(id);
+  const av = (id, cls = "") => {
+    const n = uname(id);
+    return `<span class="chat-av ${cls}" style="background:${colorOf(id)}" title="${esc(n)}">${esc(n.slice(0, 1).toUpperCase())}<i class="st ${isOn(id) ? "on" : ""}"></i></span>`;
+  };
+  const canManage = () => S.server && ["owner", "admin"].includes(S.server.role);
+  const dmName = (c) => c.name || c.members.filter((m) => m !== me()).map(uname).join(", ") || "Just me";
+
+  // ================================================================ loading
+  async function loadState() {
+    S.st = await api("/state");
+    for (const [cid, p] of Object.entries(S.st.voice || {})) S.voiceMap[cid] = p;
+  }
+  async function loadServer(id) {
+    S.server = await api(`/servers/${encodeURIComponent(id)}`);
+    for (const [cid, p] of Object.entries(S.server.voice || {})) S.voiceMap[cid] = p;
+  }
+
+  async function select(view, channelId) {
+    S.view = view;
+    S.thread = null;
+    if (S.right === "thread" || S.right === "threads") S.right = "members";
+    if (view === "home") S.server = null; else await loadServer(view);
+    const list = view === "home" ? S.st.dms : S.server.channels;
+    S.channel = list.find((c) => c.id === channelId) || (view === "home" ? null : list.find((c) => c.kind === "text") || list[0]) || null;
+    drawRail(); drawSide(); await openChannel();
+  }
+
+  async function openChannel() {
+    S.reply = null; S.edit = null; S.files = [];
+    window.__rmmChatView = S.channel ? { channel: S.channel.id } : null;
+    drawSide();
+    const c = S.channel;
+    if (!c) { drawHomeMain(); drawRight(); return; }
+    if (c.kind === "voice" || c.kind === "stage") { drawVoiceMain(); drawRight(); return; }
+    $("[data-main]").innerHTML = `<div class="chat-empty">…</div>`;
+    try {
+      const r = await api(`/channels/${encodeURIComponent(c.id)}/messages`);
+      if (S.channel?.id !== c.id) return;
+      S.msgs = r.messages;
+    } catch (e) { $("[data-main]").innerHTML = `<div class="chat-empty">${esc(e.message)}</div>`; return; }
+    drawTextMain();
+    drawRight();
+    markRead(c.id);
+  }
+
+  function markRead(target) {
+    api("/read", { method: "POST", body: { target } }).catch(() => {});
+    if (S.st.dm_unread) delete S.st.dm_unread[target];
+    if (S.server?.unread) delete S.server.unread[target];
+    drawSide(); drawRail();
+  }
+
+  // ================================================================ rail
+  function drawRail() {
+    const dmUn = Object.values(S.st.dm_unread || {}).reduce((a, x) => a + x.unread, 0);
+    $("[data-rail]").innerHTML = `
+      <button class="sv ${S.view === "home" ? "on" : ""}" data-sv="home" title="Direct messages">💬${dmUn ? `<span class="bd">${dmUn}</span>` : ""}</button>
+      <hr>
+      ${S.st.servers.map((s) => {
+        const u = S.st.server_unread?.[s.id] || {};
+        return `<button class="sv ${S.view === s.id ? "on" : ""}" data-sv="${esc(s.id)}" title="${esc(s.name)}">
+          ${u.unread && S.view !== s.id ? `<span class="dot"></span>` : ""}${esc(s.icon || s.name.slice(0, 2).toUpperCase())}${u.mentions ? `<span class="bd">${u.mentions}</span>` : ""}</button>`;
+      }).join("")}
+      <button class="sv" data-newsv title="Create a server" style="color:#22c55e;font-size:22px">＋</button>`;
+    $("[data-rail]").querySelectorAll("[data-sv]").forEach((b) => b.onclick = () => select(b.dataset.sv));
+    $("[data-rail]").querySelector("[data-newsv]").onclick = createServer;
+  }
+
+  // ================================================================ sidebar
+  function voiceList(cid) {
+    const p = S.voiceMap[cid] || [];
+    if (!p.length) return "";
+    return `<div class="chat-vp">${p.map((x) => `<span>${av(x.user, "s")} ${esc(uname(x.user))}
+      ${x.muted ? "🔇" : ""}${x.video ? "📷" : ""}${x.screen ? "🖥" : ""}${x.hand ? "✋" : ""}</span>`).join("")}</div>`;
+  }
+
+  function drawSide() {
+    const head = $("[data-shead]"), list = $("[data-chans]");
+    if (S.view === "home") {
+      head.innerHTML = `<span>Direct messages</span><button class="btn btn-sm" data-newdm title="New conversation">＋</button>`;
+      head.querySelector("[data-newdm]").onclick = newDm;
+      list.innerHTML = (S.st.dms || []).map((c) => {
+        const un = S.st.dm_unread?.[c.id]?.unread;
+        const other = c.members.find((m) => m !== me()) || me();
+        return `<div class="chat-ch ${S.channel?.id === c.id ? "on" : ""} ${un ? "un" : ""}" data-ch="${esc(c.id)}">
+          ${c.kind === "dm" ? av(other) : `<span class="chat-av" style="background:#4b5563">👥</span>`}
+          <span class="nm">${esc(dmName(c))}</span>${(S.voiceMap[c.id] || []).length ? "🔊" : ""}${un ? `<span class="bd">${un}</span>` : ""}</div>`;
+      }).join("") || `<div style="padding:14px;color:var(--subtext);font-size:13px">No conversations yet. Start one with ＋.</div>`;
+    } else {
+      const srv = S.server.server;
+      head.innerHTML = `<span>${esc(srv.icon || "")} ${esc(srv.name)}</span><button class="btn btn-sm" data-srvset title="Server settings">⚙</button>`;
+      head.querySelector("[data-srvset]").onclick = serverSettings;
+      const cats = [];
+      for (const c of S.server.channels) { const k = c.category || ""; if (!cats.includes(k)) cats.push(k); }
+      list.innerHTML = cats.map((cat) => `
+        ${cat ? `<div class="chat-cat"><span>${esc(cat)}</span>${canManage() ? `<button data-addch="${esc(cat)}" title="Create channel">＋</button>` : ""}</div>` : ""}
+        ${S.server.channels.filter((c) => (c.category || "") === cat).map((c) => {
+          const un = S.server.unread?.[c.id];
+          const ic = c.kind === "voice" ? "🔊" : c.kind === "stage" ? "🎙" : "#";
+          return `<div class="chat-ch ${S.channel?.id === c.id ? "on" : ""} ${un ? "un" : ""}" data-ch="${esc(c.id)}">
+            <span class="ic">${ic}</span><span class="nm">${esc(c.name)}</span>
+            ${un?.mentions ? `<span class="bd">${un.mentions}</span>` : ""}
+            ${canManage() ? `<button class="gear" data-edch="${esc(c.id)}" title="Edit channel">⚙</button>` : ""}</div>
+            ${c.kind !== "text" ? voiceList(c.id) : ""}`;
+        }).join("")}`).join("") + (canManage() && !cats.length ? `<div class="chat-cat"><button data-addch="">＋ Create channel</button></div>` : "");
+      list.querySelectorAll("[data-addch]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); addChannel(b.dataset.addch); });
+      list.querySelectorAll("[data-edch]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); editChannel(b.dataset.edch); });
+    }
+    list.querySelectorAll("[data-ch]").forEach((el) => el.onclick = () => {
+      const pool = S.view === "home" ? S.st.dms : S.server.channels;
+      S.channel = pool.find((c) => c.id === el.dataset.ch);
+      S.thread = null; if (S.right === "thread") S.right = "members";
+      openChannel();
+    });
+    drawVoiceBox(); drawMe();
+  }
+
+  function drawVoiceBox() {
+    const box = $("[data-vbox]");
+    if (!voice.channel) { box.innerHTML = ""; return; }
+    const c = voice.channel;
+    box.innerHTML = `<div class="chat-vbox"><div style="display:flex;align-items:center;gap:6px">
+        <div style="flex:1;min-width:0"><b>● Voice connected</b><div style="color:var(--subtext);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+          ${esc(c.kind === "dm" || c.kind === "group" ? "Call" : c.name)}</div></div>
+        <button data-vo title="Show">↗</button><button data-vl title="Leave" style="color:#ef4444">✕</button></div>
+      ${voice.error ? `<div style="color:#f59e0b;margin-top:4px">${esc(voice.error)}</div>` : ""}</div>`;
+    box.querySelector("[data-vl]").onclick = () => voice.leave();
+    box.querySelector("[data-vo]").onclick = () => jumpTo(c.id);
+  }
+
+  function drawMe() {
+    if (!S.st) return;
+    $("[data-me]").innerHTML = `${av(me())}<span class="nm">${esc(uname(me()))}</span>
+      <button data-mm title="Microphone">${voice.muted ? "🔇" : "🎙"}</button>
+      <button data-dd title="Sound">${voice.deaf ? "🔕" : "🎧"}</button>`;
+    $("[data-me] [data-mm]").onclick = () => voice.toggleMute();
+    $("[data-me] [data-dd]").onclick = () => voice.toggleDeaf();
+  }
+
+  async function jumpTo(channelId) {
+    if ((S.st.dms || []).some((d) => d.id === channelId)) { await select("home", channelId); return true; }
+    for (const s of S.st.servers) {
+      const srv = await api(`/servers/${encodeURIComponent(s.id)}`).catch(() => null);
+      if (srv?.channels.some((c) => c.id === channelId)) { await select(s.id, channelId); return true; }
+    }
+    return false;
+  }
+
+  // ================================================================ text channel
+  function renderText(t) {
+    let h = esc(t || "");
+    const blocks = [];
+    h = h.replace(/```([\s\S]*?)```/g, (_, c) => { blocks.push(`<pre>${c.replace(/^\n/, "")}</pre>`); return `\u0000${blocks.length - 1}\u0000`; });
+    h = h.replace(/`([^`\n]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
+      .replace(/(^|[\s(])\*([^*\n]+)\*/g, "$1<i>$2</i>")
+      .replace(/~~([^~\n]+)~~/g, "<s>$1</s>")
+      .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>')
+      .replace(/@([\w.\-]+)/g, (m, n) => {
+        const u = (S.st.users || []).find((x) => x.username.toLowerCase() === n.toLowerCase());
+        return u || ["everyone", "here"].includes(n.toLowerCase()) ? `<span class="mn">@${u ? esc(u.name) : n}</span>` : m;
+      });
+    return h.replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[+i]);
+  }
+
+  function msgHtml(m, prev, inThread) {
+    if (m.system) return `<div class="chat-sys">${esc(m.text)}</div>`;
+    const grouped = prev && !prev.system && prev.author_id === m.author_id && m.created_at - prev.created_at < 300 && !m.reply_to;
+    const mine = m.author_id === me();
+    const mentioned = (m.mentions || []).includes(me()) || (m.mentions || []).includes("@everyone");
+    const rep = m.reply_to ? (inThread ? S.threadMsgs : S.msgs).find((x) => x.id === m.reply_to) : null;
+    const files = (m.files || []).map((f) => f.mime.startsWith("image/")
+      ? `<img data-img="${esc(f.id)}" alt="${esc(f.name)}">`
+      : `<span class="chat-file" data-file="${esc(f.id)}" data-name="${esc(f.name)}">📎 ${esc(f.name)} <small style="color:var(--subtext)">${Math.max(1, Math.round(f.size / 1024))} KB</small></span>`).join("");
+    const rx = Object.entries(m.reactions || {}).map(([e, us]) =>
+      `<button class="${us.includes(me()) ? "mine" : ""}" data-react="${esc(e)}" title="${esc(us.map(uname).join(", "))}">${esc(e)} ${us.length}</button>`).join("");
+    return `<div class="chat-msg ${grouped ? "" : "first"} ${mentioned ? "me-mentioned" : ""}" data-msg="${esc(m.id)}">
+      <div class="g">${grouped ? `<span class="tm">${esc(new Date(m.created_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</span>` : av(m.author_id, "l")}</div>
+      <div style="min-width:0">
+        ${rep ? `<div class="rp" data-goto="${esc(rep.id)}">↪ <b>${esc(uname(rep.author_id))}</b> ${esc((rep.text || "📎").slice(0, 80))}</div>` : ""}
+        ${grouped ? "" : `<div><span class="au" style="color:${colorOf(m.author_id)}">${esc(uname(m.author_id))}</span><span class="ts">${esc(fmtTime(m.created_at))}</span></div>`}
+        ${m.deleted ? `<div class="del">Message deleted</div>` : `<div class="tx">${renderText(m.text)}${m.edited_at ? ` <small style="color:var(--subtext)">(edited)</small>` : ""}</div>`}
+        ${files ? `<div class="chat-files">${files}</div>` : ""}
+        ${rx ? `<div class="rx">${rx}</div>` : ""}
+        ${m.thread && !inThread ? `<div class="th" data-openth="${esc(m.thread.id)}">🧵 <b>${esc(m.thread.name)}</b> <span style="color:var(--subtext)">${m.thread.count} replies</span></div>` : ""}
+      </div>
+      ${m.deleted ? "" : `<div class="tools">
+        <button data-addreact title="Add reaction">😀</button>
+        <button data-reply title="Reply">↩</button>
+        ${!inThread && !m.thread && S.channel?.kind === "text" ? `<button data-mkth title="Create thread">🧵</button>` : ""}
+        ${mine ? `<button data-edit title="Edit">✎</button>` : ""}
+        ${mine || canManage() ? `<button data-del title="Delete">🗑</button>` : ""}</div>`}
+    </div>`;
+  }
+
+  function msgsHtml(list, inThread) {
+    return list.map((m, i) => msgHtml(m, list[i - 1], inThread)).join("") ||
+      `<div class="chat-sys" style="padding:40px">${inThread ? "No replies yet." : "This is the beginning of the conversation. Say hello! 👋"}</div>`;
+  }
+
+  function bindMsgs(root, inThread) {
+    const els = root.matches?.("[data-msg]") ? [root] : [...root.querySelectorAll("[data-msg]")];
+    const all = (sel) => els.flatMap((e) => [...e.querySelectorAll(sel)]);
+    all("[data-img]").forEach(async (img) => {
+      try { img.src = await fileUrl(img.dataset.img); img.onclick = () => window.open(img.src, "_blank"); } catch { img.alt = "⚠ " + img.alt; }
+    });
+    all("[data-file]").forEach((el) => el.onclick = async () => {
+      try { const u = await fileUrl(el.dataset.file); const a = document.createElement("a"); a.href = u; a.download = el.dataset.name; a.click(); }
+      catch (e) { window.notify?.(e.message, "error"); }
+    });
+    els.forEach((el) => {
+      const id = el.dataset.msg;
+      const pool = inThread ? S.threadMsgs : S.msgs;
+      const m = pool.find((x) => x.id === id);
+      el.querySelectorAll("[data-react]").forEach((b) => b.onclick = () => react(id, b.dataset.react));
+      el.querySelector("[data-addreact]")?.addEventListener("click", (e) => pickEmoji(e.currentTarget, (em) => react(id, em)));
+      el.querySelector("[data-reply]")?.addEventListener("click", () => { S.reply = { id, inThread }; S.edit = null; drawComposer(inThread); });
+      el.querySelector("[data-edit]")?.addEventListener("click", () => { S.edit = { id, inThread }; S.reply = null; drawComposer(inThread, m.text); });
+      el.querySelector("[data-del]")?.addEventListener("click", async () => {
+        if (!(await uiConfirm("Delete this message?", { okText: "Delete", danger: true }))) return;
+        api(`/messages/${id}`, { method: "DELETE" }).catch((e) => window.notify?.(e.message, "error"));
+      });
+      el.querySelector("[data-mkth]")?.addEventListener("click", async () => {
+        const name = await uiPrompt("Name of the thread", { value: (m.text || "").slice(0, 40) });
+        if (name === null) return;
+        try { const th = await api(`/messages/${id}/thread`, { method: "POST", body: { name } }); openThread(th.id); }
+        catch (e) { window.notify?.(e.message, "error"); }
+      });
+      el.querySelector("[data-openth]")?.addEventListener("click", (e) => openThread(e.currentTarget.dataset.openth));
+      el.querySelector("[data-goto]")?.addEventListener("click", (e) => root.querySelector(`[data-msg="${e.currentTarget.dataset.goto}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
+    });
+  }
+
+  function pickEmoji(anchor, cb) {
+    document.querySelector(".chat-emoji")?.remove();
+    const p = document.createElement("div");
+    p.className = "chat-emoji";
+    const r = anchor.getBoundingClientRect();
+    p.style.cssText = `position:fixed;z-index:9900;left:${Math.max(8, r.left - 150)}px;top:${r.bottom + 4}px;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:6px;display:grid;grid-template-columns:repeat(5,34px);gap:2px;box-shadow:0 8px 24px rgba(0,0,0,.35)`;
+    p.innerHTML = EMOJI.map((e) => `<button style="background:none;border:0;font-size:20px;cursor:pointer;border-radius:6px">${e}</button>`).join("");
+    document.body.appendChild(p);
+    p.querySelectorAll("button").forEach((b) => b.onclick = () => { p.remove(); cb(b.textContent); });
+    setTimeout(() => document.addEventListener("click", function off(e) { if (!p.contains(e.target)) { p.remove(); document.removeEventListener("click", off); } }), 0);
+  }
+
+  const react = (id, emoji) => api(`/messages/${id}/react`, { method: "POST", body: { emoji } }).catch((e) => window.notify?.(e.message, "error"));
+
+  function drawTextMain() {
+    const c = S.channel;
+    const title = c.server_id ? `# ${esc(c.name)}` : (c.kind === "dm" ? `@ ${esc(dmName(c))}` : `👥 ${esc(dmName(c))}`);
+    const callable = !c.server_id;
+    $("[data-main]").innerHTML = `
+      <div class="chat-head"><b>${title}</b><span class="tp">${esc(c.topic || "")}</span>
+        ${callable ? `<button data-call title="Start voice call">📞</button><button data-vcall title="Start video call">📹</button>` : ""}
+        ${c.server_id ? `<button data-threads class="${S.right === "threads" ? "on" : ""}" title="Threads">🧵</button>` : ""}
+        <button data-members class="${S.right === "members" ? "on" : ""}" title="Member list">👥</button></div>
+      ${callable && (S.voiceMap[c.id] || []).length && voice.channel?.id !== c.id ? `<div class="chat-sys" style="background:color-mix(in srgb,#22c55e 12%,transparent)">🔊 A call is running in this conversation. <button class="btn btn-sm" data-call>Join</button></div>` : ""}
+      ${voice.channel?.id === c.id ? `<div data-callpane style="height:44%;min-height:220px;display:flex"></div>` : ""}
+      <div class="chat-msgs" data-msgs>${msgsHtml(S.msgs, false)}</div>
+      <div class="chat-typing" data-typing></div>
+      <div data-comp></div>`;
+    const box = $("[data-msgs]");
+    bindMsgs(box, false);
+    box.scrollTop = box.scrollHeight;
+    box.addEventListener("scroll", async () => {
+      if (box.scrollTop > 40 || box._loading || !S.msgs.length || box._end) return;
+      box._loading = true;
+      try {
+        const r = await api(`/channels/${encodeURIComponent(c.id)}/messages?before=${S.msgs[0].created_at}`);
+        if (!r.messages.length) box._end = true;
+        const h0 = box.scrollHeight;
+        S.msgs = [...r.messages, ...S.msgs];
+        box.innerHTML = msgsHtml(S.msgs, false);
+        bindMsgs(box, false);
+        box.scrollTop = box.scrollHeight - h0;
+      } finally { box._loading = false; }
+    });
+    $("[data-main]").querySelectorAll("[data-call]").forEach((b) => b.onclick = () => joinVoice(c));
+    $("[data-main] [data-vcall]")?.addEventListener("click", async () => { await joinVoice(c); if (!voice.local.cam) voice.toggleCamera(); });
+    $("[data-main] [data-members]").onclick = () => { S.right = S.right === "members" ? null : "members"; drawTextMain(); drawRight(); };
+    $("[data-main] [data-threads]")?.addEventListener("click", () => { S.right = S.right === "threads" ? null : "threads"; drawTextMain(); drawRight(); });
+    if (voice.channel?.id === c.id) drawTiles($("[data-callpane]"));
+    drawComposer(false);
+    drawTyping();
+  }
+
+  function drawComposer(inThread, preset) {
+    const host = inThread ? $("[data-right] [data-comp]") : $("[data-main] [data-comp]");
+    if (!host) return;
+    const c = S.channel;
+    const ctxLine = S.reply && S.reply.inThread === inThread
+      ? `<div class="ctx">↪ Replying to <b>${esc(uname((inThread ? S.threadMsgs : S.msgs).find((m) => m.id === S.reply.id)?.author_id))}</b><button data-cx>✕</button></div>`
+      : S.edit && S.edit.inThread === inThread ? `<div class="ctx">✎ Editing message (Esc to cancel)<button data-cx>✕</button></div>` : "";
+    const where = inThread ? `in ${S.thread?.name || "the thread"}` : c.server_id ? `in #${c.name}` : `to ${dmName(c)}`;
+    host.innerHTML = `<div class="chat-comp">${ctxLine}
+      ${S.files.length && !inThread ? `<div class="att">${S.files.map((f) => `<span>📎 ${esc(f.name)}</span>`).join("")}</div>` : ""}
+      <div class="bar">
+        ${inThread ? "" : `<button data-attach title="Add file">＋</button><input type="file" data-fileinp multiple hidden>`}
+        <textarea rows="1" placeholder="${esc("Message " + where)}"></textarea>
+        <button data-emo title="Emoji">😀</button>
+        <button data-send title="Send (Enter)">➤</button></div></div>`;
+    const ta = host.querySelector("textarea");
+    if (preset != null) ta.value = preset;
+    const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(200, ta.scrollHeight) + "px"; };
+    grow();
+    let lastTyping = 0;
+    ta.addEventListener("input", () => {
+      grow();
+      if (Date.now() - lastTyping > 3000) {
+        lastTyping = Date.now();
+        import("/js/app/socket.js").then((m) => m.dashboardSocket.emit("chat:typing", { channel: c.id, thread: inThread ? S.thread?.id : null }));
+      }
+    });
+    ta.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+      if (e.key === "Escape" && (S.reply || S.edit)) { S.reply = null; S.edit = null; drawComposer(inThread); }
+      if (e.key === "ArrowUp" && !ta.value) {
+        const pool = inThread ? S.threadMsgs : S.msgs;
+        const last = [...pool].reverse().find((m) => m.author_id === me() && !m.deleted);
+        if (last) { e.preventDefault(); S.edit = { id: last.id, inThread }; drawComposer(inThread, last.text); }
+      }
+    });
+    host.querySelector("[data-cx]")?.addEventListener("click", () => { S.reply = null; S.edit = null; drawComposer(inThread); });
+    host.querySelector("[data-emo]").onclick = (e) => pickEmoji(e.currentTarget, (em) => { ta.value += em; ta.focus(); });
+    const inp = host.querySelector("[data-fileinp]");
+    host.querySelector("[data-attach]")?.addEventListener("click", () => inp.click());
+    inp?.addEventListener("change", async () => {
+      for (const f of inp.files) {
+        const fd = new FormData(); fd.append("file", f);
+        try { S.files.push(await api(`/channels/${encodeURIComponent(c.id)}/upload`, { method: "POST", body: fd })); }
+        catch (e) { window.notify?.(`${f.name}: ${e.message}`, "error"); }
+      }
+      drawComposer(false, ta.value);
+    });
+    host.querySelector("[data-send]").onclick = send;
+    async function send() {
+      const text = ta.value.trim();
+      try {
+        if (S.edit && S.edit.inThread === inThread) {
+          await api(`/messages/${S.edit.id}`, { method: "PATCH", body: { text } });
+          S.edit = null;
+        } else {
+          if (!text && !S.files.length) return;
+          await api(`/channels/${encodeURIComponent(c.id)}/messages`, { method: "POST", body: {
+            text, reply_to: S.reply && S.reply.inThread === inThread ? S.reply.id : null,
+            thread: inThread ? S.thread?.id : null, files: inThread ? [] : S.files } });
+          S.reply = null;
+          if (!inThread) S.files = [];
+        }
+        drawComposer(inThread);
+        (inThread ? $("[data-right] [data-comp] textarea") : $("[data-main] [data-comp] textarea"))?.focus();
+      } catch (e) { window.notify?.(e.message, "error"); }
+    }
+    setTimeout(() => ta.focus(), 30);
+  }
+
+  function drawTyping() {
+    const el = $("[data-typing]");
+    if (!el || !S.channel) return;
+    const now = Date.now();
+    const who = Object.entries(S.typing[S.channel.id] || {}).filter(([, t]) => now - t < 5000).map(([u]) => uname(u));
+    el.textContent = who.length ? `${who.join(", ")} ${who.length === 1 ? "is" : "are"} typing …` : "";
+  }
+
+  // ================================================================ threads (right)
+  async function openThread(tid) {
+    try {
+      const r = await api(`/channels/${encodeURIComponent(S.channel.id)}/messages?thread=${encodeURIComponent(tid)}`);
+      S.thread = r.thread; S.threadMsgs = r.messages; S.right = "thread";
+      drawRight();
+      markRead(tid);
+    } catch (e) { window.notify?.(e.message, "error"); }
+  }
+
+  async function drawRight() {
+    const r = $("[data-right]");
+    const c = S.channel;
+    if (!S.right || !c) { r.hidden = true; return; }
+    r.hidden = false;
+    r.classList.toggle("wide", S.right === "thread" || S.right === "threads");
+    if (S.right === "thread" && S.thread) {
+      r.innerHTML = `<div class="chat-head"><b>🧵 ${esc(S.thread.name)}</b><span class="tp"></span><button data-closeth title="Close">✕</button></div>
+        <div class="chat-msgs" data-tmsgs>${msgsHtml(S.threadMsgs, true)}</div><div data-comp></div>`;
+      r.querySelector("[data-closeth]").onclick = () => { S.right = "members"; S.thread = null; drawRight(); };
+      const box = r.querySelector("[data-tmsgs]");
+      bindMsgs(box, true);
+      box.scrollTop = box.scrollHeight;
+      drawComposer(true);
+      return;
+    }
+    if (S.right === "threads") {
+      r.innerHTML = `<div class="chat-head"><b>🧵 Threads</b><span class="tp"></span><button data-x>✕</button></div><div data-tl style="padding:8px">…</div>`;
+      r.querySelector("[data-x]").onclick = () => { S.right = null; drawRight(); if (S.channel?.kind === "text") drawTextMain(); };
+      try {
+        const { threads } = await api(`/channels/${encodeURIComponent(c.id)}/threads`);
+        r.querySelector("[data-tl]").innerHTML = threads.map((t) => `<div class="chat-ch" data-th="${esc(t.id)}"><span class="ic">🧵</span><span class="nm">${esc(t.name)}</span><small>${t.count}</small></div>`).join("")
+          || `<div style="color:var(--subtext);padding:8px">No threads yet. Hover a message → 🧵.</div>`;
+        r.querySelectorAll("[data-th]").forEach((el) => el.onclick = () => openThread(el.dataset.th));
+      } catch (e) { r.querySelector("[data-tl]").textContent = e.message; }
+      return;
+    }
+    // members
+    let ids, roles = {};
+    if (c.server_id) { for (const m of S.server.members) roles[m.user_id] = m.role; ids = S.server.members.map((m) => m.user_id); }
+    else ids = c.members || [];
+    const on = ids.filter(isOn), off = ids.filter((i) => !isOn(i));
+    const row = (id) => `<div class="chat-mem ${isOn(id) ? "" : "off"}">${av(id)}<div style="min-width:0"><div>${esc(uname(id))}</div>
+      ${roles[id] && roles[id] !== "member" ? `<small>${roles[id] === "owner" ? "👑 Owner" : "🛡 Admin"}</small>` : ""}</div></div>`;
+    r.innerHTML = `<h4>Online — ${on.length}</h4>${on.map(row).join("")}<h4>Offline — ${off.length}</h4>${off.map(row).join("")}`;
+  }
+
+  // ================================================================ voice / stage
+  async function joinVoice(c) {
+    try { await voice.join(c, me()); } catch (e) { window.notify?.(e.message, "error"); }
+    if (S.channel?.id === c.id) openChannel();
+  }
+
+  function tileFor(uid, kind, stream) {
+    const p = (voice.participants || []).find((x) => x.user === uid) || {};
+    const div = document.createElement("div");
+    div.className = "chat-tile";
+    const label = `${esc(uname(uid))}${kind === "screen" ? " · screen" : ""}${p.muted ? " 🔇" : ""}`;
+    if (stream && stream.getVideoTracks().length) {
+      const v = document.createElement("video");
+      v.autoplay = true; v.playsInline = true; v.muted = true; v.srcObject = stream;
+      div.appendChild(v);
+    } else {
+      div.innerHTML = av(uid, "xl");
+    }
+    div.insertAdjacentHTML("beforeend", `<span class="lb">${label}</span>`);
+    return div;
+  }
+
+  function drawTiles(host) {
+    if (!host) return;
+    host.className = "chat-voice";
+    host.innerHTML = `<div class="chat-tiles" data-tiles></div><div class="chat-ctrl" data-ctrl></div>`;
+    const tiles = host.querySelector("[data-tiles]");
+    const stage = voice.channel?.kind === "stage";
+    for (const p of voice.participants) {
+      if (stage && !p.speaker) continue;
+      if (p.user === me()) {
+        tiles.appendChild(tileFor(me(), "cam", voice.local.cam));
+        if (voice.local.screen) tiles.appendChild(tileFor(me(), "screen", voice.local.screen));
+      } else {
+        const st = voice.streams[p.user];
+        const vids = st ? st.getVideoTracks() : [];
+        if (vids.length <= 1) tiles.appendChild(tileFor(p.user, p.screen && !p.video ? "screen" : "cam", st));
+        else vids.forEach((t, i) => tiles.appendChild(tileFor(p.user, i ? "screen" : "cam", new MediaStream([t]))));
+      }
+    }
+    const mineSpeaker = !stage || voice.participants.find((x) => x.user === me())?.speaker;
+    host.querySelector("[data-ctrl]").innerHTML = `
+      <button data-v="mute" class="${voice.muted ? "off" : ""}" title="Microphone">${voice.muted ? "🔇" : "🎙"}</button>
+      <button data-v="deaf" class="${voice.deaf ? "off" : ""}" title="Sound">${voice.deaf ? "🔕" : "🎧"}</button>
+      ${mineSpeaker ? `<button data-v="cam" class="${voice.local.cam ? "on" : ""}" title="Camera">📷</button>
+      <button data-v="screen" class="${voice.local.screen ? "on" : ""}" title="Share screen">🖥</button>` : ""}
+      <button data-v="leave" class="lv" title="Leave">📞</button>`;
+    host.querySelectorAll("[data-v]").forEach((b) => b.onclick = () => ({
+      mute: voice.toggleMute, deaf: voice.toggleDeaf, cam: voice.toggleCamera, screen: voice.toggleScreen, leave: voice.leave,
+    })[b.dataset.v]());
+  }
+
+  function drawVoiceMain() {
+    const c = S.channel;
+    const inside = voice.channel?.id === c.id;
+    const parts = S.voiceMap[c.id] || [];
+    const head = `<div class="chat-head"><b>${c.kind === "stage" ? "🎙" : "🔊"} ${esc(c.name)}</b><span class="tp">${esc(c.topic || "")}</span>
+      <button data-members class="${S.right === "members" ? "on" : ""}" title="Member list">👥</button></div>`;
+    if (!inside) {
+      $("[data-main]").innerHTML = `${head}<div class="chat-empty"><div>
+        <div style="font-size:42px">${c.kind === "stage" ? "🎙" : "🔊"}</div>
+        <h2 style="margin:8px 0">${esc(c.name)}</h2>
+        <div style="margin-bottom:14px">${parts.length ? parts.map((p) => esc(uname(p.user))).join(", ") + (parts.length === 1 ? " is" : " are") + " inside." : "Nobody is in here yet."}</div>
+        <button class="btn-primary" data-join>${c.kind === "stage" ? "Join the stage" : "Join voice"}</button></div></div>`;
+      $("[data-main] [data-join]").onclick = () => joinVoice(c);
+    } else if (c.kind === "stage") {
+      const mod = canManage();
+      const meP = voice.participants.find((p) => p.user === me()) || {};
+      const speakers = voice.participants.filter((p) => p.speaker), aud = voice.participants.filter((p) => !p.speaker);
+      const person = (p) => `<div class="p">${av(p.user, "xl")}<div>${esc(uname(p.user))}${p.muted && p.speaker ? " 🔇" : ""}${p.hand ? " ✋" : ""}</div>
+        ${mod && p.user !== me() ? `<div class="act">${p.speaker ? `<button class="btn btn-sm" data-aud="${esc(p.user)}">To audience</button>` : `<button class="btn btn-sm" data-spk="${esc(p.user)}">${p.hand ? "Let speak" : "Invite to speak"}</button>`}</div>` : ""}</div>`;
+      $("[data-main]").innerHTML = `${head}<div class="chat-voice" data-stagepane>
+        <div class="chat-stage"><h5>Speakers — ${speakers.length}</h5><div class="grid">${speakers.map(person).join("") || `<span style="color:var(--subtext)">No speaker yet.</span>`}</div>
+        <h5>Audience — ${aud.length}</h5><div class="grid">${aud.map(person).join("")}</div>
+        <div data-stvid style="display:flex;margin-top:14px"></div></div>
+        <div class="chat-ctrl">
+          ${meP.speaker ? `<button data-v="mute" class="${voice.muted ? "off" : ""}" title="Microphone">${voice.muted ? "🔇" : "🎙"}</button>
+            <button data-v="screen" class="${voice.local.screen ? "on" : ""}" title="Share screen">🖥</button>
+            <button data-v="down" title="Back to the audience">⬇</button>`
+            : `<button data-v="hand" class="${meP.hand ? "on" : ""}" title="${meP.hand ? "Lower hand" : "Raise hand to speak"}">✋</button>
+               ${mod ? `<button data-v="up" title="Speak yourself">🎤</button>` : ""}`}
+          <button data-v="deaf" class="${voice.deaf ? "off" : ""}" title="Sound">${voice.deaf ? "🔕" : "🎧"}</button>
+          <button data-v="leave" class="lv" title="Leave quietly">📞</button></div></div>`;
+      const run = (a, u) => voice.stage(a, u).catch((e) => window.notify?.(e.message, "error"));
+      $("[data-main]").querySelectorAll("[data-spk]").forEach((b) => b.onclick = () => run("speak", b.dataset.spk));
+      $("[data-main]").querySelectorAll("[data-aud]").forEach((b) => b.onclick = () => run("audience", b.dataset.aud));
+      $("[data-main]").querySelectorAll("[data-v]").forEach((b) => b.onclick = () => ({
+        mute: voice.toggleMute, deaf: voice.toggleDeaf, screen: voice.toggleScreen, leave: voice.leave,
+        hand: () => run(meP.hand ? "lower" : "raise"), up: () => run("speak", me()), down: () => run("audience", me()),
+      })[b.dataset.v]());
+      const vid = speakers.some((p) => p.screen || p.video);
+      if (vid) {
+        const pane = $("[data-stvid]");
+        pane.style.height = "320px";
+        drawTiles(pane);
+        pane.querySelector("[data-ctrl]")?.remove();
+      }
+    } else {
+      $("[data-main]").innerHTML = `${head}<div data-vpane style="flex:1;display:flex;min-height:0"></div>`;
+      drawTiles($("[data-vpane]"));
+    }
+    $("[data-main] [data-members]").onclick = () => { S.right = S.right === "members" ? null : "members"; drawRight(); drawVoiceMain(); };
+  }
+
+  function drawHomeMain() {
+    const online = (S.st.users || []).filter((u) => u.id !== me() && isOn(u.id));
+    $("[data-main]").innerHTML = `<div class="chat-head"><b>👋 Friends online</b></div>
+      <div style="padding:16px;overflow:auto">${online.map((u) => `<div class="chat-mem" style="padding:8px 4px;cursor:pointer" data-dmu="${esc(u.id)}">${av(u.id, "l")}<div style="flex:1">${esc(u.name)}<div style="font-size:12px;color:var(--subtext)">@${esc(u.username)}</div></div>
+        <button class="btn btn-sm" data-dmu="${esc(u.id)}">💬 Message</button></div>`).join("")
+        || `<div style="color:var(--subtext)">Nobody else is online right now. Start a conversation with ＋ on the left or create a server with ＋ in the bar on the far left.</div>`}</div>`;
+    $("[data-main]").querySelectorAll("[data-dmu]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); openDm([b.dataset.dmu]); });
+  }
+
+  // ================================================================ dialogs
+  async function createServer() {
+    const name = await uiPrompt("Name of the new server", { placeholder: "e.g. IT team" });
+    if (!name) return;
+    try {
+      const s = await api("/servers", { method: "POST", body: { name } });
+      await loadState(); await select(s.id);
+    } catch (e) { window.notify?.(e.message, "error"); }
+  }
+
+  async function openDm(users, name = "") {
+    try {
+      const ch = await api("/dms", { method: "POST", body: { users, name } });
+      await loadState(); await select("home", ch.id);
+    } catch (e) { window.notify?.(e.message, "error"); }
+  }
+
+  function userPicker(title, multi, exclude, onPick) {
+    const list = (S.st.users || []).filter((u) => !exclude.includes(u.id));
+    const m = uiModal(title, `<input data-q placeholder="Search…" style="width:100%;margin-bottom:8px">
+      <div data-ul style="max-height:320px;overflow:auto">${list.map((u) => `<label class="chat-mem" style="cursor:pointer;padding:6px 4px">
+        <input type="${multi ? "checkbox" : "radio"}" name="up" value="${esc(u.id)}"> ${av(u.id)} <span>${esc(u.name)} <small>@${esc(u.username)}</small></span></label>`).join("")
+        || `<div style="color:var(--subtext)">Nobody else has the chat right.</div>`}</div>
+      ${multi ? `<input data-gn placeholder="Group name (optional, for 3+ people)" style="width:100%;margin-top:8px">` : ""}
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" data-cancel>Cancel</button><button class="btn-primary" data-ok>OK</button></div>`, { width: 440 });
+    m.el.querySelector("[data-q]").oninput = (e) => {
+      const q = e.target.value.toLowerCase();
+      m.el.querySelectorAll("label").forEach((l) => { l.hidden = !l.textContent.toLowerCase().includes(q); });
+    };
+    m.el.querySelector("[data-ok]").onclick = () => {
+      const ids = [...m.el.querySelectorAll("input[name=up]:checked")].map((i) => i.value);
+      if (!ids.length) return;
+      m.close();
+      onPick(ids, m.el.querySelector("[data-gn]")?.value.trim() || "");
+    };
+  }
+
+  const newDm = () => userPicker("New conversation", true, [me()], (ids, gname) => openDm(ids, ids.length > 1 ? gname : ""));
+
+  async function addChannel(category) {
+    const m = uiModal("Create channel", `
+      <div class="form-row"><label>Kind</label><select data-k><option value="text"># Text</option><option value="voice">🔊 Voice</option><option value="stage">🎙 Stage</option></select></div>
+      <div class="form-row"><label>Name</label><input data-n placeholder="new-channel"></div>
+      <div class="form-row"><label>Category</label><input data-c value="${esc(category || "")}"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" data-cancel>Cancel</button><button class="btn-primary" data-ok>Create</button></div>`, { width: 420 });
+    m.el.querySelector("[data-k]").onchange = (e) => {
+      const c = m.el.querySelector("[data-c]");
+      if (!c.value || ["Text channels", "Voice channels"].includes(c.value)) c.value = e.target.value === "text" ? "Text channels" : "Voice channels";
+    };
+    m.el.querySelector("[data-ok]").onclick = async () => {
+      try {
+        const ch = await api(`/servers/${encodeURIComponent(S.view)}/channels`, { method: "POST", body: {
+          kind: m.el.querySelector("[data-k]").value, name: m.el.querySelector("[data-n]").value, category: m.el.querySelector("[data-c]").value } });
+        m.close(); await select(S.view, ch.id);
+      } catch (e) { window.notify?.(e.message, "error"); }
+    };
+  }
+
+  async function editChannel(cid) {
+    const c = S.server.channels.find((x) => x.id === cid);
+    const m = uiModal(`Edit ${esc(c.name)}`, `
+      <div class="form-row"><label>Name</label><input data-n value="${esc(c.name)}"></div>
+      <div class="form-row"><label>Topic</label><input data-t value="${esc(c.topic || "")}"></div>
+      <div class="form-row"><label>Category</label><input data-c value="${esc(c.category || "")}"></div>
+      <div class="form-row"><label>Position</label><input type="number" data-p value="${c.position}"></div>
+      <div style="display:flex;gap:8px;margin-top:12px"><button class="btn btn-danger" data-del>Delete channel</button><span style="flex:1"></span>
+        <button class="btn" data-cancel>Cancel</button><button class="btn-primary" data-ok>Save</button></div>`, { width: 420 });
+    m.el.querySelector("[data-ok]").onclick = async () => {
+      try {
+        await api(`/channels/${cid}`, { method: "PATCH", body: { name: m.el.querySelector("[data-n]").value, topic: m.el.querySelector("[data-t]").value,
+          category: m.el.querySelector("[data-c]").value, position: Number(m.el.querySelector("[data-p]").value) || 0 } });
+        m.close(); await select(S.view, cid);
+      } catch (e) { window.notify?.(e.message, "error"); }
+    };
+    m.el.querySelector("[data-del]").onclick = async () => {
+      if (!(await uiConfirm(`Delete the channel ${c.name} with all messages?`, { okText: "Delete", danger: true }))) return;
+      try { await api(`/channels/${cid}`, { method: "DELETE" }); m.close(); await select(S.view); } catch (e) { window.notify?.(e.message, "error"); }
+    };
+  }
+
+  function serverSettings() {
+    const srv = S.server.server, mine = S.server.role;
+    const manage = canManage();
+    const m = uiModal(`${esc(srv.icon || "")} ${esc(srv.name)}`, `
+      ${manage ? `<div class="form-row"><label>Name</label><input data-n value="${esc(srv.name)}"></div>
+      <div class="form-row"><label>Icon (emoji or 1–2 letters)</label><input data-i value="${esc(srv.icon || "")}" maxlength="4"></div>
+      <div style="display:flex;justify-content:flex-end"><button class="btn-primary btn-sm" data-save>Save</button></div>` : ""}
+      <h4 style="margin:14px 0 6px">Members</h4>
+      <div data-ml style="max-height:260px;overflow:auto">${S.server.members.map((x) => `<div class="chat-mem" style="padding:5px 0">${av(x.user_id)}<span style="flex:1">${esc(uname(x.user_id))}</span>
+        ${x.role === "owner" ? "👑 Owner" : manage && x.user_id !== me()
+          ? `<select data-role="${esc(x.user_id)}"><option value="member" ${x.role === "member" ? "selected" : ""}>Member</option><option value="admin" ${x.role === "admin" ? "selected" : ""}>Admin</option></select>
+             <button class="btn btn-sm btn-danger" data-kick="${esc(x.user_id)}">✕</button>` : (x.role === "admin" ? "🛡 Admin" : "")}</div>`).join("")}</div>
+      ${manage ? `<button class="btn btn-sm" data-addm style="margin-top:8px">＋ Add members</button>` : ""}
+      <div style="display:flex;gap:8px;margin-top:16px">
+        ${mine === "owner" ? `<button class="btn btn-danger" data-delsrv>Delete server</button>` : `<button class="btn btn-danger" data-leave>Leave server</button>`}
+        <span style="flex:1"></span><button class="btn" data-cancel>Close</button></div>`, { width: 480 });
+    const reload = async () => { m.close(); await loadState(); await select(S.view, S.channel?.id); };
+    m.el.querySelector("[data-save]")?.addEventListener("click", async () => {
+      try { await api(`/servers/${srv.id}`, { method: "PATCH", body: { name: m.el.querySelector("[data-n]").value, icon: m.el.querySelector("[data-i]").value } }); reload(); }
+      catch (e) { window.notify?.(e.message, "error"); }
+    });
+    m.el.querySelectorAll("[data-role]").forEach((s) => s.onchange = () =>
+      api(`/servers/${srv.id}/members`, { method: "POST", body: { user_id: s.dataset.role, role: s.value } }).catch((e) => window.notify?.(e.message, "error")));
+    m.el.querySelectorAll("[data-kick]").forEach((b) => b.onclick = async () => {
+      if (!(await uiConfirm(`Remove ${uname(b.dataset.kick)} from the server?`, { okText: "Remove", danger: true }))) return;
+      api(`/servers/${srv.id}/members/${b.dataset.kick}`, { method: "DELETE" }).then(reload, (e) => window.notify?.(e.message, "error"));
+    });
+    m.el.querySelector("[data-addm]")?.addEventListener("click", () => {
+      m.close();
+      userPicker("Add members", true, S.server.members.map((x) => x.user_id), async (ids) => {
+        for (const id of ids) { try { await api(`/servers/${srv.id}/members`, { method: "POST", body: { user_id: id, role: "member" } }); } catch (e) { window.notify?.(e.message, "error"); } }
+        await select(S.view, S.channel?.id);
+      });
+    });
+    m.el.querySelector("[data-delsrv]")?.addEventListener("click", async () => {
+      if (!(await uiConfirm(`Delete the server ${srv.name} with ALL channels and messages?`, { okText: "Delete", danger: true }))) return;
+      try { await api(`/servers/${srv.id}`, { method: "DELETE" }); m.close(); await loadState(); await select("home"); } catch (e) { window.notify?.(e.message, "error"); }
+    });
+    m.el.querySelector("[data-leave]")?.addEventListener("click", async () => {
+      if (!(await uiConfirm(`Leave ${srv.name}?`, { okText: "Leave", danger: true }))) return;
+      try { await api(`/servers/${srv.id}/members/${me()}`, { method: "DELETE" }); m.close(); await loadState(); await select("home"); } catch (e) { window.notify?.(e.message, "error"); }
+    });
+  }
+
+  // ================================================================ realtime
+  const offs = [];
+  const seen = new Set();
+  offs.push(on("chat:message", (d) => {
+    const m = d.message;
+    if (!m || seen.has(m.id) || S.msgs.some((x) => x.id === m.id) || S.threadMsgs.some((x) => x.id === m.id)) return;
+    seen.add(m.id);
+    if (S.channel?.id === d.channel) {
+      if (m.thread_id) {
+        if (S.thread?.id === m.thread_id) { S.threadMsgs.push(m); drawRight(); markRead(m.thread_id); }
+        const root = S.msgs.find((x) => x.thread?.id === m.thread_id);
+        if (root) { root.thread.count += 1; }
+        return;
+      }
+      S.msgs.push(m);
+      if (S.typing[d.channel]) delete S.typing[d.channel][m.author_id];
+      const box = $("[data-msgs]");
+      const atEnd = box && box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+      if (box) {
+        if (S.msgs.length === 1) box.innerHTML = "";
+        box.insertAdjacentHTML("beforeend", msgHtml(m, S.msgs[S.msgs.length - 2], false));
+        const n = box.lastElementChild;
+        if (n?.matches("[data-msg]")) bindMsgs(n, false);
+        if (atEnd || m.author_id === me()) box.scrollTop = box.scrollHeight;
+      }
+      drawTyping();
+      if (!document.hidden) markRead(d.channel);
+    } else if (!m.thread_id && m.author_id !== me()) {
+      if (d.server) {
+        if (S.server?.server.id === d.server) {
+          S.server.unread = S.server.unread || {};
+          const u = S.server.unread[d.channel] || { unread: 0, mentions: 0 };
+          u.unread += 1; if ((m.mentions || []).includes(me()) || (m.mentions || []).includes("@everyone")) u.mentions += 1;
+          S.server.unread[d.channel] = u;
+        }
+        const su = S.st.server_unread[d.server] || { unread: 0, mentions: 0 };
+        su.unread += 1; if ((m.mentions || []).includes(me())) su.mentions += 1;
+        S.st.server_unread[d.server] = su;
+      } else {
+        S.st.dm_unread[d.channel] = { unread: (S.st.dm_unread[d.channel]?.unread || 0) + 1, mentions: 0 };
+        const dm = S.st.dms.find((x) => x.id === d.channel);
+        if (dm) { S.st.dms = [dm, ...S.st.dms.filter((x) => x !== dm)]; } else loadState().then(() => { drawRail(); drawSide(); });
+      }
+      drawRail(); drawSide();
+    }
+  }));
+  offs.push(on("chat:message-edit", (d) => {
+    const m = d.message;
+    for (const pool of [S.msgs, S.threadMsgs]) {
+      const i = pool.findIndex((x) => x.id === m.id);
+      if (i >= 0) pool[i] = m;
+    }
+    if (S.channel?.id === d.channel) {
+      const el = (m.thread_id ? $("[data-right]") : $("[data-msgs]"))?.querySelector(`[data-msg="${m.id}"]`);
+      if (el) {
+        const pool = m.thread_id ? S.threadMsgs : S.msgs;
+        const idx = pool.findIndex((x) => x.id === m.id);
+        const tmp = document.createElement("div");
+        tmp.innerHTML = msgHtml(m, pool[idx - 1], !!m.thread_id);
+        const n = tmp.firstElementChild;
+        el.replaceWith(n);
+        bindMsgs(n, !!m.thread_id);
+      }
+    }
+  }));
+  offs.push(on("chat:typing", (d) => {
+    if (d.thread) return;
+    (S.typing[d.channel] = S.typing[d.channel] || {})[d.user] = Date.now();
+    drawTyping();
+    setTimeout(drawTyping, 5200);
+  }));
+  offs.push(on("chat:presence", (d) => {
+    if (!S.st) return;
+    const set = new Set(S.st.online);
+    d.online ? set.add(d.user) : set.delete(d.user);
+    S.st.online = [...set];
+    drawSide(); if (S.right === "members") drawRight();
+    if (!S.channel) drawHomeMain();
+  }));
+  offs.push(on("chat:voice", (d) => {
+    S.voiceMap[d.channel] = d.participants;
+    drawSide();
+    if (S.channel?.id === d.channel) {
+      if (S.channel.kind === "voice" || S.channel.kind === "stage") drawVoiceMain(); else drawTextMain();
+    }
+  }));
+  offs.push(on("chat:server", async (d) => {
+    await loadState();
+    if (d.deleted && S.view === d.server) { await select("home"); return; }
+    if (S.view === d.server) { await loadServer(d.server); if (!S.server.channels.some((c) => c.id === S.channel?.id)) S.channel = S.server.channels[0] || null; }
+    drawRail(); drawSide();
+  }));
+  offs.push(on("chat:dms", async () => { await loadState(); drawRail(); drawSide(); }));
+  offs.push(voice.subscribe(() => {
+    if (!body.isConnected) return;
+    drawVoiceBox(); drawMe();
+    const c = S.channel;
+    if (c && (c.kind === "voice" || c.kind === "stage")) drawVoiceMain();
+    else if (c && voice.channel?.id === c.id) { const pane = $("[data-callpane]"); if (pane) drawTiles(pane); else drawTextMain(); }
+    else if (c && !voice.channel && $("[data-callpane]")) drawTextMain();
+  }));
+  const tick = setInterval(() => {
+    if (!body.isConnected) { clearInterval(tick); offs.forEach((f) => f && f()); if (window.__rmmChatView) window.__rmmChatView = null; return; }
+  }, 2000);
+
+  // ================================================================ start
+  (async () => {
+    await ensureBound();
+    try { await loadState(); } catch (e) { $("[data-main]").innerHTML = `<div class="chat-empty">${esc(e.message)}</div>`; return; }
+    const target = win?.props?.target;
+    if (!(target && await jumpTo(target))) await select(S.st.servers[0]?.id || "home");
+    const join = win?.props?.join;
+    if (join && S.channel?.id === join) joinVoice(S.channel);
+  })();
+}

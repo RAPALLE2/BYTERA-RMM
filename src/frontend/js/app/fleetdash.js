@@ -133,10 +133,21 @@ function compactPanels(panels, active) {
   compact(panels, active, (p) => p.type === "folder");
 }
 
+// ---- Widget STORE: which list the grid shows and where it is saved.
+// The fleet dashboard uses FLEET_STORE; "My home" (feature/home.js) passes its
+// own store - same grid, same drag/resize, same edit mode, own widget list.
+//   { id, get(), set(list), defaults(), orgDefault?, renderBody?(body, wdg),
+//     picker?: [{ kind, label, hint, gw, gh }]  (extra entries in the add dialog) }
+const FLEET_STORE = { id: "fleet", get: () => widgets(), set: (w) => setFleetWidgets(w),
+                      defaults: () => defaults(), orgDefault: true };
+const S = (host) => (host && host._rmmStore) || FLEET_STORE;
+const R = (host) => S(host).renderBody || renderWidgetBody;
+
 // Called by dashboard.js. host = grid container, toolbar = header actions.
-export function renderFleetWidgets(host, toolbar) {
+export function renderFleetWidgets(host, toolbar, store = FLEET_STORE) {
   if (!host) return;
-  const list = widgets();
+  host._rmmStore = store;
+  const list = store.get();
   const edit = getDashEdit();
 
   // Make sure coordinates (gx/gy/gw/gh) exist - identical to the client panel.
@@ -147,14 +158,14 @@ export function renderFleetWidgets(host, toolbar) {
     toolbar.innerHTML = edit ? `<span class="dash-edit-tools">
           <button class="btn" data-add-panel>+ ${t("fd_panel")}</button>
           <button class="btn" data-reset title="${t("dl_reset")}">↺ ${t("fd_default")}</button>
-          ${isAdmin() ? `<button class="btn" data-set-default title="${t("u_aktuelle_dashboard_widgets_als_sta")}">💾 ${t("fd_set_default")}</button>` : ""}
+          ${isAdmin() && store.orgDefault ? `<button class="btn" data-set-default title="${t("u_aktuelle_dashboard_widgets_als_sta")}">💾 ${t("fd_set_default")}</button>` : ""}
           <button data-end-edit class="btn-primary" title="${t("fd_end_edit_tip")}">✓ ${t("fd_end_edit")}</button>
         </span>` : "";
     toolbar.querySelector("[data-add-panel]")?.addEventListener("click", () => openAddDialog(host, toolbar, null));
     toolbar.querySelector("[data-reset]")?.addEventListener("click", async () => {
       const ok = await uiConfirm(t("dl_reset_q"), { okText: t("dl_reset_ok"), danger: true });
       if (!ok) return;
-      setFleetWidgets(defaults()); save(); renderFleetWidgets(host, toolbar);
+      S(host).set(S(host).defaults()); save(); renderFleetWidgets(host, toolbar, S(host));
     });
     toolbar.querySelector("[data-end-edit]")?.addEventListener("click", () => {
       setDashEdit(false);
@@ -166,7 +177,7 @@ export function renderFleetWidgets(host, toolbar) {
         description: t("u_neue_nutzer_und_alle_die_auf_stand"),
         okText: "Save as default" }))) return;
       try {
-        await api.setDefaultLayout("fleet", widgets());
+        await api.setDefaultLayout("fleet", S(host).get());
         window.notify?.("Saved as organisation-wide default.", "success");
       } catch (e) { window.notify?.(t("u_speichern_fehlgeschlagen") + e.message, "error"); }
     });
@@ -255,13 +266,13 @@ function renderEmptyCells(host, list, rows, ctx) {
 // the interaction - only the bodies are updated.
 export function refreshFleetWidgets(host) {
   if (!host) return;
-  for (const wdg of widgets()) {
+  for (const wdg of S(host).get()) {
     if (["line", "area", "spark", "stat"].includes(wdg.kind)) pushWidgetHistory(wdg);
     const card = host.querySelector(`[data-widget="${wdg.id}"] .dash-w-body`);
     // Skip cards under the cursor: re-rendering on hover caused
     // the fast big/small flicker (element is replaced -> mouseleave/
     // mouseenter loop). The tooltip still shows the live values up to date.
-    if (card && !card._editingText && !card.matches(":hover")) renderWidgetBody(card, wdg);
+    if (card && !card._editingText && !card.matches(":hover")) R(host)(card, wdg);
   }
 }
 
@@ -283,7 +294,8 @@ function buildWidget(wdg, ctx) {
   // Header
   const head = document.createElement("div");
   head.className = "dash-w-head";
-  head.innerHTML = `<span class="dash-w-title">${esc(widgetTitle(wdg))}</span>`;
+  const titleOf = (w) => (!w.title && S(host).titleOf?.(w)) || widgetTitle(w);
+  head.innerHTML = `<span class="dash-w-title">${esc(titleOf(wdg))}</span>`;
   const tools = document.createElement("span");
   tools.className = "dash-w-tools";
 
@@ -311,10 +323,12 @@ function buildWidget(wdg, ctx) {
   }
 
 
-  const pop = document.createElement("button");
-  pop.className = "dash-w-btn"; pop.title = t("u_als_fenster_herauslosen"); pop.textContent = "↗️";
-  pop.addEventListener("click", (e) => { e.stopPropagation(); detachWidget(wdg); });
-  tools.appendChild(pop);
+  if (!String(wdg.kind || "").startsWith("home:")) {
+    const pop = document.createElement("button");
+    pop.className = "dash-w-btn"; pop.title = t("u_als_fenster_herauslosen"); pop.textContent = "↗️";
+    pop.addEventListener("click", (e) => { e.stopPropagation(); detachWidget(wdg); });
+    tools.appendChild(pop);
+  }
 
   if (edit) {
     const ren = document.createElement("button");
@@ -323,15 +337,15 @@ function buildWidget(wdg, ctx) {
       e.stopPropagation();
       const name = await uiPrompt(t("u_widget_titel_andern"), {
         description: "Leave empty = default title of the preset.", value: wdg.title || "" });
-      if (name !== null) { wdg.title = name.trim() || null; save(); head.querySelector(".dash-w-title").textContent = widgetTitle(wdg); }
+      if (name !== null) { wdg.title = name.trim() || null; save(); head.querySelector(".dash-w-title").textContent = titleOf(wdg); }
     });
     tools.appendChild(ren);
     const del = document.createElement("button");
     del.className = "dash-w-btn"; del.title = "Remove"; del.textContent = "✕";
     del.addEventListener("click", (e) => {
       e.stopPropagation();
-      const arr = widgets().filter((x) => x.id !== wdg.id);
-      setFleetWidgets(arr); save(); renderFleetWidgets(host, toolbar);
+      const arr = S(host).get().filter((x) => x.id !== wdg.id);
+      S(host).set(arr); save(); renderFleetWidgets(host, toolbar, S(host));
     });
     tools.appendChild(del);
   }
@@ -343,7 +357,7 @@ function buildWidget(wdg, ctx) {
   body.className = "dash-w-body";
   body.style.minWidth = "0"; body.style.minHeight = "0";
   card.appendChild(body);
-  renderWidgetBody(body, wdg);
+  R(host)(body, wdg);
 
   // Text widget directly editable in edit mode (click -> textarea).
   if (wdg.kind === "text" && edit) {
@@ -413,6 +427,12 @@ function openAddDialog(host, toolbar, atCell) {
         <button class="dash-w-btn" data-close>✕</button>
       </div>
       <div class="wp-body">
+        ${(S(host).picker || []).length ? `<div class="wp-group-title">${esc(S(host).pickerTitle || "")}</div>
+        <div class="wp-grid">${S(host).picker.map((x) => `
+          <button class="wp-item" data-store-kind="${esc(x.kind)}">
+            <span class="wp-item-label">${esc(x.label)}</span>
+            <span class="wp-item-kinds">${esc(x.hint || "")}</span>
+          </button>`).join("")}</div>` : ""}
         <div class="wp-group-title">Other</div>
         <div class="wp-grid">
           <button class="wp-item" data-text-widget="1">
@@ -441,8 +461,11 @@ function openAddDialog(host, toolbar, atCell) {
   back.querySelector("[data-close]").addEventListener("click", close);
   back.querySelectorAll(".wp-item").forEach((b) =>
     b.addEventListener("click", () => {
-      const arr = widgets();
-      const w = b.dataset.textWidget
+      const arr = S(host).get();
+      const extra = b.dataset.storeKind ? (S(host).picker || []).find((x) => x.kind === b.dataset.storeKind) : null;
+      const w = extra
+        ? { id: nid(), kind: extra.kind, gw: extra.gw || 1, gh: extra.gh || 2 }
+        : b.dataset.textWidget
         ? { id: nid(), kind: "text", text: t("u_neuer_text_im_bearbeiten_modus_ank"), gw: 1, gh: 1 }
         // Music favourites: list from the audio player, needs some height.
         : b.dataset.mediaWidget
@@ -463,7 +486,7 @@ function openAddDialog(host, toolbar, atCell) {
       }
       arr.push(w);
       compactPanels(arr, w);
-      setFleetWidgets(arr); save(); close(); renderFleetWidgets(host, toolbar);
+      S(host).set(arr); save(); close(); renderFleetWidgets(host, toolbar, S(host));
     }));
 }
 
@@ -553,7 +576,7 @@ function attachGridDrag(card, head, panel, ctx) {
         for (const p of ["position", "margin", "width", "height", "left", "top", "zIndex", "pointerEvents", "willChange", "transform"]) card.style[p] = "";
         card.classList.remove("dragging");
         compactPanels(list, panel);
-        setFleetWidgets(list); save(); renderFleetWidgets(host, toolbar);
+        S(host).set(list); save(); renderFleetWidgets(host, toolbar, S(host));
       } else if (mode === "detach") {
         card.classList.remove("detach-hint"); detachWidget(panel);
       }
@@ -600,7 +623,7 @@ function attachGridResize(card, panel, ctx) {
       function up() {
         document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up);
         document.body.classList.remove("dash-dragging");
-        if (panel.gw !== startGW || panel.gh !== startGH) { compactPanels(list, panel); setFleetWidgets(list); save(); renderFleetWidgets(host, toolbar); }
+        if (panel.gw !== startGW || panel.gh !== startGH) { compactPanels(list, panel); S(host).set(list); save(); renderFleetWidgets(host, toolbar, S(host)); }
       }
       document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
     };

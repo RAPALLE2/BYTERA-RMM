@@ -1849,15 +1849,9 @@ td { overflow-wrap: anywhere; }
   background: color-mix(in srgb, var(--danger, #ef4444) 14%, transparent); border: 1px solid var(--danger, #ef4444); font-size: 13px; }
 .quar-banner span { color: var(--subtext); font-size: 12px; }
 
-/* ---- Chat: voice messages + call lines (modules/collab/frontend/chat.js) ---- */
-.ch-voice { display: inline-flex; align-items: center; gap: 8px; min-width: 190px; padding: 2px 0; }
-.ch-vplay { width: 30px; height: 30px; border-radius: 50%; border: 0; cursor: pointer; background: rgba(255,255,255,.22); color: inherit; font-size: 13px; flex: none; }
-.ch-vbar { flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,.28); overflow: hidden; min-width: 90px; }
-.ch-vbar i { display: block; height: 100%; width: 0; background: currentColor; }
-.ch-vtime { font-size: 11px; opacity: .8; font-variant-numeric: tabular-nums; }
-.ch-call { display: inline-flex; align-items: center; gap: 6px; }
-.ch-callback { border: 0; background: rgba(255,255,255,.18); color: inherit; border-radius: 6px; cursor: pointer; padding: 0 6px; }
-.ch-rec { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-top: 1px solid var(--border); font-size: 12.5px; }
-.ch-rec[hidden] { display: none; }
-.ch-rec-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger, #ef4444); animation: ch-blink 1s infinite; }
-@keyframes ch-blink { 50% { opacity: .25; } }
+/* My home on the shared widget grid (feature/home.js) */
+.home-wbody { height:100%; overflow:auto; display:flex; flex-direction:column; gap:4px; }
+.home-wtop { display:flex; align-items:center; gap:6px; margin-bottom:2px; }
+.home-hint { color:var(--subtext); font-size:12px; margin:0 0 10px; }
+.home-tools-bar .dash-edit-tools { display:inline-flex; gap:6px; flex-wrap:wrap; }
+#main-content > .home-main .home-root .dash-grid-layout { margin-top:4px; }

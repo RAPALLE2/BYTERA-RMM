@@ -1071,7 +1071,7 @@ export const api = {
   getClientServices: (id) => request(`/api/clients/${encodeURIComponent(id)}/services`),
   getClientServiceWatch: (id) => request(`/api/clients/${encodeURIComponent(id)}/services/watch`),
   setClientServiceWatch: (id, names) => request(`/api/clients/${encodeURIComponent(id)}/services/watch`, { method: "PUT", body: JSON.stringify({ names }) }),
-  getServerUpdateInfo: () => request("/api/admin/update/info"),
+  getServerUpdateInfo: (force = false) => request("/api/admin/update/info" + (force ? "?force=1" : "")),
   setServerUpdateRepo: (url) => request("/api/admin/update/repo", { method: "PUT", body: JSON.stringify({ url }) }),
   // Server update as a backend job: immediate response, progress in the task tray
   // (the backend restarts at the end - so do not wait for the result).
@@ -1124,18 +1124,6 @@ export const api = {
   testSmtp: (to) => request("/api/notify/smtp/test", { method: "POST", body: JSON.stringify({ to }) }),
 
   // --- Chat (DMs + groups) ---
-  chatUsers: () => request("/api/chat/users"),
-  chatConversations: () => request("/api/chat/conversations"),
-  chatUnread: () => request("/api/chat/unread"),
-  chatCreate: (data) => request("/api/chat/conversations", { method: "POST", body: JSON.stringify(data) }),
-  chatMessages: (id, before) => request(`/api/chat/conversations/${id}/messages${before ? `?before=${before}` : ""}`),
-  chatSend: (id, text) => request(`/api/chat/conversations/${id}/messages`, { method: "POST", body: JSON.stringify({ text }) }),
-  chatRead: (id) => request(`/api/chat/conversations/${id}/read`, { method: "POST" }),
-  chatRename: (id, name) => request(`/api/chat/conversations/${id}`, { method: "PATCH", body: JSON.stringify({ name }) }),
-  chatAddMember: (id, userId) => request(`/api/chat/conversations/${id}/members`, { method: "POST", body: JSON.stringify({ user_id: userId }) }),
-  chatRemoveMember: (id, userId) => request(`/api/chat/conversations/${id}/members/${userId}`, { method: "DELETE" }),
-  chatSetAdmin: (id, userId, isAdmin) => request(`/api/chat/conversations/${id}/admins`, { method: "POST", body: JSON.stringify({ user_id: userId, is_admin: isAdmin }) }),
-  chatDelete: (id) => request(`/api/chat/conversations/${id}`, { method: "DELETE" }),
 
   // --- Automations ---
   getAutomations: () => request("/api/admin/automations"),

@@ -680,8 +680,11 @@ export function renderSettings(body, win) {
         <div id="up-panel" style="margin-top:12px;border:1px solid var(--border);border-radius:8px;padding:12px;background:var(--panel-2)">
           <div id="up-loading" style="color:var(--subtext);font-size:13px">${t("set_srvupd_loading")}</div>
           <div id="up-content" class="hidden">
-            <div style="font-size:13px;margin-bottom:10px">
-              ${t("set_installed_version")}: <b id="up-current"></b>
+            <div style="font-size:13px;margin-bottom:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+              <span>${t("set_installed_version")}: <b id="up-current"></b></span>
+              <span style="flex:1"></span>
+              <span id="up-checked" style="color:var(--subtext);font-size:12px"></span>
+              <button class="btn btn-sm" id="up-reload" title="Ask GitHub again now (otherwise the state is kept for 5 minutes)">⟳ Reload</button>
             </div>
             <div class="form-row">
               <label>GitHub repo (backend/repo.txt)</label>
@@ -919,12 +922,16 @@ export function renderSettings(body, win) {
     const upPanel = root.querySelector("#up-panel");
     let upInfoLoaded = false;
 
-    async function loadUpdateInfo() {
+    async function loadUpdateInfo(force = false) {
       const loading = root.querySelector("#up-loading");
       const content = root.querySelector("#up-content");
-      loading.classList.remove("hidden"); content.classList.add("hidden");
+      if (!force) { loading.classList.remove("hidden"); content.classList.add("hidden"); }
+      const rb = root.querySelector("#up-reload");
+      if (rb) rb.disabled = true;
       try {
-        const info = await api.getServerUpdateInfo();
+        const info = await api.getServerUpdateInfo(force);
+        const chk = root.querySelector("#up-checked");
+        if (chk) chk.textContent = `${t("Checked")}: ${new Date().toLocaleTimeString()}`;
         root.querySelector("#up-current").textContent =
           info.current_version + (info.current_commit ? ` (${t("set_as_of")}: ${String(info.current_commit).slice(0, 10)})` : "");
         root.querySelector("#up-repo").value = info.repo_url || "";
@@ -951,9 +958,13 @@ export function renderSettings(body, win) {
           upErr.classList.add("hidden");
         }
       } catch (e) {
-        loading.innerHTML = `${esc(t("error"))}: <span>${esc(e.message)}</span>`;
+        if (force) window.notify?.(`${t("error")}: ${e.message}`, "error");
+        else loading.innerHTML = `${esc(t("error"))}: <span>${esc(e.message)}</span>`;
+      } finally {
+        if (rb) rb.disabled = false;
       }
     }
+    root.querySelector("#up-reload")?.addEventListener("click", () => loadUpdateInfo(true));
 
     // The section is open immediately now - the GitHub info is loaded right when
     // the tab opens (no more "show update options").
