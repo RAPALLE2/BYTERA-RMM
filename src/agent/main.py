@@ -9611,7 +9611,7 @@ def _notify_screen_mode(loop, mode, reason="", code=None, params=None):
 
 
 # ====================================================================
-# Virtual display (module "headless-screen", version 2)
+# Virtual display (module "vdisplay")
 # --------------------------------------------------------------------
 # Gives a device without a monitor a screen the remote screen can capture.
 #
@@ -9963,7 +9963,7 @@ def _vd2_install_windows(url: str, sha256: str, rid=None) -> dict:
         return {"ok": False, "error": "The agent runs without administrator rights - drivers cannot be "
                                       "installed. Run elevate.ps1 once on the device."}
     if not url:
-        return {"ok": False, "error": "No driver package on the server (module \"Headless screen\")."}
+        return {"ok": False, "error": "No driver package on the server (module \"Virtual display\")."}
     try:
         step("downloading the driver package from the server", 5)
         blob = _vd2_fetch_package(url, sha256)

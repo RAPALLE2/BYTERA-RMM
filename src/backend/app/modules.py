@@ -170,6 +170,10 @@ def _default_state() -> dict:
             "crash_limit": 1, "crash_window_s": 600}
 
 
+# Old module id -> its replacement (the old folder is gone).
+_REPLACED = {"headless-screen": "vdisplay"}
+
+
 def _load_state() -> None:
     global _state, _state_loaded
     with _lock:
@@ -185,6 +189,12 @@ def _load_state() -> None:
                             st[k] = raw[k]
         except Exception as exc:                # a broken file must not block anything
             print(f"[module] modules.json unreadable, starting empty: {exc}")
+        # Modules that were replaced by a new one: take over "enabled" and the settings.
+        for old, new in _REPLACED.items():
+            if st["enabled"].pop(old, False) and new not in st["enabled"]:
+                st["enabled"][new] = True
+            if old in st["settings"] and new not in st["settings"]:
+                st["settings"][new] = st["settings"].pop(old)
         _state, _state_loaded = st, True
 
 

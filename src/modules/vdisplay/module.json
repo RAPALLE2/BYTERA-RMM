@@ -1,32 +1,32 @@
 {
   "schema": 1,
-  "id": "headless-screen",
-  "name": "Headless screen",
-  "version": "2.0.0",
-  "description": "Remote screen even without a monitor: installs a virtual display on an agent, so servers/VMs without a monitor have a desktop to capture. Windows – open-source, signed “Virtual Display Driver” (IddCx, Root\\MttVDD), standard release 26.12.3; Linux – Xorg “dummy” driver (X11). Installing also works while somebody is signed in.",
+  "id": "vdisplay",
+  "name": "Virtual display",
+  "version": "1.0.0",
+  "description": "Gives devices without a monitor a screen for the remote screen. Windows: open-source, signed “Virtual Display Driver” 26.12.3 (IddCx, Root\\MttVDD, x64 + ARM64). Linux: Xorg “dummy” driver (X11). Overview of all agents, install / repair / remove per device, with a full diagnosis on errors. Replaces the old module “Headless screen”.",
   "author": "BYTERA",
   "category": "Fernzugriff",
-  "icon": "🖥️",
+  "icon": "🖵",
   "requires": [],
   "pip": [],
   "entry": "module",
   "routers": [
-    "hs_routes"
+    "vd_routes"
   ],
   "hooks": {
     "startup": "on_startup"
   },
   "apps": [
     {
-      "id": "headless-screen",
-      "label": "Headless screen",
-      "icon": "🖥️",
-      "title": "Headless screen",
+      "id": "vdisplay",
+      "label": "Virtual display",
+      "icon": "🖵",
+      "title": "Virtual display",
       "entry": "app.js",
-      "export": "renderHeadless",
+      "export": "renderVdisplay",
       "perm": "manage_headless_screen",
-      "w": 940,
-      "h": 680
+      "w": 1100,
+      "h": 700
     }
   ],
   "settings": [
@@ -49,7 +49,7 @@
           "label": "Own URL (below)"
         }
       ],
-      "help": "Standard is the tested release 26.12.3 (small driver-only packages, x64 and ARM64). \"Newest release\" always takes the current GitHub release, \"Own URL\" the ZIP entered below."
+      "help": "Standard is the tested release 26.12.3 (small driver-only packages). \"Newest release\" always takes the current GitHub release, \"Own URL\" the ZIP entered below."
     },
     {
       "key": "driver_url",

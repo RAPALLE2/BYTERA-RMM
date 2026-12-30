@@ -1026,6 +1026,7 @@
  "Install these levels automatically": "Diese Stufen automatisch installieren",
  "Install update": "Update installieren",
  "Install via SSH": "Per SSH installieren",
+ "Install/remove a virtual display - \"Virtual display\" module": "Virtuelle Anzeige installieren/entfernen – Modul „Virtuelle Anzeige“",
  "Installation can take a long time; some updates require a restart.": "Die Installation kann lange dauern; einzelne Updates verlangen einen Neustart.",
  "Installation running …": "Installation läuft …",
  "Installation started": "Installation gestartet",

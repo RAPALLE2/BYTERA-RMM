@@ -154,7 +154,7 @@ PERM_LABELS = {
     "manage_websites": "Manage websites (create, delete, edit all - \"Webserver\" module)",
     "manage_docker": "Manage Docker (create stacks, all containers, images, volumes, networks - \"Docker\" module)",
     "manage_cloudflare": "Manage Cloudflare Tunnel (access, tunnels, routes, sharing - \"Cloudflare Tunnel\" module)",
-    "manage_headless_screen": "Install/remove a virtual (headless) screen - \"Headless screen\" module",
+    "manage_headless_screen": "Install/remove a virtual display - \"Virtual display\" module",
     "manage_canary": "Manage IP tracker and canary tokens - \"Canary & IP tracker\" module",
     "manage_ad": "Manage Active Directory (users, groups, OUs, passwords) - \"Active Directory\" module",
     "use_bmc": "View and control iLO/iDRAC (power, console, sensors) – module \"iLO / iDRAC\"",
