@@ -335,6 +335,24 @@ async function peer(uid) {
   try { return await p; } finally { _pending.delete(uid); }
 }
 
+/** Safety net: an offer that got no answer within 6 s is rolled back and sent again. */
+function watchOffer(uid, entry) {
+  const sdp = entry.pc.localDescription?.sdp;
+  clearTimeout(entry.watch);
+  entry.watch = setTimeout(async () => {
+    const pc = entry.pc;
+    if (_pcs.get(uid) !== entry || pc.signalingState !== "have-local-offer" || pc.localDescription?.sdp !== sdp) return;
+    console.warn("[chat] offer to", uid, "unanswered - renegotiating");
+    try {
+      await pc.setLocalDescription({ type: "rollback" });
+      entry.makingOffer = true;
+      await pc.setLocalDescription();
+      send(uid, { description: pc.localDescription });
+      watchOffer(uid, entry);
+    } catch (e) { console.warn("[chat] renegotiate", e); } finally { entry.makingOffer = false; }
+  }, 6000);
+}
+
 function makePeer(uid, cfg) {
   const pc = new RTCPeerConnection(cfg);
   const polite = String(voice.me) < String(uid);
@@ -352,6 +370,7 @@ function makePeer(uid, cfg) {
       entry.makingOffer = true;
       await pc.setLocalDescription();
       send(uid, { description: pc.localDescription });
+      watchOffer(uid, entry);
     } catch (e) { console.warn("[chat] negotiation", e); } finally { entry.makingOffer = false; }
   };
   pc.ontrack = (e) => {
@@ -384,7 +403,19 @@ function send(to, data) {
   dashboardSocket.emit("chat:rtc", { channel: voice.channel.id, to, data });
 }
 
-on("chat:rtc", async ({ from, channel, data }) => {
+// Signals of one peer MUST be handled one after another: the other side sends its
+// answer and right after that its own offer. Handled in parallel, the offer saw the
+// state "have-local-offer" (answer not applied yet), was taken for a collision and
+// dropped - that side's microphone / camera / screen never arrived (one-way audio).
+const _queues = new Map();          // user id -> Promise chain
+on("chat:rtc", (msg) => {
+  const from = msg?.from;
+  const prev = _queues.get(from) || Promise.resolve();
+  const next = prev.then(() => handleSignal(msg)).catch((e) => console.warn("[chat] signal", e));
+  _queues.set(from, next);
+});
+
+async function handleSignal({ from, channel, data }) {
   _sig.recv += 1; _sig.last = "recv " + (data?.description?.type || "candidate");
   _sig.log.push("< " + (data?.description?.type || String(data?.candidate?.candidate || "").split(" ").slice(4, 8).join(" "))); if (_sig.log.length > 40) _sig.log.shift();
   if (!voice.channel || channel !== voice.channel.id || !data) return;
@@ -392,10 +423,13 @@ on("chat:rtc", async ({ from, channel, data }) => {
   const pc = entry.pc;
   try {
     if (data.description) {
-      const collision = data.description.type === "offer" && (entry.makingOffer || pc.signalingState !== "stable");
+      // perfect negotiation (W3C example): an offer only collides if we are really making one
+      const readyForOffer = !entry.makingOffer && (pc.signalingState === "stable" || entry.settingAnswer);
+      const collision = data.description.type === "offer" && !readyForOffer;
       entry.ignoreOffer = !entry.polite && collision;
       if (entry.ignoreOffer) return;
-      await pc.setRemoteDescription(data.description);
+      entry.settingAnswer = data.description.type === "answer";
+      try { await pc.setRemoteDescription(data.description); } finally { entry.settingAnswer = false; }
       for (const c of entry.cands.splice(0)) { try { await pc.addIceCandidate(c); } catch { /* stale */ } }
       if (data.description.type === "offer") {
         await pc.setLocalDescription();
@@ -408,11 +442,12 @@ on("chat:rtc", async ({ from, channel, data }) => {
       try { await pc.addIceCandidate(data.candidate); } catch (e) { if (!entry.ignoreOffer) throw e; }
     }
   } catch (e) { _sig.log.push("! " + e.message); console.warn("[chat] signaling", e); }
-});
+}
 
 function closePeer(uid) {
   const e = _pcs.get(uid);
-  if (e) { try { e.pc.close(); } catch { /* ignore */ } _pcs.delete(uid); }
+  if (e) { clearTimeout(e.watch); try { e.pc.close(); } catch { /* ignore */ } _pcs.delete(uid); }
+  _queues.delete(uid);
   const a = _audioEls.get(uid);
   if (a) { a.srcObject = null; a.remove(); _audioEls.delete(uid); }
   delete voice.streams[uid];
