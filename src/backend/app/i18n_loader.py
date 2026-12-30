@@ -1,7 +1,8 @@
 # i18n_loader.py - collect language files from all "lang" folders
 # ------------------------------------------------------------------
 # Searches:
-#   backend/data/lang/<locale>.json              (core translations)
+#   backend/lang/<locale>.json                   (core translations, shipped)
+#   backend/data/lang/<locale>.json              (custom / old installs, read first)
 #   modules/backend/<module>/lang/<locale>.json  (per module)
 #   modules/frontend/<module>/lang/<locale>.json (per module)
 # A locale is determined by the file name: "de_DE", "en_US", "zb_ZB", ...
@@ -21,7 +22,14 @@ import threading
 
 from app.paths import BACKEND_DIR, MODULES_DIR
 
-CORE_LANG_DIR = BACKEND_DIR / "data" / "lang"
+# Core translations ship with the code in backend/lang. They used to live in
+# backend/data/lang - but the self-updater never touches backend/data (database,
+# configuration), so translation changes never reached updated installations:
+# new code showed raw keys (client_logins …) and new phrases stayed English.
+# backend/data/lang is still read FIRST (custom languages, old installs); the
+# shipped files are read after it and win for the same key.
+CORE_LANG_DIR = BACKEND_DIR / "lang"
+LEGACY_LANG_DIR = BACKEND_DIR / "data" / "lang"
 _LOCALE_RE = re.compile(r"^[a-zA-Z]{2,3}([_-][a-zA-Z0-9]{2,8})?$")
 
 # Known display names (fallback when a file does not provide a "_label")
@@ -47,7 +55,7 @@ def _lang_dirs() -> list:
     on installations that were not migrated yet. Before this fix only the old
     layout was searched - every module string (tk_*, ai_*, sso_* …) was missing
     and the dialogs showed the raw keys."""
-    dirs = [CORE_LANG_DIR]
+    dirs = []
     seen = set()
     def _add(ld):
         try:
@@ -57,6 +65,8 @@ def _lang_dirs() -> list:
         if ld.is_dir() and key not in seen:
             seen.add(key)
             dirs.append(ld)
+    _add(LEGACY_LANG_DIR)
+    _add(CORE_LANG_DIR)
     if MODULES_DIR.is_dir():
         for mod in sorted(MODULES_DIR.iterdir()):
             if not mod.is_dir():

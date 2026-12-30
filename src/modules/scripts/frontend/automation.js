@@ -9,6 +9,7 @@ import { esc, uiConfirm } from "/js/app/utils.js";
 import { t } from "/js/app/i18n.js";
 import { condenseHints } from "/js/app/help.js";
 import { icon } from "./icons.js";
+import { targetPicker } from "/js/app/tagpicker.js";
 
 export function renderAutomation(body, win) {
   // Turn this page's explanatory texts into "?" icons - once right after
@@ -46,17 +47,8 @@ export function renderAutomation(body, win) {
           <textarea id="au-cmd" style="min-height:56px;font-family:monospace"></textarea>
         </div>
         <div class="form-row">
-          <label>Target clients</label>
-          <div style="max-height:160px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:6px">
-            ${dyn.length ? `<div style="font-size:11px;color:var(--subtext);margin-bottom:2px">Tags &amp; groups (members are resolved on every run)</div>
-              ${dyn.map((d) => `<label style="display:block;padding:2px 0;font-size:13px">
-                <input type="checkbox" class="au-client" value="${esc(d.v)}" /> ${esc(d.l)} <span style="color:var(--subtext);font-size:11px">(${d.n})</span></label>`).join("")}
-              <div style="border-top:1px solid var(--border);margin:4px 0"></div>` : ""}
-            ${clients.map((c) => `
-              <label style="display:block;padding:2px 0;font-size:13px">
-                <input type="checkbox" class="au-client" value="${c.id}" /> ${esc(c.hostname)}
-              </label>`).join("") || `<span style="color:var(--subtext)">No clients.</span>`}
-          </div>
+          <label>Target clients, tags &amp; groups</label>
+          <div id="au-targets"></div>
         </div>
         <div class="form-row">
           <label>${t("au_run_every")}</label>
@@ -76,6 +68,7 @@ export function renderAutomation(body, win) {
         <div id="au-list"></div>
       </div>
     `;
+    targetPicker(body.querySelector("#au-targets"), { cls: "au-client", targets: tg, clients, height: 220 });
 
     body.querySelector("#au-script").addEventListener("change", (e) => {
       if (e.target.value) body.querySelector("#au-cmd").value = e.target.value;

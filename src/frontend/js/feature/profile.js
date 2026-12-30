@@ -362,6 +362,7 @@ export function renderProfile(body, win) {
       silentCb.disabled = true;
       try {
         await api.setSilentScreen(on);
+        window.dispatchEvent(new CustomEvent("silent-screen-changed", { detail: { enabled: on } }));
         setStateText(on);
         if (silentMsg) silentMsg.textContent = on
           ? t("u_aktiv_die_nachste_remote_sitzung_s")

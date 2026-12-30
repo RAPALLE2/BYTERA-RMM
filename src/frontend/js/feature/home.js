@@ -21,6 +21,7 @@ import { listNotifications } from "../app/notifycenter.js";
 import { renderFleetWidgets } from "../app/fleetdash.js";
 import { renderWidgetBody } from "../app/dashwidgets.js";
 import { getDashEdit } from "../app/persist.js";
+import { dashboardSocket } from "../app/socket.js";
 
 const KEY = "rmm_home_grid";
 const LV_IC = { error: "⛔", danger: "⛔", warn: "⚠️", warning: "⚠️" };
@@ -85,6 +86,17 @@ async function load() {
   })();
   return _loading;
 }
+
+// Live: new chat messages / read state / DM changes reload the data at once
+// (instead of only every 60 s or on reload). Debounced, only while My home is shown.
+let _liveT = null;
+function liveReload() {
+  if (![..._hosts].some((h) => h.isConnected)) return;
+  clearTimeout(_liveT);
+  _liveT = setTimeout(() => load(), 600);
+}
+for (const ev of ["chat:message", "chat:dms", "chat:thread", "chat:server"]) dashboardSocket.on(ev, liveReload);
+window.addEventListener("rmm:chat-read", liveReload);
 
 function refreshAll() {
   for (const host of [..._hosts]) {

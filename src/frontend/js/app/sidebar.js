@@ -521,6 +521,9 @@ export function renderSidebar() {
         : `<div style="color:var(--subtext);padding:10px;font-size:12px">${esc(t("No client has this tag (any more)."))}</div>`);
   }
   tree.innerHTML = html || `<div style="color:var(--subtext);padding:10px;font-size:12px">${t("no_devices_sidebar")}</div>`;
+  const tfBtn = document.getElementById("btn-tag-filter");
+  if (tfBtn && !tfBtn._wired) { tfBtn._wired = true; tfBtn.addEventListener("click", (e) => { e.stopPropagation(); openTagFilterMenu(tfBtn); }); }
+  tfBtn?.classList.toggle("active", !!state.tagFilter);
   tree.querySelector("[data-tagfilter-clear]")?.addEventListener("click", (e) => { e.stopPropagation(); state.tagFilter = null; renderSidebar(); });
   tree.querySelectorAll(".tag-chip[data-tag]").forEach((el) => el.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -784,4 +787,54 @@ export function initSidebarNav() {
     if (onSelectCallback) onSelectCallback();
     if (onTreeStateChanged) onTreeStateChanged();
   });
+}
+
+
+// Tag / client-group filter menu (🏷️ in the sidebar head): search, colours, counts.
+async function openTagFilterMenu(anchor) {
+  document.querySelector(".tp-filtermenu")?.remove();
+  const { loadTargets } = await import("./tagpicker.js");
+  const tg = await loadTargets(true);
+  const box = document.createElement("div");
+  box.className = "tp-filtermenu";
+  const r = anchor.getBoundingClientRect();
+  box.style.cssText = `position:fixed;z-index:9000;left:${Math.max(8, r.left - 220)}px;top:${r.bottom + 6}px;width:280px;max-height:420px;display:flex;flex-direction:column;
+    background:var(--panel);border:1px solid var(--border);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.4);overflow:hidden`;
+  const items = [...(tg.tags || []).map((x) => ({ type: "tag", name: x.name, color: x.color, n: x.clients.length, members: x.clients })),
+                 ...(tg.groups || []).map((x) => ({ type: "group", name: x.name, color: x.color, n: x.clients.length, members: x.clients }))];
+  box.innerHTML = `<div style="padding:8px;border-bottom:1px solid var(--border)"><input type="search" data-q placeholder="${esc(t("Search tags and groups …"))}" style="width:100%"></div>
+    <div data-l style="overflow:auto;padding:4px"></div>
+    ${state.tagFilter ? `<div style="padding:6px 8px;border-top:1px solid var(--border)"><button class="btn btn-sm" data-clear style="width:100%">✕ ${esc(t("Show all clients again"))}</button></div>` : ""}`;
+  document.body.appendChild(box);
+  const draw = (q = "") => {
+    const list = items.filter((x) => !q || x.name.toLowerCase().includes(q));
+    let last = "";
+    box.querySelector("[data-l]").innerHTML = list.map((x, i) => {
+      const head = x.type !== last ? `<div style="font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--subtext);padding:8px 6px 3px">${esc(x.type === "tag" ? t("Tags") : t("Client groups"))}</div>` : "";
+      last = x.type;
+      const on = state.tagFilter && state.tagFilter.type === x.type && state.tagFilter.name === x.name;
+      return `${head}<div data-i="${items.indexOf(x)}" style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;cursor:pointer;${on ? "background:color-mix(in srgb,var(--accent) 16%,transparent)" : ""}">
+        <span style="width:9px;height:9px;border-radius:50%;background:${esc(x.color || "var(--subtext)")};flex:none"></span>
+        <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${x.type === "tag" ? "🏷️" : "👥"} ${esc(x.name)}</span>
+        <small style="color:var(--subtext)">${x.n}</small></div>`;
+    }).join("") || `<div style="color:var(--subtext);padding:10px;font-size:12.5px">${esc(t(items.length ? "Nothing found." : "No tags or client groups yet."))}</div>`;
+    box.querySelectorAll("[data-i]").forEach((el) => {
+      el.onmouseenter = () => { el.style.background = "color-mix(in srgb,var(--text) 7%,transparent)"; };
+      el.onmouseleave = () => { el.style.background = ""; };
+      el.onclick = () => {
+        const x = items[+el.dataset.i];
+        state.tagFilter = x.type === "group" ? { type: "group", name: x.name, members: x.members } : { type: "tag", name: x.name };
+        close(); renderSidebar();
+      };
+    });
+  };
+  const close = () => { box.remove(); document.removeEventListener("mousedown", outside, true); };
+  const outside = (e) => { if (!box.contains(e.target) && e.target !== anchor) close(); };
+  setTimeout(() => document.addEventListener("mousedown", outside, true), 0);
+  const q = box.querySelector("[data-q]");
+  q.oninput = () => draw(q.value.trim().toLowerCase());
+  q.onkeydown = (e) => { if (e.key === "Escape") close(); };
+  box.querySelector("[data-clear]")?.addEventListener("click", () => { state.tagFilter = null; close(); renderSidebar(); });
+  draw();
+  setTimeout(() => q.focus(), 20);
 }

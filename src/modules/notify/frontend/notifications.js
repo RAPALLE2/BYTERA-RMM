@@ -14,6 +14,7 @@ import { esc, uiConfirm } from "/js/app/utils.js";
 // t() under an alias: in this file "t" is already used as a local
 // variable name (tenant/target/trigger/token etc.).
 import { t as tr } from "/js/app/i18n.js";
+import { targetPicker } from "/js/app/tagpicker.js";
 import { condenseHints } from "/js/app/help.js";
 import { icon } from "./icons.js";
 
@@ -288,22 +289,17 @@ export function renderNotifications(body, win) {
       </div>
       <div class="rf-params"></div>
       <div class="form-row rf-target-row"><label class="rf-target-label"></label><span class="rf-target-slot"></span></div>
-      <div class="form-row"><label>Clients (empty = all clients)</label>
-        <div style="max-height:130px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:6px 8px">
-          ${[...((window.__rmmTargets || {}).tags || []), ...((window.__rmmTargets || {}).groups || [])].map((x) => `
-            <label style="display:flex;gap:7px;align-items:center;font-size:12.5px;padding:2px 0;cursor:pointer">
-              <input type="checkbox" class="rf-client" value="${esc(x.token)}" ${selected.has(x.token) ? "checked" : ""} />
-              <span>${x.token.startsWith("tag:") ? "🏷️" : "👥"} ${esc(x.name)} <span style="color:var(--subtext);font-size:11px">(${x.clients.length})</span></span></label>`).join("")}
-          ${clients.map((c) => `
-            <label style="display:flex;gap:7px;align-items:center;font-size:12.5px;padding:2px 0;cursor:pointer">
-              <input type="checkbox" class="rf-client" value="${c.id}" ${selected.has(c.id) ? "checked" : ""} />
-              <span>${esc(c.hostname || c.id)}</span>
-            </label>`).join("") || `<span style="font-size:12px;color:var(--subtext)">No clients available.</span>`}
-        </div></div>
+      <div class="form-row"><label>Clients, tags &amp; groups (empty = all clients)</label>
+        <div class="rf-targets" data-sel="${esc(rule.client_ids || "")}"></div></div>
       <div class="form-error hidden rf-error"></div>`;
   }
 
   function bindRuleForm(root, rule) {
+    {
+      const host = root.querySelector(".rf-targets");
+      if (host) targetPicker(host, { selected: (host.dataset.sel || "").split(",").filter(Boolean), cls: "rf-client",
+        targets: window.__rmmTargets || { tags: [], groups: [] }, height: 200 });
+    }
     const triggerSel = root.querySelector(".rf-trigger");
     const channelSel = root.querySelector(".rf-channel");
 

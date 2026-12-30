@@ -428,7 +428,7 @@ See [`docs/REST-API.md`](docs/REST-API.md) and the example client [`docs/example
 
 ## Languages and interface styles
 
-- The code, messages and exports are English. German is a translation: `lang/de_DE.json` plus phrase dictionaries (`lang/phrases/<locale>.json`, core in `src/backend/data/lang/phrases/`, per module in `modules/<id>/frontend/lang/phrases/`). `autotrans.js` translates the interface at runtime; the profile language decides. New English UI texts need an entry in the matching `phrases/de_DE.json`.
+- The code, messages and exports are English. German is a translation: `lang/de_DE.json` plus phrase dictionaries (`lang/phrases/<locale>.json`, core in `src/backend/lang/phrases/`, per module in `modules/<id>/frontend/lang/phrases/`). `autotrans.js` translates the interface at runtime; the profile language decides. New English UI texts need an entry in the matching `phrases/de_DE.json`.
 - Interfaces: **Futuristic** (default, core), **Classic** and **Classic Hard** (module `styles`, like Proxmox: tree and categories, no widgets). Each user picks a style in the profile. Emojis can be switched to SVG icons.
 
 ## Project layout

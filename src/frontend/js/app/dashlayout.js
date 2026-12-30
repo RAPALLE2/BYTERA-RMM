@@ -478,10 +478,26 @@ export function renderClientLayout(host, toolbarHost, client) {
 
   layout.panels.forEach((panel) => host.appendChild(buildPanel(panel, client, ctx)));
 
+  // Outside the edit mode the grid is only as high as the VISIBLE panels: hidden
+  // panels (no websites, no permission, …) and the base height of 4 rows used to
+  // leave a large empty area below that could still be scrolled.
+  const fitHeight = () => {
+    if (edit || !host.isConnected) return;
+    let bottom = 0;
+    for (const p of layout.panels) {
+      const card = host.querySelector(`:scope > [data-panel="${CSS.escape(String(p.id))}"]`);
+      if (!card || card.style.display === "none" || card.hidden || !card.offsetHeight) continue;
+      bottom = Math.max(bottom, (p.gy || 0) + (p.gh || 1));
+    }
+    host.style.minHeight = bottom ? `${bottom * ROW_H + (bottom - 1) * GAP}px` : "0px";
+  };
+  if (!edit) requestAnimationFrame(fitHeight);
+
   const wsPanel = layout.panels.find((p) => p.type === "websites");
   if (wsPanel) clientHasWebsites(client.id).then((has) => {
     const c = host.querySelector(`[data-panel="${wsPanel.id}"]`);
     if (c && !has && !edit) c.style.display = "none";
+    fitHeight();
   });
 }
 

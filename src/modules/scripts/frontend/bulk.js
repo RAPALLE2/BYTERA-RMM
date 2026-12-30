@@ -10,6 +10,7 @@ import { registerCleanup } from "/js/app/windowmanager.js";
 import { esc } from "/js/app/utils.js";
 import { t } from "/js/app/i18n.js";
 import { icon } from "./icons.js";
+import { targetPicker } from "/js/app/tagpicker.js";
 
 export function renderBulk(body, win) {
   async function draw() {
@@ -28,17 +29,7 @@ export function renderBulk(body, win) {
 
         <div class="form-row">
           <label>${t("bk_pick_devices", { n: clients.length })}</label>
-          <div style="max-height:150px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:6px">
-            <label style="display:block;padding:3px 0;font-size:13px">
-              <input type="checkbox" id="bulk-all" /> <b>${t("bk_select_all")}</b>
-            </label>
-            ${clients.map((c) => `
-              <label style="display:block;padding:3px 0;font-size:13px">
-                <input type="checkbox" class="bulk-client" value="${c.id}" />
-                <span class="status-dot" style="background:var(--online);display:inline-block;width:7px;height:7px;border-radius:50%"></span>
-                ${esc(c.hostname)} <span style="color:var(--subtext)">(${esc(c.platform || "")})</span>
-              </label>`).join("") || `<span style="color:var(--subtext)">No online devices.</span>`}
-          </div>
+          <div id="bulk-targets"></div>
         </div>
 
         <div class="form-row">
@@ -58,9 +49,8 @@ export function renderBulk(body, win) {
       </div>
     `;
 
-    const allCheck = body.querySelector("#bulk-all");
+    targetPicker(body.querySelector("#bulk-targets"), { cls: "bulk-client", clients, clientsOnly: true, height: 200 });
     const clientChecks = () => Array.from(body.querySelectorAll(".bulk-client"));
-    allCheck?.addEventListener("change", () => clientChecks().forEach((cb) => (cb.checked = allCheck.checked)));
 
     // Script picker (search + folder structure) fills the command field
     const detachPicker = attachScriptPicker({

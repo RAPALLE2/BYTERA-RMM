@@ -67,6 +67,15 @@ _PRESERVE = (
 )
 
 
+# ... except these files that belong to the code although they sit inside a
+# preserved folder (otherwise new dependencies / old translations stay forever).
+_SHIPPED = (
+    "src/backend/data/lang",            # old location of the core translations
+    "src/backend/data/requirements.txt",
+    "src/backend/data/.env.example",
+)
+
+
 def _read_repo_url() -> str:
     try:
         url = _REPO_FILE.read_text(encoding="utf-8").strip()
@@ -246,8 +255,13 @@ def _apply_zip(ref: str, owner: str, repo: str) -> None:
 
         preserve_abs = [(_PROJECT_ROOT / p).resolve() for p in _PRESERVE]
 
+        shipped_abs = [(_PROJECT_ROOT / p).resolve() for p in _SHIPPED]
+
         def _preserved(dst: Path) -> bool:
             d = dst.resolve()
+            for p in shipped_abs:          # shipped with the code although inside a preserved folder
+                if d == p or str(d).startswith(str(p) + os.sep):
+                    return False
             for p in preserve_abs:
                 if d == p or str(d).startswith(str(p) + os.sep):
                     return True

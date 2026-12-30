@@ -172,7 +172,7 @@ function maybePromptDeviceType(client) {
   if (_dtPromptShown.has(client.id)) return;
   _dtPromptShown.add(client.id);
 
-  const label = detected === "vm" ? "virtual machine (VM)" : "LXC container";
+  const label = t(detected === "vm" ? "dt_label_vm" : "dt_label_lxc");
   // Possible hosts: physical clients (except the client itself).
   const hosts = state.clients.filter((c) =>
     c.id !== client.id && (c.device_type || "physical") === "physical");
@@ -184,8 +184,8 @@ function maybePromptDeviceType(client) {
     <div style="background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:22px;width:440px;max-width:92vw">
       <h3 style="margin:0 0 8px">${t("dt_detected", { label: esc(label) })}</h3>
       <p style="color:var(--subtext);font-size:13px;margin:0 0 12px">
-        The agent on <b>${esc(client.hostname)}</b> detected that it runs in a
-        ${t("dt_question", { label: esc(label) })}
+        ${t("dt_intro", { host: `<b>${esc(client.hostname)}</b>`, label: esc(label) })}
+        ${t("dt_question2")}
         ${t("dt_hint")}
       </p>
       <div class="form-row">

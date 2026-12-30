@@ -11,6 +11,7 @@
 
 import { api, ensureBound, on, voice, fileUrl, devices, testSpeaker, micMeter, ringtone, peerState, hasTurn, connectionTest } from "./core.js";
 import { esc, uiConfirm, uiPrompt, uiModal } from "/js/app/utils.js";
+import { translateText } from "/js/app/autotrans.js";
 
 const EMOJI = ["👍", "❤️", "😂", "🎉", "😮", "😢", "🔥", "✅", "👀", "🙏"];
 const CSS = `
@@ -254,7 +255,7 @@ export function renderChat(body, win) {
   }
 
   function markRead(target) {
-    api("/read", { method: "POST", body: { target } }).catch(() => {});
+    api("/read", { method: "POST", body: { target } }).then(() => window.dispatchEvent(new CustomEvent("rmm:chat-read", { detail: { target } }))).catch(() => {});
     if (S.st.dm_unread) delete S.st.dm_unread[target];
     if (S.server?.unread) delete S.server.unread[target];
     drawSide(); drawRail();
@@ -515,12 +516,15 @@ export function renderChat(body, win) {
     const ctxLine = S.reply && S.reply.inThread === inThread
       ? `<div class="ctx">↪ Replying to <b>${esc(uname((inThread ? S.threadMsgs : S.msgs).find((m) => m.id === S.reply.id)?.author_id))}</b><button data-cx>✕</button></div>`
       : S.edit && S.edit.inThread === inThread ? `<div class="ctx">✎ Editing message (Esc to cancel)<button data-cx>✕</button></div>` : "";
-    const where = inThread ? `in ${S.thread?.name || "the thread"}` : c.server_id ? `in #${c.name}` : `to ${dmName(c)}`;
+    // The name must not run through autotrans (a member called "CG Test" became
+    // "CG Testen"): translate only the fixed part, mark the textarea no-i18n.
+    const [pre, nm] = inThread ? ["Message in", S.thread?.name || "Thread"] : c.server_id ? ["Message in", "#" + c.name] : ["Message to", dmName(c)];
+    const where = `${translateText(pre) || pre} ${nm}`;
     host.innerHTML = `<div class="chat-comp">${ctxLine}
       ${S.files.length && !inThread ? `<div class="att">${S.files.map((f) => `<span>📎 ${esc(f.name)}</span>`).join("")}</div>` : ""}
       <div class="bar">
         ${inThread ? "" : `<button data-attach title="Add file">＋</button><input type="file" data-fileinp multiple hidden>`}
-        <textarea rows="1" placeholder="${esc("Message " + where)}"></textarea>
+        <textarea rows="1" data-no-i18n placeholder="${esc(where)}"></textarea>
         <button data-emo title="Emoji">😀</button>
         <button data-send title="Send (Enter)">➤</button></div></div>`;
     const ta = host.querySelector("textarea");

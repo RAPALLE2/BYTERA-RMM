@@ -27,37 +27,58 @@ const APP_CATEGORY = {
   clients: "geraete", manage: "geraete", tenants: "geraete", inventory: "geraete",
   dist: "geraete", deployment: "geraete", patching: "geraete",
   "winadmin-updates": "geraete", "winadmin-registry": "geraete", "temp-usb": "geraete",
-  "headless-screen": "geraete",
+  "headless-screen": "geraete", tagmanager: "geraete", software: "geraete", backup: "geraete",
+  "tenant-link": "geraete", provision: "automatisierung",
   // Remote access
   console: "fernzugriff", guacamole: "fernzugriff", "relay-explorer": "fernzugriff",
   "relay-manager": "fernzugriff", recordings: "fernzugriff", "proxmox-console": "fernzugriff",
-  webbrowser: "fernzugriff", webapp: "fernzugriff",
+  webbrowser: "fernzugriff", webapp: "fernzugriff", vdisplay: "fernzugriff",
   // Automation
   scripts: "automatisierung", bulk: "automatisierung", automation: "automatisierung",
   // Network
   network: "netzwerk", portscan: "netzwerk", speedtest: "netzwerk", topology: "netzwerk",
-  vpn: "netzwerk", cloudflare: "netzwerk", webserver: "netzwerk",
+  vpn: "netzwerk", cloudflare: "netzwerk", webserver: "netzwerk", traceroute: "netzwerk",
+  links: "netzwerk", geotrack: "netzwerk",
   // Infrastructure
   proxmox: "infrastruktur", docker: "infrastruktur", nodes: "infrastruktur",
-  "sql-database": "infrastruktur",
+  "sql-database": "infrastruktur", bmc: "infrastruktur",
   // Collaboration
   tickets: "zusammenarbeit", chat: "zusammenarbeit", calendar: "zusammenarbeit",
   todos: "zusammenarbeit", orgchart: "zusammenarbeit", notepad: "zusammenarbeit",
   spaces: "zusammenarbeit", aichat: "zusammenarbeit", notifications: "zusammenarbeit",
-  announce: "zusammenarbeit", home: "zusammenarbeit",
+  announce: "zusammenarbeit", home: "zusammenarbeit", finance: "zusammenarbeit",
   // System & security
   settings: "sicherheit", permissions: "sicherheit", modules: "sicherheit", audit: "sicherheit",
   "sso-realms": "sicherheit", addir: "sicherheit", privacy: "sicherheit",
-  iptracker: "sicherheit", canary: "sicherheit",
+  iptracker: "sicherheit", canary: "sicherheit", passwords: "sicherheit", usbguard: "sicherheit",
   // Extras
   calculator: "extras", clock: "extras", audioplayer: "extras", gaminghub: "extras",
-  towerdefense: "extras", example: "extras",
+  towerdefense: "extras", example: "extras", toolbox: "extras", workbay: "extras",
 };
 
 const _override = {};   // categories reported by modules (module.json)
 
-export function setAppCategory(appId, key) {
-  if (key && CATEGORIES.some((c) => c.key === key)) _override[appId] = key;
+// Module authors write the category in many ways ("Fernzugriff", "Werkzeuge",
+// "network" …) - map common names onto the keys.
+const ALIAS = {
+  devices: "geraete", geräte: "geraete", verwaltung: "geraete", management: "geraete",
+  fernzugriff: "fernzugriff", remote: "fernzugriff", "remote access": "fernzugriff",
+  automation: "automatisierung", automatisierung: "automatisierung",
+  network: "netzwerk", netzwerk: "netzwerk",
+  infrastructure: "infrastruktur", infrastruktur: "infrastruktur", betrieb: "infrastruktur", operations: "infrastruktur",
+  collaboration: "zusammenarbeit", zusammenarbeit: "zusammenarbeit", kommunikation: "zusammenarbeit",
+  security: "sicherheit", sicherheit: "sicherheit", system: "sicherheit",
+  tools: "extras", werkzeuge: "extras", extras: "extras", fun: "extras",
+};
+export function normCategory(key) {
+  const k = String(key || "").trim().toLowerCase();
+  if (CATEGORIES.some((c) => c.key === k && k !== "weitere")) return k;
+  return ALIAS[k] || "";
+}
+
+export function setAppCategory(appId, key, fallback) {
+  const k = normCategory(key) || (APP_CATEGORY[appId] ? "" : normCategory(fallback));
+  if (k) _override[appId] = k;
 }
 
 export function categoryOf(appId) {

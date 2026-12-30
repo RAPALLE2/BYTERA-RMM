@@ -110,7 +110,7 @@ def _lang_dirs():
     dirs = [ROOT.parent.parent / "backend" / "data" / "lang"] if False else []
     # ROOT = .../frontend/js ; we need the src root
     src_root = ROOT.parents[1]  # .../src
-    out = [src_root / "backend" / "data" / "lang"]
+    out = [src_root / "backend" / "lang"]
     for area in ("backend", "frontend", "node"):
         b = src_root / "modules" / area
         if b.is_dir():

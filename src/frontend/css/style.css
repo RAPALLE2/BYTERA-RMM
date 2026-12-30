@@ -1710,6 +1710,13 @@ body.design-standard #sidebar-tree { --tree-mid: 11px; --tree-indent: 12px; --tr
   filter: drop-shadow(0 0 2px rgba(0,0,0,.6)); pointer-events: none;
 }
 
+/* Remote-screen silent mode armed (user menu): 🤫 on the right of the user button */
+#user-menu-btn.silent-armed { position: relative; }
+#user-menu-btn.silent-armed::after {
+  content: "🤫"; position: absolute; right: -6px; top: -6px; font-size: 11px;
+  filter: drop-shadow(0 0 2px rgba(0,0,0,.6)); pointer-events: none;
+}
+
 /* ===== UI states (js/app/uistates.js) - loading / empty / error / overflow ===== */
 /* busy button: same width, spinner instead of the label, no second click */
 button[aria-busy="true"], .btn[aria-busy="true"] { position: relative; color: transparent !important; pointer-events: none; }

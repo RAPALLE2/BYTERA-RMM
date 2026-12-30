@@ -76,7 +76,10 @@ export function setSilent(on) {
   try { import("./persist.js").then((p) => p.syncToServerSoon?.()).catch(() => {}); } catch { /* ignore */ }
   window.dispatchEvent(new CustomEvent("rmm:silent", { detail: !!on }));
 }
-window.rmmSilent = getSilent;
+// Sounds (calls, alarms, modules) are muted while "Do not disturb" is fully on.
+// The old separate sound switch (rmm_silent) is no longer offered in the UI;
+// the user-menu silent mode is now the remote-screen silent mode (app.js).
+window.rmmSilent = () => getDnd() === "on";
 
 function _dndBlocks(level, opts) {
   if (opts && opts.force) return false;          // e.g. confirmations the user waits for

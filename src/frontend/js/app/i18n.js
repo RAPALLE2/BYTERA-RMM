@@ -9,7 +9,7 @@
 
 // --- dynamic translations ------------------------------------------------
 // All texts used to be hard-coded here. Now they come from "lang" folders
-// (Kern: backend/data/lang/<locale>.json, je Modul: modules/*/<name>/lang/<locale>.json)
+// (Kern: backend/lang/<locale>.json, je Modul: modules/*/<name>/lang/<locale>.json)
 // and are delivered merged by the backend. File name = locale, e.g. de_DE.
 // A new file (e.g. zb_ZB.json) appears automatically in the language selection.
 //

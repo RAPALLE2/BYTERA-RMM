@@ -94,6 +94,19 @@ function reconcile() {
   // too. The users' own folders stay as they are.
   if (!layout.grouped && !pruneLocked) { groupLooseApps(placed); layout.grouped = true; }
 
+  // Apps that once landed in "More" only because they had no category yet are
+  // moved into their real category folder; an emptied "More" folder disappears.
+  if (layout.grouped && !pruneLocked) {
+    const more = layout.items.find((x) => x.t === "folder" && x.cat === "weitere");
+    if (more) {
+      for (const id of [...(more.apps || [])]) {
+        const k = categoryOf(id);
+        if (k !== "weitere") { more.apps = more.apps.filter((a) => a !== id); const f = categoryFolder(k); if (!f.apps.includes(id)) f.apps.push(id); }
+      }
+      if (!more.apps.length) layout.items = layout.items.filter((x) => x !== more);
+    }
+  }
+
   // New apps (in the catalog but placed nowhere): with a grouped layout into
   // the matching category folder, otherwise append at the end.
   for (const id of CATALOG_ORDER) {

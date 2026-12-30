@@ -193,7 +193,10 @@ export function renderFleetWidgets(host, toolbar, store = FLEET_STORE) {
   host.style.gridTemplateColumns = `repeat(${COLS}, minmax(0, 1fr))`;
   host.style.gridAutoRows = `${ROW_H}px`;
   host.style.gap = `${GAP}px`;
-  host.style.minHeight = `${rows * ROW_H + (rows - 1) * GAP}px`;
+  // outside the edit mode only as high as the widgets (no base height of 4 empty rows)
+  const used = list.length ? Math.max(...list.map((p) => (p.gy || 0) + (p.gh || 1))) : 0;
+  const hRows = edit ? rows : used;
+  host.style.minHeight = hRows ? `${hRows * ROW_H + (hRows - 1) * GAP}px` : "0px";
   host.innerHTML = "";
 
   const ctx = { host, toolbar, edit, list };

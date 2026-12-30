@@ -11,6 +11,7 @@ import { esc, uiConfirm } from "../app/utils.js";
 import { closeWindow, openWindow } from "../app/windowmanager.js";
 // t() under an alias: "t" is already used as a local variable name here.
 import { t as tr } from "../app/i18n.js";
+import { tagInput, loadTargets } from "../app/tagpicker.js";
 import { CLIENT_TYPES, TYPE_LABELS, clientIconType, deviceIconSvg } from "../app/deviceicons.js";
 
 // Set by app.js to reload everything after changes
@@ -106,8 +107,9 @@ export function renderEditClient(body, win) {
           <input id="ec-shortname" value="${esc(client.short_name || "")}" placeholder="e.g. Till 1" maxlength="40" />
         </div>
         <div class="form-row" style="flex:1">
-          <label>Tags (kommagetrennt)</label>
-          <input id="ec-tags" value="${esc(client.tags || "")}" placeholder="production, hall2, printer" maxlength="300" />
+          <label>Tags</label>
+          <div id="ec-tags-ui"></div>
+          <input id="ec-tags" type="hidden" value="${esc(client.tags || "")}" />
         </div>
       </div>
 
@@ -204,6 +206,13 @@ export function renderEditClient(body, win) {
 
     </div>
   `;
+  // Tags as coloured chips with suggestions (tagpicker.js); the hidden #ec-tags
+  // keeps the comma list the save code reads.
+  {
+    const hid = body.querySelector("#ec-tags");
+    const ui = tagInput(body.querySelector("#ec-tags-ui"), { value: hid.value, onChange: (l) => { hid.value = l.join(","); } });
+    loadTargets().then(() => ui.set(hid.value)).catch(() => {});
+  }
 
   // Websites: the complete management lives in the websites widget (panel.js).
   // Here only a jump there - as an own window so that the

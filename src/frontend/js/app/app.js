@@ -27,7 +27,7 @@ import { installGlobalContextGuard } from "./contextmenu.js";
 import { initHelp } from "./help.js";
 import { setContentRenderer, setOnWindowsChanged, openWindow, minimizeAll, closeWindow } from "./windowmanager.js";
 import { recordMetrics } from "./metricshistory.js";
-import { notify, notifyError, getDnd, getSilent, setSilent } from "./notify.js";
+import { notify, notifyError, getDnd } from "./notify.js";
 import { configurePersistence, scheduleSave, saveNow, loadState, applyExpanded, setOrgDefaults, setOrgProfilePresets, hydrateFromServer, getDashEdit, setDashEdit } from "./persist.js";
 import { initBars } from "./bars.js";
 import { initCrashGuard } from "./crashguard.js";
@@ -758,21 +758,47 @@ function initMenusAndButtons() {
     paintEd();
     setTimeout(paintEd, 1500);
   }
-  // Silent mode (user menu): no sounds. Do not disturb lives in the
-  // notification centre; the user-menu button still shows both states.
+  // Silent mode (user menu) = the remote-screen silent mode: the NEXT remote
+  // session starts without the consent prompt at the device (one-time, same as
+  // the switch in the profile; used up when a session starts). Sounds are
+  // silenced by "Do not disturb: on" in the notification centre.
   {
     const silBtn = document.getElementById("btn-silent");
+    let armed = false, allowed = true;
     const paint = () => {
-      const on = getSilent();
-      if (silBtn) silBtn.textContent = on ? `🔇 ${t("Silent mode: on")}` : `🔊 ${t("Silent mode: off")}`;
-      userMenuBtn?.classList.toggle("dnd-active", getDnd() !== "off" || on);
-      if (userMenuBtn) userMenuBtn.title = [on ? t("Silent mode: on") : "", getDnd() !== "off" ? t("Do not disturb: on") : ""].filter(Boolean).join(" · ");
+      if (!silBtn) return;
+      silBtn.style.display = allowed ? "" : "none";
+      silBtn.textContent = armed ? `🤫 ${t("Silent mode: on")}` : `🔔 ${t("Silent mode: off")}`;
+      silBtn.title = t("Silent mode: the next remote screen session starts without asking the person at the device (once).");
+      userMenuBtn?.classList.toggle("dnd-active", getDnd() !== "off");
+      userMenuBtn?.classList.toggle("silent-armed", armed);
+      if (userMenuBtn) userMenuBtn.title = [armed ? t("Silent mode: on") : "", getDnd() !== "off" ? t("Do not disturb: on") : ""].filter(Boolean).join(" · ");
     };
-    silBtn?.addEventListener("click", (e) => { e.stopPropagation(); setSilent(!getSilent()); });
-    window.addEventListener("rmm:silent", paint);
+    const refresh = async () => {
+      try { const st = await api.getSilentScreen(); armed = !!st.enabled; allowed = st.allowed !== false || armed; }
+      catch { /* offline: keep the last state */ }
+      paint();
+    };
+    silBtn?.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      silBtn.disabled = true;
+      try {
+        await api.setSilentScreen(!armed);
+        armed = !armed;
+        window.notify?.(armed ? t("Silent mode on: the next remote session starts without a request.") : t("Silent mode off."), armed ? "success" : "info", 3000);
+        window.dispatchEvent(new CustomEvent("silent-screen-changed", { detail: { enabled: armed } }));
+      } catch (err) { window.notify?.(err.message, "error"); }
+      silBtn.disabled = false;
+      paint();
+    });
+    window.addEventListener("silent-screen-consumed", () => { armed = false; paint(); setTimeout(refresh, 1200); });
+    window.addEventListener("screen-session-started", () => setTimeout(refresh, 1500));
+    window.addEventListener("silent-screen-changed", (e) => { if (e.detail && typeof e.detail.enabled === "boolean") { armed = e.detail.enabled; paint(); } });
     window.addEventListener("rmm:dnd", paint);
-    window.addEventListener("storage", (e) => { if (e.key === "rmm_dnd" || e.key === "rmm_silent") paint(); });
+    window.addEventListener("focus", refresh);
+    window.addEventListener("storage", (e) => { if (e.key === "rmm_dnd") paint(); });
     paint();
+    setTimeout(refresh, 800);
   }
   // Dot on the user-menu button + on the menu entry while unread
   // notifications exist (color = most severe unread level).

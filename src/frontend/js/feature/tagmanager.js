@@ -11,6 +11,7 @@ import { state } from "../app/state.js";
 import { esc, uiConfirm, uiPrompt, uiModal } from "../app/utils.js";
 import { t } from "../app/i18n.js";
 import { emptyState, errorState, delayedSpinner, plural } from "../app/uistates.js";
+import { tagInput, targetPicker } from "../app/tagpicker.js";
 
 async function rq(path, opts = {}) {
   const headers = { Authorization: "Bearer " + (getToken() || "") };
@@ -24,28 +25,6 @@ async function rq(path, opts = {}) {
 export async function loadTagColors() {
   try { const d = await rq("/tags"); window.__tagColors = Object.fromEntries(d.tags.filter((x) => x.color).map((x) => [x.name, x.color])); }
   catch { /* no permission / offline */ }
-}
-
-function clientPicker(selected = new Set()) {
-  const clients = (state.clients || []).slice().sort((a, b) => String(a.hostname).localeCompare(String(b.hostname)));
-  return `<input type="search" data-cp-search placeholder="${esc(t("Search clients …"))}" style="width:100%;margin-bottom:6px">
-    <div style="display:flex;gap:6px;margin-bottom:6px"><button type="button" class="btn btn-sm" data-cp-all>${esc(t("Select all shown"))}</button>
-      <button type="button" class="btn btn-sm" data-cp-none>${esc(t("Select none"))}</button></div>
-    <div data-cp-list style="max-height:300px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:4px 8px">
-    ${clients.map((c) => `<label data-cp-row="${esc(`${c.hostname} ${c.ip || ""} ${c.tags || ""}`.toLowerCase())}" style="display:flex;gap:6px;align-items:center;padding:2px 0;font-size:13px">
-      <input type="checkbox" value="${esc(c.id)}" ${selected.has(c.id) ? "checked" : ""} style="width:auto">
-      <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.hostname)}</span>
-      <span style="color:var(--subtext);font-size:11px">${esc(c.tags || "")}</span></label>`).join("") || `<span style="color:var(--subtext)">${esc(t("No clients."))}</span>`}</div>`;
-}
-function wirePicker(root) {
-  const s = root.querySelector("[data-cp-search]");
-  s?.addEventListener("input", () => {
-    const q = s.value.toLowerCase();
-    root.querySelectorAll("[data-cp-row]").forEach((r) => { r.style.display = !q || r.dataset.cpRow.includes(q) ? "" : "none"; });
-  });
-  root.querySelector("[data-cp-all]")?.addEventListener("click", () => root.querySelectorAll("[data-cp-row]").forEach((r) => { if (r.style.display !== "none") r.querySelector("input").checked = true; }));
-  root.querySelector("[data-cp-none]")?.addEventListener("click", () => root.querySelectorAll("[data-cp-row] input").forEach((i) => { i.checked = false; }));
-  return () => [...root.querySelectorAll("[data-cp-row] input:checked")].map((i) => i.value);
 }
 
 async function refreshClients() {
@@ -128,21 +107,17 @@ export function renderTagManager(body) {
   function assignDialog(tag) {
     const has = new Set((state.clients || []).filter((c) => String(c.tags || "").split(",").map((x) => x.trim()).includes(tag)).map((c) => c.id));
     const m = uiModal(t("Tag clients"), `<div class="form-row"><label>${esc(t("Tag"))}</label>
-        <input data-tagname value="${esc(tag)}" list="tm-tags" maxlength="40" placeholder="${esc(t("e.g. printer"))}">
-        <datalist id="tm-tags">${tags.map((x) => `<option value="${esc(x.name)}">`).join("")}</datalist></div>
-      <div class="form-row"><label>${esc(t("Clients with this tag"))}</label>${clientPicker(has)}</div>
+        <div data-tagui></div><input data-tagname type="hidden" value="${esc(tag)}"></div>
+      <div class="form-row"><label>${esc(t("Clients with this tag"))}</label><div data-cpick></div></div>
       <div data-err class="ui-error" hidden></div>
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
         <button class="btn" data-cancel>${esc(t("Cancel"))}</button><button class="btn btn-primary" data-save>${esc(t("Save"))}</button></div>`, { width: 520 });
-    const picked = wirePicker(m.el);
     const tagIn = m.el.querySelector("[data-tagname]");
-    tagIn.addEventListener("change", () => {
-      const tg = tagIn.value.trim();
-      m.el.querySelectorAll("[data-cp-row] input").forEach((i) => {
-        const c = state.clients.find((x) => x.id === i.value);
-        i.checked = String(c?.tags || "").split(",").map((x) => x.trim()).includes(tg);
-      });
-    });
+    const withTag = (tg) => (state.clients || []).filter((c) => String(c.tags || "").split(",").map((x) => x.trim()).includes(tg)).map((c) => c.id);
+    const cp = targetPicker(m.el.querySelector("[data-cpick]"), { selected: [...has], clientsOnly: true, height: 300 });
+    const picked = () => cp.get();
+    tagInput(m.el.querySelector("[data-tagui]"), { value: tag, single: true, placeholder: t("Choose or create a tag …"),
+      onChange: (l) => { tagIn.value = l[0] || ""; cp.set(withTag(tagIn.value)); } });
     m.el.querySelector("[data-save]").addEventListener("click", async () => {
       const tg = tagIn.value.trim();
       const errEl = m.el.querySelector("[data-err]");
@@ -200,11 +175,12 @@ export function renderTagManager(body) {
       <div class="form-row"><label>${esc(t("Name"))}</label><input data-gname maxlength="60" value="${esc(g?.name || "")}"></div>
       <div class="form-row" style="display:flex;gap:10px"><div style="flex:1"><label>${esc(t("Note"))}</label><input data-gnote maxlength="300" value="${esc(g?.note || "")}" style="width:100%"></div>
         <div><label>${esc(t("Colour"))}</label><input type="color" data-gcolor value="${esc(g?.color || "#2dd4bf")}"></div></div>
-      <div class="form-row"><label>${esc(t("Members"))}</label>${clientPicker(new Set(g?.members || []))}</div>
+      <div class="form-row"><label>${esc(t("Members"))}</label><div data-cpick></div></div>
       <div data-err class="ui-error" hidden></div>
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
         <button class="btn" data-cancel>${esc(t("Cancel"))}</button><button class="btn btn-primary" data-save>${esc(t("Save"))}</button></div>`, { width: 540 });
-    const picked = wirePicker(m.el);
+    const cp = targetPicker(m.el.querySelector("[data-cpick]"), { selected: g?.members || [], clientsOnly: true, height: 260 });
+    const picked = () => cp.get();
     m.el.querySelector("[data-save]").addEventListener("click", async () => {
       const name = m.el.querySelector("[data-gname]").value.trim();
       const errEl = m.el.querySelector("[data-err]");

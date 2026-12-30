@@ -175,9 +175,9 @@ export async function loadModules() {
   }
   // Sync the start menu
   for (const id of oldApps) if (!apps.has(id) && addedToMenu.has(id)) { removeCatalogEntry(id); addedToMenu.delete(id); }
-  for (const [id, { app }] of apps) {
+  for (const [id, { app, mid }] of apps) {
     if (app.startmenu === false || addedToMenu.has(id)) continue;
-    setAppCategory(id, app.category);          // optional from module.json
+    setAppCategory(id, app.category, mods.get(mid)?.category);   // app category, else the module's
     addCatalogEntry(id, app.icon || "🧩", app.label || id);
     addedToMenu.add(id);
   }
