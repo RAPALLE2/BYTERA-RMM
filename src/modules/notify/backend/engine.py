@@ -207,6 +207,25 @@ def _ticket_sync(rule: dict, notification: dict, client_id: str | None, key: str
 async def _dispatch(rule: dict, notification: dict,
                     client_id: str | None = None, key: str = "",
                     raise_errors: bool = False) -> None:
+    if rule["channel"] == "quarantine":
+        # Isolate the device that triggered the rule (only rules about a client).
+        if not client_id:
+            if raise_errors:
+                raise RuntimeError("The channel 'quarantine' needs an event of a client (test with a real event).")
+            return
+        try:
+            from app import quarantine
+            c = db.get_client(client_id) or {}
+            if quarantine.state(c):
+                return                                   # already isolated
+            await quarantine.set_quarantine(client_id, True, f"rule:{rule.get('name') or rule['id']}",
+                                            auto_release_min=(rule.get("params") or {}).get("q_auto_release") or None,
+                                            reason=notification.get("head") or rule.get("name") or "")
+        except Exception as e:
+            if raise_errors:
+                raise
+            print(f"[notify] rule '{rule.get('name')}' (quarantine) failed: {e}")
+        return
     if rule["channel"] == "ticket":
         try:
             await asyncio.to_thread(_ticket_sync, rule, notification, client_id, key)

@@ -1832,3 +1832,32 @@ td { overflow-wrap: anywhere; }
 .home-w-skel i { display: block; height: 14px; border-radius: 7px; background: color-mix(in srgb, var(--subtext) 22%, transparent); }
 .home-w-skel i:first-child { width: 55%; height: 18px; }
 .home-w-skel i:nth-child(3) { width: 75%; }
+.home-w-l { grid-column: span 2; }
+@media (max-width: 640px) { .home-w-l { grid-column: auto; } }
+.home-editbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; margin-bottom: 12px;
+  border: 1px dashed var(--accent); border-radius: 12px; font-size: 12.5px; }
+.home-editbar[hidden] { display: none; }
+.home-editing .home-w { position: relative; outline: 2px dashed color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px; cursor: grab; }
+.home-editing .home-w.home-drag { opacity: .45; }
+.home-editing .home-w .home-body { pointer-events: none; }
+.home-tools { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; z-index: 2; }
+.home-tools button { background: var(--panel); border: 1px solid var(--border); color: var(--text); border-radius: 7px; width: 26px; height: 24px; cursor: pointer; font-size: 12px; }
+.home-tools button:hover { border-color: var(--accent); }
+.home-main { position: relative; }
+#main-content > .home-main .home-root { height: auto; overflow: visible; padding: 0; }
+.quar-banner { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 8px 10px; margin-bottom: 10px; border-radius: 10px;
+  background: color-mix(in srgb, var(--danger, #ef4444) 14%, transparent); border: 1px solid var(--danger, #ef4444); font-size: 13px; }
+.quar-banner span { color: var(--subtext); font-size: 12px; }
+
+/* ---- Chat: voice messages + call lines (modules/collab/frontend/chat.js) ---- */
+.ch-voice { display: inline-flex; align-items: center; gap: 8px; min-width: 190px; padding: 2px 0; }
+.ch-vplay { width: 30px; height: 30px; border-radius: 50%; border: 0; cursor: pointer; background: rgba(255,255,255,.22); color: inherit; font-size: 13px; flex: none; }
+.ch-vbar { flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,.28); overflow: hidden; min-width: 90px; }
+.ch-vbar i { display: block; height: 100%; width: 0; background: currentColor; }
+.ch-vtime { font-size: 11px; opacity: .8; font-variant-numeric: tabular-nums; }
+.ch-call { display: inline-flex; align-items: center; gap: 6px; }
+.ch-callback { border: 0; background: rgba(255,255,255,.18); color: inherit; border-radius: 6px; cursor: pointer; padding: 0 6px; }
+.ch-rec { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-top: 1px solid var(--border); font-size: 12.5px; }
+.ch-rec[hidden] { display: none; }
+.ch-rec-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger, #ef4444); animation: ch-blink 1s infinite; }
+@keyframes ch-blink { 50% { opacity: .25; } }

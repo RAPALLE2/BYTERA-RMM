@@ -1554,6 +1554,7 @@ async def connect():
             "arch": platform.machine(),           # e.g. "AMD64", "x86_64"
             "release": OS_RELEASE,                # e.g. "Ubuntu 22.04" / "Windows 11"
             "ip": get_local_ip(),
+            "quarantine": bool(_quar_load().get("active")),
             # The networks this device is attached to - for site-to-site.
             # Without this the backend would have to guess the network (so far:
             # a blanket /24). With a /16 or /22, parts of the network were then
@@ -1645,6 +1646,10 @@ async def on_register_ack(data=None):
     if data.get("ok", True):
         _REGISTERED.set()
         _print("[agent] Registration confirmed by the server - starting heartbeats")
+        try:                                   # reports from while we were offline
+            asyncio.ensure_future(_offline_queue_flush())
+        except Exception:
+            pass
         # Marker for the update script: "the new version has arrived at the
         # server" (health check, otherwise rollback to the old version).
         try:
@@ -10944,14 +10949,16 @@ async def _watch_update_result(minutes: int = 20):
 
 
 async def _emit_action_log(kind: str, stage: str, detail: str = ""):
-    """Reports to the backend (and thus the dashboard) what happens during update/uninstall."""
+    """Reports to the backend (and thus the dashboard) what happens during update/uninstall.
+    Offline -> kept in the offline queue and sent after reconnecting."""
+    payload = {"id": DEVICE_ID, "kind": kind, "stage": stage, "detail": detail, "agent_version": AGENT_VERSION}
+    if not sio.connected:
+        _offline_queue_add("agent-action-log", payload)
+        return
     try:
-        await sio.emit("agent-action-log", {
-            "id": DEVICE_ID, "kind": kind, "stage": stage, "detail": detail,
-            "agent_version": AGENT_VERSION,
-        }, namespace="/agent")
+        await sio.emit("agent-action-log", payload, namespace="/agent")
     except Exception:
-        pass
+        _offline_queue_add("agent-action-log", payload)
 
 
 def _run_dist_command(kind: str):
@@ -11240,6 +11247,297 @@ def _py_self_update() -> dict:
     return {"stage": "launched-fallback",
             "detail": "PowerShell was refused ([WinError 5]) - Python updater started "
                       f"(log: {work}\\py-update.log)."}
+
+
+# ====================================================================
+# Quarantine / isolation
+# --------------------------------------------------------------------
+# The device may only talk to the RMM backend (and the relay on the same
+# server) - everything else in and out is blocked. Remote access (terminal,
+# explorer, screen, scripts) keeps working because it runs over the backend.
+#   Windows: own firewall rule group "BYTERA Quarantine" + firewall policy
+#            block inbound/outbound (previous policy is saved and restored)
+#   Linux:   own nftables table "inet bytera_quarantine" (policy drop)
+# DNS: the backend name is pinned in the hosts file, DNS itself is blocked -
+# so only the backend name resolves.
+# Lockout protection (chosen in the dashboard): auto_release_min = None ->
+# stays until released from the dashboard (or on site); a number -> released
+# automatically when the backend was unreachable for that many minutes.
+# The state survives a reboot (.quarantine.json) and is re-applied at start.
+# ====================================================================
+_QUAR_FILE = Path(__file__).resolve().parent / ".quarantine.json"
+_QUAR_GROUP = "BYTERA Quarantine"
+_HOSTS_MARK = "# bytera-quarantine"
+_QUAR_MSG = "Dieses Gerät wurde durch BYTERA RMM isoliert."
+_quar_state = {"last_ok": time.time(), "watch": None}
+
+
+def _quar_load() -> dict:
+    try:
+        return json.loads(_QUAR_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _quar_targets(extra: list | None = None) -> list:
+    """[(ip, port|None)] the device may still reach."""
+    import socket as _so
+    from urllib.parse import urlparse
+    out = []
+    u = urlparse(BACKEND_URL)
+    hosts = [(u.hostname, None)]                     # all ports of the backend server (relay runs there too)
+    for e in extra or []:
+        h, _, pt = str(e).strip().rpartition(":") if str(e).count(":") == 1 else (str(e).strip(), "", "")
+        hosts.append((h or str(e).strip(), int(pt) if pt.isdigit() else None))
+    for h, pt in hosts:
+        if not h:
+            continue
+        try:
+            for info in _so.getaddrinfo(h, None):
+                ip = info[4][0]
+                if (ip, pt) not in out:
+                    out.append((ip, pt))
+        except Exception:
+            _print(f"[quarantine] could not resolve {h}")
+    return out
+
+
+def _quar_hosts_pin(enable: bool) -> None:
+    from urllib.parse import urlparse
+    hf = Path(r"C:\Windows\System32\drivers\etc\hosts") if IS_WINDOWS else Path("/etc/hosts")
+    try:
+        lines = [l for l in hf.read_text(encoding="utf-8", errors="replace").splitlines() if _HOSTS_MARK not in l]
+        if enable:
+            import socket as _so
+            host = urlparse(BACKEND_URL).hostname or ""
+            if host and not host.replace(".", "").isdigit():
+                try:
+                    ip = _so.gethostbyname(host)
+                    lines.append(f"{ip} {host} {_HOSTS_MARK}")
+                except Exception:
+                    pass
+        hf.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    except Exception as e:
+        _print(f"[quarantine] hosts file: {e}")
+
+
+def _quar_apply_windows(targets: list) -> None:
+    st = _quar_load()
+    if "prev_policy" not in st:
+        r = _run(["netsh", "advfirewall", "show", "allprofiles", "firewallpolicy"])
+        st["prev_policy"] = (r.stdout or "")[:4000]
+        r2 = _run(["netsh", "advfirewall", "show", "allprofiles", "state"])
+        st["prev_state"] = (r2.stdout or "")[:4000]
+        _QUAR_FILE.write_text(json.dumps(st), encoding="utf-8")
+    _run(["netsh", "advfirewall", "firewall", "delete", "rule", f"name={_QUAR_GROUP}"])
+    for ip, pt in targets:
+        for d in ("out", "in"):
+            cmd = ["netsh", "advfirewall", "firewall", "add", "rule", f"name={_QUAR_GROUP}", f"dir={d}",
+                   "action=allow", f"remoteip={ip}", "enable=yes", "profile=any"]
+            if pt:
+                cmd += ["protocol=tcp", f"remoteport={pt}" if d == "out" else "localport=any"]
+            r = _run(cmd)
+            if r.returncode != 0:
+                raise RuntimeError(f"firewall rule for {ip} failed: {(r.stdout or r.stderr or '').strip()[:200]}")
+    r = _run(["netsh", "advfirewall", "set", "allprofiles", "state", "on"])
+    r = _run(["netsh", "advfirewall", "set", "allprofiles", "firewallpolicy", "blockinbound,blockoutbound"])
+    if r.returncode != 0:
+        raise RuntimeError(f"setting the firewall policy failed: {(r.stdout or r.stderr or '').strip()[:200]}")
+
+
+def _quar_release_windows() -> None:
+    st = _quar_load()
+    _run(["netsh", "advfirewall", "firewall", "delete", "rule", f"name={_QUAR_GROUP}"])
+    prev = st.get("prev_policy") or ""
+    # Restore per profile what was there (default: block inbound, allow outbound).
+    for prof in ("domainprofile", "privateprofile", "publicprofile"):
+        pol = "blockinbound,allowoutbound"
+        sect = prev.lower().split(prof.replace("profile", " profile"))
+        if len(sect) > 1:
+            seg = sect[1][:400]
+            if "allowinbound" in seg:
+                pol = "allowinbound," + ("blockoutbound" if "blockoutbound" in seg else "allowoutbound")
+            elif "blockinboundalways" in seg:
+                pol = "blockinboundalways," + ("blockoutbound" if "blockoutbound" in seg else "allowoutbound")
+            else:
+                pol = "blockinbound," + ("blockoutbound" if "blockoutbound" in seg else "allowoutbound")
+        _run(["netsh", "advfirewall", "set", prof, "firewallpolicy", pol])
+    prev_state = (st.get("prev_state") or "").lower()
+    if prev_state and "off" in prev_state and "on" not in prev_state.replace("off", ""):
+        _run(["netsh", "advfirewall", "set", "allprofiles", "state", "off"])
+
+
+def _quar_apply_linux(targets: list) -> None:
+    import shutil as _sh
+    if not _sh.which("nft"):
+        raise RuntimeError("nftables (nft) is not installed - quarantine needs it on Linux.")
+    rules = ["table inet bytera_quarantine {",
+             " chain input { type filter hook input priority -10; policy drop;",
+             "  iif lo accept", "  ct state established,related accept"]
+    outr = [" chain output { type filter hook output priority -10; policy drop;",
+            "  oif lo accept", "  ct state established,related accept"]
+    for ip, pt in targets:
+        fam = "ip6" if ":" in ip else "ip"
+        rules.append(f"  {fam} saddr {ip} accept")
+        outr.append(f"  {fam} daddr {ip} {'tcp dport ' + str(pt) + ' ' if pt else ''}accept")
+    script = "\n".join(rules + [" }"] + outr + [" }", "}"]) + "\n"
+    _run(["nft", "delete", "table", "inet", "bytera_quarantine"])
+    r = subprocess.run(["nft", "-f", "-"], input=script, capture_output=True, text=True, timeout=30)
+    if r.returncode != 0:
+        raise RuntimeError(f"nft failed: {(r.stderr or r.stdout).strip()[:300]}")
+
+
+def _quar_release_linux() -> None:
+    _run(["nft", "delete", "table", "inet", "bytera_quarantine"])
+
+
+def _quar_user_message(text: str) -> None:
+    try:
+        if IS_WINDOWS:
+            import ctypes
+            from ctypes import wintypes
+            wts = ctypes.WinDLL("wtsapi32")
+            sid = ctypes.windll.kernel32.WTSGetActiveConsoleSessionId()
+            title = "BYTERA RMM"
+            resp = wintypes.DWORD()
+            wts.WTSSendMessageW(None, sid, title, len(title) * 2, text, len(text) * 2,
+                                0x40 | 0x1000, 0, ctypes.byref(resp), False)   # MB_ICONINFORMATION|SYSTEMMODAL, no wait
+        else:
+            subprocess.run(["wall", text], capture_output=True, timeout=10)
+    except Exception as e:
+        _print(f"[quarantine] user message: {e}")
+
+
+def _quarantine_set(enable: bool, extra: list | None = None, auto_release_min=None,
+                    message: str = "", by: str = "") -> dict:
+    if enable:
+        targets = _quar_targets(extra)
+        if not targets:
+            return {"ok": False, "error": "The backend address could not be resolved - not isolating "
+                                          "(the device would lose the connection)."}
+        _quar_hosts_pin(True)
+        try:
+            (_quar_apply_windows if IS_WINDOWS else _quar_apply_linux)(targets)
+        except Exception as e:
+            try:
+                (_quar_release_windows if IS_WINDOWS else _quar_release_linux)()
+            except Exception:
+                pass
+            _quar_hosts_pin(False)
+            return {"ok": False, "error": str(e)}
+        st = _quar_load()
+        st.update({"active": True, "since": int(time.time()), "by": by, "extra": extra or [],
+                   "auto_release_min": auto_release_min, "targets": [list(t) for t in targets]})
+        _QUAR_FILE.write_text(json.dumps(st), encoding="utf-8")
+        _quar_state["last_ok"] = time.time()
+        _quar_start_watch()
+        _quar_user_message(message or _QUAR_MSG)
+        shown = ["%s:%s" % (i, p or "*") for i, p in targets]
+        _print("[quarantine] ACTIVE - allowed: " + ", ".join(shown))
+        return {"ok": True, "active": True, "targets": shown}
+    try:
+        (_quar_release_windows if IS_WINDOWS else _quar_release_linux)()
+    finally:
+        _quar_hosts_pin(False)
+        try:
+            _QUAR_FILE.unlink()
+        except FileNotFoundError:
+            pass
+    _print("[quarantine] released")
+    return {"ok": True, "active": False}
+
+
+def _quar_start_watch() -> None:
+    if _quar_state.get("watch"):
+        return
+
+    def loop():
+        while True:
+            time.sleep(30)
+            st = _quar_load()
+            if not st.get("active"):
+                _quar_state["watch"] = None
+                return
+            if sio.connected:
+                _quar_state["last_ok"] = time.time()
+                continue
+            lim = st.get("auto_release_min")
+            if lim and time.time() - _quar_state["last_ok"] > float(lim) * 60:
+                _print(f"[quarantine] backend unreachable for {lim} min - automatic release (lockout protection)")
+                _quarantine_set(False)
+                _offline_queue_add("agent-action-log", {"id": DEVICE_ID, "kind": "quarantine", "stage": "released",
+                                                       "detail": f"automatically released: backend unreachable for {lim} min",
+                                                       "agent_version": AGENT_VERSION})
+                _quar_state["watch"] = None
+                return
+    t = threading.Thread(target=loop, daemon=True, name="quarantine-watch")
+    _quar_state["watch"] = t
+    t.start()
+
+
+def _quarantine_boot() -> None:
+    """At agent start: re-apply an active quarantine (nftables is not persistent)."""
+    st = _quar_load()
+    if st.get("active"):
+        try:
+            if not IS_WINDOWS:
+                _quar_apply_linux([tuple(x) for x in st.get("targets") or []] or _quar_targets(st.get("extra")))
+            _quar_start_watch()
+            _print("[quarantine] still active (re-applied after start)")
+        except Exception as e:
+            _print(f"[quarantine] re-apply failed: {e}")
+
+
+@sio.on("quarantine", namespace="/agent")
+async def on_quarantine(data):
+    rid = data.get("requestId")
+    loop = asyncio.get_event_loop()
+    try:
+        res = await loop.run_in_executor(None, _quarantine_set, bool(data.get("enable")), data.get("allow") or [],
+                                         data.get("auto_release_min"), data.get("message") or "", data.get("by") or "")
+        if not res.get("ok"):
+            await sio.emit("fs-op-result", {"requestId": rid, "error": res.get("error")}, namespace="/agent")
+        else:
+            await sio.emit("fs-op-result", {"requestId": rid, **res}, namespace="/agent")
+    except Exception as e:
+        await sio.emit("fs-op-result", {"requestId": rid, "error": str(e)}, namespace="/agent")
+
+
+# --------------------------------------------------------------
+# Offline queue: reports made while the backend is unreachable are kept
+# (.offline-queue.jsonl, max 2000) and sent on the next connection.
+# --------------------------------------------------------------
+_OFFLINE_Q = Path(__file__).resolve().parent / ".offline-queue.jsonl"
+
+
+def _offline_queue_add(event: str, payload: dict) -> None:
+    try:
+        payload = {**payload, "offline_ts": int(time.time())}
+        with _OFFLINE_Q.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"e": event, "p": payload}) + "\n")
+        lines = _OFFLINE_Q.read_text(encoding="utf-8").splitlines()
+        if len(lines) > 2000:
+            _OFFLINE_Q.write_text("\n".join(lines[-2000:]) + "\n", encoding="utf-8")
+    except Exception:
+        pass
+
+
+async def _offline_queue_flush() -> None:
+    try:
+        if not _OFFLINE_Q.exists():
+            return
+        lines = _OFFLINE_Q.read_text(encoding="utf-8").splitlines()
+        _OFFLINE_Q.unlink()
+    except Exception:
+        return
+    for ln in lines:
+        try:
+            m = json.loads(ln)
+            await sio.emit(m["e"], m["p"], namespace="/agent")
+        except Exception:
+            continue
+    if lines:
+        _print(f"[agent] {len(lines)} queued offline report(s) sent")
 
 
 # --------------------------------------------------------------
@@ -11623,6 +11921,10 @@ def _install_going_down_signal() -> None:
 
 async def main():
     _install_exception_logging()
+    try:
+        _quarantine_boot()                     # active quarantine survives a restart
+    except Exception as e:
+        _print(f"[quarantine] boot: {e}")
     _print(f"[agent] {_at('log_device_name', name=DEVICE_NAME)}")
     _print(f"[agent] {_at('log_device_id', id=DEVICE_ID)}")
     _print(f"[agent] {_at('log_backend', url=BACKEND_URL)}")

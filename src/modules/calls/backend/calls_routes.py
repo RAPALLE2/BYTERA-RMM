@@ -164,21 +164,52 @@ def _log_init():
     db._conn.execute("""CREATE TABLE IF NOT EXISTS calls_log (
         id TEXT PRIMARY KEY, room TEXT, caller TEXT, callee TEXT, ts INTEGER,
         status TEXT, video INTEGER, seen INTEGER DEFAULT 0)""")
+    db._migrate_add_column("calls_log", "chat_msg", "TEXT")      # line in the direct chat (module collab)
+    db._migrate_add_column("calls_log", "answered_at", "INTEGER")
     db._conn.commit()
     _log_ready = True
 
 
+def _chat():
+    """Chat helper of the module "collab" (None if it is off)."""
+    try:
+        from app import modules
+        return modules.use("collab", "chat_routes") if modules.is_enabled("collab") else None
+    except Exception:
+        return None
+
+
 def _log_set(room: str, callee: str | None, status: str, only_ringing: bool = True):
+    """Change the status of call log rows - and the matching line in the chat."""
     _log_init()
-    q = "UPDATE calls_log SET status = ? WHERE room = ?"
-    args = [status, room]
+    q = "SELECT * FROM calls_log WHERE room = ?"
+    args = [room]
     if callee:
         q += " AND callee = ?"
         args.append(callee)
     if only_ringing:
         q += " AND status = 'ringing'"
-    db._conn.execute(q, args)
+    rows = [dict(r) for r in db._conn.execute(q, args).fetchall()]
+    now = int(time.time())
+    for r in rows:
+        db._conn.execute("UPDATE calls_log SET status = ?, answered_at = COALESCE(answered_at, ?) WHERE id = ?",
+                         (status, now if status == "answered" else None, r["id"]))
     db._conn.commit()
+    _chat_update(rows, status, now)
+
+
+def _chat_update(rows: list, status: str, now: int):
+    ch = _chat()
+    if not ch:
+        return
+    import asyncio
+    for r in rows:
+        secs = (now - r["answered_at"]) if status == "ended" and r.get("answered_at") else 0
+        try:
+            asyncio.get_running_loop().create_task(
+                ch.call_event(r["caller"], r["callee"], status, bool(r.get("video")), secs, mid=r.get("chat_msg")))
+        except RuntimeError:
+            pass
 
 
 @router.get("/missed")
@@ -186,9 +217,12 @@ def missed_calls(user: dict = Depends(get_current_user)):
     """Missed calls of ME that I have not looked at yet (newest first)."""
     _log_init()
     now = int(time.time())
-    db._conn.execute("UPDATE calls_log SET status = 'missed' WHERE status = 'ringing' AND ts < ?",
-                     (now - RING_TIMEOUT,))
+    stale = [dict(r) for r in db._conn.execute(
+        "SELECT * FROM calls_log WHERE status = 'ringing' AND ts < ?", (now - RING_TIMEOUT,)).fetchall()]
+    for r in stale:
+        db._conn.execute("UPDATE calls_log SET status = 'missed' WHERE id = ?", (r["id"],))
     db._conn.commit()
+    _chat_update(stale, "missed", now)
     rows = db._conn.execute(
         "SELECT id, caller, ts, video FROM calls_log WHERE callee = ? AND status = 'missed' AND seen = 0 "
         "ORDER BY ts DESC LIMIT 50", (user["username"],)).fetchall()
@@ -227,9 +261,17 @@ async def invite(body: InviteBody, user: dict = Depends(get_current_user)):
         rang.append({"user": t, "online": n > 0})
         try:
             _log_init()
-            db._conn.execute("INSERT INTO calls_log (id, room, caller, callee, ts, status, video) VALUES (?,?,?,?,?,?,?)",
+            st = "ringing" if n > 0 else "missed"
+            mid = None
+            ch = _chat()
+            if ch:
+                try:
+                    mid = await ch.call_event(user["username"], t, st, bool(r["video"]))
+                except Exception as e:
+                    print(f"[calls] chat line: {e}")
+            db._conn.execute("INSERT INTO calls_log (id, room, caller, callee, ts, status, video, chat_msg) VALUES (?,?,?,?,?,?,?,?)",
                              (uuid.uuid4().hex, room_id, user["username"], t, int(time.time()),
-                              "ringing" if n > 0 else "missed", 1 if r["video"] else 0))
+                              st, 1 if r["video"] else 0, mid))
             db._conn.commit()
         except Exception:
             pass
@@ -282,6 +324,17 @@ async def leave(body: RoomBody, user: dict = Depends(get_current_user)):
     if not r["members"] or user["username"] == r.get("by"):
         try:                                # caller hung up: whoever still rings missed it
             _log_set(body.room, None, "missed")
+        except Exception:
+            pass
+    if len(r["members"]) <= 1:
+        try:                                # call is over: answered lines get their duration
+            _log_init()
+            rows = [dict(x) for x in db._conn.execute(
+                "SELECT * FROM calls_log WHERE room = ? AND status = 'answered'", (body.room,)).fetchall()]
+            for x in rows:
+                db._conn.execute("UPDATE calls_log SET status = 'ended' WHERE id = ?", (x["id"],))
+            db._conn.commit()
+            _chat_update(rows, "ended", int(time.time()))
         except Exception:
             pass
     if not r["members"]:

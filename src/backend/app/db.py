@@ -1479,6 +1479,8 @@ def init_db() -> None:
     _migrate_add_column("clients", "patch_critical", "INTEGER NOT NULL DEFAULT 0")
     _migrate_add_column("clients", "patch_reboot", "INTEGER NOT NULL DEFAULT 0")
     _migrate_add_column("clients", "patch_last_scan", "INTEGER")
+    # Quarantine (isolation): JSON {active, since, by, auto_release_min, allow, reason} or NULL
+    _migrate_add_column("clients", "quarantine", "TEXT")
     _migrate_add_column("note_shares", "subject_type", "TEXT NOT NULL DEFAULT 'user'")
     _migrate_add_column("ticket_comment_shares", "subject_type", "TEXT NOT NULL DEFAULT 'user'")
     _conn.commit()
@@ -3049,7 +3051,7 @@ def update_client(client_id: str, fields: dict) -> dict | None:
         "hostname", "tenant_id", "location_id", "folder_id", "parent_client_id",
         "color", "notes", "status_override", "active", "device_type", "auto_update",
         "device_type_ack", "fav_dir", "warranty_until", "patch_policy", "icon_type",
-        "essential", "short_name", "tags", "maintenance_until",
+        "essential", "short_name", "tags", "maintenance_until", "quarantine",
     }
     updates = {k: v for k, v in fields.items() if k in allowed}
     if not updates:
@@ -3571,6 +3573,7 @@ CLIENT_ONLY_PERM_KEYS = [
     "c_terminal", "c_terminal_console",
     "c_guacamole",
     "c_power",              # shut down/restart
+    "c_quarantine",         # isolate the device (quarantine) / release it
     "c_explorer_view", "c_explorer_edit",
     "c_taskmanager_view", "c_taskmanager_kill",
     "c_logins_view",        # login history of the device (who signed in, when, from where)

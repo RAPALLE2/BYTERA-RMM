@@ -776,6 +776,8 @@ export const api = {
   updateAgent: (clientId, onJob) => jobRequest(`/api/clients/${clientId}/update-agent`, { method: "POST", onJob }),
   // Offline queue: actions for a client that is offline run on its next connect.
   queueAgentUpdate: (clientId) => request(`/api/clients/${clientId}/update-agent?queue=1`, { method: "POST", noWait: true }),
+  quarantine: (clientId, body) =>
+    request(`/api/clients/${clientId}/quarantine`, { method: "POST", body: JSON.stringify(body) }),
   power: (clientId, action, queueOffline = false) =>
     request(`/api/clients/${clientId}/power`, { method: "POST", noWait: true, body: JSON.stringify({ action, queue_offline: queueOffline }) }),
   queueExec: (clientId, command, elevated = false) =>

@@ -44,6 +44,7 @@ const APP_CATEGORY = {
   tickets: "zusammenarbeit", chat: "zusammenarbeit", calendar: "zusammenarbeit",
   todos: "zusammenarbeit", orgchart: "zusammenarbeit", notepad: "zusammenarbeit",
   spaces: "zusammenarbeit", aichat: "zusammenarbeit", notifications: "zusammenarbeit",
+  announce: "zusammenarbeit", home: "zusammenarbeit",
   // System & security
   settings: "sicherheit", permissions: "sicherheit", modules: "sicherheit", audit: "sicherheit",
   "sso-realms": "sicherheit", addir: "sicherheit", privacy: "sicherheit",

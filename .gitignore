@@ -45,3 +45,4 @@ src/backend/data/modules/
 .idea/*
 .vscode/
 .vscode/*
+desktop.ini

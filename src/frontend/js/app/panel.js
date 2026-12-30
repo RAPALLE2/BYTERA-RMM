@@ -77,6 +77,14 @@ export function renderMainContent() {
     renderDashboard(el);
     return;
   }
+  if (state.selection.type === "home") {
+    // "My home" in the main area (sidebar entry below Dashboard)
+    el.innerHTML = `<div class="home-main"></div>`;
+    const host = el.firstElementChild;
+    import("../feature/home.js").then((m) => { if (host.isConnected) m.renderHome(host); })
+      .catch((e) => { host.innerHTML = `<div class="empty-state" style="color:var(--danger)">${e.message}</div>`; });
+    return;
+  }
   if (state.selection.type === "client") renderClientView(el, state.selection.id);
   else if (state.selection.type === "location") renderAggregateView(el, "location", state.selection.id);
   else if (state.selection.type === "tenant") renderAggregateView(el, "tenant", state.selection.id);
@@ -85,6 +93,12 @@ export function renderMainContent() {
 // -----------------------------------------------------------------
 // Status helpers
 // -----------------------------------------------------------------
+
+export function quarState(client) {
+  const raw = client && client.quarantine;
+  if (!raw) return null;
+  try { const q = typeof raw === "string" ? JSON.parse(raw) : raw; return q && q.active ? q : null; } catch { return null; }
+}
 
 function statusInfo(client) {
   if (client.status_override === "maintenance") return { cls: "status-maintenance", label: t("status_maintenance") };
@@ -254,9 +268,15 @@ export function renderStatusPart(target, client) {
       <button class="btn btn-danger" data-quick="uninstall" ${client.online ? "" : "disabled"} title="${t("uninstall_agent")}">🗑️ ${t("uninstall_agent")}</button>` : ""}
       ${hasClientPerm(client.id, "c_portforward") ? `
       <button class="btn" data-quick="forward" title="Make a service of this device reachable through the server – without VPN and without open ports at the customer">🔀 Port</button>` : ""}
+      ${hasClientPerm(client.id, "c_quarantine") ? (quarState(client)
+        ? `<button class="btn btn-danger" data-quick="quarantine-off" ${client.online ? "" : "disabled"}>🛡️ ${t("Release quarantine")}</button>`
+        : `<button class="btn" data-quick="quarantine" ${client.online ? "" : `disabled title="${esc(t("Only for online devices"))}"`}>🛡️ ${t("Quarantine")}</button>`) : ""}
       ${hasClientPerm(client.id, "manage_clients") ? `<button class="btn" data-quick="edit">✏️ ${t("edit")}</button>` : ""}
     </div>
     <div style="flex:1;min-width:200px;display:flex;flex-direction:column;justify-content:center">
+      ${quarState(client) ? `<div class="quar-banner" role="status">🛡️ <b>${esc(t("In quarantine"))}</b>
+        <span>${esc(t("only the RMM is reachable"))} · ${esc(new Date((quarState(client).since || 0) * 1000).toLocaleString())} · ${esc(quarState(client).by || "")}
+        · ${quarState(client).auto_release_min ? esc(t("auto release after {n} min without backend", { n: quarState(client).auto_release_min })) : esc(t("stays until released"))}</span></div>` : ""}
       <div class="status-label" style="font-size:15px"><span class="status-dot-lg ${status.cls}"></span>${status.label}</div>
       <div class="status-info" style="margin-top:10px">
         ${rows.map((r, i) => `<div data-i="${i}" style="padding:2px 4px;font-size:14px"><span>${esc(r.label)}</span><b style="word-break:normal">${r.html || esc(r.raw)}</b></div>`).join("")}
@@ -1159,6 +1179,10 @@ export async function handleQuickAction(action, client) {
     const { openQueueDialog } = await import("./offlinequeue.js");
     openQueueDialog(client);
     return;
+  }
+  if (action === "quarantine" || action === "quarantine-off") {
+    const { quarantineDialog } = await import("./quarantine.js");
+    return quarantineDialog(client, action === "quarantine");
   }
   if (action === "reboot" || action === "shutdown") {
     const label = action === "reboot" ? t("reboot") : t("shutdown");

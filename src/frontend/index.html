@@ -115,7 +115,6 @@
           <button id="btn-open-profile">Profile / change password</button>
           <button id="btn-open-notifications">Notifications</button>
           <button id="btn-silent" title="Silent mode: no sounds (calls, alarms, modules). Which notifications pop up is set under “Do not disturb” in the notification centre.">🔊 Silent mode: off</button>
-          <button id="btn-announce" style="display:none">📣 Announcement to users</button>
           <button id="btn-open-settings">Settings</button>
           <button id="btn-emergency" style="display:none;color:#ff4d6d">🛑 Emergency stop</button>
           <hr />
@@ -144,6 +143,10 @@
         <div id="sidebar-dashboard" class="sidebar-nav-item" data-nav="dashboard">
           <span class="nav-ico">📊</span> Dashboard
           <!-- <span class="nav-soon">bald</span>-->
+        </div>
+        <!-- My home: personal widgets (feature/home.js) -->
+        <div id="sidebar-home" class="sidebar-nav-item" data-nav="home">
+          <span class="nav-ico">🏠</span> My home
         </div>
 
         <!-- Expandable favourites (tenants + clients with a star) -->
@@ -201,6 +204,7 @@
           <button data-app="clients"><span class="app-icon">📊</span><span>Device overview</span></button>
           <button data-app="manage"><span class="app-icon">🏢</span><span>Tenants &amp; locations</span></button>
           <button data-app="audit"><span class="app-icon">📝</span><span>Audit-Log</span></button>
+          <button data-app="announce"><span class="app-icon">📣</span><span>Announcements</span></button>
           <button data-app="settings"><span class="app-icon">⚙️</span><span>Settings</span></button>
           <button data-app="permissions"><span class="app-icon">🔐</span><span>Permissions</span></button>
           <button data-app="tagmanager"><span class="app-icon">🏷️</span><span>Tags &amp; groups</span></button>

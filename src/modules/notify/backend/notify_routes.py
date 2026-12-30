@@ -68,7 +68,7 @@ def _validate(fields: dict) -> None:
     if "trigger" in fields and fields["trigger"] not in notifier.TRIGGERS:
         raise HTTPException(400, "Unknown trigger")
     if "channel" in fields and fields["channel"] not in notifier.CHANNELS:
-        raise HTTPException(400, "Unknown channel (email|webhook|dashboard|ticket)")
+        raise HTTPException(400, "Unknown channel (email|webhook|dashboard|ticket|quarantine)")
 
 
 @router.get("/rules")

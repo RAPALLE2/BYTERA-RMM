@@ -322,6 +322,20 @@ export function renderCalls(body, win) {
       </label>`).join("") || `<div style="color:var(--subtext);font-size:13px;padding:8px">No other users found.</div>`;
   }
 
+  // Opened from the chat (📞/📹 in a conversation): call these users right away.
+  async function dial(to, video) {
+    wantVideo = !!video;
+    try {
+      const res = await moduleRequest("/api/calls/invite", {
+        method: "POST", noJob: true, body: JSON.stringify({ to, video: !!video }) });
+      room = res.room;
+      const offline = (res.rang || []).filter((r) => !r.online).map((r) => r.user);
+      if (offline.length) window.notify?.(`Not reachable (offline): ${offline.join(", ")}`, "warning");
+      await enterCall();
+    } catch (e) { window.notify?.(e.message, "error"); loadUsers(); }
+  }
+
   if (room) enterCall();      // opened via the ring popup -> join directly
+  else if (Array.isArray(win.props?.dial) && win.props.dial.length) dial(win.props.dial, win.props.video);
   else loadUsers();
 }

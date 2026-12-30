@@ -252,7 +252,14 @@ class MessageBody(BaseModel):
 _IMG = re.compile(r"\[\[space-img:[A-Za-z0-9_-]+\|([^\]]*)\]\]")
 
 
+_VOICE = re.compile(r"\[\[voice:[a-f0-9]+(?:\|(\d+))?\]\]")
+_CALL = re.compile(r"\[\[call:(\w+)\|([av])\|(\d+)\]\]")
+_CALL_TXT = {"ringing": "Call", "answered": "Call", "ended": "Call", "missed": "Missed call", "declined": "Declined call"}
+
+
 def _preview(text: str) -> str:
+    text = _VOICE.sub(lambda m: f"🎤 Voice message{(' ' + m.group(1) + ' s') if m.group(1) else ''}", text)
+    text = _CALL.sub(lambda m: f"{'📹' if m.group(2) == 'v' else '📞'} {_CALL_TXT.get(m.group(1), 'Call')}", text)
     return _IMG.sub(lambda m: f"🖼️ {m.group(1) or 'Image'}", text)[:140]
 
 
@@ -409,3 +416,114 @@ async def delete_conversation(conv_id: str, user: dict = Depends(get_current_use
     _conn().commit()
     await _emit_chat_event("chat:changed", {"conversation_id": conv_id})
     return {"ok": True}
+
+
+# ------------------------------------------------------------------
+# Voice messages (like WhatsApp) + calls in the chat
+# ------------------------------------------------------------------
+# A voice message is an audio file (webm/ogg/mp4 from the browser's
+# MediaRecorder) stored under data/chat_voice/<id>.<ext>; the message text is
+# [[voice:<id>|<seconds>]]. Only members of the conversation may load it.
+# Calls (module "calls") write a line into the direct chat of caller and
+# callee: [[call:<status>|<a|v>|<seconds>]] - status ringing / answered /
+# ended / missed / declined; the line is updated while the call goes on.
+
+from fastapi import File, Form, UploadFile          # noqa: E402
+from fastapi.responses import FileResponse          # noqa: E402
+
+VOICE_MAX = 8 * 1024 * 1024
+_VOICE_TYPES = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/mpeg": "mp3",
+                "audio/x-m4a": "m4a", "audio/wav": "wav"}
+
+
+def _voice_dir():
+    from app.paths import DATA_DIR
+    d = DATA_DIR / "chat_voice"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+@router.post("/conversations/{conv_id}/voice")
+async def send_voice(conv_id: str, file: UploadFile = File(...), seconds: float = Form(0),
+                     user: dict = Depends(get_current_user)):
+    _require_chat(user)
+    _require_member(conv_id, user)
+    ctype = (file.content_type or "").split(";")[0].strip().lower()
+    ext = _VOICE_TYPES.get(ctype)
+    if not ext:
+        raise HTTPException(400, f"Not an audio recording ({ctype or 'unknown type'})")
+    data = await file.read(VOICE_MAX + 1)
+    if len(data) > VOICE_MAX:
+        raise HTTPException(413, "Voice message too long (max. 8 MB, about 10 minutes)")
+    if not data:
+        raise HTTPException(400, "Empty recording")
+    vid = uuid.uuid4().hex
+    (_voice_dir() / f"{vid}.{ext}").write_bytes(data)
+    secs = max(0, min(int(round(seconds or 0)), 3600))
+    return await send_message(conv_id, MessageBody(text=f"[[voice:{vid}|{secs}]]"), user=user)
+
+
+@router.get("/voice/{vid}")
+def get_voice(vid: str, user: dict = Depends(get_current_user)):
+    _require_chat(user)
+    if not re.fullmatch(r"[a-f0-9]{32}", vid or ""):
+        raise HTTPException(404, "Not found")
+    row = _conn().execute("SELECT conversation_id FROM chat_messages WHERE text = ? OR text LIKE ? LIMIT 1",
+                          (f"[[voice:{vid}]]", f"[[voice:{vid}|%")).fetchone()
+    if not row:
+        raise HTTPException(404, "Not found")
+    _require_member(row["conversation_id"], user)
+    for p in _voice_dir().glob(f"{vid}.*"):
+        mt = next((k for k, v in _VOICE_TYPES.items() if v == p.suffix[1:]), "audio/webm")
+        return FileResponse(p, media_type=mt)
+    raise HTTPException(404, "Recording no longer available")
+
+
+def _dm_between(a_id: str, b_id: str, create: bool = True) -> str | None:
+    row = _conn().execute(
+        "SELECT c.id FROM chat_conversations c"
+        " JOIN chat_members a ON a.conversation_id = c.id AND a.user_id = ?"
+        " JOIN chat_members b ON b.conversation_id = c.id AND b.user_id = ?"
+        " WHERE c.type = 'dm'", (a_id, b_id)).fetchone()
+    if row:
+        return row["id"]
+    if not create:
+        return None
+    cid = str(uuid.uuid4())
+    now = _now()
+    _conn().execute("INSERT INTO chat_conversations (id, type, name, created_by, created_at) VALUES (?, 'dm', NULL, ?, ?)",
+                    (cid, a_id, now))
+    for uid in (a_id, b_id):
+        _conn().execute("INSERT INTO chat_members (conversation_id, user_id, is_admin, joined_at) VALUES (?, ?, 0, ?)",
+                        (cid, uid, now))
+    _conn().commit()
+    return cid
+
+
+async def call_event(caller: str, callee: str, status: str, video: bool, seconds: int = 0,
+                     mid: str | None = None) -> str | None:
+    """Write/update the call line in the direct chat (called by module "calls")."""
+    a = db.get_user_by_username(caller)
+    b = db.get_user_by_username(callee)
+    if not a or not b:
+        return None
+    conv_id = _dm_between(a["id"], b["id"])
+    text = f"[[call:{status}|{'v' if video else 'a'}|{int(seconds or 0)}]]"
+    now = _now()
+    if mid:
+        _conn().execute("UPDATE chat_messages SET text = ? WHERE id = ?", (text, mid))
+        _conn().commit()
+        await _emit_chat_event("chat:changed", {"conversation_id": conv_id})
+        return mid
+    mid = str(uuid.uuid4())
+    _conn().execute("INSERT INTO chat_messages (id, conversation_id, sender_id, text, created_at) VALUES (?, ?, ?, ?, ?)",
+                    (mid, conv_id, a["id"], text, now))
+    _conn().execute("UPDATE chat_members SET last_read_at = ? WHERE conversation_id = ? AND user_id = ?",
+                    (now, conv_id, a["id"]))
+    _conn().commit()
+    await _emit_chat_event("chat:message", {
+        "conversation_id": conv_id, "conversation_type": "dm", "conversation_name": caller,
+        "sender_id": a["id"], "sender_name": caller,
+        "member_ids": [a["id"], b["id"]], "preview": _preview(text), "created_at": now,
+    })
+    return mid

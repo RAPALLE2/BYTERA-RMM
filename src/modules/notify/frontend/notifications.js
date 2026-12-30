@@ -250,7 +250,7 @@ export function renderNotifications(body, win) {
 
   // ================= RULES =================
 
-  const CHANNEL_LABELS = { email: "Email", webhook: "Webhook", dashboard: "Dashboard alert (toast)", ticket: "Ticket (support group)" };
+  const CHANNEL_LABELS = { email: "Email", webhook: "Webhook", dashboard: "Dashboard alert (toast)", ticket: "Ticket (support group)", quarantine: "Quarantine the device (isolate)" };
   const PARAM_LABELS = { days_before: "Lead time (days)", threshold: "Threshold" };
   const PARAM_DEFAULTS = { days_before: 30, threshold: 90 };
 
@@ -331,6 +331,10 @@ export function renderNotifications(body, win) {
           ? `<select class="rf-target" style="width:100%">${webhooks.map((w) =>
               `<option value="${w.id}" ${rule?.target === w.id ? "selected" : ""}>${esc(w.name)} (${esc(w.type)})</option>`).join("")}</select>`
           : `<span style="font-size:12.5px;color:var(--warn,#f5a524)">Create a webhook in the "Webhooks" tab first.</span>`;
+      } else if (ch === "quarantine") {
+        row.style.display = "";
+        label.textContent = "Quarantine";
+        slot.innerHTML = `<span style="font-size:12.5px;color:var(--warn,#d97706)">⚠ ${esc("The device that triggers the rule is isolated: only the RMM stays reachable. It stays isolated until someone releases it in the client panel.")}</span>`;
       } else if (ch === "ticket") {
         row.style.display = "";
         label.textContent = "Ticket";

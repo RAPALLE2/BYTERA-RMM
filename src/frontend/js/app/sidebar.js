@@ -306,6 +306,9 @@ function clientIssue(client) {
 }
 
 function clientStatusColor(client) {
+  if (client.quarantine && String(client.quarantine).includes('"active": true')) {
+    return { color: "var(--danger, #f87171)", title: `🛡️ ${t("In quarantine")} – ${t("only the RMM is reachable")}` };
+  }
   if (client.status_override === "maintenance"
       && !(client.maintenance_until && client.maintenance_until <= Date.now())) {
     const until = client.maintenance_until
@@ -441,6 +444,7 @@ export function renderSidebar() {
   const dashNav = document.getElementById("sidebar-dashboard");
   if (dashNav) dashNav.classList.toggle("selected",
     !state.selection || state.selection.type === "dashboard");
+  document.getElementById("sidebar-home")?.classList.toggle("selected", state.selection?.type === "home");
   const tree = document.getElementById("sidebar-tree");
   if (!tree) return;
 
@@ -761,6 +765,15 @@ export function initSidebarNav() {
     if (!favExpanded) { favExpanded = true; _saveFavorites(); renderFavorites(); }
     const m = await import("./favadd.js");
     m.openAddFavoriteDialog();
+  });
+  const home = document.getElementById("sidebar-home");
+  if (home) home.addEventListener("click", () => {
+    home.classList.add("nav-pulse");
+    setTimeout(() => home.classList.remove("nav-pulse"), 400);
+    state.selection = { type: "home" };
+    renderSidebar();
+    if (onSelectCallback) onSelectCallback();
+    if (onTreeStateChanged) onTreeStateChanged();
   });
   const dash = document.getElementById("sidebar-dashboard");
   if (dash) dash.addEventListener("click", () => {

@@ -173,6 +173,7 @@ const APP_REQUIRED_PERM = {
   manage: "manage_hierarchy",
   "add-client": "add_client",
   dist: "manage_dist",          // distribution (/dist) - core, formerly module "dist"
+  announce: "send_announcements",   // announcements to users (app in the start menu)
 };
 
 function _appAllowed(appKey) {
@@ -741,7 +742,7 @@ function initMenusAndButtons() {
   });
   document.getElementById("btn-open-home")?.addEventListener("click", () => {
     userMenu.classList.add("hidden");
-    openWindow({ key: "home", appId: "home", title: t("My home"), w: 980, h: 720 });
+    openAppFromMenu("home");
   });
   document.getElementById("btn-open-profile").addEventListener("click", () => {
     userMenu.classList.add("hidden");
@@ -778,16 +779,6 @@ function initMenusAndButtons() {
   // Announcements: show the ones meant for me + composer (permission send_announcements)
   {
     import("./announce.js").then((m) => m.initAnnouncements(dashboardSocket)).catch(() => {});
-    const anBtn = document.getElementById("btn-announce");
-    if (anBtn) {
-      const vis = () => { anBtn.style.display = isAdmin() || hasGlobalPerm("send_announcements") ? "" : "none"; };
-      vis();
-      userMenuBtn?.addEventListener("click", vis);
-      anBtn.addEventListener("click", () => {
-        userMenu.classList.add("hidden");
-        openWindow({ key: "announce", appId: "announce", title: t("Announcements"), w: 720, h: 680 });
-      });
-    }
   }
   // Emergency stop (admins only) + banner while active (feature/emergency.js)
   {
@@ -839,7 +830,8 @@ function initMenusAndButtons() {
   function openAppFromMenu(app) {
     startMenu.classList.add("hidden");
     if (openModuleApp(app)) return true;         // app of an active module
-    if (app === "home") openWindow({ key: "home", appId: "home", title: t("My home"), w: 980, h: 720 });
+    if (app === "announce") openWindow({ key: "announce", appId: "announce", title: t("Announcements"), w: 720, h: 680 });
+    else if (app === "home") { minimizeAll(); state.selection = { type: "home" }; renderSidebar(); renderMainContent(); }
     else if (app === "nodes") openWindow({ key: "nodes", appId: "node", title: "Nodes", w: 760, h: 560 });
     else if (app === "modules") openWindow({ key: "modules", appId: "modules", title: "Modules", w: 980, h: 680 });
     else if (app === "manage") openWindow({ key: "manage", appId: "manage", title: "Manage tenants & locations", w: 560, h: 620 });

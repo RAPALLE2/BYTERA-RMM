@@ -1462,6 +1462,8 @@ async def on_register(sid, payload):
             if not ok:
                 ack["reason"] = reason
             await sio.emit("register-ack", ack, to=sid, namespace="/agent")
+            if ok and "quarantine" in (payload or {}):
+                await _sync_quarantine(client_id, bool(payload.get("quarantine")))
             if ok and (payload or {}).get("agent_keys"):
                 await _issue_agent_key(sid, client_id)
             if ok:
@@ -1994,6 +1996,22 @@ async def on_exec_result(sid, payload):
         future.set_result(payload)
 
 
+async def _sync_quarantine(client_id: str, active: bool, detail: str = "") -> None:
+    """The agent reports its real quarantine state (register / automatic release)."""
+    try:
+        c = await db.call(db.get_client, client_id) or {}
+        stored = bool(c.get("quarantine"))
+        if stored == active:
+            return
+        if not active:
+            await db.call(db.update_client, client_id, {"quarantine": None})
+            await db.call(db.add_audit_entry, "agent", "client.quarantine_released", target=client_id,
+                          details=detail or "agent reports: not isolated")
+        await sio.emit("clients:changed", namespace="/dashboard")
+    except Exception as e:
+        print(f"[quarantine] sync {client_id}: {e}")
+
+
 @sio.on("agent-action-log", namespace="/agent")
 async def on_agent_action_log(sid, payload):
     """
@@ -2001,6 +2019,8 @@ async def on_agent_action_log(sid, payload):
     directly to the dashboards, so one sees in real time what happens on the
     client (instead of only a generic 60s timeout).
     """
+    if payload.get("kind") == "quarantine" and payload.get("stage") == "released":
+        await _sync_quarantine(payload.get("id") or "", False, str(payload.get("detail") or "")[:300])
     try:
         job = state.update_jobs.get(payload.get("id") or "")
         if job and payload.get("kind") == "update" and not job.get("updated"):

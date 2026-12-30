@@ -1652,6 +1652,28 @@ async def rename_client_path(client_id: str, body: FsRenameBody, user: dict = De
     return result
 
 
+class QuarantineBody(BaseModel):
+    enable: bool = True
+    auto_release_minutes: int | None = None     # None = stays until released
+    allow: list[str] = []                       # extra host[:port] that stay reachable
+    reason: str = ""
+
+
+@router.post("/{client_id}/quarantine")
+async def quarantine_client(client_id: str, body: QuarantineBody, user: dict = Depends(get_current_user)):
+    """Isolate the device in the network (only the RMM stays reachable) or release it."""
+    _require_client_perm(user, client_id, "c_quarantine")
+    if not state.is_online(client_id):
+        raise HTTPException(409, "The agent is not connected - quarantine needs an online device.")
+    from app import quarantine
+    try:
+        res = await quarantine.set_quarantine(client_id, body.enable, user["username"],
+                                              body.auto_release_minutes, body.allow, body.reason)
+    except Exception as e:
+        raise HTTPException(502, f"The agent could not {'isolate' if body.enable else 'release'} the device: {e}")
+    return {"ok": True, **res}
+
+
 @router.post("/{client_id}/update-agent")
 async def update_client_agent(client_id: str, wait: bool = False, background: bool = False,
                               queue: bool = False, user: dict = Depends(get_current_user)):

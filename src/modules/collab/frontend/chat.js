@@ -13,7 +13,9 @@ import { esc, uiConfirm, uiPrompt } from "/js/app/utils.js";
 import { dashboardSocket } from "/js/app/socket.js";
 import { registerCleanup } from "/js/app/windowmanager.js";
 import { t } from "/js/app/i18n.js";
-import { getModuleApi } from "/js/app/modules.js";
+import { getModuleApi, isModuleOn } from "/js/app/modules.js";
+import { getToken } from "/js/app/api.js";
+import { BACKEND_URL } from "/js/app/config.js";
 
 const fmtTime = (ms) => new Date(ms).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
 const fmtDay = (ms) => new Date(ms).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
@@ -25,9 +27,55 @@ const IMG_RE = /\[\[space-img:([A-Za-z0-9_-]+)\|([^\]]*)\]\]/g;
 const imgCache = new Map();          // token -> object URL
 const spaces = () => getModuleApi("spaces");
 
+// --- voice messages + calls in the chat (like WhatsApp) ---------------------
+// [[voice:<id>|<seconds>]]  -> player (loaded with login when played)
+// [[call:<status>|<a|v>|<seconds>]] -> call line, written by module "calls"
+const VOICE_RE = /\[\[voice:([a-f0-9]{32})(?:\|(\d+))?\]\]/g;
+const CALL_RE = /\[\[call:(\w+)\|([av])\|(\d+)\]\]/g;
+const mmss = (s) => `${Math.floor((s || 0) / 60)}:${String(Math.floor((s || 0) % 60)).padStart(2, "0")}`;
+const CALL_LABEL = { ringing: "Calling …", answered: "Call in progress", ended: "Call", missed: "Missed call", declined: "Declined call" };
+const voiceCache = new Map();        // id -> object URL
+
 function renderText(text) {
-  return esc(text).replace(IMG_RE, (_, tok, name) =>
-    `<img data-sptok="${tok}" alt="${name}" title="${name}" style="display:block;max-width:260px;max-height:260px;border-radius:8px;margin:2px 0;cursor:zoom-in;background:rgba(0,0,0,.15);min-width:60px;min-height:40px">`);
+  return esc(text)
+    .replace(IMG_RE, (_, tok, name) =>
+      `<img data-sptok="${tok}" alt="${name}" title="${name}" style="display:block;max-width:260px;max-height:260px;border-radius:8px;margin:2px 0;cursor:zoom-in;background:rgba(0,0,0,.15);min-width:60px;min-height:40px">`)
+    .replace(VOICE_RE, (_, id, secs) =>
+      `<span class="ch-voice" data-voice="${id}"><button type="button" class="ch-vplay" aria-label="Play">▶</button>
+        <span class="ch-vbar"><i></i></span><span class="ch-vtime">${mmss(Number(secs) || 0)}</span></span>`)
+    .replace(CALL_RE, (_, st, kind, secs) =>
+      `<span class="ch-call ch-call-${st}">${st === "missed" ? "📵" : st === "declined" ? "🚫" : kind === "v" ? "📹" : "📞"} <b>${esc(t(CALL_LABEL[st] || "Call"))}</b>${st === "ended" && Number(secs) ? ` · ${mmss(Number(secs))}` : ""}
+        <button type="button" class="ch-callback" data-callback="${kind}" title="${esc(t("Call back"))}">↩</button></span>`);
+}
+
+async function bindVoice(box) {
+  for (const el of box.querySelectorAll("[data-voice]")) {
+    if (el.dataset.bound) continue;
+    el.dataset.bound = "1";
+    const btn = el.querySelector(".ch-vplay"), bar = el.querySelector(".ch-vbar i"), tm = el.querySelector(".ch-vtime");
+    let audio = null;
+    btn.addEventListener("click", async () => {
+      try {
+        if (!audio) {
+          btn.textContent = "⏳";
+          let url = voiceCache.get(el.dataset.voice);
+          if (!url) {
+            const r = await fetch(`${BACKEND_URL}/api/chat/voice/${el.dataset.voice}`, { headers: { Authorization: `Bearer ${getToken() || ""}` } });
+            if (!r.ok) throw new Error(r.status === 404 ? t("Recording no longer available") : String(r.status));
+            url = URL.createObjectURL(await r.blob());
+            voiceCache.set(el.dataset.voice, url);
+          }
+          audio = new Audio(url);
+          audio.addEventListener("timeupdate", () => {
+            if (audio.duration && isFinite(audio.duration)) bar.style.width = `${audio.currentTime / audio.duration * 100}%`;
+            tm.textContent = mmss(audio.currentTime);
+          });
+          audio.addEventListener("ended", () => { btn.textContent = "▶"; bar.style.width = "0%"; });
+        }
+        if (audio.paused) { await audio.play(); btn.textContent = "⏸"; } else { audio.pause(); btn.textContent = "▶"; }
+      } catch (e) { btn.textContent = "⚠"; btn.title = e.message; }
+    });
+  }
 }
 
 async function loadImages(box, jumpToEnd) {
@@ -136,6 +184,8 @@ export function renderChat(body, win) {
               ? `${conv.members.length} members${conv.is_admin ? " · you are group admin" : ""}`
               : "Direktnachricht"}</div>
         </div>
+        ${isModuleOn("calls") ? `<button class="btn" id="ch-call-a" title="${esc(t("Voice call"))}">📞</button>
+          <button class="btn" id="ch-call-v" title="${esc(t("Video call"))}">📹</button>` : ""}
         ${conv.type === "group" ? `<button class="btn" id="ch-settings">⚙️ Group</button>` : ""}
         <button class="btn btn-danger" id="ch-del" title="${conv.type === "group" ? (conv.is_admin ? "Delete group" : "Leave group") : t("u_chat_loschen")}">
           ${conv.type === "group" && !conv.is_admin ? "🚪" : "🗑"}</button>
@@ -147,8 +197,12 @@ export function renderChat(body, win) {
           style="flex:1;resize:none;min-height:36px;max-height:120px"></textarea>
         ${spaces() ? `<button class="btn btn-icon" id="ch-img" title="Send an image (stored in your space)" style="flex:none;align-self:stretch;height:auto">🖼️</button>
         <input type="file" id="ch-imgfile" accept="image/*" multiple style="display:none">` : ""}
+        <button class="btn btn-icon" id="ch-mic" title="${esc(t("Record a voice message (click again to send)"))}" style="flex:none;align-self:stretch;height:auto">🎤</button>
         <button class="btn-primary" id="ch-send" style="flex:none;width:100px">Send ➤</button>
-      </div>`;
+      </div>
+      <div id="ch-rec" class="ch-rec" hidden><span class="ch-rec-dot"></span><span id="ch-rec-t">0:00</span>
+        <span style="flex:1">${esc(t("Recording … click 🎤 again to send"))}</span>
+        <button class="btn" id="ch-rec-x">✕ ${esc(t("Discard"))}</button></div>`;
 
     const input = mainEl.querySelector("#ch-input");
     mainEl.querySelector("#ch-send").addEventListener("click", send);
@@ -212,6 +266,67 @@ export function renderChat(body, win) {
       input.focus();
     }
 
+    // --- calls from the chat (module "calls") ---
+    const call = async (video) => {
+      const me = state.user?.username;
+      const to = (conv.members || []).map((m) => m.username).filter((u) => u && u !== me);
+      if (!to.length) { window.notify?.(t("Nobody to call in this chat"), "info"); return; }
+      const { openWindow } = await import("/js/app/windowmanager.js");
+      openWindow({ key: `calls-dial-${Date.now()}`, appId: "calls", title: video ? "📹 Call" : "📞 Call",
+                   props: { dial: to, video }, w: 900, h: 640 });
+    };
+    mainEl.querySelector("#ch-call-a")?.addEventListener("click", () => call(false));
+    mainEl.querySelector("#ch-call-v")?.addEventListener("click", () => call(true));
+    mainEl.querySelector("#ch-msgs").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-callback]");
+      if (b && isModuleOn("calls")) call(b.dataset.callback === "v");
+    });
+
+    // --- voice messages: click 🎤 = start, click again = send, ✕ = discard ---
+    const micBtn = mainEl.querySelector("#ch-mic"), recBar = mainEl.querySelector("#ch-rec"), recT = mainEl.querySelector("#ch-rec-t");
+    let rec = null, chunks = [], recStart = 0, recTimer = null, discard = false;
+    const stopUi = () => { recBar.hidden = true; micBtn.textContent = "🎤"; micBtn.classList.remove("btn-danger"); clearInterval(recTimer); };
+    micBtn.addEventListener("click", async () => {
+      if (rec && rec.state === "recording") { discard = false; rec.stop(); return; }
+      if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+        window.notify?.(t("This browser cannot record audio (needs HTTPS or localhost)."), "error"); return;
+      }
+      let stream;
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+      catch (e) { window.notify?.(`${t("Microphone not available")}: ${e.message}`, "error"); return; }
+      const mime = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"].find((m) => MediaRecorder.isTypeSupported?.(m)) || "";
+      rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      chunks = []; discard = false; recStart = Date.now();
+      rec.ondataavailable = (ev) => { if (ev.data.size) chunks.push(ev.data); };
+      rec.onstop = async () => {
+        stream.getTracks().forEach((tr) => tr.stop());
+        stopUi();
+        const secs = (Date.now() - recStart) / 1000;
+        if (discard || secs < 0.7 || !chunks.length) return;
+        const blob = new Blob(chunks, { type: (rec.mimeType || "audio/webm").split(";")[0] });
+        const fd = new FormData();
+        fd.append("file", blob, `voice.${blob.type.includes("ogg") ? "ogg" : blob.type.includes("mp4") ? "m4a" : "webm"}`);
+        fd.append("seconds", String(Math.round(secs)));
+        micBtn.disabled = true;
+        try {
+          const r = await fetch(`${BACKEND_URL}/api/chat/conversations/${conv.id}/voice`, { method: "POST", headers: { Authorization: `Bearer ${getToken() || ""}` }, body: fd });
+          if (!r.ok) { let m = String(r.status); try { m = (await r.json()).detail || m; } catch { /* */ } throw new Error(m); }
+          await loadMessages(conv, true);
+          loadConvs(true);
+        } catch (e) { window.notify?.(`${t("Voice message not sent")}: ${e.message}`, "error"); }
+        finally { micBtn.disabled = false; }
+      };
+      rec.start(250);
+      micBtn.textContent = "➤"; micBtn.classList.add("btn-danger");
+      recBar.hidden = false; recT.textContent = "0:00";
+      recTimer = setInterval(() => {
+        const s2 = (Date.now() - recStart) / 1000;
+        recT.textContent = mmss(s2);
+        if (s2 > 600) rec.stop();                 // 10 minutes max
+      }, 250);
+    });
+    mainEl.querySelector("#ch-rec-x").addEventListener("click", () => { discard = true; rec?.stop(); });
+
     if (showSettings) drawSettings(conv);
     await loadMessages(conv, true);
     api.chatRead(conv.id).then(() => loadConvs(true)).catch(() => {});
@@ -265,6 +380,7 @@ export function renderChat(body, win) {
     }
     if (jumpToEnd) box.scrollTop = box.scrollHeight;
     loadImages(box, jumpToEnd);
+    bindVoice(box);
   }
 
   // ---------------- group settings ----------------

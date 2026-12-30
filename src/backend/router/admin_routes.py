@@ -212,6 +212,7 @@ PERM_LABELS = {
     "c_terminal_console": "Terminal (agent console only)",
     "c_guacamole": "Guacamole",
     "c_power": "Shut down/restart",
+    "c_quarantine": "Quarantine: isolate the device in the network (only the RMM stays reachable) and release it",
     "c_registry": "Edit registry (Windows)",
     "c_win_update": "Control Windows automatic updates (Windows)",
     "c_explorer_view": "See file explorer",

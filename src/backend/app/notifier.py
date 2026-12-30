@@ -43,7 +43,7 @@ TRIGGERS = {
     "script_output_match": {"label": "Automation output rule matched", "cooldown": 0,    "params": []},
 }
 
-CHANNELS = ("email", "webhook", "dashboard", "ticket")
+CHANNELS = ("email", "webhook", "dashboard", "ticket", "quarantine")
 
 # Where an event comes from. Rule of the house:
 #   "user"   -> caused by an RMM user action  -> alert (dashboard toast / mail)
