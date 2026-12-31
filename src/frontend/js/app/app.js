@@ -48,6 +48,7 @@ import { selectClientExternal as _selectClientExternal } from "./sidebar.js";
 import { renderNotifyCenter, attachUnreadDot } from "./notifycenter.js";
 import { updateClientLayouts } from "./dashlayout.js";
 import { updateBatteryIndicators, clientIconType } from "./deviceicons.js";
+import { initMenuKeys } from "./menukeys.js";
 import { initStartMenu, refreshStartMenu, setStartMenuUser, unlockCatalogPruning } from "./startmenu.js";
 import { t, initLanguages, loadLocale } from "./i18n.js";
 import "./autotrans.js";            // English source texts -> active language (phrase dictionaries)
@@ -853,6 +854,9 @@ function initMenusAndButtons() {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") startMenu.classList.add("hidden");
   });
+
+  // ... and the keys chosen in the profile (Windows key, Ctrl twice, own combination …)
+  initMenuKeys();
 
   // Open an app from the app menu (called by startmenu.js). Also reachable for
   // dashboard tiles: a tile can open an app this way (e.g. the music favorites

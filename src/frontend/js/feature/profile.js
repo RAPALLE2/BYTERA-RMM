@@ -16,6 +16,8 @@ import { getDashEdit, setDashEdit, scheduleSave, getRestorePrefs, setRestorePref
 import { t, availableLanguages, loadAvailableLanguages, loadLocale, getLanguage } from "../app/i18n.js";
 import { condenseHints } from "../app/help.js";
 import { getModuleApi, isModuleOn } from "../app/modules.js";
+import { menuKeysHtml, bindMenuKeys } from "../app/menukeys.js";
+import { translateText } from "../app/autotrans.js";
 import { getBarPrefs, setBarPrefs } from "../app/bars.js";
 
 export function renderProfile(body, win) {
@@ -118,6 +120,8 @@ export function renderProfile(body, win) {
       <div style="font-weight:600;font-size:12.5px;margin:10px 0 2px">📱 ${t("pr_bars_mobile")}</div>
       ${_barRow("pr-bars-m-top", _bp.mobile.top, t("pr_bars_top"))}
       ${_barRow("pr-bars-m-task", _bp.mobile.task, t("pr_bars_task"))}
+
+      <div id="pr-menukeys">${menuKeysHtml()}</div>
 
       <h3 style="margin-top:26px" ${mayRestore ? "" : "hidden"}>${t("pr_after_login")}</h3>
       <p style="color:var(--subtext);font-size:12px;max-width:520px;margin-top:2px" ${mayRestore ? "" : "hidden"}>
@@ -244,6 +248,8 @@ export function renderProfile(body, win) {
   `;
   fillStyleSelect(body.querySelector("#pr-design"),
     { current: u.design_choice || "", withDefault: true, defaultId: u.default_design || "futuristic" });
+
+  bindMenuKeys(body.querySelector("#pr-menukeys"), (s) => translateText(s) ?? s);
 
   render2fa(body.querySelector("#pr-2fa"));
   if (body.querySelector("#pr-relay")) renderRelayPw(body);
