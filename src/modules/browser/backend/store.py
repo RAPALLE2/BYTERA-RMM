@@ -39,6 +39,8 @@ SEARCH_ENGINES = {
 }
 DEFAULT_SETTINGS = {"homepage": "about:newtab", "search": "duckduckgo", "restore": True,
                     "default_network": "direct", "engine": "auto",
+                    # where downloads go: own space (folder Downloads) | this computer | ask
+                    "downloads": "space",
                     # host:port the user accepted on the certificate warning page
                     # (self-signed certificates of internal devices)
                     "cert_exceptions": []}
@@ -82,6 +84,8 @@ def save_settings(uid: str, changes: dict) -> dict:
             cur["search"] = "duckduckgo"
         if cur.get("engine") not in ENGINES:
             cur["engine"] = "auto"
+        if cur.get("downloads") not in ("space", "local", "ask"):
+            cur["downloads"] = "space"
         cur["homepage"] = str(cur["homepage"] or "about:newtab")[:2000]
         exc = cur.get("cert_exceptions") if isinstance(cur.get("cert_exceptions"), list) else []
         clean: list[str] = []

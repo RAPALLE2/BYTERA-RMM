@@ -198,6 +198,12 @@ async def login(body: LoginBody, request: Request = None):
                                details=f"ip:{client_ip}")
             raise HTTPException(401, "The one-time code is wrong or has expired")
 
+    # Deactivated account: only said after the correct password (and code), so nobody
+    # can find out from outside which accounts exist.
+    if user.get("disabled"):
+        db.add_audit_entry(user["username"], "login.denied", details="account deactivated")
+        raise HTTPException(403, "This account is deactivated. Please contact an administrator.")
+
     # Permission check: anyone without the 'login' permission (and not a super admin)
     # may NOT sign in, even with a correct password.
     if not user_has_permission(user, "login"):

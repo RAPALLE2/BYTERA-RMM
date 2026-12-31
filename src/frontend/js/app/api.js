@@ -734,6 +734,7 @@ export const api = {
   getUsers: () => request("/api/users"),
   createUser: (data) => request("/api/users", { method: "POST", body: JSON.stringify(data) }),
   updateUser: (id, data) => request(`/api/users/${id}`, { method: "PUT", body: JSON.stringify(data) }),
+  setUserDisabled: (id, disabled) => request(`/api/users/${id}/disabled`, { method: "PUT", body: JSON.stringify({ disabled }) }),
   deleteUser: (id) => request(`/api/users/${id}`, { method: "DELETE" }),
 
   // --- Onboarding ---

@@ -1002,6 +1002,8 @@ def init_db() -> None:
     # Pure master data for now (shown in user management, filterable); it does
     # NOT restrict rights - those still come from groups and grants.
     _migrate_add_column("users", "tenant_id", "TEXT")
+    # Deactivated account: stays with all its data, but cannot sign in anywhere
+    _migrate_add_column("users", "disabled", "INTEGER NOT NULL DEFAULT 0")
     # UI design per user: '' = installation default (setting "default_design"),
     # 'futuristic' = desktop with windows, 'standard' = classic (fixed
     # navigation on the left, content as tabs).
@@ -2456,6 +2458,23 @@ def update_user_master_data(user_id: str, display_name: str, email: str | None, 
         (display_name, (email or "").strip() or None, (tenant_id or "").strip() or None, user_id),
     )
     _conn.commit()
+
+
+def set_user_disabled(user_id: str, disabled: bool) -> None:
+    _conn.execute("UPDATE users SET disabled = ? WHERE id = ?", (int(disabled), user_id))
+    _conn.commit()
+
+
+def set_user_role(user_id: str, role: str) -> None:
+    """Change the role; the default groups of the old role are swapped for those of the new one.
+    Groups assigned by hand stay."""
+    old = (get_user_by_id(user_id) or {}).get("role")
+    if old in ("admin", "support", "api"):
+        _conn.execute("DELETE FROM user_groups WHERE user_id = ? AND group_id IN "
+                      "(SELECT id FROM groups WHERE auto_assign = ?)", (user_id, old))
+    _conn.execute("UPDATE users SET role = ? WHERE id = ?", (role, user_id))
+    _conn.commit()
+    auto_assign_groups(user_id, role)
 
 
 def set_user_email(user_id: str, email: str | None) -> None:

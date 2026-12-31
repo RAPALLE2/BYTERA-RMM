@@ -1426,8 +1426,10 @@ async def revoke_temp_admin(client_id: str, grant_id: str, user: dict = Depends(
         pass
     try:
         g = await temp_admin.revoke(grant_id, user["username"])
+    except RuntimeError as e:
+        raise HTTPException(502, str(e))
     except Exception as e:
-        raise HTTPException(504, f"The device did not answer: {e}")
+        raise HTTPException(504, f"The device did not answer: {e or 'timeout'}")
     db.add_audit_entry(user["username"], "client.temp_admin.revoke", target=client_id, details=f"{g['user']} ({g['kind']})")
     return _temp_admin_view(client_id, user)
 

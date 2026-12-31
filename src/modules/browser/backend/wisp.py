@@ -36,6 +36,7 @@ R_VOLUNTARY, R_NETERR = 0x02, 0x03
 R_INVALID, R_UNREACHABLE, R_TIMEOUT, R_REFUSED, R_BLOCKED = 0x41, 0x42, 0x43, 0x44, 0x48
 
 MAX_STREAMS = 512
+DRAIN_RATE = 4 * 1024 * 1024  # bytes/s a client reads at least (see _down)
 
 # small live statistics for the admin (status route)
 SESSIONS: set = set()        # open WispSession objects (for "Restart browser")
@@ -203,17 +204,25 @@ class WispSession:
 
     async def _down(self, s: _Stream, read) -> None:
         """target -> client."""
+        total, t0 = 0, time.monotonic()
         try:
             while not s.closed:
                 data = await read()
                 if not data:
                     break
                 STATS["bytes_down"] += len(data)
+                total += len(data)
                 await self.send(_pkt(DATA, s.sid, data))
                 if not self.alive:
                     break
         except Exception:
             pass
+        # The client (epoxy) throws away what it has not read yet as soon as CLOSE arrives.
+        # A server that hangs up right after the last byte (HTTP/1.0, "Connection: close")
+        # therefore cut downloads off: give the client time to read, depending on the size.
+        backlog = total - max(0.0, time.monotonic() - t0) * DRAIN_RATE / 4
+        if self.alive and not s.closed and total:
+            await asyncio.sleep(min(20.0, 0.05 + max(0.0, backlog) / DRAIN_RATE))
         await self.close_stream(s.sid, R_VOLUNTARY)
 
     async def _open_direct(self, s: _Stream, host: str, port: int, local: bool = False) -> None:

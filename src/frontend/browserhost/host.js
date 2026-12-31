@@ -18,6 +18,7 @@
 //                   | key {key, ctrl, meta, alt, shift} | find {found} | error {text}
 //                   | certerror {url, host, text}   (TLS certificate not trusted)
 //                   | pageerror {url, text}        (page could not be loaded at all)
+//                   | download {id, name, size, state: "start"|"progress"|"done"|"failed", got, blob, text}
 //
 // Hash parameters: w (Wisp url), p (parent origin), u (start url), n (network),
 //   x (comma list of host:port with accepted certificate exceptions),
@@ -78,6 +79,9 @@
           all: "/js/vendor/scramjet/dist/scramjet.all.js",
           sync: "/js/vendor/scramjet/dist/scramjet.sync.js",
         },
+        // Downloads come to us (event "download") instead of the browser's own download
+        // folder. Needs streams that can be handed over between worker and page.
+        flags: { interceptDownloads: canStream() },
       });
       await repairDb(HARD);
       await sj.init();
@@ -97,6 +101,7 @@
       fail((e && e.message) || e);
       return;
     }
+    sj.addEventListener("download", function (e) { onDownload(e.download); });
     frame = sj.createFrame();
     frame.frame.id = "sj";
     frame.frame.setAttribute("allow", "clipboard-read; clipboard-write; fullscreen; camera; microphone; geolocation; autoplay");
@@ -107,6 +112,38 @@
     msgEl.hidden = true;
     post({ type: "ready" });
     if (START) go(START);
+  }
+
+  function canStream() {
+    try { var c = new MessageChannel(), s = new ReadableStream(); c.port1.postMessage(s, [s]); c.port1.close(); return true; }
+    catch (e) { return false; }                // Safari: downloads stay with the browser
+  }
+
+  // One download: collect the data and hand it to the dashboard as a file.
+  var dlSeq = 0;
+  async function onDownload(d) {
+    var id = Date.now().toString(36) + "-" + (++dlSeq);
+    var name = "";
+    try { name = d.filename ? decodeURIComponent(d.filename) : ""; } catch (e) { name = d.filename || ""; }
+    if (!name) { try { name = decodeURIComponent(new URL(d.url).pathname.split("/").pop() || ""); } catch (e) { name = ""; } }
+    name = (name || "download").replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").slice(0, 180);
+    var size = Number(d.length) || 0;
+    // The page itself does not change - stop its loading indicator.
+    sendState({ loading: false });
+    post({ type: "download", id: id, name: name, size: size, state: "start" });
+    try {
+      var reader = d.body.getReader(), parts = [], got = 0, last = 0;
+      for (;;) {
+        var r = await reader.read();
+        if (r.done) break;
+        parts.push(r.value); got += r.value.byteLength;
+        if (Date.now() - last > 400) { last = Date.now(); post({ type: "download", id: id, name: name, size: size, got: got, state: "progress" }); }
+      }
+      if (size && got < size) throw new Error("connection lost");
+      post({ type: "download", id: id, name: name, size: got, state: "done", blob: new Blob(parts, { type: d.type || "application/octet-stream" }) });
+    } catch (e) {
+      post({ type: "download", id: id, name: name, state: "failed", text: String((e && e.message) || e) });
+    }
   }
 
   // Scramjet's IndexedDB "$scramjet" must contain its object stores. If the

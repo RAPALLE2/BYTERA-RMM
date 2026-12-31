@@ -271,10 +271,17 @@ def _lang_of_request(request) -> str:
 
 @api.exception_handler(_HTTPExc)
 async def _translated_http_exception(request, exc: _HTTPExc):
+    status, headers = exc.status_code, dict(getattr(exc, "headers", None) or {})
+    # 502/504 from us mean "the device/remote service refused or did not answer".
+    # Cloudflare and some reverse proxies replace such answers by their own error page,
+    # so the user only saw "502" and never the reason. 424 (failed dependency) gets through.
+    if status in (502, 504):
+        headers["X-RMM-Status"] = str(status)
+        status = 424
     return _JSONResponse(
-        status_code=exc.status_code,
+        status_code=status,
         content={"detail": _tr_detail(exc.detail, _lang_of_request(request))},
-        headers=getattr(exc, "headers", None),
+        headers=headers or None,
     )
 
 

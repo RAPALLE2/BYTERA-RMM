@@ -2401,6 +2401,16 @@ async def _term_user(data: dict) -> dict | None:
         return None
 
 
+async def kick_user(user: dict) -> None:
+    """Account was deactivated: sign out open dashboards, end running terminals."""
+    await sio.emit("account:disabled", {"user_id": user["id"]}, namespace="/dashboard")
+    for session, meta in list(_term_sessions.items()):
+        if meta.get("username") != user["username"]:
+            continue
+        await send_to_agent(meta["client_id"], "term-close", {"session": session})
+        await _finalize_term_session(session)
+
+
 async def _term_peers_changed(session: str, meta: dict) -> None:
     """Tells everybody in the session who is watching (names + write flag)."""
     await _term_emit(meta, "term-peers", {

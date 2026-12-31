@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "browser",
   "name": "Web Browser",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Firefox-like web browser that runs completely in the dashboard (Scramjet: service worker + iframe). The backend only passes the TCP traffic through (Wisp) - directly from the server or, together with the VPN module, through an agent into its network (internal pages, NAS, routers …). No browser engine on the server, no picture stream: rendering, input, cookies and TLS stay in the user's browser (TLS end to end). Tabs, bookmarks toolbar and folders, history, find in page, zoom, home page and search engine. Libraries: frontend/js/vendor (scramjet, bare-mux, epoxy-transport).",
   "author": "BYTERA",
   "category": "Werkzeuge",

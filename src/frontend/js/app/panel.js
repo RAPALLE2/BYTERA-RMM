@@ -318,12 +318,19 @@ export function renderActionsPart(target, client) {
   holder.style.cssText = "width:100%;min-height:100%;flex:1 0 auto;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:2px 0";
   const box = document.createElement("div");
   box.style.cssText = "width:100%;max-width:260px;display:flex;flex-direction:column;gap:8px;margin:auto 0";
-  box.innerHTML = `
+  // Two groups: functions of the core (the four most used ones first) and everything the
+  // active modules add. Each group can be folded; that is remembered in this browser.
+  let folded = {};
+  try { folded = JSON.parse(localStorage.getItem("rmm_actions_folded") || "{}") || {}; } catch { folded = {}; }
+  const group = (id, title, html) => `
+    <details class="action-group" data-group="${id}" ${folded[id] ? "" : "open"}>
+      <summary>${title}</summary><div class="action-list">${html}</div></details>`;
+  box.innerHTML = group("core", "Core actions", `
     ${hasClientPerm(client.id, "c_explorer_view") ? `<button class="action-btn" data-action="explorer" ${client.online ? "" : "disabled"}>📁 ${t("file_explorer")}</button>` : ""}
     ${hasClientPerm(client.id, "c_terminal_console") ? `<button class="action-btn" data-action="terminal" ${client.online ? "" : "disabled"}>⌨️ ${t("terminal")}</button>` : ""}
     ${hasClientPerm(client.id, "c_screen_view") && clientHasScreen(client) ? `<button class="action-btn" data-action="vnc" ${client.online ? "" : "disabled"}>🖥️ ${t("remote_screen")}${hasClientPerm(client.id, "c_screen") ? "" : " 👁️"}</button>` : ""}
-    ${isModuleOn("guacamole") && hasClientPerm(client.id, "c_guacamole") ? `<button class="action-btn" data-action="guacamole">🕹️ Guacamole</button>` : ""}
     ${hasClientPerm(client.id, "c_taskmanager_view") ? `<button class="action-btn" data-action="taskmanager" ${client.online ? "" : "disabled"}>📋 ${t("task_manager")}</button>` : ""}
+    <hr class="action-sep">
     ${hasClientPerm(client.id, "c_logins_view") ? `<button class="action-btn" data-action="clientlogins" ${client.online ? "" : "disabled"}>🔐 ${t("client_logins")}</button>` : ""}
     ${hasClientPerm(client.id, "c_eventlog_view") ? `<button class="action-btn" data-action="clienteventlog" ${client.online ? "" : "disabled"}>📜 ${t("client_eventlog")}</button>` : ""}
     ${hasClientPerm(client.id, "c_services_view") ? `<button class="action-btn" data-action="clientservices">🛎️ ${t("client_services")}</button>` : ""}
@@ -331,9 +338,16 @@ export function renderActionsPart(target, client) {
     ${hasClientPerm(client.id, "c_proc_watch") ? `<button class="action-btn" data-action="clientprocwatch">🐕 ${t("client_proc_watch")}</button>` : ""}
     <button class="action-btn" data-action="clienttempadmin">🛡️ ${t("client_temp_admin")}</button>
     ${hasClientPerm(client.id, "c_usage") ? `<button class="action-btn" data-action="clientusage">📊 ${t("client_usage")}</button>` : ""}
-    ${hasClientPerm(client.id, "c_explorer_view") ? `<button class="action-btn" data-action="clientlogtail" ${client.online ? "" : "disabled"}>📃 ${t("client_logtail")}</button>` : ""}
-    <button class="action-btn" data-action="copylink" title="Copy a bytera:// link to this device">🔗 ${t("copy_link")}</button>
-    ${(isModuleOn("temp-usb") && (isAdmin() || hasGlobalPerm("manage_temp_usb"))) ? `<button class="action-btn" data-action="tempusb" ${client.online ? "" : "disabled"} title="${t("tu_attach_dev_title")}">💾 ${t("tu_attach_dev")}</button>` : ""}`;
+    ${hasClientPerm(client.id, "c_explorer_view") ? `<button class="action-btn" data-action="clientlogtail" ${client.online ? "" : "disabled"}>📃 ${t("client_logtail")}</button>` : ""}`)
+    + group("module", "Module actions", `
+    ${isModuleOn("guacamole") && hasClientPerm(client.id, "c_guacamole") ? `<button class="action-btn" data-action="guacamole">🕹️ Guacamole</button>` : ""}
+    ${isModuleOn("url-scheme") ? `<button class="action-btn" data-action="copylink" title="Copy a bytera:// link to this device">🔗 ${t("copy_link")}</button>` : ""}
+    ${(isModuleOn("temp-usb") && (isAdmin() || hasGlobalPerm("manage_temp_usb"))) ? `<button class="action-btn" data-action="tempusb" ${client.online ? "" : "disabled"} title="${t("tu_attach_dev_title")}">💾 ${t("tu_attach_dev")}</button>` : ""}`);
+  const modList = box.querySelector('[data-group="module"] .action-list');
+  box.querySelectorAll("details").forEach((d) => d.addEventListener("toggle", () => {
+    folded[d.dataset.group] = !d.open;
+    try { localStorage.setItem("rmm_actions_folded", JSON.stringify(folded)); } catch { /* private window */ }
+  }));
   // Buttons of active modules (registerClientAction in modules.js), e.g. "🖧 Proxmox"
   getClientActions().forEach((a, i) => {
     let label = null;
@@ -343,8 +357,12 @@ export function renderActionsPart(target, client) {
     btn.className = "action-btn";
     btn.textContent = label;
     btn.addEventListener("click", () => { try { a.onClick(client); } catch (e) { window.notify?.(e.message, "error"); } });
-    box.appendChild(btn);
+    modList.appendChild(btn);
   });
+  // No group without buttons, no line without something above and below it.
+  const sep = box.querySelector(".action-sep");
+  if (!sep.previousElementSibling || !sep.nextElementSibling) sep.remove();
+  box.querySelectorAll("details").forEach((d) => { if (!d.querySelector(".action-btn")) d.remove(); });
   holder.appendChild(box);
   target.appendChild(holder);
   box.querySelectorAll("[data-action]").forEach((btn) =>

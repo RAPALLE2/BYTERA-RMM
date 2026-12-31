@@ -577,3 +577,13 @@ label[style*="display:block"] > input[type="radio"]:first-child { margin-right: 
 .sm-search-sub { font-size: 11.5px; color: var(--subtext); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-search-acts { display: inline-flex; gap: 4px; flex: none; }
 .sm-search-empty { color: var(--subtext); font-size: 13px; padding: 14px 6px; }
+
+/* Actions of a device: groups "Core actions" / "Module actions" (panel.js) */
+.action-group > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 2px 2px 7px;
+  font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--subtext); user-select: none; }
+.action-group > summary::-webkit-details-marker { display: none; }
+.action-group > summary::before { content: "▾"; font-size: 10px; transition: transform .12s; }
+.action-group:not([open]) > summary::before { transform: rotate(-90deg); }
+.action-group > summary:hover { color: var(--text); }
+.action-list { display: flex; flex-direction: column; gap: 8px; }
+.action-sep { width: 100%; border: 0; border-top: 1px solid var(--border); margin: 2px 0; }

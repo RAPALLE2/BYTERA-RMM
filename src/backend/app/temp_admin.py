@@ -10,6 +10,10 @@ Temporary administrator rights on a device, with automatic expiry:
                   "sudo" or "wheel" group)
 
 Works through normal command execution - no agent update needed.
+Windows: the agent stops every single command after 15 seconds, and creating an
+account plus a scheduled task easily takes longer on a busy machine. So the
+script is only STARTED there (separate process) and its answer is collected
+afterwards (_run_windows). If a step fails, the script undoes the ones before.
 
 Expiry is enforced TWICE:
   1. on the device itself: the grant script registers a one-shot job
@@ -138,12 +142,16 @@ def win_revoke_script(user: str, kind: str, gid: str) -> str:
     if kind == "new":
         body = (f"$u='{user}'; try {{ quser 2>$null | Select-String -SimpleMatch $u | ForEach-Object {{ "
                 f"$id=($_ -split '\\s+' | Where-Object {{ $_ -match '^\\d+$' }} | Select-Object -First 1); if ($id) {{ logoff $id }} }} }} catch {{}}; "
-                f"Remove-LocalUser -Name $u -ErrorAction SilentlyContinue")
+                f"Remove-LocalUser -Name $u -ErrorAction SilentlyContinue; "
+                f"$left=[bool](Get-LocalUser -Name $u -ErrorAction SilentlyContinue)")
     else:
-        body = (f"$adm=(Get-LocalGroup -SID 'S-1-5-32-544').Name; "
-                f"Remove-LocalGroupMember -Group $adm -Member '{user}' -ErrorAction SilentlyContinue")
-    return (f"try {{ {body} }} catch {{}}; "
-            f"Unregister-ScheduledTask -TaskName '{task}' -Confirm:$false -ErrorAction SilentlyContinue")
+        body = (f"$adm=(Get-LocalGroup -SID 'S-1-5-32-544').Name; $left=$false; "
+                f"try {{ Remove-LocalGroupMember -Group $adm -Member '{user}' -ErrorAction Stop }} "
+                f"catch {{ $left=($_.FullyQualifiedErrorId -notmatch 'MemberNotFound|PrincipalNotFound') }}")
+    # The scheduled task only goes when the right is really gone - otherwise it tries again.
+    return (f"$left=$true; $msg='The right could not be removed.'; try {{ {body} }} catch {{ $msg=$_.Exception.Message }}; "
+            f"if (-not $left) {{ Unregister-ScheduledTask -TaskName '{task}' -Confirm:$false -ErrorAction SilentlyContinue }}; "
+            f"Write-Output ('TEMPADMIN:' + (@{{ok=(-not $left); error=$(if ($left) {{ $msg }} else {{ '' }})}} | ConvertTo-Json -Compress))")
 
 
 def win_grant_script(user: str, kind: str, minutes: int, gid: str) -> str:
@@ -159,27 +167,37 @@ def win_grant_script(user: str, kind: str, minutes: int, gid: str) -> str:
             "$sec=ConvertTo-SecureString $pw -AsPlainText -Force;"
             f"New-LocalUser -Name $u -Password $sec -Description 'BYTERA temporary admin' "
             f"-AccountExpires (Get-Date).AddMinutes({minutes + 5}) -PasswordNeverExpires | Out-Null;"
+            "$undo='user';"
         )
     else:
         create = (
             "$pw='';"
             "if ($u -notmatch '\\\\' -and -not (Get-LocalUser -Name $u -ErrorAction SilentlyContinue)) { throw 'The account does not exist on the device.' };"
             "$short=($u -split '\\\\')[-1];"
-            "if (Get-LocalGroupMember -Group $adm -ErrorAction SilentlyContinue | Where-Object { ($_.Name -split '\\\\')[-1] -eq $short }) { throw 'The account already is an administrator.' };"
+            # Get-LocalGroupMember breaks off when the group contains an orphaned entry - then
+            # Add-LocalGroupMember below finds out whether the account is already in it.
+            "$have=@(); try { $have=@(Get-LocalGroupMember -Group $adm | ForEach-Object { ($_.Name -split '\\\\')[-1] }) } catch {};"
+            "if ($have -contains $short) { throw 'The account already is an administrator.' };"
         )
     return (
-        "$ErrorActionPreference='Stop'; $out=@{ok=$false};"
+        "$ErrorActionPreference='Stop'; $out=@{ok=$false}; $undo='';"
         "try {"
         f"$u='{user}';"
         "$adm=(Get-LocalGroup -SID 'S-1-5-32-544').Name;"
         + create +
-        "Add-LocalGroupMember -Group $adm -Member $u;"
+        # First the automatic removal, then the right: there is never an administrator
+        # without an expiry on the device, whatever happens in between.
         f"$act=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand {revoke}';"
         f"$trg=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes({minutes});"
         "$pr=New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest;"
-        f"Register-ScheduledTask -TaskName '{task}' -Action $act -Trigger $trg -Principal $pr -Force | Out-Null;"
+        # Default would be "not on battery" - a laptop would keep the admin right.
+        "$set=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable;"
+        f"Register-ScheduledTask -TaskName '{task}' -Action $act -Trigger $trg -Principal $pr -Settings $set -Force | Out-Null;"
+        "Add-LocalGroupMember -Group $adm -Member $u;"
         "$out=@{ok=$true; password=$pw}"
-        "} catch { $out=@{ok=$false; error=$_.Exception.Message} };"
+        "} catch { $out=@{ok=$false; error=$_.Exception.Message};"
+        " if ($undo -eq 'user') { Remove-LocalUser -Name $u -ErrorAction SilentlyContinue };"
+        f" Unregister-ScheduledTask -TaskName '{task}' -Confirm:$false -ErrorAction SilentlyContinue }};"
         "Write-Output ('TEMPADMIN:' + ($out | ConvertTo-Json -Compress))"
     )
 
@@ -194,6 +212,14 @@ def linux_revoke_script(user: str, kind: str, gid: str) -> str:
     else:
         body = (f"for g in sudo wheel; do getent group $g >/dev/null && gpasswd -d {user} $g >/dev/null 2>&1; done")
     return f"{body}; systemctl stop bytera-tempadmin-{gid}.timer >/dev/null 2>&1; true"
+
+
+def linux_revoke_now(user: str, kind: str, gid: str) -> str:
+    """Removal by the backend: like the job on the device, plus a check and an answer."""
+    left = f"id {user} >/dev/null 2>&1" if kind == "new" else f"id -nG {user} 2>/dev/null | tr ' ' '\\n' | grep -qxE 'sudo|wheel'"
+    return (linux_revoke_script(user, kind, gid) + f"; if {left}; then "
+            "printf 'TEMPADMIN:{\"ok\":false,\"error\":\"The right could not be removed.\"}\\n'; "
+            "else printf 'TEMPADMIN:{\"ok\":true}\\n'; fi")
 
 
 def linux_grant_script(user: str, kind: str, minutes: int, gid: str) -> str:
@@ -224,7 +250,7 @@ def linux_grant_script(user: str, kind: str, minutes: int, gid: str) -> str:
     )
 
 
-def parse_result(stdout: str) -> dict:
+def parse_result(stdout: str, stderr: str = "") -> dict:
     for line in reversed((stdout or "").splitlines()):
         line = line.strip()
         if line.startswith("TEMPADMIN:"):
@@ -239,20 +265,69 @@ def parse_result(stdout: str) -> dict:
                 break
         else:
             pass
-    return {"ok": False, "password": "", "error": "The device sent no usable answer."}
+    extra = " ".join((stderr or "").split())[:240]
+    return {"ok": False, "password": "",
+            "error": "The device sent no usable answer." + (f" ({extra})" if extra else "")}
 
 
 # ------------------------------------------------------------------
 # Actions
 # ------------------------------------------------------------------
 
-async def _run(client_id: str, client: dict, script: str, timeout: int = 90) -> dict:
+async def _run(client_id: str, client: dict, script: str, gid: str, timeout: int = 90) -> dict:
+    """Runs a script on the device. -> {"ok", "password", "error"}"""
     from app.sockets import request_exec
     if is_windows(client):
-        res = await request_exec(client_id, script, timeout_seconds=timeout, shell="powershell")
-    else:
-        res = await request_exec(client_id, script, timeout_seconds=timeout)
-    return res or {}
+        return await _run_windows(client_id, script, gid, timeout)
+    res = await request_exec(client_id, script, timeout_seconds=timeout) or {}
+    return parse_result(res.get("stdout") or "", res.get("stderr") or "")
+
+
+# Folder below C:\\Windows: only administrators can create anything there, so nobody can
+# prepare it and read the password of a new account along.
+_WIN_DIR = "$d=Join-Path $env:windir 'BYTERA-TempAdmin';"
+
+
+def win_start_script(script: str, job: str) -> str:
+    inner = (_WIN_DIR + f"$r=try {{ & {{ {script} }} | Out-String }} catch {{ $_.Exception.Message }};"
+             f"[IO.File]::WriteAllText((Join-Path $d '{job}.tmp'),$r);"
+             f"Move-Item -Force (Join-Path $d '{job}.tmp') (Join-Path $d '{job}.out')")
+    return (_WIN_DIR + "$null=New-Item -ItemType Directory -Force -Path $d;"
+            "$null=icacls $d /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F';"
+            f"[IO.File]::WriteAllText((Join-Path $d '{job}.ps1'),[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{base64.b64encode(inner.encode()).decode()}')));"
+            f"$go='$f=Join-Path $env:windir ''BYTERA-TempAdmin\\{job}.ps1''; $s=[IO.File]::ReadAllText($f); Remove-Item $f; & ([scriptblock]::Create($s))';"
+            "Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand',"
+            "([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($go)));"
+            "Write-Output 'TA-STARTED'")
+
+
+def win_fetch_script(job: str) -> str:
+    return (_WIN_DIR + f"$o=Join-Path $d '{job}.out';"
+            "if (Test-Path $o) { [IO.File]::ReadAllText($o); Remove-Item -Force $o } else { 'TA-WAIT' }")
+
+
+async def _run_windows(client_id: str, script: str, gid: str, timeout: int) -> dict:
+    from app.sockets import request_exec
+    job = f"{gid}-{uuid.uuid4().hex[:6]}"
+    end = time.monotonic() + timeout
+    res = await request_exec(client_id, win_start_script(script, job), timeout_seconds=30, shell="powershell") or {}
+    started = "TA-STARTED" in (res.get("stdout") or "")
+    # "Timeout" from the agent does not mean it did not start - so look for the answer anyway.
+    if not started and "timeout" not in (res.get("stderr") or "").lower():
+        return parse_result("", res.get("stderr") or res.get("stdout") or "")
+    wait = 1.0
+    while time.monotonic() < end:
+        await asyncio.sleep(wait)
+        wait = min(wait * 1.5, 5)
+        got = await request_exec(client_id, win_fetch_script(job), timeout_seconds=30, shell="powershell") or {}
+        out = got.get("stdout") or ""
+        if "TEMPADMIN:" in out:
+            return parse_result(out)
+        elif out.strip() and "TA-WAIT" not in out:
+            return parse_result("", out)
+        else:
+            pass
+    return parse_result("", f"no answer within {timeout} s")
 
 
 async def grant(client_id: str, user: str, kind: str, minutes: int, by: str, reason: str = "") -> dict:
@@ -282,10 +357,16 @@ async def grant(client_id: str, user: str, kind: str, minutes: int, by: str, rea
         pass
     gid = uuid.uuid4().hex[:10]
     script = (win_grant_script if win else linux_grant_script)(user, kind, minutes, gid)
-    res = await _run(client_id, client, script)
-    out = parse_result(res.get("stdout") or "")
+    out = await _run(client_id, client, script, gid, timeout=100)
     if not out["ok"]:
-        raise RuntimeError(out["error"] or (res.get("stderr") or "")[:300] or "The grant failed.")
+        if out["error"].startswith("The device sent no usable answer"):
+            # Unclear how far it got: take back whatever may have been done.
+            try:
+                undo = (win_revoke_script if win else linux_revoke_now)(user, kind, gid)
+                await _run(client_id, client, undo, gid, timeout=30)
+            except Exception as e:
+                print(f"[temp-admin] clean-up on {client_id} failed: {e}")
+        raise RuntimeError(out["error"] or "The grant failed.")
     else:
         pass
     now = time.time()
@@ -297,6 +378,13 @@ async def grant(client_id: str, user: str, kind: str, minutes: int, by: str, rea
     return {**g, "password": out["password"] if kind == "new" else ""}
 
 
+async def _remove(g: dict, client: dict) -> None:
+    script = (win_revoke_script if is_windows(client) else linux_revoke_now)(g["user"], g["kind"], g["id"])
+    out = await _run(g["client_id"], client, script, g["id"], timeout=60)
+    if not out["ok"]:
+        raise RuntimeError(out["error"])
+
+
 async def revoke(grant_id: str, by: str | None = None) -> dict:
     """Removes the right (or the account) right now."""
     g = next((x for x in grants() if x.get("id") == grant_id), None)
@@ -305,8 +393,7 @@ async def revoke(grant_id: str, by: str | None = None) -> dict:
     else:
         pass
     client = db.get_client(g["client_id"]) or {}
-    script = (win_revoke_script if is_windows(client) else linux_revoke_script)(g["user"], g["kind"], g["id"])
-    await _run(g["client_id"], client, script, timeout=60)
+    await _remove(g, client)
     return _update("temp_admin_grants", grant_id, MAX_GRANTS, state="revoked",
                    revoked_by=by or "", revoked_at=time.time()) or g
 
@@ -383,8 +470,7 @@ async def expire_due(now: float | None = None, online: set | None = None) -> int
             pass
         client = db.get_client(g["client_id"]) or {}
         try:
-            script = (win_revoke_script if is_windows(client) else linux_revoke_script)(g["user"], g["kind"], g["id"])
-            await _run(g["client_id"], client, script, timeout=60)
+            await _remove(g, client)
             _update("temp_admin_grants", g["id"], MAX_GRANTS, state="expired")
             db.add_audit_entry("system", "client.temp_admin.expired", g["client_id"], f"{g['user']} ({g['kind']})")
             done += 1

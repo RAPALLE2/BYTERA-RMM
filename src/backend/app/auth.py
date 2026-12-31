@@ -150,6 +150,28 @@ def _user_salt(user_id) -> str:
     return salt
 
 
+# Deactivated accounts (settings -> users). Checked in decode_access_token, i.e. for
+# every way in that works with a login token: REST, live connections, client apps, API keys.
+_disabled_cache: dict = {}      # user id -> (disabled, read at)
+
+
+def is_disabled(user_id) -> bool:
+    hit = _disabled_cache.get(user_id)
+    if hit and time.time() - hit[1] < _SALT_TTL:
+        return hit[0]
+    row = db._conn.execute("SELECT disabled FROM users WHERE id = ?", (user_id,)).fetchone()
+    val = bool(row and row[0])
+    _disabled_cache[user_id] = (val, time.time())
+    return val
+
+
+def set_disabled(user_id, disabled: bool) -> None:
+    db.set_user_disabled(user_id, disabled)
+    _disabled_cache.pop(user_id, None)
+    if disabled:
+        rotate_user_sessions(user_id)
+
+
 def rotate_user_sessions(user_id) -> None:
     """New salt -> every token of this user is invalid immediately (all devices)."""
     _ensure_salt_column()
@@ -207,6 +229,8 @@ def decode_access_token(token: str) -> dict:
         raise HTTPException(401, "Session expired, please sign in again")
     except (jwt.InvalidTokenError, ValueError, TypeError):
         raise HTTPException(401, "Invalid token")
+    if is_disabled(sub):
+        raise HTTPException(401, "This account is deactivated")
     # Session of a client app (module "client"): the device must still be
     # registered. "Remove" under Profile -> My devices takes effect immediately
     # - for REST AND the live connection (both check here).
@@ -315,6 +339,8 @@ def is_super_admin(user: dict) -> bool:
     """
     try:
         role = user.get("role")
+        if user.get("disabled"):          # deactivated account: no rights at all, on any path
+            return False
     except AttributeError:
         role = user["role"]
     if role == "admin":
@@ -411,6 +437,8 @@ def user_has_permission(user: dict, perm: str, client_id: str | None = None) -> 
     """
     if is_super_admin(user):
         return True
+    if user.get("disabled"):
+        return False
     grants = db.get_effective_grants(user["id"])
     # Gate: for client-related actions the client must be accessible at all
     # (access_clients on global OR on this client).
@@ -424,6 +452,8 @@ def can_access_client(user: dict, client_id: str) -> bool:
     """Is this client visible/accessible to the user?"""
     if is_super_admin(user):
         return True
+    if user.get("disabled"):
+        return False
     grants = db.get_effective_grants(user["id"])
     return _resolve(grants, "access_clients", client_id)
 

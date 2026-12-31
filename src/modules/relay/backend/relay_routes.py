@@ -153,7 +153,8 @@ def _resolve_user(username: str):
         username = username.split("\\", 1)[1]
     # Cut off the realm suffix only for the lookup - the user is searched in the DB.
     lookup = username.rsplit("@", 1)[0] if "@" in username else username
-    return db.get_user_by_username_any(lookup)
+    user = db.get_user_by_username_any(lookup)
+    return None if user and user.get("disabled") else user      # deactivated: no network drive/FTP either
 
 
 def _new_nonce() -> str:

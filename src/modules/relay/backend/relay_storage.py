@@ -336,7 +336,7 @@ def device_user(username: str, password: str):
             return None
         user = db.get_user_by_id(dev["user_id"])
         name = (username or "").split("\\")[-1].split("@")[0].strip().lower()
-        if not user or user["username"].lower() != name:
+        if not user or user.get("disabled") or user["username"].lower() != name:
             return None
         if user.get("auth_realm"):
             from app.auth import sso_enabled

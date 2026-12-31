@@ -155,6 +155,8 @@ def resolve(request: Request) -> dict:
         user, row = verify_secure_token(code)
         store.touch_token(row["id"], ip)
         token_id = row["id"]
+    if user.get("disabled"):
+        raise HTTPException(401, "This account is deactivated")
     request.state.api_user = user            # visible in the log even when rejected
     request.state.api_token_id = token_id
     if not may_use_api(user):

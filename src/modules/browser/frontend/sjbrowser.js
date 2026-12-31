@@ -16,8 +16,9 @@
 // suggestions, bookmarks toolbar, menus, new-tab page, library, find bar. Tabs
 // live here (client side) and are saved to /api/browser/session for "restore".
 import { getToken } from "/js/app/api.js";
-import { esc, uiConfirm, uiPrompt } from "/js/app/utils.js";
+import { esc, uiConfirm, uiPrompt, downloadBlob } from "/js/app/utils.js";
 import { registerCleanup } from "/js/app/windowmanager.js";
+import { isModuleOn, moduleRequest, openModuleApp } from "/js/app/modules.js";
 
 const NEWTAB = "about:newtab";
 
@@ -31,6 +32,22 @@ async function bq(path, { method = "GET", body, form, raw } = {}) {
   const d = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(d.detail || `Error ${res.status}`);
   return d;
+}
+
+// ---------------------------------------------------------------- downloads -> own space
+const DL_DIR = "My space/Downloads";
+async function saveToSpace(name, blob) {
+  // Never overwrite an earlier download: "file.zip" -> "file (2).zip"
+  const list = await moduleRequest(`/api/spaces/fs/list?path=${encodeURIComponent(DL_DIR)}`).catch(() => ({ entries: [] }));
+  const taken = new Set((list.entries || []).map((e) => e.name.toLowerCase()));
+  const dot = name.lastIndexOf(".") > 0 ? name.lastIndexOf(".") : name.length;
+  let free = name;
+  for (let n = 2; taken.has(free.toLowerCase()); n++) free = `${name.slice(0, dot)} (${n})${name.slice(dot)}`;
+  const fd = new FormData();
+  fd.append("path", DL_DIR); fd.append("files", blob, free);
+  const res = await fetch("/api/spaces/fs/upload", { method: "POST", headers: { Authorization: "Bearer " + (getToken() || "") }, body: fd });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `Error ${res.status}`);
+  return `${DL_DIR}/${free}`;
 }
 
 const hostOf = (u) => { try { return new URL(u).host; } catch { return ""; } };
@@ -636,7 +653,54 @@ class SjBrowser {
         this.renderTabs();
         if (id === this.active) { this.showMsg(t._err); this.bindErr(t); this.renderChrome(); }
         break;
+      case "download": this.onDownload(d); break;
       case "cleared": break;
+    }
+  }
+
+  // ------------------------------------------------------------ downloads
+  // Files go to the own space ("My space/Downloads", module "spaces") or to this computer,
+  // depending on the setting; without the module always to this computer.
+  onDownload(d) {
+    const mb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round((n || 0) / 1024))} KB`);
+    this.dl = this.dl || new Map();
+    let el = this.dl.get(d.id);
+    if (!el) {
+      if (!this.dlBox) {
+        this.dlBox = document.createElement("div");
+        this.dlBox.style.cssText = "position:absolute;right:12px;bottom:12px;z-index:60;display:flex;flex-direction:column;gap:6px;max-width:min(360px,90%)";
+        this.root.appendChild(this.dlBox);
+      }
+      el = document.createElement("div");
+      el.className = "fxb-dlg";
+      el.style.cssText = "min-width:0;padding:10px 12px;font-size:12.5px;display:flex;flex-direction:column;gap:6px";
+      this.dl.set(d.id, el);
+      this.dlBox.appendChild(el);
+    }
+    const show = (text, buttons = []) => {
+      el.innerHTML = `<div style="display:flex;gap:8px;align-items:center"><b data-no-i18n style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(d.name)}">⬇ ${esc(d.name)}</b>
+        <button class="fxb-ib fxb-ib-sm" data-dlx title="Hide">✕</button></div><div>${esc(text)}</div>
+        ${buttons.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap">${buttons.map((b, i) => `<button class="btn btn-sm" data-dlb="${i}">${esc(b[0])}</button>`).join("")}</div>` : ""}`;
+      el.querySelector("[data-dlx]").onclick = () => { el.style.display = "none"; };
+      el.querySelectorAll("[data-dlb]").forEach((b) => { b.onclick = () => buttons[+b.dataset.dlb][1](); });
+    };
+    const local = () => { downloadBlob(d.name, d.blob); show("Saved on this computer"); setTimeout(() => el.remove(), 6000); };
+    const space = async () => {
+      show("Saving in your space …");
+      try {
+        const where = await saveToSpace(d.name, d.blob);
+        show(`Saved: ${where}`, [["Open folder", () => openModuleApp("spaces", { path: DL_DIR })], ["Also on this computer", local]]);
+        setTimeout(() => el.remove(), 15000);
+      } catch (e) { show(`Not saved in the space: ${e.message}`, [["Save on this computer", local], ["Try again", space]]); }
+    };
+    if (d.state === "start") show("Download starts …");
+    else if (d.state === "progress") show(d.size ? `${mb(d.got)} of ${mb(d.size)}` : mb(d.got));
+    else if (d.state === "failed") show(`Download failed: ${d.text || ""}`);
+    else if (d.state === "done") {
+      const mode = isModuleOn("spaces") ? (this.settings.downloads || "space") : "local";
+      if (mode === "local") local();
+      else if (mode === "space") space();
+      else { el.style.display = ""; show(`${mb(d.size)} - where to?`, [["My space", space], ["This computer", local]]); }
     }
   }
 
@@ -1304,6 +1368,9 @@ class SjBrowser {
         <label>Search engine</label><select data-search>${d.engines.map((e) => `<option value="${esc(e.id)}" ${e.id === s.search ? "selected" : ""}>${esc(e.name)}</option>`).join("")}</select>
         <label>Default network</label><select data-net>${this.networks.map((n) => `<option value="${esc(n.id)}" ${n.id === s.default_network ? "selected" : ""}>${esc(n.name)}</option>`).join("")}</select>
         <label>Startup</label><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-restore ${s.restore ? "checked" : ""}> Open previous tabs</label>
+        <label>Downloads</label><select data-dl ${isModuleOn("spaces") ? "" : `disabled title="Needs the module “Spaces”"`}>
+          ${[["space", "In my space (folder Downloads)"], ["local", "On this computer"], ["ask", "Ask every time"]].map(([v, l]) =>
+            `<option value="${v}" ${(isModuleOn("spaces") ? s.downloads || "space" : "local") === v ? "selected" : ""}>${l}</option>`).join("")}</select>
         <label style="align-self:start">Certificate exceptions</label><div data-excs style="display:flex;flex-direction:column;gap:4px;max-height:140px;overflow:auto">
           ${(s.cert_exceptions || []).length ? s.cert_exceptions.map((h) => `<div style="display:flex;gap:6px;align-items:center"><span style="flex:1;font-family:monospace">${esc(h)}</span><button class="btn" data-exdel="${esc(h)}" title="Remove">✕</button></div>`).join("")
             : `<span style="color:var(--fx-sub)">None – accepted on the certificate warning page of a site</span>`}</div>
@@ -1323,7 +1390,8 @@ class SjBrowser {
       try {
         const r = await bq("/settings", { method: "PUT", body: { homepage: ov.querySelector("[data-home]").value.trim() || NEWTAB,
           search: ov.querySelector("[data-search]").value, default_network: ov.querySelector("[data-net]").value,
-          restore: ov.querySelector("[data-restore]").checked, cert_exceptions: excs } });
+          restore: ov.querySelector("[data-restore]").checked, cert_exceptions: excs,
+          ...(isModuleOn("spaces") ? { downloads: ov.querySelector("[data-dl]").value } : {}) } });
         const excChanged = (s.cert_exceptions || []).join(",") !== (r.settings.cert_exceptions || []).join(",");
         this.settings = r.settings; close(); this.renderChrome();
         if (excChanged) this.restartBrowser();

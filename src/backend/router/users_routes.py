@@ -8,7 +8,8 @@ Endpoints:
   POST   /api/users        -> create a new user
                                (with a choice of "one-time password" vs.
                                "set a final password directly")
-  PUT    /api/users/{id}   -> edit master data (name, email, tenant)
+  PUT    /api/users/{id}   -> edit master data (name, email, tenant), role
+  PUT    /api/users/{id}/disabled -> deactivate / activate an account
   DELETE /api/users/{id}   -> delete a user
 
   GET/PUT/DELETE /api/users/me/wallpaper -> own desktop background image
@@ -23,7 +24,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from app import db
-from app.auth import get_current_user, hash_password, require_admin, require_perm, is_super_admin
+from app.auth import get_current_user, hash_password, require_admin, require_perm, is_super_admin, set_disabled
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
@@ -115,6 +116,29 @@ class UpdateUserBody(BaseModel):
     display_name: str
     email: str | None = None
     tenant_id: str | None = None
+    role: str | None = None        # admin | support | viewer (only full administrators may change it)
+
+
+class DisabledBody(BaseModel):
+    disabled: bool
+
+
+def _protect_admin(target: dict, actor: dict) -> None:
+    """Accounts of administrators are only touched by administrators - otherwise the right
+    "create users" would be enough to lock out or take over the administration."""
+    if is_super_admin(actor):
+        return
+    active = {**target, "disabled": 0}
+    if is_super_admin(active):
+        raise HTTPException(403, "Only administrators can change an administrator account")
+
+
+def _keep_one_admin(target: dict) -> None:
+    """Somebody has to stay who can sign in and administer."""
+    if not is_super_admin(target):
+        return
+    if not any(u["id"] != target["id"] and is_super_admin(u) and u.get("role") != "api" for u in db.list_users()):
+        raise HTTPException(400, "This is the last active administrator - there must always be one")
 
 
 def _check_email(email: str | None, own_id: str | None = None) -> str | None:
@@ -179,6 +203,8 @@ def create_user(body: CreateUserBody, user: dict = Depends(get_current_user)):
     # "api" = template "API user" (module "api" creates the matching group)
     if body.role not in ("admin", "support", "viewer", "api"):
         raise HTTPException(400, "Unknown role (allowed: admin, support, viewer)")
+    if body.role == "admin" and not is_super_admin(user):
+        raise HTTPException(403, "Only administrators can create administrators")
 
     # API account (template "API user", module "api"): NO password, NO first
     # login - instead a JWT-signed API key that is shown exactly once. A
@@ -237,12 +263,47 @@ def edit_user(user_id: str, body: UpdateUserBody, user: dict = Depends(get_curre
     target = db.get_user_by_id(user_id)
     if not target:
         raise HTTPException(404, "User not found")
+    _protect_admin(target, user)
     name = (body.display_name or "").strip() or target["username"]
     email = _check_email(body.email, own_id=user_id)
     tenant_id = _check_tenant(body.tenant_id)
+    role = (body.role or "").strip()
+    if role and role != target["role"]:
+        if not is_super_admin(user):
+            raise HTTPException(403, "Only administrators can change the role")
+        if role not in ("admin", "support", "viewer") or target["role"] == "api":
+            raise HTTPException(400, "This role change is not possible")
+        if user_id == user["id"]:
+            raise HTTPException(400, "You cannot change your own role")
+        if target["role"] == "admin":
+            _keep_one_admin(target)
+        db.set_user_role(user_id, role)
+        db.add_audit_entry(user["username"], "user.role", target=target["username"],
+                           details=f"{target['role']} -> {role}")
     db.update_user_master_data(user_id, name, email, tenant_id)
     db.add_audit_entry(user["username"], "user.updated", target=target["username"],
                        details=f"name={name}, email={email or '-'}, tenant={tenant_id or '-'}")
+    return {"ok": True}
+
+
+@router.put("/{user_id}/disabled")
+async def disable_user(user_id: str, body: DisabledBody, user: dict = Depends(get_current_user)):
+    """Deactivate/activate an account. Everything of it stays; it just cannot sign in anywhere
+    any more (dashboard, client app, API, network drive) and running sessions end."""
+    require_perm(user, "create_users")
+    target = db.get_user_by_id(user_id)
+    if not target:
+        raise HTTPException(404, "User not found")
+    _protect_admin(target, user)
+    if body.disabled:
+        if user_id == user["id"]:
+            raise HTTPException(400, "You cannot deactivate yourself")
+        _keep_one_admin(target)
+    set_disabled(user_id, body.disabled)
+    db.add_audit_entry(user["username"], "user.disabled" if body.disabled else "user.enabled", target=target["username"])
+    if body.disabled:
+        from app.sockets import kick_user
+        await kick_user(target)
     return {"ok": True}
 
 
@@ -252,6 +313,9 @@ def remove_user(user_id: str, user: dict = Depends(get_current_user)):
     if user_id == user["id"]:
         raise HTTPException(400, "You cannot delete yourself")
     gone = db.get_user_by_id(user_id) or {}
+    if gone:
+        _protect_admin(gone, user)
+        _keep_one_admin(gone)
     db.delete_user(user_id)
     try:
         wp, _ = _wp_find(user_id)          # own wallpaper goes with the account

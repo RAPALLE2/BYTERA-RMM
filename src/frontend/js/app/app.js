@@ -1124,6 +1124,13 @@ function initLiveUpdates() {
     } catch {}
   });
 
+  // This account was deactivated (settings -> users): sign out right away.
+  dashboardSocket.on("account:disabled", ({ user_id }) => {
+    if (user_id !== state.user?.id) return;
+    clearToken();
+    location.reload();
+  });
+
   // "Make me admin" request: only users who may approve it see the hint.
   dashboardSocket.on("tempadmin:request", ({ client_id, requested_by }) => {
     try {

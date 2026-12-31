@@ -14,7 +14,7 @@ import { esc, uiConfirm, uiModal } from "../app/utils.js";
 import { condenseHints } from "../app/help.js";
 import { buildSubTabs } from "../app/subtabs.js";
 import { t } from "../app/i18n.js";
-import { isAdmin, hasGlobalPerm } from "../app/state.js";
+import { isAdmin, hasGlobalPerm, state } from "../app/state.js";
 import { renderSource, collectBrowserInfo } from "./source.js";
 import { getToken } from "../app/api.js";
 import { saveUrlAs } from "../app/utils.js";
@@ -1157,8 +1157,8 @@ export function renderSettings(body, win) {
         </div>
         <div style="overflow-x:auto">
         <table class="data-table">
-          <thead><tr><th>${t("username")}</th><th>${t("name")}</th><th>E-mail</th><th>Tenant</th><th>${t("set_role")}</th><th>${t("pm_groups")}</th><th></th><th></th></tr></thead>
-          <tbody id="su-list"><tr><td colspan="8" style="color:var(--subtext)">${t("loading")}</td></tr></tbody>
+          <thead><tr><th>${t("username")}</th><th>${t("name")}</th><th>E-mail</th><th>Tenant</th><th>${t("set_role")}</th><th>${t("pm_groups")}</th><th></th><th></th><th></th></tr></thead>
+          <tbody id="su-list"><tr><td colspan="9" style="color:var(--subtext)">${t("loading")}</td></tr></tbody>
         </table>
         </div>
       </div>
@@ -1208,7 +1208,7 @@ export function renderSettings(body, win) {
         [allUsers, allGroups] = await Promise.all([api.getUsers(), api.getGroups().catch(() => [])]);
         drawUsers();
       } catch (e) {
-        list.innerHTML = `<tr><td colspan="8" style="color:var(--danger)">${esc(e.message)}</td></tr>`;
+        list.innerHTML = `<tr><td colspan="9" style="color:var(--danger)">${esc(e.message)}</td></tr>`;
       }
     }
 
@@ -1225,11 +1225,13 @@ export function renderSettings(body, win) {
       });
       {
         list.innerHTML = users.length ? ""
-          : `<tr><td colspan="8" style="color:var(--subtext)">No matching users</td></tr>`;
+          : `<tr><td colspan="9" style="color:var(--subtext)">No matching users</td></tr>`;
         for (const u of users) {
           const tr = document.createElement("tr");
+          if (u.disabled) tr.style.opacity = "0.6";
+          const me = u.id === state.user?.id;
           tr.innerHTML = `
-            <td>${esc(u.username)}</td>
+            <td>${esc(u.username)}${u.disabled ? ` <span style="color:#f59e0b;font-size:11px;font-weight:700">DEACTIVATED</span>` : ""}</td>
             <td>${esc(u.display_name)}</td>
             <td>${u.email ? esc(u.email) : `<span style="color:var(--subtext)">—</span>`}</td>
             <td>${u.tenant_name ? esc(u.tenant_name) : `<span style="color:var(--subtext)">—</span>`}</td>
@@ -1239,6 +1241,7 @@ export function renderSettings(body, win) {
                 : u.must_change_pw ? ` <span style="color:var(--warn)">(${t("set_pw_change_pending")})</span>` : ""}</td>
             <td><button class="btn" data-groups="${u.id}">${t("pm_groups")}…</button></td>
             <td><button class="btn" data-edit="${u.id}">${t("edit")}</button></td>
+            <td><button class="btn" data-disable="${u.id}" ${me ? `disabled title="You cannot deactivate yourself"` : ""}>${u.disabled ? "Activate" : "Deactivate"}</button></td>
             <td><button class="btn btn-danger" data-del="${u.id}">${t("delete")}</button></td>`;
           list.appendChild(tr);
         }
@@ -1246,6 +1249,16 @@ export function renderSettings(body, win) {
           btn.addEventListener("click", async () => {
             if (!(await uiConfirm(t("u_benutzer_wirklich_loschen"), { okText: t("delete"), danger: true }))) return;
             try { await api.deleteUser(btn.dataset.del); loadUsers(); }
+            catch (e) { window.notify?.(e.message, "error"); }
+          })
+        );
+        list.querySelectorAll("[data-disable]").forEach((btn) =>
+          btn.addEventListener("click", async () => {
+            const u = allUsers.find((x) => x.id === btn.dataset.disable);
+            if (!u.disabled && !(await uiConfirm(`Deactivate the account ${u.username}?`, {
+              description: "The account can no longer sign in anywhere and is signed out immediately. All data stays; you can activate it again at any time.",
+              okText: "Deactivate", danger: true }))) return;
+            try { await api.setUserDisabled(u.id, !u.disabled); await loadUsers(); }
             catch (e) { window.notify?.(e.message, "error"); }
           })
         );
@@ -1266,6 +1279,15 @@ export function renderSettings(body, win) {
         <div class="form-row"><label>${t("name")}</label><input type="text" id="eu-name" value="${esc(u.display_name || "")}" /></div>
         <div class="form-row"><label>E-mail</label><input type="email" id="eu-email" value="${esc(u.email || "")}" placeholder="name@company.com" /></div>
         <div class="form-row"><label>Tenant</label><select id="eu-tenant"><option value="">— No tenant —</option>${tenantOptions(u.tenant_id || "")}</select></div>
+        ${isAdmin() && u.role !== "api" ? `<div class="form-row"><label>${t("set_role")}</label>
+          <select id="eu-role" ${u.id === state.user?.id ? "disabled" : ""}>
+            <option value="admin" ${u.role === "admin" ? "selected" : ""}>${t("set_role_admin")}</option>
+            <option value="support" ${u.role === "support" ? "selected" : ""}>${t("set_role_support")}</option>
+            <option value="viewer" ${["admin", "support"].includes(u.role) ? "" : "selected"}>User (rights via groups)</option>
+          </select>
+          <div style="font-size:11.5px;color:var(--subtext);margin-top:4px">${u.id === state.user?.id ? "You cannot change your own role."
+            : u.admin_via === "permission" ? "Is an administrator through a group or a single right - change that under Groups or Permissions."
+              : "The default groups of the role are changed along; groups assigned by hand stay."}</div></div>` : ""}
         <div id="eu-error" class="form-error hidden"></div>
         <div class="ui-modal-foot"><button class="btn" data-cancel>${t("cancel")}</button>
           <button class="btn-primary" data-ok>${t("save")}</button></div>`, { width: 460 });
@@ -1277,6 +1299,7 @@ export function renderSettings(body, win) {
             display_name: m.el.querySelector("#eu-name").value.trim() || u.username,
             email: m.el.querySelector("#eu-email").value.trim() || null,
             tenant_id: m.el.querySelector("#eu-tenant").value || null,
+            role: m.el.querySelector("#eu-role:not(:disabled)")?.value || null,
           });
           m.close();
           window.notify?.("User updated", "success");
