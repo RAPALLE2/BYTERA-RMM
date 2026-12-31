@@ -8,6 +8,13 @@ Visit the Website for further information [BYTERA.run](https://bytera.run)
 
 > **Security documentation:** how agents and the backend authenticate and encrypt, how the password manager works, and how remote-screen requests, consent and rights are handled is described in [`SECURITY.md`](SECURITY.md).
 
+![Dashboard with the status of all devices](docs/images/dashboard.png)
+
+| | |
+|---|---|
+| ![Device page with actions and live metrics](docs/images/client.png)<br>**Device page** – actions and live metrics | ![Start menu with app categories](docs/images/start-menu.png)<br>**Start menu** – all apps by category |
+| ![Notebook with a shared document](docs/images/notebook.png)<br>**Notebook** – write together, with images and drawings | ![Previous versions of a file with comparison](docs/images/file-versions.png)<br>**File versions** – compare and roll back |
+
 ## Table of contents
 
 1. [Important notice](#important-notice)
@@ -222,9 +229,9 @@ All modules are **disabled by default**. Administrators switch them on in the **
 
 | Module | Contains |
 |---|---|
-| `collab` | Chat, calendar with org chart, to-dos, notepad, calculator, clock (each switchable) |
+| `collab` | Calendar with org chart, to-dos, notebook (text and documents with tables, images and drawings; shared notes can be edited by several people at once), calculator, clock (each switchable) |
 | `tickets` | Ticket system with optional public portal `/web/tickets` |
-| `spaces` | Personal, team and public storage with sharing, Git repositories |
+| `spaces` | Personal, team and public storage with sharing, previous versions of every file (deltas, comparison, rollback), restoring deleted files, Git repositories |
 | `calls` | Audio/video calls and screen sharing (WebRTC, DTLS-SRTP) |
 | `workbay` | Always-on-top mini window with scratch note, clipboard and window tray |
 | `links` | URL shortener and QR code generator |
@@ -237,7 +244,7 @@ All modules are **disabled by default**. Administrators switch them on in the **
 |---|---|
 | `api` | REST API `/api/v1`, API keys, webhooks, call log |
 | `styles` | Interfaces *Classic* and *Classic Hard* (Proxmox-like); custom styles as folders |
-| `ai` | AI chat with provider connections |
+| `ai` | AI chat with provider connections; images, videos (as frames), PDF, Office files, archives and text files can be attached |
 | `audioplayer` | Audio player, media library, Spotify |
 | `gamehub` | Mini games, tower defense, high scores |
 | `example` | Reference module with a full guide (`src/modules/example/backend/GUIDE.md`) |

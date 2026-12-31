@@ -146,7 +146,12 @@ function markLoading(root) {
 }
 try {
   new MutationObserver((muts) => {
-    for (const m of muts) for (const n of m.addedNodes) markLoading(n);
+    for (const m of muts) {
+      // The real content has arrived in the same element: the spinner goes away.
+      const old = m.addedNodes.length && m.target instanceof Element ? m.target.closest(".ui-loading") : null;
+      if (old && !LOADING_RE.test(old.textContent || "")) old.classList.remove("ui-loading");
+      for (const n of m.addedNodes) markLoading(n);
+    }
   }).observe(document.documentElement, { childList: true, subtree: true });
 } catch { /* very old browser */ }
 

@@ -14,6 +14,7 @@ import { withBackground, resolveJob } from "/js/app/bgjobs.js";
 import { esc, uiConfirm, uiPrompt, uiChoice, uiModal } from "/js/app/utils.js";
 import { createFileView } from "/js/app/fileview.js";
 import { registerCleanup } from "/js/app/windowmanager.js";
+import { versionsDialog, deletedDialog } from "./versions.js";
 
 // ------------------------------------------------------------------ HTTP
 export async function sreq(path, opts = {}) {
@@ -93,7 +94,7 @@ function wirePicker(root) {
 }
 
 // ------------------------------------------------------------------ sharing
-async function shareDialog(path, ref, onDone) {
+export async function shareDialog(path, ref, onDone) {
   const dir = await directory();
   const all = await sreq("/shares");
   const name = path.split("/").pop();
@@ -386,14 +387,21 @@ export async function renderSpacesBrowser(root, opts = {}) {
       await sreq("/fs/upload", { method: "POST", body: fd });
     },
     entryMenu(e, c) {
-      if (!c.listing?.can_share || e.virtual) return [];
-      return [{ icon: "🔗", label: "Share", fn: () => shareDialog(e.path, { space_id: c.listing.space_id, space_rel: join(c.listing.space_rel, e.name) }) }];
+      const items = [];
+      if (c.listing?.writable && !e.isDir && !e.virtual) {
+        items.push({ icon: "🕘", label: "Previous versions", fn: () => versionsDialog(e.path, () => view.refresh()) });
+      }
+      if (c.listing?.can_share && !e.virtual) {
+        items.push({ icon: "🔗", label: "Share", fn: () => shareDialog(e.path, { space_id: c.listing.space_id, space_rel: join(c.listing.space_rel, e.name) }) });
+      }
+      return items;
     },
     toolbar(slot, c) {
       const path = c.path, info = c.listing;
       const head = path.split("/")[0];
       const depth = path ? path.split("/").length : 0;
       if (info?.writable) tb(slot, "🌿 Git", () => gitDialog(path, () => view.refresh()));
+      if (info?.writable) tb(slot, "♻️ Deleted files", () => deletedDialog(path, () => view.refresh()));
       if (info?.can_share && depth > (head === "My space" ? 1 : 2)) {
         tb(slot, "🔗 Share folder", () => shareDialog(path, { space_id: info.space_id, space_rel: info.space_rel }));
       }

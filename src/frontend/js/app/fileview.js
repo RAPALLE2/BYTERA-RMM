@@ -303,7 +303,10 @@ export function createFileView(host, adapter, opts = {}) {
     btn("mkdir").style.display = w && A.mkdir ? "" : "none";
     btn("newfile").style.display = w && (A.newFile || A.writeText) ? "" : "none";
     btn("upload").style.display = w && A.upload ? "" : "none";
-    btn("dlsel").style.display = A.readBlob && selected().some((e) => !e.isDir) ? "" : "none";
+    // Only invisible, not gone: otherwise the toolbar can wrap on selecting and the list
+    // jumps away under the mouse (the second click of a double-click hits another file).
+    btn("dlsel").style.display = A.readBlob ? "" : "none";
+    btn("dlsel").style.visibility = selected().some((e) => !e.isDir) ? "" : "hidden";
     slotEl.innerHTML = "";
     try { A.toolbar?.(slotEl, ctx()); } catch (e) { console.warn("[fileview] toolbar", e); }
   }
@@ -702,8 +705,10 @@ export function createFileView(host, adapter, opts = {}) {
   });
   fileIn.addEventListener("change", () => { const f = [...fileIn.files]; fileIn.value = ""; doUpload(f); });
 
+  let rightRow = null;               // entry the right button went down on
   listEl.addEventListener("mousedown", (ev) => {
     const tr = ev.target.closest("tr.fv-row");
+    rightRow = ev.button === 2 && tr ? { e: entries[+tr.dataset.i], ts: Date.now() } : null;
     if (!tr) { if (ev.button === 0 && !ev.target.closest("th")) { sel.clear(); focusIdx = -1; paintSel(); drawButtons(); drawFoot(); } return; }
     const i = +tr.dataset.i;
     if (ev.button === 2) {           // right click keeps a multi-selection
@@ -721,7 +726,10 @@ export function createFileView(host, adapter, opts = {}) {
   listEl.addEventListener("contextmenu", (ev) => {
     ev.preventDefault();
     const tr = ev.target.closest("tr.fv-row");
-    if (tr) showMenu(ev.clientX, ev.clientY, entryMenu(entries[+tr.dataset.i]));
+    // The menu belongs to the entry that was clicked, even if the list has moved since.
+    const hit = rightRow && Date.now() - rightRow.ts < 1500 && entries.includes(rightRow.e) ? rightRow.e : tr && entries[+tr.dataset.i];
+    rightRow = null;
+    if (hit) showMenu(ev.clientX, ev.clientY, entryMenu(hit));
     else showMenu(ev.clientX, ev.clientY, bgMenu());
   });
   // Touch: long press = context menu (phones have no right click).

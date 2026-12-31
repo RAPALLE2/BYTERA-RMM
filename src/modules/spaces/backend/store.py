@@ -180,6 +180,8 @@ def delete_space(space_id: str) -> None:
         _save(SHARES_FILE, sh)
     d = space_dir(space_id)
     shutil.rmtree(d, ignore_errors=True)
+    from . import versions
+    versions.drop_space(space_id)
 
 
 # ------------------------------------------------------------------ shares

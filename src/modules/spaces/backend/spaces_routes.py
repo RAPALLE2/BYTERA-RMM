@@ -12,6 +12,13 @@
 #   POST   /api/spaces/fs/mkdir                 {path}
 #   POST   /api/spaces/fs/delete                {path}
 #   POST   /api/spaces/fs/move                  {src, dst}
+# Previous versions (versions.py, needs write access)
+#   GET    /api/spaces/fs/versions?path=        history of a file
+#   GET    /api/spaces/fs/versions/content?path=&id=     download/show an old version
+#   GET    /api/spaces/fs/versions/diff?path=&id=        difference old version -> current file
+#   POST   /api/spaces/fs/versions/{restore|snapshot|delete}   {path, id | note}
+#   GET    /api/spaces/fs/deleted?path=         deleted files in a folder (and below)
+#   POST   /api/spaces/fs/deleted/{restore|purge}              {path, id}
 # Spaces
 #   GET    /api/spaces                          my spaces + rights
 #   POST   /api/spaces                          {kind: team|public, name, description, members}
@@ -31,12 +38,17 @@
 
 from __future__ import annotations
 
+import difflib
+import html
 import mimetypes
+import re
 import time
+from urllib.parse import quote
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 from app import db
@@ -147,7 +159,7 @@ async def fs_upload(path: str = Form(""), files: list[UploadFile] = File(...),
         if len(data) > MAX_UPLOAD:
             raise HTTPException(413, f"{name}: too big")
         try:
-            vfs.write(user, _parts(path) + [name], data)
+            await run_in_threadpool(vfs.write, user, _parts(path) + [name], data)
         except Exception as e:
             _err(e)
         saved.append(name)
@@ -158,7 +170,7 @@ async def fs_upload(path: str = Form(""), files: list[UploadFile] = File(...),
 @router.post("/fs/write")
 def fs_write(body: WriteBody, user: dict = Depends(get_current_user)):
     try:
-        vfs.write(user, _parts(body.path), body.text.encode("utf-8"))
+        vfs.write(user, _parts(body.path), body.text.encode("utf-8"), autosave=True)
     except Exception as e:
         _err(e)
     return {"ok": True}
@@ -191,6 +203,105 @@ def fs_move(body: MoveBody, user: dict = Depends(get_current_user)):
         _err(e)
     _audit(user, "move", f"{body.src} -> {body.dst}")
     return {"ok": True}
+
+
+# ================================================================== versions
+class VersionBody(BaseModel):
+    path: str
+    id: int = 0
+    note: str = ""
+
+
+def _text(data: bytes) -> list[str] | None:
+    if b"\x00" in data[:8000] or len(data) > 1_000_000:
+        return None
+    text = data.decode("utf-8", errors="replace")
+    if text.startswith("<!doctype html>") and "<!-- BYTERA note -->" in text[:100]:
+        # Document of the notebook: compare what one reads, not the HTML.
+        text = re.sub(r"<img[^>]*>", "[🖼️]", text.split("-->", 1)[1])
+        text = html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"</t[dh]>\s*<t[dh][^>]*>", " | ", text)))
+        return [ln for ln in text.splitlines() if ln.strip()]
+    return text.splitlines()
+
+
+@router.get("/fs/versions")
+def fs_versions(path: str, user: dict = Depends(get_current_user)):
+    try:
+        return vfs.file_history(user, _parts(path))
+    except Exception as e:
+        _err(e)
+
+
+@router.get("/fs/versions/content")
+def fs_version_content(path: str, id: int, user: dict = Depends(get_current_user)):
+    try:
+        data, _ = vfs.version_content(user, _parts(path), id)
+    except Exception as e:
+        _err(e)
+    name = _parts(path)[-1]
+    # Always as a download: an old HTML file must never run as a page of the dashboard.
+    return Response(data, media_type="application/octet-stream",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
+
+
+@router.get("/fs/versions/diff")
+def fs_version_diff(path: str, id: int, user: dict = Depends(get_current_user)):
+    try:
+        old, _ = vfs.version_content(user, _parts(path), id)
+        new = vfs.read(user, _parts(path))
+    except Exception as e:
+        _err(e)
+    a, b = _text(old), _text(new)
+    if a is None or b is None:
+        return {"text": False, "same": old == new, "lines": []}
+    if len(a) + len(b) > 40_000:
+        return {"text": False, "same": old == new, "lines": []}
+    out = list(difflib.unified_diff(a, b, "version", "current", lineterm="", n=3))[2:]
+    return {"text": True, "same": old == new, "lines": [ln[:2000] for ln in out[:5000]], "cut": len(out) > 5000}
+
+
+@router.post("/fs/versions/{op}")
+def fs_version_op(op: str, body: VersionBody, user: dict = Depends(get_current_user)):
+    parts = _parts(body.path)
+    try:
+        if op == "restore":
+            vfs.version_restore(user, parts, body.id)
+        elif op == "snapshot":
+            if not body.note.strip():
+                raise ValueError("Please enter a description")
+            vfs.version_snapshot(user, parts, body.note.strip()[:200])
+        elif op == "delete":
+            vfs.version_remove(user, parts, body.id)
+        else:
+            raise KeyError(op)
+    except Exception as e:
+        _err(e)
+    _audit(user, f"version.{op}", body.path)
+    return {"ok": True}
+
+
+@router.get("/fs/deleted")
+def fs_deleted(path: str, user: dict = Depends(get_current_user)):
+    try:
+        return {"files": vfs.deleted_files(user, _parts(path))}
+    except Exception as e:
+        _err(e)
+
+
+@router.post("/fs/deleted/{op}")
+def fs_deleted_op(op: str, body: VersionBody, user: dict = Depends(get_current_user)):
+    try:
+        if op == "restore":
+            res = {"ok": True, "path": vfs.deleted_restore(user, _parts(body.path), body.id)}
+        elif op == "purge":
+            vfs.deleted_purge(user, _parts(body.path), body.id)
+            res = {"ok": True}
+        else:
+            raise KeyError(op)
+    except Exception as e:
+        _err(e)
+    _audit(user, f"deleted.{op}", body.path)
+    return res
 
 
 # ================================================================== Spaces
@@ -434,17 +545,20 @@ async def attach(file: UploadFile = File(...), area: str = Form("chat"), user: d
     if not access.has(user, "get_user_space"):
         raise HTTPException(403, "Attachments need your own space (right “Use own space”)")
     mt = file.content_type or mimetypes.guess_type(file.filename or "")[0] or ""
-    if not mt.startswith(ATTACH_TYPES):
+    # The AI chat reads the files on the server (text, ZIP, Office, PDF, video ...),
+    # chat and tickets show them directly - only there the type matters.
+    if area != "ai" and not mt.startswith(ATTACH_TYPES):
         raise HTTPException(400, "This file type cannot be attached")
-    data = await file.read()
-    if len(data) > 50 * 1024 * 1024:
-        raise HTTPException(413, "Attachment too big (max. 50 MB)")
+    limit = 200 if area == "ai" else 50
+    data = await file.read(limit * 1024 * 1024 + 1)
+    if len(data) > limit * 1024 * 1024:
+        raise HTTPException(413, f"Attachment too big (max. {limit} MB)")
     base = store.safe_segment(Path(file.filename or "image").name)
     stamp = time.strftime("%Y-%m-%d_%H%M%S")
     name = f"{stamp}_{base}"
     rel = f"{_media_folder(mt)}/{name}"
     try:
-        vfs.write(user, [vfs.MY] + rel.split("/"), data)
+        await run_in_threadpool(vfs.write, user, [vfs.MY] + rel.split("/"), data)
     except Exception as e:
         _err(e)
     sh = store.create_share(space_id=store.personal_id(user["id"]), path=rel, owner=user["id"],

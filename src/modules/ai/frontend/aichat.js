@@ -7,13 +7,14 @@
 // never be read again afterwards (backend proxy).
 import { api } from "/js/app/api.js";
 import { state } from "/js/app/state.js";
-import { esc, uiConfirm } from "/js/app/utils.js";
+import { esc, uiConfirm, formatBytes } from "/js/app/utils.js";
 import { t } from "/js/app/i18n.js";
 import { getModuleApi } from "/js/app/modules.js";
 
-// Module "spaces" (if active): attach images like in the chat - the file
-// lands in the own space under media/image/ and appears as
-// [[space-img:<token>|<name>]] in the message.
+// Module "spaces" (if active): attach files of any kind. The file lands in the own
+// space under media/…; the message only carries its token. The backend prepares it for
+// the model (attachments.py). Older messages have images as
+// [[space-img:<token>|<name>]] in the text.
 const spaces = () => getModuleApi("spaces");
 const SPACE_IMG_RE = /\[\[space-img:([A-Za-z0-9_-]+)\|([^\]]*)\]\]/g;
 const _blobCache = new Map();   // token -> object URL (loading once is enough)
@@ -93,7 +94,7 @@ export function renderMessageHtml(text) {
 // Load placeholder images ([[space-img:…]]) with login.
 async function loadSpaceImages(root) {
   const sp = spaces();
-  for (const img of root.querySelectorAll("img[data-sptoken]")) {
+  for (const img of root.querySelectorAll("[data-sptoken]")) {
     const token = img.dataset.sptoken;
     delete img.dataset.sptoken;
     if (!sp) { img.alt += " (module “Spaces” is off)"; continue; }
@@ -106,11 +107,36 @@ async function loadSpaceImages(root) {
   }
 }
 
+const fileIcon = (a) => {
+  const m = a.mime || "";
+  if (m.startsWith("image/")) return "🖼️";
+  if (m.startsWith("video/")) return "🎬";
+  if (m.startsWith("audio/")) return "🎵";
+  if (m === "application/pdf") return "📕";
+  if (/\.(zip|7z|rar|gz|tgz|tar|xz)$/i.test(a.name)) return "🗜️";
+  return "📄";
+};
+
+/** Attachments of a sent message: images and videos are shown, the rest as a file chip. */
+function attachmentsHtml(list) {
+  return (list || []).map((a) => {
+    const show = /^image\/(png|jpe?g|gif|webp|avif|bmp)$/.test(a.mime || "");
+    if (show) return `<img data-sptoken="${esc(a.token)}" alt="${esc(a.name)}" title="${esc(a.name)}"
+      style="max-width:100%;max-height:320px;border-radius:8px;margin:0 0 6px;display:block;min-height:40px" />`;
+    if ((a.mime || "").startsWith("video/")) return `<video data-sptoken="${esc(a.token)}" title="${esc(a.name)}" controls preload="metadata"
+      style="max-width:100%;max-height:320px;border-radius:8px;margin:0 0 6px;display:block"></video>`;
+    return `<button data-dl="${esc(a.token)}" data-name="${esc(a.name)}" title="Download" data-no-i18n
+      style="display:flex;gap:6px;align-items:center;margin:0 0 6px;padding:6px 10px;border:1px solid rgba(127,127,127,.4);border-radius:8px;background:rgba(0,0,0,.15);color:inherit;cursor:pointer;max-width:100%">
+      ${fileIcon(a)} <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.name)}</span> <small>${formatBytes(a.size || 0)}</small></button>`;
+  }).join("");
+}
+
 export function renderAiChat(body, win) {
   let connections = [];
   let subjects = { users: [], groups: [] };
   let currentId = null;
-  let messages = [];        // {role:'user'|'assistant', content}
+  let messages = [];        // {role:'user'|'assistant', content, attachments?}
+  let files = [];           // attachments of the next message {token, name, mime, size} | {name, busy}
   let busy = false;
 
   body.innerHTML = `
@@ -125,11 +151,12 @@ export function renderAiChat(body, win) {
       <div style="flex:1;display:flex;flex-direction:column;min-width:0">
         <div id="ai-head" style="padding:8px 14px;border-bottom:1px solid var(--border);font-size:13px;color:var(--subtext)">${t("ai_no_conn_selected")}</div>
         <div id="ai-msgs" style="flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:10px"></div>
+        <div id="ai-files" style="display:none;flex-wrap:wrap;gap:6px;padding:8px 14px 0;border-top:1px solid var(--border)" data-no-i18n></div>
         <div style="display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--border)">
           <textarea id="ai-input" rows="2" placeholder="Type a message… (Enter = send, Shift+Enter = new line)"
             style="flex:1;resize:none"></textarea>
-          ${spaces() ? `<button class="btn btn-icon" id="ai-img" title="Attach an image (stored in your space under media/image)" style="flex:none;align-self:stretch;height:auto">🖼️</button>
-          <input type="file" id="ai-imgfile" accept="image/*" multiple style="display:none">` : ""}
+          ${spaces() ? `<button class="btn btn-icon" id="ai-img" title="Attach files: images, videos, PDF, Office, ZIP, text … (stored in your space under media)" style="flex:none;align-self:stretch;height:auto">📎</button>
+          <input type="file" id="ai-imgfile" multiple style="display:none">` : ""}
           <button class="btn-primary" id="ai-send">Send</button>
         </div>
       </div>
@@ -207,46 +234,70 @@ export function renderAiChat(body, win) {
       <div style="align-self:${m.role === "user" ? "flex-end" : "flex-start"};max-width:80%;
            background:${m.role === "user" ? "var(--accent, #2f6feb)" : "var(--panel-2)"};
            color:${m.role === "user" ? "#fff" : "var(--text)"};
-           border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:13px;white-space:pre-wrap;word-break:break-word">${renderMessageHtml(m.content)}</div>
+           border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:13px;white-space:pre-wrap;word-break:break-word">${attachmentsHtml(m.attachments)}${renderMessageHtml(m.content)}</div>
     `).join("") + (busy ? `<div style="color:var(--subtext);font-size:12px">⏳ ${esc(c.model)} is thinking…</div>` : "");
+    msgsEl.querySelectorAll("[data-dl]").forEach((b) => b.addEventListener("click", async () => {
+      try {
+        const a = document.createElement("a");
+        a.href = await spaces().blobUrl(`/api/spaces/s/${b.dataset.dl}/download`); a.download = b.dataset.name; a.click();
+      } catch (e) { window.notify?.(e.message, "error"); }
+    }));
+    // Media get their size only when loaded - stay at the end then.
+    const toEnd = () => { msgsEl.scrollTop = msgsEl.scrollHeight; };
+    msgsEl.querySelectorAll("img, video").forEach((m) => { m.addEventListener("load", toEnd); m.addEventListener("loadedmetadata", toEnd); });
     msgsEl.scrollTop = msgsEl.scrollHeight;
     loadSpaceImages(msgsEl).then(() => { msgsEl.scrollTop = msgsEl.scrollHeight; });
   }
 
-  // --- attach images (button, Ctrl+V, drag & drop) -> own space media/image ---
-  async function attachImages(files) {
+  // --- attach files (button, Ctrl+V, drag & drop) -> own space media/… ---
+  const filesEl = body.querySelector("#ai-files");
+  function drawFiles() {
+    filesEl.style.display = files.length ? "flex" : "none";
+    filesEl.innerHTML = files.map((f, i) => `<span style="display:inline-flex;gap:6px;align-items:center;padding:4px 8px;border:1px solid var(--border);border-radius:8px;background:var(--panel-2);font-size:12px;max-width:260px">
+      ${f.busy ? "⏳" : fileIcon(f)} <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</span>
+      <button data-rm="${i}" title="Remove" style="border:0;background:none;color:var(--subtext);cursor:pointer;padding:0 2px">✕</button></span>`).join("");
+    filesEl.querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", () => { files.splice(+b.dataset.rm, 1); drawFiles(); }));
+    sendBtn.disabled = busy || files.some((f) => f.busy);
+  }
+  async function attachFiles(list) {
     const sp = spaces();
-    const imgs = [...files].filter((f) => f.type.startsWith("image/"));
-    if (!sp || !imgs.length) return;
-    for (const f of imgs) {
+    if (!sp) return;
+    await Promise.all([...list].map(async (f) => {
+      if (files.length >= 20) { window.notify?.("At most 20 files per message", "warn"); return; }
+      const slot = { name: f.name || "file", busy: true };
+      files.push(slot); drawFiles();
       try {
         const a = await sp.uploadAttachment(f, "ai");
-        const name = (a.name || "image").replace(/[\]|]/g, "_");
-        // Insert into the input - so you can still write text with it.
-        inputEl.value = (inputEl.value ? inputEl.value + "\n" : "") + `[[space-img:${a.token}|${name}]]`;
-      } catch (e) { window.notify?.("Image not attached: " + e.message, "error"); }
-    }
+        Object.assign(slot, { token: a.token, name: a.name, mime: a.mime, size: a.size, busy: false });
+      } catch (e) {
+        files = files.filter((x) => x !== slot);
+        window.notify?.("File not attached: " + e.message, "error");
+      }
+      drawFiles();
+    }));
     inputEl.focus();
   }
 
   async function send() {
     const text = inputEl.value.trim();
     const c = connections.find((x) => x.id === currentId);
-    if (!text || !c || busy) {
+    if ((!text && !files.length) || !c || busy || files.some((f) => f.busy)) {
       if (!c) window.notify?.(t("u_bitte_zuerst_links_eine_verbindung"), "info");
       return;
     }
     inputEl.value = "";
-    messages.push({ role: "user", content: text });
-    busy = true; sendBtn.disabled = true;
+    messages.push({ role: "user", content: text, ...(files.length ? { attachments: files } : {}) });
+    files = [];
+    busy = true; drawFiles();
     drawChat();
     try {
-      const res = await api.aiChat(c.id, messages);
+      const res = await api.aiChat(c.id, messages.filter((m) => !m.failed).map((m) => ({
+        role: m.role, content: m.content, attachments: (m.attachments || []).map((a) => a.token) })));
       messages.push({ role: "assistant", content: res.reply });
     } catch (e) {
-      messages.push({ role: "assistant", content: `⚠ ${t("error")}: ${e.message}` });
+      messages.push({ role: "assistant", content: `⚠ ${t("error")}: ${e.message}`, failed: true });
     }
-    busy = false; sendBtn.disabled = false;
+    busy = false; drawFiles();
     drawChat();
   }
   sendBtn.addEventListener("click", send);
@@ -257,15 +308,15 @@ export function renderAiChat(body, win) {
   const aiImgBtn = body.querySelector("#ai-img");
   const aiImgFile = body.querySelector("#ai-imgfile");
   aiImgBtn?.addEventListener("click", () => aiImgFile.click());
-  aiImgFile?.addEventListener("change", () => { attachImages(aiImgFile.files); aiImgFile.value = ""; });
+  aiImgFile?.addEventListener("change", () => { attachFiles([...aiImgFile.files]); aiImgFile.value = ""; });
   if (spaces()) {
     inputEl.addEventListener("paste", (e) => {
-      const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
-      if (files.length) { e.preventDefault(); attachImages(files); }
+      const pasted = [...(e.clipboardData?.files || [])];
+      if (pasted.length) { e.preventDefault(); attachFiles(pasted); }
     });
     msgsEl.addEventListener("dragover", (e) => { e.preventDefault(); msgsEl.style.outline = "2px dashed var(--accent)"; });
     msgsEl.addEventListener("dragleave", () => { msgsEl.style.outline = ""; });
-    msgsEl.addEventListener("drop", (e) => { e.preventDefault(); msgsEl.style.outline = ""; attachImages(e.dataTransfer?.files || []); });
+    msgsEl.addEventListener("drop", (e) => { e.preventDefault(); msgsEl.style.outline = ""; attachFiles(e.dataTransfer?.files || []); });
   }
 
   // ---------------- editor (create/edit) ----------------

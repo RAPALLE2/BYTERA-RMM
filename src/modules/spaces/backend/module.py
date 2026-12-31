@@ -7,7 +7,7 @@
 # Other modules/parts use the spaces via modules.use("spaces", "vfs") or
 # the REST API /api/spaces (relay, explorer, notebook, chat, tickets, audio player).
 
-from . import store
+from . import store, versions
 
 
 def on_startup(ctx):
@@ -16,6 +16,10 @@ def on_startup(ctx):
         store.migrate_legacy_storage()
     except Exception as exc:
         ctx.log(f"Moving the old storage folder failed: {exc}")
+    try:
+        versions.start()                 # previous versions of files (deltas, rollback)
+    except Exception as exc:
+        ctx.log(f"File versions are not available: {exc}")
 
 
 def on_enable(ctx):

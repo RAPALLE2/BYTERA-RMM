@@ -25,9 +25,11 @@ let CONN = null;        // active connection id
 let TREE = [];          // OUs/containers of the active connection
 
 export function renderAd(body) {
+  // No class names starting with "ad-" here: ad blockers (EasyList: ##.ad-root, ##.ad-side)
+  // take them for advertising and hide the whole window - it then looks just black.
   body.innerHTML = `
-    <div class="ad-root" style="display:flex;height:100%;min-height:0;font-size:13px">
-      <aside class="ad-side" style="width:230px;flex:0 0 230px;border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:auto;background:var(--panel-2,var(--panel))">
+    <div class="directory-root" style="display:flex;height:100%;min-height:0;font-size:13px">
+      <aside class="directory-nav" style="width:230px;flex:0 0 230px;border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:auto;background:var(--panel-2,var(--panel))">
         <div style="padding:14px 14px 10px;display:flex;align-items:center;gap:10px">
           <div style="width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,var(--accent),var(--accent-2,#38bdf8));display:grid;place-items:center;color:#07211d;font-weight:900;font-size:18px">AD</div>
           <div style="min-width:0"><div data-conn-name style="font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">—</div>

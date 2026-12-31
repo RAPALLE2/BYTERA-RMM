@@ -2,13 +2,16 @@
   "schema": 1,
   "id": "ai",
   "name": "KI-Chat",
-  "version": "1.0.0",
-  "description": "Chat with AI providers via the server (connections + proxy).",
+  "version": "1.1.0",
+  "description": "Chat with AI providers via the server (connections + proxy). Images, videos, PDF, Office files, archives and text files can be attached (needs the module “Spaces”).",
   "author": "BYTERA",
   "category": "KI",
   "icon": "🤖",
   "requires": [],
-  "pip": [],
+  "pip": [
+    "pypdf",
+    "imageio-ffmpeg"
+  ],
   "routers": [
     "ai_routes"
   ],

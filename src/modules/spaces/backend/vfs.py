@@ -16,12 +16,13 @@
 from __future__ import annotations
 
 import shutil
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from app import db
 
-from . import access, store
+from . import access, store, versions
 
 MY, TEAMS, PUBLIC, SHARED, ALL = "My space", "Teams", "Public", "Shared with me", "All spaces"
 ALL_PERSONAL, ALL_TEAMS, ALL_PUBLIC = "Personal", "Teams", "Public"
@@ -285,8 +286,13 @@ def read(user, parts: list[str]) -> bytes:
     return file_path(user, parts).read_bytes()
 
 
-def write(user, parts: list[str], data: bytes) -> None:
-    t = resolve(user, parts)
+def write(user, parts: list[str], data: bytes, *, autosave: bool = False, note: str = "") -> None:
+    """Write a file; the previous content stays available as a version (versions.py).
+    autosave=True: saved while typing - not every keystroke becomes a version."""
+    write_target(user, resolve(user, parts), data, autosave=autosave, note=note)
+
+
+def write_target(user, t: Target, data: bytes, *, autosave: bool = False, note: str = "") -> None:
     _need(t, access.WRITE)
     p = t.path
     if p.is_dir():
@@ -294,7 +300,7 @@ def write(user, parts: list[str], data: bytes) -> None:
     old = p.stat().st_size if p.exists() else 0
     _check_quota(t, len(data or b"") - old)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_bytes(data or b"")
+    versions.write(t.space_id, t.space_rel, p, data or b"", by=user["username"], autosave=autosave, note=note)
 
 
 def _space_folder(parts: list[str]) -> str | None:
@@ -335,6 +341,8 @@ def delete(user, parts: list[str]) -> None:
     if not t.rel:
         raise PermissionError("The space itself cannot be deleted here")
     p = t.path
+    if p.exists():
+        versions.before_delete(t.space_id, t.space_rel, p, by=user["username"])
     if p.is_dir():
         shutil.rmtree(p)
     elif p.exists():
@@ -372,7 +380,92 @@ def move(user, src: list[str], dst: list[str]) -> None:
         raise FileExistsError(pb.name)
     pb.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(pa), str(pb))
+    versions.moved(a.space_id, a.space_rel, b.space_id, b.space_rel)
     if a.space_id == b.space_id:
         store.move_share_paths(a.space_id, a.space_rel, b.space_rel)
     else:
         store.drop_shares_under(a.space_id, a.space_rel)
+
+
+# ------------------------------------------------------------------ versions
+# Write access is needed for all of it: whoever may only read a shared file must not see
+# what used to be in it.
+def _vtarget(user, parts: list[str]) -> Target:
+    t = resolve(user, parts)
+    _need(t, access.WRITE)
+    return t
+
+
+def file_history(user, parts: list[str]) -> dict:
+    t = _vtarget(user, parts)
+    return versions.history(t.space_id, t.space_rel, t.path)
+
+
+def version_content(user, parts: list[str], vid: int) -> tuple[bytes, dict]:
+    t = _vtarget(user, parts)
+    return versions.content(t.space_id, t.space_rel, vid)
+
+
+def version_restore(user, parts: list[str], vid: int) -> None:
+    t = _vtarget(user, parts)
+    data, v = versions.content(t.space_id, t.space_rel, vid)
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(v["saved"] / 1000))
+    write_target(user, t, data, note=f"Rollback to {when}")
+
+
+def version_snapshot(user, parts: list[str], note: str) -> None:
+    t = _vtarget(user, parts)
+    if not t.path.is_file():
+        raise FileNotFoundError(t.name)
+    versions.snapshot(t.space_id, t.space_rel, t.path, by=user["username"], note=note)
+
+
+def version_remove(user, parts: list[str], vid: int) -> None:
+    t = _vtarget(user, parts)
+    versions.remove(t.space_id, t.space_rel, vid)
+
+
+def deleted_files(user, parts: list[str]) -> list[dict]:
+    t = _vtarget(user, parts)
+    return versions.deleted(t.space_id, t.space_rel)
+
+
+def deleted_restore(user, parts: list[str], file_id: int) -> str:
+    """Bring a deleted file back to its old place. -> path inside the folder"""
+    t = _vtarget(user, parts)
+    rel, data = versions.deleted_content(t.space_id, t.space_rel, file_id)
+    sub = rel[len(t.space_rel) + 1:] if t.space_rel else rel
+    segs = [s for s in sub.split("/") if s]
+    stem, dot, ext = segs[-1].rpartition(".")
+    base = Target(name=t.name, space_id=t.space_id, root=t.root, rel=list(t.rel) + segs, level=t.level, root_rel=t.root_rel)
+    n = 1
+    while base.path.exists():                      # the name is taken again: do not overwrite anything
+        n += 1
+        mark = "restored" if n == 2 else f"restored {n - 1}"
+        base.rel[-1] = f"{stem or ext} ({mark})" + (f".{ext}" if stem else "")
+    _check_quota(base, len(data))
+    p = base.path
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(data)
+    versions.revive(file_id, base.space_rel, p, by=user["username"])
+    return "/".join(base.rel[len(t.rel):])
+
+
+def deleted_purge(user, parts: list[str], file_id: int) -> None:
+    t = _vtarget(user, parts)
+    versions.purge_deleted(t.space_id, t.space_rel, file_id)
+
+
+# ------------------------------------------------------------------ a single share
+def resolve_share(user, share_id: str) -> Target:
+    """Direct access to a file/folder shared with this user (notebook)."""
+    sh = store.get_share(share_id)
+    if not sh or not access.share_applies(user, sh):
+        raise FileNotFoundError("Share")
+    root = store.space_dir(sh["space_id"])
+    for seg in [s for s in sh["path"].split("/") if s]:
+        root = root / store.safe_segment(seg)
+    if not root.exists():
+        raise FileNotFoundError("Share")
+    return Target(name=sh["name"], space_id=sh["space_id"], root=root, rel=[],
+                  level=access.WRITE if sh.get("write") else access.READ, root_rel=sh["path"])

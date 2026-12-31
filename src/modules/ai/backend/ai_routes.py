@@ -14,6 +14,9 @@ it back after saving (only the "set" status). The chat
 runs as a proxy: the frontend sends messages, the backend calls the
 API (OpenAI-compatible /chat/completions format; Anthropic URLs are
 addressed automatically in the Messages format).
+
+Attachments (images, videos, PDF, Office, ZIP, text ...) come as tokens of the
+module "spaces" and are prepared for the model in attachments.py.
 """
 
 import json
@@ -29,6 +32,8 @@ from pydantic import BaseModel
 from app import db
 from app import bgjobs
 from app.auth import get_current_user, is_super_admin
+
+from . import attachments
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
 
@@ -201,6 +206,7 @@ def share_subjects(user: dict = Depends(get_current_user)):
 class ChatMessage(BaseModel):
     role: str      # 'user' | 'assistant' | 'system'
     content: str
+    attachments: list[str] = []      # tokens from /api/spaces/attach
 
 
 class ChatBody(BaseModel):
@@ -213,6 +219,8 @@ def _call_ai(api_url: str, api_key: str, model: str, messages: list[dict]) -> st
     standard library (urllib), so no new dependency is needed."""
     url = api_url.rstrip("/")
     is_anthropic = "anthropic" in url.lower()
+    messages = [attachments.build(m, is_anthropic, native_pdf=is_anthropic) for m in messages]
+    has_media = any(isinstance(m["content"], list) for m in messages)
 
     if is_anthropic:
         # Anthropic Messages API: system separately, own auth header.
@@ -220,7 +228,7 @@ def _call_ai(api_url: str, api_key: str, model: str, messages: list[dict]) -> st
             url += "/v1/messages"
         system = "\n".join(m["content"] for m in messages if m["role"] == "system")
         payload = {
-            "model": model, "max_tokens": 2048,
+            "model": model, "max_tokens": 8192 if has_media else 4096,
             "messages": [m for m in messages if m["role"] in ("user", "assistant")],
         }
         if system:
@@ -242,11 +250,12 @@ def _call_ai(api_url: str, api_key: str, model: str, messages: list[dict]) -> st
     req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"),
                                  headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
+        with urllib.request.urlopen(req, timeout=300 if has_media else 120) as resp:
             data = json.loads(resp.read().decode("utf-8", errors="replace"))
     except urllib.error.HTTPError as e:
         detail = e.read().decode("utf-8", errors="replace")[:500]
-        raise HTTPException(502, f"AI API error {e.code}: {detail}")
+        hint = " - does this model support images?" if has_media and e.code in (400, 404, 415, 422) else ""
+        raise HTTPException(502, f"AI API error {e.code}{hint}: {detail}")
     except Exception as e:
         raise HTTPException(502, f"AI API not reachable: {e}")
 
@@ -286,7 +295,7 @@ async def _chat_impl(body: ChatBody, user: dict = Depends(get_current_user)):
         raise HTTPException(403, "No permission for this connection")
     if len(body.messages) > 100:
         raise HTTPException(400, "Too many messages")
-    messages = [{"role": m.role, "content": m.content} for m in body.messages
+    messages = [{"role": m.role, "content": m.content, "attachments": m.attachments} for m in body.messages
                 if m.role in ("user", "assistant", "system")]
     loop = asyncio.get_event_loop()
     text = await loop.run_in_executor(

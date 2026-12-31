@@ -2,8 +2,8 @@
   "schema": 1,
   "id": "spaces",
   "name": "Spaces",
-  "version": "1.0.0",
-  "description": "Personal storage per user, team spaces and public spaces - in the explorer and via relay (network drive, FTP, SFTP). Folders and files can be shared with users/groups or by link (signed-in users only). Git repositories directly in the space. Basis for the notebook, images in chat/tickets and music in the audio player.",
+  "version": "1.1.0",
+  "description": "Personal storage per user, team spaces and public spaces - in the explorer and via relay (network drive, FTP, SFTP). Folders and files can be shared with users/groups or by link (signed-in users only). Previous versions of every file (deltas, rollback) and deleted files. Git repositories directly in the space. Basis for the notebook, images in chat/tickets and music in the audio player.",
   "author": "BYTERA",
   "category": "Kollaboration",
   "icon": "☁️",
@@ -25,6 +25,40 @@
       "label": "Storage limit per personal space (MB, 0 = unlimited)",
       "type": "number",
       "default": 0,
+      "min": 0
+    },
+    {
+      "key": "versions_enabled",
+      "label": "Keep previous versions of files (rollback, deleted files)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "versions_max",
+      "label": "Versions per file (0 = unlimited; versions with a description always stay)",
+      "type": "number",
+      "default": 50,
+      "min": 0
+    },
+    {
+      "key": "versions_days",
+      "label": "Keep versions and deleted files (days, 0 = unlimited)",
+      "type": "number",
+      "default": 90,
+      "min": 0
+    },
+    {
+      "key": "versions_max_mb",
+      "label": "No versions for files larger than (MB)",
+      "type": "number",
+      "default": 50,
+      "min": 1
+    },
+    {
+      "key": "versions_interval_min",
+      "label": "Automatic saving while typing: at most one version every (minutes, 0 = every save)",
+      "type": "number",
+      "default": 5,
       "min": 0
     }
   ],

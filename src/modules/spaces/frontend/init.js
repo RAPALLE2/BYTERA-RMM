@@ -5,11 +5,12 @@
 // music in the audio player. Also opens share links (#space-share=<token>).
 
 import { registerModuleApi } from "/js/app/modules.js";
-import { renderSpacesBrowser, uploadAttachment, blobUrl, openShareLink, sreq, openSpaceSettings, createSpace } from "./spaces.js";
+import { renderSpacesBrowser, uploadAttachment, blobUrl, openShareLink, sreq, openSpaceSettings, createSpace, shareDialog } from "./spaces.js";
+import { versionsDialog } from "./versions.js";
 
 export function init() {
   registerModuleApi("spaces", { renderSpacesBrowser, uploadAttachment, blobUrl, openShareLink, request: sreq,
-                                openSpaceSettings, createSpace });
+                                openSpaceSettings, createSpace, shareDialog, versionsDialog });
   const check = () => {
     const m = /space-share=([A-Za-z0-9_-]+)/.exec(location.hash || "");
     if (!m) return;
