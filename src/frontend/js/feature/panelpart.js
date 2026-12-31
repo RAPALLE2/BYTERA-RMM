@@ -49,11 +49,11 @@ export function renderPanelPart(body, win) {
   // falls back to metrics. This router passes every child type to the
   // correct renderer (identical to the client view).
   // -----------------------------------------------------------------
-  function renderFolderChild(target, client, type) {
+  function renderFolderChild(target, client, type, show = null) {
     target.classList.toggle("actions-panel", type === "actions" || type === "websites");
-    if (type === "actions")       return renderActionsPart(target, client);
+    if (type === "actions")       return renderActionsPart(target, client, show);
     if (type === "websites")      return renderWebsitesPart(target, client);
-    if (type === "status")        { target.innerHTML = ""; return renderStatusPart(target, client); }
+    if (type === "status")        { target.innerHTML = ""; return renderStatusPart(target, client, show); }
     if (type === "warranty")      { target.innerHTML = ""; return renderWarrantyView(target, client); }
     if (type === "children")      { target.innerHTML = ""; return renderChildrenPart(target, client); }
     const rr = () => renderOverviewSub(target, client, type, rr);
@@ -102,8 +102,8 @@ export function renderPanelPart(body, win) {
     `;
 
     const target = body.querySelector(".panelpart-body");
-    if (part === "status") renderStatusPart(target, client);
-    else if (part === "actions") renderActionsPart(target, client);
+    if (part === "status") renderStatusPart(target, client, win.props.show);
+    else if (part === "actions") renderActionsPart(target, client, win.props.show);
     else if (part === "websites") renderWebsitesPart(target, client);
     else if (part === "warranty") renderWarrantyView(target, client);
     else if (part === "children") renderChildrenPart(target, client);
@@ -120,7 +120,7 @@ export function renderPanelPart(body, win) {
           import("../app/clientmetrics.js").then(({ renderClientMetric }) =>
             renderClientMetric(target, client, { id: `${win.key}-${p.id}`, metric: p.metric, kind: p.kind }));
         } else if (p) {
-          renderFolderChild(target, client, p.type);
+          renderFolderChild(target, client, p.type, p.show);
         }
       } else {
         // Fallback: old window without panels prop (only types known).
@@ -156,7 +156,7 @@ export function renderPanelPart(body, win) {
     const client = findClient(clientId);
     const target = body.querySelector(".panelpart-body");
     if (!client || !target) { draw(); return; }
-    if (part === "status") { target.innerHTML = ""; renderStatusPart(target, client); return; }
+    if (part === "status") { target.innerHTML = ""; renderStatusPart(target, client, win.props.show); return; }
     if (part === "cmetric") {
       import("../app/clientmetrics.js").then(({ renderClientMetric }) =>
         renderClientMetric(target, client, { id: win.key, metric: win.props.metric, kind: win.props.kind }));
@@ -175,7 +175,7 @@ export function renderPanelPart(body, win) {
         import("../app/clientmetrics.js").then(({ renderClientMetric }) =>
           renderClientMetric(target, client, { id: `${win.key}-${p2.id}`, metric: p2.metric, kind: p2.kind }));
       } else if (p2) {
-        renderFolderChild(target, client, p2.type);   // status/metrics/disk correctly
+        renderFolderChild(target, client, p2.type, p2.show);   // status/metrics/disk correctly
       }
     } else {
       if (!liveTypes.has(activeSub)) return;

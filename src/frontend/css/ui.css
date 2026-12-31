@@ -586,4 +586,3 @@ label[style*="display:block"] > input[type="radio"]:first-child { margin-right: 
 .action-group:not([open]) > summary::before { transform: rotate(-90deg); }
 .action-group > summary:hover { color: var(--text); }
 .action-list { display: flex; flex-direction: column; gap: 8px; }
-.action-sep { width: 100%; border: 0; border-top: 1px solid var(--border); margin: 2px 0; }

@@ -1468,7 +1468,7 @@ export function renderTopology(body, win) {
   loadMap();
   loadBmcLinks().then(() => { try { draw(); } catch { /* before the first load */ } });
   watchSource();
-  if (win?.key) registerCleanup(win.key, () => {
+  const end = () => {
     stopWatch?.();
     dashboardSocket.off("topology:changed", onTopoChanged);
     dashboardSocket.off("client:metrics", onClientStatus);
@@ -1480,5 +1480,21 @@ export function renderTopology(body, win) {
     window.removeEventListener("pointerup", pinchEnd);
     window.removeEventListener("pointercancel", pinchEnd);
     clearTimeout(saveTimer);
-  });
+  };
+  if (win?.key) registerCleanup(win.key, end);
+  // For the common window of 2D map and 3D view (app.js)
+  return {
+    end,
+    get source() { return source; },
+    async show(src) {                                    // "backend", client id of a node or "map:<id>"
+      if (src === source) return;
+      if (src.startsWith("map:")) await loadMaps(src);
+      else {
+        mapSel.value = "";
+        viaSel.value = src === "backend" ? "" : src;
+        if (viaSel.selectedIndex < 0) viaSel.value = "";
+      }
+      reselect();
+    },
+  };
 }

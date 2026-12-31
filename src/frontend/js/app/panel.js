@@ -231,12 +231,27 @@ function maybePromptDeviceType(client) {
 // layout and in a detached window (apps/panelpart.js).
 // -----------------------------------------------------------------
 
+// Areas of the widgets "Status" and "Actions" that can be switched on and off one by one
+// (gear in the widget header, dashlayout.js). Stored in the layout as panel.show = {id: false};
+// what is missing there is visible.
+export const PART_AREAS = {
+  status: [["info", "Client info", "Operating system, IP, uptime …"],
+    ["basic", "Client actions", "Restart, shut down, update agent, uninstall agent, edit"],
+    ["extended", "Extended actions", "Port, quarantine"]],
+  actions: [["core", "Core actions", "File explorer, terminal, remote screen, task manager"],
+    ["extended", "Core extended", "Logins, event log, services, message, temporary admin …"],
+    ["module", "Module actions", "Buttons of the active modules"]],
+};
+const areaOn = (show, id) => !show || show[id] !== false;
+const nothingOn = () => `<div style="color:var(--subtext);font-size:12.5px;text-align:center;margin:auto;padding:10px">Nothing selected - choose what to show with ⚙️ in the header.</div>`;
+
 // --- STATUS part ---
 // Layout: ACTION BUTTONS on the LEFT stacked, TEXT (status + info rows)
 // on the RIGHT - fills the box well. 1x1-optimized + grows proportionally;
 // each info row has its own hover (highlight + tooltip with the label and
 // the FULL value of that row, e.g. the complete hostname/OS string).
-export function renderStatusPart(target, client) {
+export function renderStatusPart(target, client, show = null) {
+  const info = areaOn(show, "info"), basic = areaOn(show, "basic"), extended = areaOn(show, "extended"), quar = quarState(client);
   const status = statusInfo(client);
   const m = client.metrics;
   const rows = [
@@ -257,31 +272,38 @@ export function renderStatusPart(target, client) {
   holder.style.cssText = "width:100%;min-height:100%;flex:1 0 auto;box-sizing:border-box;display:flex;align-items:center;gap:14px 20px;flex-wrap:wrap;min-width:0;align-content:center";
   const box = holder;
   box.innerHTML = `
-    <div class="quick-actions" style="flex:none;width:180px;display:flex;flex-direction:column;gap:7px;margin-top:0;flex-wrap:nowrap;justify-content:center;align-self:stretch">
-      ${hasClientPerm(client.id, "c_power") ? `
+    <div class="quick-actions" style="${info ? "flex:none;width:180px" : "flex:1 1 180px;max-width:320px;margin:auto"};display:flex;flex-direction:column;gap:7px;margin-top:0;flex-wrap:nowrap;justify-content:center;align-self:stretch">
+      ${basic && hasClientPerm(client.id, "c_power") ? `
       <button class="btn" data-quick="reboot" ${client.online ? "" : `title="Offline – queued, runs when the device is back"`}>🔄 ${t("reboot")}${client.online ? "" : " ⏳"}</button>
       <button class="btn" data-quick="shutdown" ${client.online ? "" : `title="Offline – queued, runs when the device is back"`}>📴 ${t("shutdown")}${client.online ? "" : " ⏳"}</button>` : ""}
-      ${hasClientPerm(client.id, "manage_agent") || hasClientPerm(client.id, "manage_nodes") ? `
+      ${basic && (hasClientPerm(client.id, "manage_agent") || hasClientPerm(client.id, "manage_nodes")) ? `
       <button class="btn" data-quick="update" ${client.online ? "" : `title="Offline – queued, runs when the device is back"`}>⬆️ ${t("update_agent")}${client.online ? "" : " ⏳"}</button>` : ""}
-      <button class="btn" data-quick="queue" data-queue-btn style="display:none" title="Actions waiting for this device">⏳ Queue</button>
-      ${hasClientPerm(client.id, "manage_agent") ? `
+      ${basic && hasClientPerm(client.id, "manage_agent") ? `
       <button class="btn btn-danger" data-quick="uninstall" ${client.online ? "" : "disabled"} title="${t("uninstall_agent")}">🗑️ ${t("uninstall_agent")}</button>` : ""}
-      ${hasClientPerm(client.id, "c_portforward") ? `
+      ${basic && hasClientPerm(client.id, "manage_clients") ? `<button class="btn" data-quick="edit">✏️ ${t("edit")}</button>` : ""}
+      ${extended && hasClientPerm(client.id, "c_portforward") ? `
       <button class="btn" data-quick="forward" title="Make a service of this device reachable through the server – without VPN and without open ports at the customer">🔀 Port</button>` : ""}
-      ${hasClientPerm(client.id, "c_quarantine") ? (quarState(client)
+      ${(extended || quar) && hasClientPerm(client.id, "c_quarantine") ? (quarState(client)
         ? `<button class="btn btn-danger" data-quick="quarantine-off" ${client.online ? "" : "disabled"}>🛡️ ${t("Release quarantine")}</button>`
         : `<button class="btn" data-quick="quarantine" ${client.online ? "" : `disabled title="${esc(t("Only for online devices"))}"`}>🛡️ ${t("Quarantine")}</button>`) : ""}
-      ${hasClientPerm(client.id, "manage_clients") ? `<button class="btn" data-quick="edit">✏️ ${t("edit")}</button>` : ""}
+      <button class="btn" data-quick="queue" data-queue-btn style="display:none" title="Actions waiting for this device">⏳ Queue</button>
     </div>
-    <div style="flex:1;min-width:200px;display:flex;flex-direction:column;justify-content:center">
-      ${quarState(client) ? `<div class="quar-banner" role="status">🛡️ <b>${esc(t("In quarantine"))}</b>
+    <div data-info style="flex:1;min-width:200px;display:flex;flex-direction:column;justify-content:center">
+      ${quar ? `<div class="quar-banner" role="status">🛡️ <b>${esc(t("In quarantine"))}</b>
         <span>${esc(t("only the RMM is reachable"))} · ${esc(new Date((quarState(client).since || 0) * 1000).toLocaleString())} · ${esc(quarState(client).by || "")}
         · ${quarState(client).auto_release_min ? esc(t("auto release after {n} min without backend", { n: quarState(client).auto_release_min })) : esc(t("stays until released"))}</span></div>` : ""}
-      <div class="status-label" style="font-size:15px"><span class="status-dot-lg ${status.cls}"></span>${status.label}</div>
+      ${!info ? "" : `<div class="status-label" style="font-size:15px"><span class="status-dot-lg ${status.cls}"></span>${status.label}</div>
       <div class="status-info" style="margin-top:10px">
         ${rows.map((r, i) => `<div data-i="${i}" style="padding:2px 4px;font-size:14px"><span>${esc(r.label)}</span><b style="word-break:normal">${r.html || esc(r.raw)}</b></div>`).join("")}
-      </div>
+      </div>`}
     </div>`;
+  // Empty columns go away, so that what is left gets the whole space.
+  if (!info && !quar) box.querySelector("[data-info]").remove();
+  const quick = box.querySelector(".quick-actions");
+  if (!quick.querySelector("[data-quick]:not([data-queue-btn])")) {
+    quick.style.width = "auto"; quick.style.alignSelf = "center";         // only the queue button may still appear
+    if (!info && !quar) quick.insertAdjacentHTML("beforebegin", nothingOn());
+  }
   target.appendChild(holder);
   box.querySelectorAll(".status-info > div[data-i]").forEach((rowEl) => {
     const r = rows[+rowEl.dataset.i];
@@ -307,7 +329,7 @@ export function renderStatusPart(target, client) {
 // --- ACTIONS part ---
 // 1x1-optimized (fixed natural width) + grows proportionally:
 // the action buttons scale with the panel size.
-export function renderActionsPart(target, client) {
+export function renderActionsPart(target, client, show = null) {
   target.innerHTML = "";
   const holder = document.createElement("div");
   // NO more scaling down: with many module buttons everything kept getting
@@ -318,11 +340,11 @@ export function renderActionsPart(target, client) {
   holder.style.cssText = "width:100%;min-height:100%;flex:1 0 auto;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:2px 0";
   const box = document.createElement("div");
   box.style.cssText = "width:100%;max-width:260px;display:flex;flex-direction:column;gap:8px;margin:auto 0";
-  // Two groups: functions of the core (the four most used ones first) and everything the
-  // active modules add. Each group can be folded; that is remembered in this browser.
+  // Three groups: the four most used functions, the other ones of the core, and everything
+  // the active modules add. Each group can be switched off (show, see PART_AREAS). Each group can be folded; that is remembered in this browser.
   let folded = {};
   try { folded = JSON.parse(localStorage.getItem("rmm_actions_folded") || "{}") || {}; } catch { folded = {}; }
-  const group = (id, title, html) => `
+  const group = (id, title, html) => !areaOn(show, id) ? "" : `
     <details class="action-group" data-group="${id}" ${folded[id] ? "" : "open"}>
       <summary>${title}</summary><div class="action-list">${html}</div></details>`;
   box.innerHTML = group("core", "Core actions", `
@@ -330,7 +352,7 @@ export function renderActionsPart(target, client) {
     ${hasClientPerm(client.id, "c_terminal_console") ? `<button class="action-btn" data-action="terminal" ${client.online ? "" : "disabled"}>⌨️ ${t("terminal")}</button>` : ""}
     ${hasClientPerm(client.id, "c_screen_view") && clientHasScreen(client) ? `<button class="action-btn" data-action="vnc" ${client.online ? "" : "disabled"}>🖥️ ${t("remote_screen")}${hasClientPerm(client.id, "c_screen") ? "" : " 👁️"}</button>` : ""}
     ${hasClientPerm(client.id, "c_taskmanager_view") ? `<button class="action-btn" data-action="taskmanager" ${client.online ? "" : "disabled"}>📋 ${t("task_manager")}</button>` : ""}
-    <hr class="action-sep">
+`) + group("extended", "Core extended", `
     ${hasClientPerm(client.id, "c_logins_view") ? `<button class="action-btn" data-action="clientlogins" ${client.online ? "" : "disabled"}>🔐 ${t("client_logins")}</button>` : ""}
     ${hasClientPerm(client.id, "c_eventlog_view") ? `<button class="action-btn" data-action="clienteventlog" ${client.online ? "" : "disabled"}>📜 ${t("client_eventlog")}</button>` : ""}
     ${hasClientPerm(client.id, "c_services_view") ? `<button class="action-btn" data-action="clientservices">🛎️ ${t("client_services")}</button>` : ""}
@@ -349,7 +371,7 @@ export function renderActionsPart(target, client) {
     try { localStorage.setItem("rmm_actions_folded", JSON.stringify(folded)); } catch { /* private window */ }
   }));
   // Buttons of active modules (registerClientAction in modules.js), e.g. "🖧 Proxmox"
-  getClientActions().forEach((a, i) => {
+  if (modList) getClientActions().forEach((a) => {
     let label = null;
     try { label = a.label(client); } catch { label = null; }
     if (!label) return;
@@ -359,10 +381,9 @@ export function renderActionsPart(target, client) {
     btn.addEventListener("click", () => { try { a.onClick(client); } catch (e) { window.notify?.(e.message, "error"); } });
     modList.appendChild(btn);
   });
-  // No group without buttons, no line without something above and below it.
-  const sep = box.querySelector(".action-sep");
-  if (!sep.previousElementSibling || !sep.nextElementSibling) sep.remove();
+  // No group without buttons.
   box.querySelectorAll("details").forEach((d) => { if (!d.querySelector(".action-btn")) d.remove(); });
+  if (PART_AREAS.actions.every(([id]) => !areaOn(show, id))) box.innerHTML = nothingOn();
   holder.appendChild(box);
   target.appendChild(holder);
   box.querySelectorAll("[data-action]").forEach((btn) =>

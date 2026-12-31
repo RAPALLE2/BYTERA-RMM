@@ -1,5 +1,8 @@
-// racks.js (module "topology") - network closets in 3D
-// -----------------------------------------------------
+// racks.js (module "topology") - app "Topology 3D"
+// -------------------------------------------------
+// Two views, chosen in the first box of the toolbar:
+//   * the whole network or one map of the topology in 3D (net3d.js) - fills itself
+//   * network closets, entered by hand (this file):
 // Racks with switches, patch panels, routers and servers. Point at a port and see where the
 // cable goes - through patch panels to the other end. Drawn with CSS 3D, no library needed.
 //
@@ -14,6 +17,7 @@ import { esc, uiConfirm, uiPrompt, uiModal } from "/js/app/utils.js";
 import { openWindow, registerCleanup } from "/js/app/windowmanager.js";
 import { findClient } from "/js/app/state.js";
 import { dashboardSocket } from "/js/app/socket.js";
+import { createNet3d } from "./net3d.js";
 import { translateText } from "/js/app/autotrans.js";
 
 const U = 46, W = 620, D = 250, GAP = 150, PERSP = 2600;      // px: unit height, rack width, depth, distance
@@ -119,7 +123,7 @@ function portLayout(it) {
   return out;
 }
 
-export function renderRacks(body, win) {
+export function renderRacks(body, win, open2d = null) {
   const ORIGIN = rid();
   let closets = [], agents = [], cur = null;            // cur = closet on screen
   let edit = false, sel = null, hover = null;           // sel: {t:"item",i} | {t:"port",i,p,s} | {t:"rack",r}
@@ -131,11 +135,13 @@ export function renderRacks(body, win) {
 
   body.innerHTML = `<div class="rk"><style>${CSS}</style>
     <div class="rk-bar explorer-toolbar">
-      <select data-closet title="Network closet" data-no-i18n></select>
+      <select data-closet title="What to show" data-no-i18n></select>
       <button class="btn btn-sm" data-newcloset title="New network closet">＋</button>
       <input type="search" data-q placeholder="Search: port 12, room, device …">
       <button class="btn btn-sm" data-view="f">Front</button><button class="btn btn-sm" data-view="r">Rear</button>
+      <button class="btn btn-sm" data-view="top" hidden>From above</button>
       <button class="btn btn-sm" data-view="fit" title="Show everything">⤢</button>
+      <button class="btn btn-sm" data-reload title="Reload" hidden>⟳</button>
       <button class="btn btn-sm" data-edit>✏️ Edit</button>
       <span class="rk-row" data-tools hidden>
         <button class="btn btn-sm" data-additem>＋ Device</button><button class="btn btn-sm" data-addrack>＋ Rack</button>
@@ -143,14 +149,48 @@ export function renderRacks(body, win) {
       <span data-state style="margin-left:auto;font-size:11.5px;color:var(--subtext)"></span>
     </div>
     <div class="rk-main">
-      <div class="rk-stage" tabindex="0"><div class="rk-world"></div><svg class="rk-svg"></svg>
+      <div class="rk-stage" data-net hidden><div class="rk-help">Drag = turn · right button = move · wheel = zoom · double click = open client</div></div>
+      <div class="rk-stage" data-rackstage tabindex="0"><div class="rk-world"></div><svg class="rk-svg"></svg>
         <div class="rk-tip" hidden data-no-i18n></div><div class="rk-hint" hidden></div><div class="rk-start" hidden></div>
         <div class="rk-help">Drag = turn · right button = move · wheel = zoom</div></div>
       <div class="rk-side" hidden></div>
     </div></div>`;
-  const $ = (s) => body.querySelector(s);
-  const stage = $(".rk-stage"), world = $(".rk-world"), svg = $(".rk-svg"), tip = $(".rk-tip"), side = $(".rk-side"), hint = $(".rk-hint");
+  // Only inside our own frame: when the window is drawn again, an old instance must not touch it.
+  const root = body.querySelector(".rk"), $ = (s) => root.querySelector(s);
+  const stage = $("[data-rackstage]"), world = $(".rk-world"), svg = $(".rk-svg"), tip = $(".rk-tip"), side = $(".rk-side"), hint = $(".rk-hint");
   const note = (t, k = "error") => window.notify?.(t, k);
+
+  // ---------------------------------------------------------------- the network itself (net3d.js)
+  let net = null;                                        // "" = everything, "backend"/"map:…" = one map, null = a closet
+  const net3d = createNet3d($("[data-net]"), side, () => { $("[data-q]").value = ""; }, open2d);
+  const forgetful = { get: () => { try { return localStorage.getItem("rmm_net3d"); } catch { return null; } }, set: (v) => { try { localStorage.setItem("rmm_net3d", v); } catch { /* private window */ } } };
+  function chooser() {
+    const s = $("[data-closet]"), maps = net3d.sources;
+    const opt = (v, t, on) => `<option value="${esc(v)}" ${on ? "selected" : ""}>${esc(t)}</option>`;
+    const html = opt("*", `🌐 ${tr("Whole network")}`, net === "")
+      + (maps.length ? `<optgroup label="${esc(tr("Topology maps"))}">${maps.map((m) => opt(`m:${m.source}`, `🗺️ ${m.label || tr("Network map")}`, net === m.source)).join("")}</optgroup>` : "")
+      + `<optgroup label="${esc(tr("Network closets"))}">${closets.map((x) => opt(x.id, `🗄️ ${x.name}`, net === null && x === cur)).join("")}${closets.length ? "" : opt("+", `🗄️ ${tr("Racks (enter by hand)")}`, net === null)}</optgroup>`;
+    if (s.dataset.html !== html) { s.innerHTML = html; s.dataset.html = html; }          // do not close an open list
+    s.value = net === null ? cur?.id || "+" : net ? `m:${net}` : "*";
+  }
+  async function showNet(src) {
+    setEdit(false); net = src; forgetful.set(`m:${src}`); mode(); chooser();
+    $("[data-state]").textContent = "";
+    try { await net3d.load(src); } catch (e) { $("[data-state]").textContent = e.message; }
+    if (net !== null && src && !net3d.sources.some((m) => m.source === src)) { showNet(""); return; }   // map deleted
+    chooser();
+  }
+  function mode() {
+    const on = net !== null;
+    $("[data-net]").hidden = !on; stage.hidden = on; net3d.show(on);
+    for (const [q, h] of [["[data-newcloset]", false], ["[data-edit]", on], ["[data-view=top]", !on], ["[data-reload]", !on]]) $(q).hidden = h;
+    $("[data-q]").placeholder = on ? "Search: name, IP, LXC, switch …" : "Search: port 12, room, device …";
+    if (on) $("[data-q]").disabled = false;
+  }
+  let netTimer = null;
+  const netSoon = (ms = 800) => { if (net === null) return; clearTimeout(netTimer); netTimer = setTimeout(() => { if (!closed && net !== null) net3d.load(net).then(chooser).catch(() => {}); }, ms); };
+  const onMap = () => netSoon();
+  const netPoll = setInterval(() => { if (!root.isConnected) end(); else if (!document.hidden && root.offsetParent) netSoon(0); }, 60000);   // Proxmox and Docker have no events
 
   // ---------------------------------------------------------------- data
   async function load(id) {
@@ -169,9 +209,8 @@ export function renderRacks(body, win) {
     if (c) { try { localStorage.setItem("rmm_racks_closet", c.id); } catch { /* private window */ } }
     index();
     if (sel && ((sel.i && !items.has(sel.i)) || (sel.r && !cur.racks.some((r) => r.id === sel.r)))) sel = null;
-    const s = $("[data-closet]");
-    s.innerHTML = closets.map((x) => `<option value="${x.id}" ${x === c ? "selected" : ""}>${esc(x.name)}</option>`).join("");
-    s.hidden = !closets.length;
+    chooser();
+    if (net !== null) return;
     start(); build(); if (fit) fitView(); panel();
   }
 
@@ -211,13 +250,15 @@ export function renderRacks(body, win) {
   }
 
   const onRemote = (m) => {
+    if (!root.isConnected) { end(); return; }
+    netSoon();
     if (m.by === ORIGIN) return;
     const c = closets.find((x) => x.id === m.id);
     if (c && c.rev === m.rev) return;
     if (dirty || saving) { reloadLater = true; return; }  // own changes first
     load();
   };
-  const onStatus = () => { world.querySelectorAll("[data-live]").forEach((d) => d.classList.toggle("on", online(d.dataset.live))); };
+  const onStatus = () => { net3d.status(); world.querySelectorAll("[data-live]").forEach((d) => d.classList.toggle("on", online(d.dataset.live))); };
   const online = (id) => { const c = findClient(id); return c ? !!c.online : !!agents.find((a) => a.id === id)?.online; };
 
   // ---------------------------------------------------------------- where does it go?
@@ -579,6 +620,7 @@ export function renderRacks(body, win) {
     await save();
     try {
       const c = await rq("", { method: "POST", body: { name: name.trim() } });
+      net = null; forgetful.set("closet"); mode();
       setEdit(!example); sel = null;
       await load(c.id);
       if (example && cur?.id === c.id) { Object.assign(cur, exampleData(cur.racks[0].id)); changed(); fitView(-24); panel(); }
@@ -647,6 +689,7 @@ export function renderRacks(body, win) {
   function select(e) { sel = { t: "port", ...e }; const r = e.s === "r"; if (r !== isRear()) cam.ry = r ? 156 : -24; paint(); panel(); }
 
   function panel() {
+    if (net !== null) { net3d.search($("[data-q]").value.trim()); return; }
     const q = $("[data-q]").value.trim();
     if (!cur) { side.hidden = true; return; }
     if (q) { results(q); return; }
@@ -765,28 +808,48 @@ export function renderRacks(body, win) {
   }
 
   // ---------------------------------------------------------------- toolbar
-  $("[data-closet]").onchange = async (e) => { const id = e.target.value; await save(); sel = null; use(closets.find((c) => c.id === id), true); };
+  $("[data-closet]").onchange = async (e) => {
+    const id = e.target.value; await save(); sel = null; $("[data-q]").value = "";
+    if (id === "*" || id.startsWith("m:")) { net3d.search(""); showNet(id === "*" ? "" : id.slice(2)); return; }
+    net = null; forgetful.set("closet"); mode(); side.innerHTML = ""; use(closets.find((c) => c.id === id) || null, true); panel();
+  };
+  $("[data-reload]").onclick = () => showNet(net);
   $("[data-newcloset]").onclick = () => newCloset(false);
   $("[data-q]").oninput = () => panel();
   $("[data-edit]").onclick = () => { setEdit(!edit); panel(); };
   $("[data-additem]").onclick = () => itemDialog(null);
   $("[data-addrack]").onclick = () => rackDialog(null);
   $("[data-closetdlg]").onclick = closetDialog;
-  body.querySelectorAll("[data-view]").forEach((b) => { b.onclick = () => fitView(b.dataset.view === "f" ? 0 : b.dataset.view === "r" ? 180 : cam.ry); });
+  root.querySelectorAll("[data-view]").forEach((b) => { b.onclick = () => (net !== null) ? net3d.view(b.dataset.view) : fitView(b.dataset.view === "f" ? 0 : b.dataset.view === "r" ? 180 : cam.ry); });
 
   // ---------------------------------------------------------------- start / end
   const ro = new ResizeObserver(() => { if (matrix) cables(); });
   ro.observe(stage);
   dashboardSocket.on("topology:racks", onRemote);
+  dashboardSocket.on("topology:changed", onMap);
   for (const ev of ["client:online", "client:offline", "client:state"]) dashboardSocket.on(ev, onStatus);
   window.addEventListener("clients-refreshed", onStatus);
-  load();
-  if (win?.key) registerCleanup(win.key, () => {
+  function end() {
+    if (closed) return;
     save();                                              // do not lose the last change
-    closed = true; ro.disconnect();
+    closed = true; ro.disconnect(); net3d.destroy(); clearInterval(netPoll); clearTimeout(netTimer);
     dashboardSocket.off("topology:racks", onRemote);
+    dashboardSocket.off("topology:changed", onMap);
     for (const ev of ["client:online", "client:offline", "client:state"]) dashboardSocket.off(ev, onStatus);
     window.removeEventListener("clients-refreshed", onStatus);
     for (const u of photoUrls.values()) u.then(URL.revokeObjectURL).catch(() => {});
-  });
+  }
+  const last = forgetful.get();
+  net = last === "closet" ? null : last?.startsWith("m:") ? last.slice(2) : "";
+  mode(); load();
+  if (net !== null) showNet(net);
+  if (win?.key) registerCleanup(win.key, end);
+  // For the common window of 2D map and 3D view (app.js)
+  return {
+    end,
+    get source() { return net; },                        // "" = whole network, null = a closet
+    show(src) { if (src !== net) showNet(src); },
+    unfold: () => net3d.unfold(),
+    visible(on) { net3d.show(on && net !== null); if (on) onStatus(); },
+  };
 }

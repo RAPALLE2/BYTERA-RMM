@@ -11,10 +11,10 @@
 // Everything is stored per user (persist.js).
 
 import { t } from "./i18n.js";
-import { esc, uiPrompt, uiConfirm } from "./utils.js";
+import { esc, uiPrompt, uiConfirm, uiModal } from "./utils.js";
 import {
   renderStatusPart, renderActionsPart, renderWebsitesPart, clientHasWebsites,
-  renderOverviewSub, OVERVIEW_SUBS, renderChildrenPart, renderPatchesPart } from "./panel.js";
+  renderOverviewSub, OVERVIEW_SUBS, renderChildrenPart, renderPatchesPart, PART_AREAS } from "./panel.js";
 import { openWindow } from "./windowmanager.js";
 import { clientPresetsByGroup, clientPresetById, renderClientMetric, presetAvailable, availableClientKinds, groupLabel } from "./clientmetrics.js";
 import {
@@ -598,6 +598,21 @@ function buildPanel(panel, client, ctx) {
   const popBtn = document.createElement("button");
   popBtn.className = "dash-lp-btn"; popBtn.title = t("dl_popout"); popBtn.textContent = "↗️";
   popBtn.addEventListener("click", (e) => { e.stopPropagation(); detachPanel(panel, client); });
+  // Widgets with areas (Status, Actions): choose what they show. In a folder the gear
+  // belongs to the open tab.
+  if (hasGlobalPerm("customize_dashboard")) {
+    const cfg = document.createElement("button");
+    cfg.className = "dash-lp-btn"; cfg.title = "Choose what is shown"; cfg.textContent = "⚙️";
+    const target = () => (panel.type === "folder" ? panel.children.find((c) => c.id === panel.activeChild) || panel.children[0] : panel);
+    const sync = () => { cfg.style.display = PART_AREAS[target()?.type] ? "" : "none"; };
+    cfg.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const p = target();
+      if (p) chooseAreas(p, ctx.client || client, () => fillPanelBody(card.querySelector(":scope > .dash-lp-body"), panel, ctx.client || client, ctx));
+    });
+    (ctx.gears = ctx.gears || {})[panel.id] = sync; sync();
+    tools.appendChild(cfg);
+  }
   tools.appendChild(popBtn);
   if (edit) {
     {
@@ -635,6 +650,25 @@ function buildPanel(panel, client, ctx) {
   return card;
 }
 
+// Dialog "what does this widget show?" - every area has its own switch and takes effect at once.
+function chooseAreas(panel, client, redraw) {
+  const m = uiModal(esc(panelTitle(panel)), `<div style="display:flex;flex-direction:column;gap:10px">
+    ${PART_AREAS[panel.type].map(([id, name, hint]) => `<label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer">
+      <input type="checkbox" data-area="${id}" style="margin-top:3px" ${panel.show?.[id] === false ? "" : "checked"}>
+      <span><b>${name}</b><br><span style="color:var(--subtext);font-size:12px">${hint}</span></span></label>`).join("")}
+    <div style="color:var(--subtext);font-size:12px">Applies to all devices that use this layout.</div></div>
+    <div style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn-primary" data-x>Done</button></div>`, { width: 420 });
+  m.el.querySelectorAll("[data-area]").forEach((c) => c.addEventListener("change", () => {
+    const show = { ...(panel.show || {}) };
+    if (c.checked) delete show[c.dataset.area]; else show[c.dataset.area] = false;
+    if (Object.keys(show).length) panel.show = show; else delete panel.show;
+    // A preset without own changes becomes the user's own copy (same object, so "panel" stays valid).
+    const prof = profOf(client);
+    if (prof) resolveProfileLayout(prof, true);
+    saveLayout(); redraw();
+  }));
+}
+
 // Reposition all cards (except the one being dragged).
 function applyAllPositions(host, layout, exceptId) {
   for (const p of layout.panels) {
@@ -646,8 +680,8 @@ function applyAllPositions(host, layout, exceptId) {
 
 function fillPanelBody(bodyEl, panel, client, ctx) {
   bodyEl.innerHTML = ""; bodyEl.className = "dash-lp-body";
-  if (panel.type === "status") return renderStatusPart(bodyEl, client);
-  if (panel.type === "actions") { bodyEl.classList.add("actions-panel"); return renderActionsPart(bodyEl, client); }
+  if (panel.type === "status") return renderStatusPart(bodyEl, client, panel.show);
+  if (panel.type === "actions") { bodyEl.classList.add("actions-panel"); return renderActionsPart(bodyEl, client, panel.show); }
   if (panel.type === "websites") { bodyEl.classList.add("actions-panel"); return renderWebsitesPart(bodyEl, client); }
   if (panel.type === "metrics" || panel.type === "notes" || panel.type === "disk") {
     bodyEl.classList.add("overview-content");
@@ -799,6 +833,7 @@ function renderActiveChild(activeBody, folder, client, ctx) {
   const child = folder.children.find((c) => c.id === folder.activeChild) || folder.children[0];
   if (!child) return;
   folder.activeChild = child.id;
+  ctx?.gears?.[folder.id]?.();
   const inner = document.createElement("div"); activeBody.appendChild(inner);
   fillPanelBody(inner, child, client, ctx);
 }
@@ -966,7 +1001,7 @@ export function detachPanel(panel, client) {
       activePanelId: isFolder ? (panel.activeChild || null) : null,
       subs: isFolder ? panel.children.map((c) => c.type) : null,
       activeSub: isFolder ? (panel.children.find((c) => c.id === panel.activeChild)?.type || null) : null,
-      partTitle: panelTitle(panel) },
+      show: panel.show || null, partTitle: panelTitle(panel) },
     clientColor: client.color, w: isFolder ? 720 : 380, h: isFolder ? 520 : 420,
   });
 }
