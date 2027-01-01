@@ -44,6 +44,8 @@ from router import (
     clients_routes,
     files_routes,
     enrollment_routes,
+    mobile_agent_routes,
+    mac_agent_routes,
     audit_routes,
     admin_routes,
     agent_update_routes,
@@ -352,6 +354,8 @@ _mount("hierarchy_routes", hierarchy_routes)
 _mount("clients_routes", clients_routes)
 _mount("files_routes", files_routes)
 _mount("enrollment_routes", enrollment_routes)
+_mount("mac_agent_routes", mac_agent_routes)         # agent for macOS (install/update/uninstall)
+_mount("mobile_agent_routes", mobile_agent_routes)   # agents for Android/iOS (src/agent/mobile, src/agent/ios)
 _mount("audit_routes", audit_routes)
 _mount("admin_routes", admin_routes)
 _mount("agent_update_routes", agent_update_routes)

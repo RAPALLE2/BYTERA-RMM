@@ -121,7 +121,7 @@ export async function loadNetwork(source = "", quick = false) {
       let key = guestAgent.get(`${h.client_id}|${g.type}|${g.vmid}`);
       if (!key) {                                          // not linked yet: an agent with the same name on this host
         const s = byName.get(short(g.name)), sn = s && nodes.get(s);
-        if (sn && (sn.parent === host || ["vm", "lxc"].includes(sn.type))) key = s;
+        if (sn && (sn.parent === host || ["vm", "lxc", "ct"].includes(sn.type))) key = s;
       }
       key = key && nodes.has(key) ? key : `pg:${g.node}:${g.vmid}:${g.name || ""}`;
       const n = add(key, { type: ty, label: g.name || `${g.vmid}`, online: g.status === "running", info: { vmid: g.vmid, cpu: g.maxcpu, mem: g.maxmem } }, "proxmox");

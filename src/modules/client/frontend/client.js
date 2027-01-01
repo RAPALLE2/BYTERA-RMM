@@ -26,7 +26,9 @@ async function creq(path, opts = {}) {
 const PLAT = {
   windows: { icon: "🪟", label: "Windows 10/11" },
   linux: { icon: "🐧", label: "Linux" },
+  macos: { icon: "🍎", label: "macOS 11+" },
   android: { icon: "🤖", label: "Android" },
+  ios: { icon: "📱", label: "iPhone / iPad" },
 };
 const fmtSize = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : b >= 1024 ? Math.round(b / 1024) + " KB" : b + " B");
 const ago = (ms) => {
@@ -40,6 +42,8 @@ function myPlatform() {
   const ua = navigator.userAgent || "";
   if (/Android/i.test(ua)) return "android";
   if (/Windows/i.test(ua)) return "windows";
+  if (/iPhone|iPad/i.test(ua) || (/Mac/i.test(ua) && navigator.maxTouchPoints > 1)) return "ios";
+  if (/Mac/i.test(ua)) return "macos";
   if (/Linux|X11/i.test(ua)) return "linux";
   return null;
 }
@@ -55,7 +59,7 @@ async function distInfo() {
 const CMD_LABEL = {
   powershell: "Windows · PowerShell",
   cmd: "Windows · Command Prompt (CMD)",
-  shell: "Linux · Terminal",
+  shell: "Linux, macOS · Terminal",
 };
 
 export async function renderProfileSection(host) {
@@ -75,7 +79,7 @@ export async function renderProfileSection(host) {
       The client app is the dashboard as an app of its own: the login stays saved, the relay appears as a drive
       in the file explorer, remote shell in its own window and remote screen via Remote Desktop/VNC.</p>
     <div style="font-weight:600;font-size:13px;margin:4px 0 6px">Install with a command</div>
-    ${Object.entries(info.commands).filter(([k]) => k !== "shell" || byPlat("linux").length)
+    ${Object.entries(info.commands).filter(([k]) => k !== "shell" || byPlat("linux").length || byPlat("macos").length)
       .filter(([k]) => k === "shell" || byPlat("windows").some((f) => f.ext === ".exe")).map(([k, cmd]) => `
       <div style="margin-bottom:8px">
         <div style="font-size:11.5px;color:var(--subtext);margin-bottom:3px">${CMD_LABEL[k]}</div>
@@ -95,7 +99,7 @@ export async function renderProfileSection(host) {
           ${list.length ? list.map((f) => `
             <a class="${p === mine && f === list[0] ? "btn-primary" : "btn"} btn-sm" href="${esc(f.url)}" download
                title="${esc(f.name)} · ${fmtSize(f.size)}" style="justify-content:space-between">
-              <span>⬇ ${esc(f.ext.replace(".", "").toUpperCase())} <span style="opacity:.7;font-weight:400">${esc(f.kind)}</span></span>
+              <span>⬇ ${esc(f.ext.replace(".", "").toUpperCase())} <span style="opacity:.7;font-weight:400">${f.arch ? (f.arch === "arm64" ? "Apple M" : "Intel") : esc(f.kind)}</span></span>
               <span style="opacity:.7;font-weight:400">${fmtSize(f.size)}</span></a>`).join("")
             : `<div style="font-size:11.5px;color:var(--subtext)">Not provided yet.</div>`}
           ${list[0]?.version ? `<div style="font-size:11px;color:var(--subtext)">Version ${esc(list[0].version)}</div>` : ""}
@@ -202,7 +206,7 @@ export async function renderSettings(root) {
 const FMT = {
   exe: "Windows .exe", zip: "Windows .zip", msi: "Windows .msi",
   deb: "Linux .deb", rpm: "Linux .rpm", pkg: "Arch .pkg.tar.xz", tar: "Linux .tar/.tar.gz", tgz: "Linux .tgz",
-  apk: "Android .apk",
+  apk: "Android .apk", app: "macOS .app (.zip)",
 };
 let buildTimer = null;
 
@@ -211,7 +215,7 @@ function envBox(env, b) {
   if (env.mode === "docker") {
     if (env.preparing) return `<div data-envlog-wrap style="margin-bottom:8px">
         <div>⏳ <b>Preparing the build environment</b> – Docker image <code>${esc(env.image)}</code> with all tools
-          (Wine, Windows Python + PyInstaller, wixl, rpm, JDK, Android). This happens once when the module is enabled and
+          (Wine, Windows Python + PyInstaller, wixl, rpm, JDK, Android, macOS). This happens once when the module is enabled and
           takes a few minutes depending on the line.</div>
         <pre data-envlog style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:8px;max-height:200px;
              overflow:auto;font-size:11.5px;margin:6px 0 0">${esc((env.log || []).join("\n"))}</pre></div>`;

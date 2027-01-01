@@ -460,7 +460,7 @@ def delete_preset(pid: str) -> None:
 # Execution on a client
 # ======================================================================
 def client_os(client: dict) -> str:
-    return "windows" if "win" in str(client.get("platform") or "").lower() else "linux"
+    return "windows" if str(client.get("platform") or "").lower().startswith("win") else "linux"
 
 
 def _launch_cmd(os_: str, script: str) -> tuple[str, str]:

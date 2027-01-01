@@ -8,6 +8,7 @@
 //   ticket_assign  - assign users/groups
 //   ticket_resolve - change status / mark as resolved
 //   ticket_delete  - delete tickets
+import { linkify } from "/js/app/links.js";
 import { api } from "/js/app/api.js";
 import { state, isAdmin, hasGlobalPerm } from "/js/app/state.js";
 import { esc, uiConfirm } from "/js/app/utils.js";
@@ -26,7 +27,7 @@ import { icon } from "./icons.js";
 const IMG_RE = /\[\[space-img:([A-Za-z0-9_-]+)\|([^\]]*)\]\]/g;
 const imgCache = new Map();
 const spaces = () => getModuleApi("spaces");
-const richText = (text) => esc(text).replace(IMG_RE, (_, tok, name) =>
+const richText = (text) => linkify(text).replace(IMG_RE, (_, tok, name) =>
   `<img data-sptok="${tok}" alt="${name}" title="${name}" style="display:block;max-width:320px;max-height:320px;border-radius:6px;margin:4px 0;cursor:zoom-in;background:rgba(0,0,0,.15);min-width:60px;min-height:40px">`);
 async function loadImages(root) {
   const sp = spaces();

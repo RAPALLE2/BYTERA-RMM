@@ -340,8 +340,8 @@ def update_client(client_id: str, body: UpdateClientBody, user: dict = Depends(g
         _require_client_perm(user, client_id, "manage_clients")
     if "active" in fields:
         fields["active"] = int(fields["active"])  # SQLite has no real bool
-    if "device_type" in fields and fields["device_type"] not in ("physical", "vm", "lxc", None):
-        raise HTTPException(400, "Invalid device type (physical|vm|lxc)")
+    if "device_type" in fields and fields["device_type"] not in ("physical", "vm", "lxc", "ct", None):
+        raise HTTPException(400, "Invalid device type (physical|vm|lxc|ct)")
     if "icon_type" in fields:
         fields["icon_type"] = fields["icon_type"] or ""
         if fields["icon_type"] and fields["icon_type"] not in db.ICON_TYPES:
@@ -482,8 +482,12 @@ async def bulk_exec(body: BulkExecBody, background: bool = False, user: dict = D
     require_perm(user, "bulk_shell")
     # ... and per target client the terminal permission (the rest is discarded).
     # targets may contain "tag:<name>" / "cgroup:<id>"
-    allowed_ids = [cid for cid in db.expand_targets(body.client_ids)
-                   if user_has_permission(user, "c_terminal", cid)]
+    from app import localexec
+    on_backend, targets = localexec.split_targets(body.client_ids)
+    if on_backend:
+        localexec.require_backend_target(user)
+    allowed_ids = [cid for cid in db.expand_targets(targets)
+                   if cid != localexec.TARGET and user_has_permission(user, "c_terminal", cid)]
     from app import scriptvars
     try:
         scriptvars.prepare(body.command, {}, body.secrets)   # check once: every secret/variable has a value
@@ -504,6 +508,8 @@ async def bulk_exec(body: BulkExecBody, background: bool = False, user: dict = D
                                                               "timeout": 300}, user, kick=False)
             queued_ids.append(cid)
         allowed_ids = [c for c in allowed_ids if c not in queued_ids]
+    if on_backend:
+        allowed_ids.insert(0, localexec.TARGET)
 
     async def work(job):
         total = len(allowed_ids)
@@ -512,8 +518,11 @@ async def bulk_exec(body: BulkExecBody, background: bool = False, user: dict = D
 
         async def run_one(client_id: str) -> tuple[str, dict]:
             try:
-                cmd = scriptvars.prepare(body.command, await db.call(db.get_client, client_id), body.secrets)
-                result = await request_exec(client_id, cmd)
+                if client_id == localexec.TARGET:
+                    result = await localexec.run(scriptvars.prepare(body.command, localexec.as_client(), body.secrets))
+                else:
+                    cmd = scriptvars.prepare(body.command, await db.call(db.get_client, client_id), body.secrets)
+                    result = await request_exec(client_id, cmd)
                 res = (client_id, {"ok": True, **result})
                 cnt["ok"] += 1
             except Exception as e:
@@ -534,6 +543,7 @@ async def bulk_exec(body: BulkExecBody, background: bool = False, user: dict = D
 
     return await bgjobs.run("client.bulk_exec", None, title=f"Bulk command on {len(allowed_ids)} clients: {first}",
                             user=user, perm="bulk_shell", work=work, background=background,
+                            private=on_backend,       # output of the server: administrators only
                             on_cancel=bgjobs.hard_cancel,
                             meta={"clients": allowed_ids, "command": body.command[:500]})
 

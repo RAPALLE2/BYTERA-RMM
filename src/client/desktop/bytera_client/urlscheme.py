@@ -4,6 +4,7 @@
 # the operating system then starts this app with the link as an argument (launcher.py).
 #   Windows  HKCU\Software\Classes\bytera-rmm   (only this user, without admin)
 #   Linux    ~/.local/share/applications/bytera-client-link.desktop + xdg-mime
+#   macOS    part of the .app (CFBundleURLTypes); the link arrives in gui.py (LaunchURL)
 # Checked/renewed on every start of the app (the path can change after updates).
 from __future__ import annotations
 
@@ -78,6 +79,8 @@ def _register_one(scheme: str) -> None:
 
 def register() -> str:
     """-> short status message (errors are swallowed - the scheme is an extra)."""
+    if sys.platform == "darwin":
+        return "registered by the app bundle (Info.plist)"
     _unregister_legacy()
     # Clean up the old single launcher (before the two-scheme switch) (Linux).
     try:

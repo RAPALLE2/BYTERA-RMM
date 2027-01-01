@@ -119,6 +119,7 @@ export function renderEditClient(body, win) {
           <option value="physical" ${(client.device_type || "physical") === "physical" ? "selected" : ""}>💻 ${tr("ec_dev_physical")}</option>
           <option value="vm" ${client.device_type === "vm" ? "selected" : ""}>🖥️ ${tr("ec_dev_vm")}</option>
           <option value="lxc" ${client.device_type === "lxc" ? "selected" : ""}>📦 ${tr("ec_dev_lxc")}</option>
+          <option value="ct" ${client.device_type === "ct" ? "selected" : ""}>🐳 Container (CT) – Docker, Podman, nspawn …</option>
         </select>
       </div>
 
@@ -133,7 +134,7 @@ export function renderEditClient(body, win) {
         </div>
       </div>
 
-      <div class="form-row" id="ec-host-row" style="${client.device_type === "vm" || client.device_type === "lxc" ? "" : "display:none"}">
+      <div class="form-row" id="ec-host-row" style="${["vm", "lxc", "ct"].includes(client.device_type) ? "" : "display:none"}">
         <label>${tr("ec_host")}</label>
         <select id="ec-host">
           <option value="">${tr("ec_no_host")}</option>
@@ -430,7 +431,7 @@ export function renderEditClient(body, win) {
 
   // Show the host selection only when VM or LXC is chosen
   devTypeSel.addEventListener("change", () => {
-    const isVirtual = devTypeSel.value === "vm" || devTypeSel.value === "lxc";
+    const isVirtual = ["vm", "lxc", "ct"].includes(devTypeSel.value);
     hostRow.style.display = isVirtual ? "" : "none";
   });
 
@@ -465,7 +466,7 @@ export function renderEditClient(body, win) {
         auto_update: body.querySelector("#ec-autoupdate").value,
         icon_type: body.querySelector("#ec-icon").value,
         // Only set the host for VM/LXC — otherwise no parent
-        parent_client_id: (devTypeSel.value === "vm" || devTypeSel.value === "lxc")
+        parent_client_id: ["vm", "lxc", "ct"].includes(devTypeSel.value)
           ? (body.querySelector("#ec-host").value || null)
           : null,
       });

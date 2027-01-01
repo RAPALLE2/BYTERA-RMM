@@ -2,12 +2,18 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app import db
-from app.auth import get_current_user, require_perm
+from app import db, localexec
+from app.auth import get_current_user, is_super_admin, require_perm
 
 from . import output_rules
 
 router = APIRouter(prefix="/api/admin", tags=["automation"])
+
+
+def _check_backend(user: dict, targets) -> None:
+    """Automations that run on the server itself: only an administrator creates or changes them."""
+    if localexec.split_targets(targets)[0]:
+        localexec.require_backend_target(user)
 
 
 class AutomationBody(BaseModel):
@@ -29,6 +35,7 @@ def list_automations(user: dict = Depends(get_current_user)):
 @router.post("/automations")
 def create_automation(body: AutomationBody, user: dict = Depends(get_current_user)):
     require_perm(user, "automation")
+    _check_backend(user, body.client_ids)
     a = db.create_automation(body.name, body.command, body.client_ids, body.interval_seconds)
     db.add_audit_entry(user["username"], "automation.created", target=a["id"], details=body.name)
     return a
@@ -40,6 +47,7 @@ def toggle_automation(auto_id: str, user: dict = Depends(get_current_user)):
     auto = db.get_automation(auto_id)
     if not auto:
         raise HTTPException(404, "Automation not found")
+    _check_backend(user, auto["client_ids"])
     db.set_automation_enabled(auto_id, not auto["enabled"])
     return {"ok": True, "enabled": not auto["enabled"]}
 
@@ -57,7 +65,11 @@ def delete_automation(auto_id: str, user: dict = Depends(get_current_user)):
 def get_automation_runs(auto_id: str, user: dict = Depends(get_current_user)):
     """Returns the latest runs of an automation with the result per client."""
     require_perm(user, "automation")
-    return {"runs": db.list_automation_runs(auto_id)}
+    runs = db.list_automation_runs(auto_id)
+    if not is_super_admin(user):                  # what the server printed is for administrators only
+        for r in runs:
+            r["results"] = [x for x in r["results"] if x["client_id"] != localexec.TARGET]
+    return {"runs": [r for r in runs if r["results"]]}
 
 
 class OutputRulesBody(BaseModel):
@@ -82,6 +94,7 @@ def set_output_rules(auto_id: str, body: OutputRulesBody, user: dict = Depends(g
         raise HTTPException(404, "Automation not found")
     else:
         pass
+    _check_backend(user, auto["client_ids"])      # a repair command runs on the target, too
     try:
         rules = output_rules.set_rules(auto_id, body.rules)
     except ValueError as e:

@@ -1,6 +1,6 @@
-// racks.js (module "topology") - app "Topology 3D"
-// -------------------------------------------------
-// Two views, chosen in the first box of the toolbar:
+// racks.js (module "topology") - 3D view of the topology window and app "Racks 3D"
+// --------------------------------------------------------------------------------
+// The app "Racks 3D" shows only the network closets. The 3D view of the topology has both, chosen in the first box of the toolbar:
 //   * the whole network or one map of the topology in 3D (net3d.js) - fills itself
 //   * network closets, entered by hand (this file):
 // Racks with switches, patch panels, routers and servers. Point at a port and see where the
@@ -123,7 +123,10 @@ function portLayout(it) {
   return out;
 }
 
-export function renderRacks(body, win, open2d = null) {
+// Own app "Racks 3D": only the network closets (racks, patch panels, cables), without the network itself
+export const renderRacksApp = (body, win) => renderRacks(body, win, null, true);
+
+export function renderRacks(body, win, open2d = null, racksOnly = false) {
   const ORIGIN = rid();
   let closets = [], agents = [], cur = null;            // cur = closet on screen
   let edit = false, sel = null, hover = null;           // sel: {t:"item",i} | {t:"port",i,p,s} | {t:"rack",r}
@@ -163,13 +166,14 @@ export function renderRacks(body, win, open2d = null) {
   // ---------------------------------------------------------------- the network itself (net3d.js)
   let net = null;                                        // "" = everything, "backend"/"map:…" = one map, null = a closet
   const net3d = createNet3d($("[data-net]"), side, () => { $("[data-q]").value = ""; }, open2d);
-  const forgetful = { get: () => { try { return localStorage.getItem("rmm_net3d"); } catch { return null; } }, set: (v) => { try { localStorage.setItem("rmm_net3d", v); } catch { /* private window */ } } };
+  const forgetful = { get: () => { try { return localStorage.getItem("rmm_net3d"); } catch { return null; } }, set: (v) => { if (racksOnly) return; try { localStorage.setItem("rmm_net3d", v); } catch { /* private window */ } } };
   function chooser() {
     const s = $("[data-closet]"), maps = net3d.sources;
     const opt = (v, t, on) => `<option value="${esc(v)}" ${on ? "selected" : ""}>${esc(t)}</option>`;
-    const html = opt("*", `🌐 ${tr("Whole network")}`, net === "")
+    const list = closets.map((x) => opt(x.id, `🗄️ ${x.name}`, net === null && x === cur)).join("");
+    const html = racksOnly ? list || opt("+", `🗄️ ${tr("No network closet yet")}`, true) : opt("*", `🌐 ${tr("Whole network")}`, net === "")
       + (maps.length ? `<optgroup label="${esc(tr("Topology maps"))}">${maps.map((m) => opt(`m:${m.source}`, `🗺️ ${m.label || tr("Network map")}`, net === m.source)).join("")}</optgroup>` : "")
-      + `<optgroup label="${esc(tr("Network closets"))}">${closets.map((x) => opt(x.id, `🗄️ ${x.name}`, net === null && x === cur)).join("")}${closets.length ? "" : opt("+", `🗄️ ${tr("Racks (enter by hand)")}`, net === null)}</optgroup>`;
+      + `<optgroup label="${esc(tr("Network closets"))}">${list}${closets.length ? "" : opt("+", `🗄️ ${tr("Racks (enter by hand)")}`, net === null)}</optgroup>`;
     if (s.dataset.html !== html) { s.innerHTML = html; s.dataset.html = html; }          // do not close an open list
     s.value = net === null ? cur?.id || "+" : net ? `m:${net}` : "*";
   }
@@ -839,7 +843,7 @@ export function renderRacks(body, win, open2d = null) {
     window.removeEventListener("clients-refreshed", onStatus);
     for (const u of photoUrls.values()) u.then(URL.revokeObjectURL).catch(() => {});
   }
-  const last = forgetful.get();
+  const last = racksOnly ? "closet" : forgetful.get();
   net = last === "closet" ? null : last?.startsWith("m:") ? last.slice(2) : "";
   mode(); load();
   if (net !== null) showNet(net);

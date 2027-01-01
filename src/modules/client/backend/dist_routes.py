@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
@@ -38,11 +39,13 @@ UPLOAD_DIR = DIST_CLIENT_DIR
 PLATFORM_EXT = {
     "windows": (".exe", ".msi", ".msix", ".zip"),
     "linux": (".deb", ".rpm", ".pkg.tar.xz", ".tar.gz", ".tgz", ".tar", ".appimage", ".flatpak", ".run"),
+    "macos": (".dmg", ".zip"),
     "android": (".apk", ".aab"),
+    "ios": (".ipa",),
 }
 KIND = {".exe": "file", ".msi": "file", ".msix": "file", ".deb": "file", ".rpm": "file", ".pkg.tar.xz": "file",
         ".appimage": "file",
-        ".apk": "file", ".aab": "file", ".zip": "package", ".tar": "package", ".tar.gz": "package", ".tgz": "package",
+        ".apk": "file", ".aab": "file", ".dmg": "file", ".ipa": "file", ".zip": "package", ".tar": "package", ".tar.gz": "package", ".tgz": "package",
         ".run": "package", ".flatpak": "package"}
 
 
@@ -58,10 +61,18 @@ def platform_of(name: str) -> str | None:
     low = name.lower()
     for plat, exts in PLATFORM_EXT.items():
         if low.endswith(exts):
-            if low.endswith(".zip") and "windows" not in low and "win" not in low:
+            if low.endswith(".zip") and (plat == "macos") != ("macos" in low):
+                continue
+            if low.endswith(".zip") and plat == "windows" and "win" not in low:
                 continue
             return plat
     return None
+
+
+def arch_of(name: str) -> str:
+    """macOS packages exist per processor: arm64 (Apple chip) | x64 (Intel). Others: ""."""
+    m = re.search(r"-macos-(arm64|x64)\.", name.lower())
+    return m.group(1) if m else ""
 
 
 def _source(f: Path) -> str:
@@ -85,12 +96,11 @@ def files() -> list[dict]:
             for f in d.iterdir():
                 if f.is_file() and platform_of(f.name):
                     found[f.name] = f
-    import re
     out = []
     for name, f in found.items():
         m = re.search(r"(\d+\.\d+(?:\.\d+)?)", name)
         out.append({"name": name, "platform": platform_of(name), "ext": ext_of(name), "kind": KIND.get(ext_of(name), "file"),
-                    "version": m.group(1) if m else "", "size": f.stat().st_size, "mtime": int(f.stat().st_mtime * 1000),
+                    "version": m.group(1) if m else "", "arch": arch_of(name), "size": f.stat().st_size, "mtime": int(f.stat().st_mtime * 1000),
                     "url": f"/client-dist/files/{name}", "source": _source(f)})
     # Per platform + format only offer the NEWEST version (same version: built/uploaded before included)
     def _vt(x):
@@ -100,7 +110,7 @@ def files() -> list[dict]:
             return (0,)
     best: dict[tuple, dict] = {}
     for x in out:
-        k = (x["platform"], x["ext"])
+        k = (x["platform"], x["ext"], x["arch"])
         cur = best.get(k)
         if cur is None or (_vt(x), x["source"] == "upload") > (_vt(cur), cur["source"] == "upload"):
             best[k] = x
@@ -199,6 +209,32 @@ def install_cmd(request: Request):
 
 
 # ------------------------------------------------------------------ Linux
+def _install_mac(base: str) -> str:
+    """Start of install.sh: on a Mac it installs "BYTERA RMM.app" (loaded with curl, so macOS does not block it)."""
+    urls = {f["arch"]: base + f["url"] for f in files() if f["platform"] == "macos" and f["ext"] == ".zip"}
+    settings = json.dumps({"server": base})
+    return f"""if [ "$(uname -s)" = "Darwin" ]; then
+  if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = "1" ]; then URL="{urls.get('arm64', '')}"; else URL="{urls.get('x64', '')}"; fi
+  if [ -z "$URL" ]; then echo "There is no macOS package for this processor on the server yet."; exit 1; fi
+  set -e
+  TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+  DIR=/Applications; [ -w "$DIR" ] || {{ DIR="$HOME/Applications"; mkdir -p "$DIR"; }}
+  echo "Downloading BYTERA RMM ..."
+  curl -fsSL "$URL" -o "$TMP/client.zip"
+  ditto -x -k "$TMP/client.zip" "$TMP/new"
+  [ -d "$TMP/new/BYTERA RMM.app" ] || {{ echo "The package is incomplete."; exit 1; }}
+  pkill -f "BYTERA RMM.app/Contents/MacOS" 2>/dev/null || true
+  rm -rf "$DIR/BYTERA RMM.app"
+  mv "$TMP/new/BYTERA RMM.app" "$DIR/"
+  CFG="$HOME/Library/Application Support/ByteraClient"
+  if [ ! -f "$CFG/settings.json" ]; then mkdir -p "$CFG"; printf '%s' '{settings}' > "$CFG/settings.json"; fi
+  open "$DIR/BYTERA RMM.app"
+  echo "Done. BYTERA RMM is in $DIR."
+  exit 0
+fi
+"""
+
+
 @router.get("/client-dist/install.sh", response_class=PlainTextResponse)
 def install_sh(request: Request):
     base = _base(request)
@@ -206,8 +242,9 @@ def install_sh(request: Request):
     rpm = newest("linux", (".rpm",))
     pkg = newest("linux", (".pkg.tar.xz",))
     tgz = newest("linux", (".tar.gz", ".tgz", ".tar"))
+    mac = _install_mac(base)
     if not (deb or rpm or pkg or tgz):
-        return PlainTextResponse('echo "There is no Linux package on the server yet."; exit 1\n')
+        return PlainTextResponse("#!/bin/sh\n" + mac + 'echo "There is no Linux package on the server yet."; exit 1\n')
     settings = json.dumps({"server": base})
     u = lambda f: f"{base}{f['url']}" if f else ""          # noqa: E731
     n = lambda f: f["name"] if f else ""                     # noqa: E731
@@ -217,7 +254,7 @@ def install_sh(request: Request):
 # With root/sudo: the distribution's package including dependencies (python3-tk):
 #   Debian/Ubuntu .deb (apt) | Fedora/RHEL .rpm (dnf/yum) | openSUSE .rpm (zypper) | Arch .pkg.tar.xz (pacman)
 # Otherwise: .tar.gz for the current user (~/.local, without root).
-set -e
+{mac}set -e
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 dl() {{ if command -v curl >/dev/null; then curl -fsSL "$1" -o "$2"; else wget -qO "$2" "$1"; fi; }}
 SUDO=""; [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null && SUDO="sudo"

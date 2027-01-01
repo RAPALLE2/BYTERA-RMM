@@ -21,7 +21,7 @@ import re
 import time
 import uuid
 
-from app import db
+from app import db, localexec
 
 MAX_RULES = 10
 MODES = ("contains", "not_contains", "regex", "exit_nonzero", "exit_code")
@@ -200,7 +200,7 @@ async def apply(auto: dict, run_id: str, client: dict | None, client_id: str, ho
                                        f"{(': ' + hit[:200]) if hit else ''}.{extra}",
                                        head=f"Script output - {host}", client=host,
                                        level="warning" if entry["ok"] else "error")
-                await notifier.fire_event("script_output_match", client_id=client_id, notification=n,
+                await notifier.fire_event("script_output_match", client_id=None if client_id == localexec.TARGET else client_id, notification=n,
                                           dedupe_key=f"som:{auto['id']}:{rule['id']}:{client_id}")
             except Exception as e:
                 print(f"[automation] output rule notification failed: {e}")

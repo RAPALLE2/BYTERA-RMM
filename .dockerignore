@@ -27,6 +27,7 @@ agent.log
 .env
 src/backend/data/.env
 src/agent/.env
+src/agent/normal/.env
 
 # Betriebssystem / Editor
 .DS_Store

@@ -1,0 +1,55 @@
+# The iPhone/iPad agent. "xcodegen generate" turns this into ByteraAgent.xcodeproj (see README.md).
+# Connection, encryption and look are shared with the client app: src/client/ios/Core.
+name: ByteraAgent
+options:
+  bundleIdPrefix: net.bytera
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    MARKETING_VERSION: "1.0.0"          # raise this for every release
+    CURRENT_PROJECT_VERSION: "1"
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    CODE_SIGN_STYLE: Manual
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  Agent:
+    type: application
+    platform: iOS
+    sources: [../../client/ios/Core, App, ../../client/ios/Assets.xcassets]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: net.bytera.rmmagent
+        PRODUCT_NAME: ByteraAgent
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, de]
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Dark
+        ITSAppUsesNonExemptEncryption: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        # Servers in the own network often have no https. Everything important is end-to-end encrypted anyway.
+        NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
+        NSLocalNetworkUsageDescription: Connects to your RMM server in the local network.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+        CFBundleDisplayName: BYTERA Agent
+        CFBundleURLTypes:
+          - CFBundleURLName: BYTERA RMM Agent
+            CFBundleURLSchemes: [bytera-agent]
+        UIBackgroundModes: [fetch, location]
+        BGTaskSchedulerPermittedIdentifiers: [net.bytera.rmmagent.refresh]
+        NSLocationWhenInUseUsageDescription: Shows the position of this device to your administrator.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Shows the position of this device to your administrator and keeps the connection alive while the app is closed.

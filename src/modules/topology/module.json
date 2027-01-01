@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "topology",
   "name": "Network Topology",
-  "version": "2.3.0",
+  "version": "2.4.1",
   "description": "Discovers all devices in the network and draws an editable map – an editor in the style of Upload Labs: node types incl. management, controller, subnet, VM, LXC and Docker, own nodes with name/IP/OS and assigned agents, lines in four styles (Default, PCB, Web, Cable) with colours, names, end labels (port, WAN, LAN2 …) and arrows, named flows with legend (e.g. Backup, Sync, VPN), boxes around areas, snap grid, multi-select, personal backgrounds. New: switch between 2D map and 3D figure in the same window – all devices, connections, ports, VMs, LXCs and containers, always up to date; plus network closets in 3D – racks with switches, patch panels and servers, every port with its cable: point at a port and see where it goes, incl. photos and search.",
   "author": "BYTERA",
   "category": "Netzwerk",
@@ -31,15 +31,14 @@
     },
     {
       "id": "racks",
-      "label": "Topology 3D",
-      "icon": "🧊",
-      "title": "Topology 3D",
-      "entry": "app.js",
+      "label": "Racks 3D",
+      "icon": "🗄️",
+      "title": "Racks 3D",
+      "entry": "racks.js",
       "export": "renderRacksApp",
       "w": 1180,
       "h": 760,
-      "perm": "network_scan",
-      "startmenu": false
+      "perm": "network_scan"
     }
   ],
   "node": {

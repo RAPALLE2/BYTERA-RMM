@@ -4,7 +4,8 @@
 #   When the module is enabled, ONE build image is created:
 #       bytera/rmm-client-builder:<tag>
 #   Content: Ubuntu 24.04 + Wine + Windows Python with PyInstaller + wixl/msitools (MSI wizard) + rpmbuild
-#           + JDK 17 + Android tools (aapt, dx, zipalign, apksigner, android-23).
+#           + JDK 17 + Android tools (aapt, dx, zipalign, apksigner, android-23)
+#           + Python for macOS and rcodesign (macOS app).
 #   It is created WITHOUT a Dockerfile build (the build endpoint changes depending on the
 #   Docker version): pull the base image -> run a setup container ->
 #   save it as an image (commit). That works with every Docker version.
@@ -46,14 +47,14 @@ LEGACY_LABEL = "net.rapalle.rmm.client-builder"     # build images from before t
 NETWORK = os.environ.get("RMM_CLIENT_BUILDER_NET", "")       # empty = Docker default (bridge)
 WIN_PY_FALLBACK = ("https://github.com/astral-sh/python-build-standalone/releases/download/20241016/"
                    "cpython-3.12.7+20241016-x86_64-pc-windows-msvc-install_only.tar.gz")
-ALL_FORMATS = ["exe", "zip", "msi", "deb", "rpm", "pkg", "tar", "tgz", "apk"]
+ALL_FORMATS = ["exe", "zip", "msi", "deb", "rpm", "pkg", "tar", "tgz", "apk", "app"]
 
 # Setup of the build image (runs ONCE when enabling, in a container)
 SETUP_SCRIPT = r"""set -e
 export DEBIAN_FRONTEND=noninteractive
 echo "== system packages (Wine, wixl, rpm, JDK, Android tools) ..."
 apt-get update -q
-apt-get install -y -q --no-install-recommends ca-certificates curl python3 xz-utils \
+apt-get install -y -q --no-install-recommends ca-certificates curl python3 python3-pip xz-utils \
     wine64 wixl msitools rpm openjdk-17-jdk-headless \
     android-sdk-platform-23 aapt apksigner zipalign dalvik-exchange
 echo "== Windows-Python (python-build-standalone) ..."
@@ -81,12 +82,23 @@ WINE=$(command -v wine64 || echo /usr/lib/wine/wine64)
 "$WINE" /opt/winpy/python/python.exe -m pip install -q --disable-pip-version-check --no-warn-script-location "pyinstaller>=6.0,<7" 2>&1 | cat
 "$WINE" /opt/winpy/python/python.exe -c "import PyInstaller; print('   PyInstaller', PyInstaller.__version__)" 2>&1 | cat
 test -d /opt/winpy/python/Lib/site-packages/PyInstaller || { echo "PyInstaller missing after the installation"; exit 3; }
+echo "== parts for the macOS app ..."
+KIT=/opt/mackit
+for A in "arm64 aarch64 macosx_11_0_arm64" "x64 x86_64 macosx_11_0_x86_64"; do
+  set -- $A
+  mkdir -p "$KIT/$1"
+  curl -fsSL "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16+20261215-$2-apple-darwin-install_only.tar.gz" | tar xz -C "$KIT/$1"
+  python3 -m pip install -q --break-system-packages --target "$KIT/$1/site" --platform "$3" --python-version 3.12 --only-binary=:all: "cryptography>=41"
+done
+curl -fsSL "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz" | tar xz -C "$KIT" --strip-components=1
+test -x "$KIT/rcodesign" || { echo "parts for macOS missing"; exit 4; }
 apt-get clean
 rm -rf /var/lib/apt/lists/* /tmp/* 2>/dev/null || true
 echo "RMM-BUILDER-READY"
 """.replace("__WIN_PY_FALLBACK__", WIN_PY_FALLBACK)
 
 BUILD_ENV = ["WINEDEBUG=-all", "WINEPREFIX=/opt/wineprefix", "RMM_WINPYTHON=/opt/winpy/python/python.exe",
+             "RMM_MACKIT=/opt/mackit",
              "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/wine",
              "PYTHONUNBUFFERED=1", "HOME=/root", "LANG=C.UTF-8"]
 

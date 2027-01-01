@@ -30,6 +30,8 @@ from pydantic import BaseModel
 
 from app import bgjobs, db
 from app.auth import get_current_user, require_admin, require_perm
+from app.totp import qr_data_uri
+from router import mac_agent_routes, mobile_agent_routes
 from app.config import AGENT_TOKEN
 # Language of the generated scripts: they run LATER on a foreign machine -
 # where there is neither login nor server setting. The language must therefore
@@ -40,7 +42,7 @@ router = APIRouter(tags=["enrollment"])
 
 # Path to the agent source code folder (packed for the ZIP download)
 from app.paths import (
-    AGENT_DIR as AGENT_SOURCE_DIR, PROJECT_ROOT as _PROJ_ROOT, BRANDING_DIR as _BRANDING,
+    AGENT_DIR as AGENT_SOURCE_DIR, AGENT_VERSION_FILE, PROJECT_ROOT as _PROJ_ROOT, BRANDING_DIR as _BRANDING,
     DIST_DIR as _DIST, APP_DIR as _APP_DIR,
 )
 
@@ -104,6 +106,8 @@ def create_enrollment_token(body: CreateEnrollmentBody, request: Request, user: 
         "install_sh_url": f"{base}/enroll/{token}/install.sh",
         "install_ps1_url": f"{base}/enroll/{token}/install.ps1",
         "download_url": f"{base}/enroll/{token}/agent.zip",
+        "qr": qr_data_uri(f"{base}/enroll/{token}"),       # to open the page on a phone
+        "mobile": mobile_agent_routes.packages(),
     }
 
 
@@ -425,6 +429,7 @@ def enrollment_landing_page(token: str, request: Request):
     <html lang="en">
     <head>
       <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
       <title>BYTERA RMM — Agent installation</title>
       <style>
         body {{ font-family: system-ui, sans-serif; background: #0c1420; color: #dbe4f0;
@@ -440,25 +445,33 @@ def enrollment_landing_page(token: str, request: Request):
     </head>
     <body>
       <h1>BYTERA RMM — Install the agent</h1>
-      <p>This link installs the monitoring agent on this computer
-         and connects it to your RMM dashboard automatically.</p>
+      <p>This link installs the monitoring agent on this device
+         and connects it to your RMM dashboard.</p>
+      <div id="desktop">
 
       <h3>Option A — Download directly</h3>
       <a class="btn" id="dl" href="/enroll/{token}/agent.zip">Download agent (.zip)</a>
       <p class="note">Then: unpack it and follow the included README.txt.</p>
 
-      <h3>Option B — One-liner (Linux)</h3>
-      <pre>curl -sSL {backend_url}/enroll/{token}/install.sh | bash</pre>
+      <h3>Option B — One-liner (Linux and macOS, in a terminal)</h3>
+      <pre>curl -sSL {backend_url}/enroll/{token}/install.sh | sudo bash</pre>
 
       <h3>Option B — One-liner (Windows PowerShell, as administrator)</h3>
       <pre>iwr {backend_url}/enroll/{token}/install.ps1 -UseBasicParsing | iex</pre>
 
       {packages_block}
+      </div>
+      {mobile_agent_routes.landing_block(backend_url, token)}
 
       <p class="note">This link is single-use and expires automatically after the
          agent has connected successfully for the first time.</p>
 
       <script>
+        // On a phone the computer part is not needed (and it comes first on a computer).
+        var ua = navigator.userAgent, hide = [];
+        if (/Android/.test(ua)) hide = ['desktop', 'ios'];
+        else if (/iPhone|iPad/.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1)) hide = ['desktop', 'android'];
+        hide.forEach(function (i) {{ document.getElementById(i).style.display = 'none'; }});
         // After clicking the download button, briefly note that the page can
         // be closed now.
         document.getElementById('dl').addEventListener('click', function () {{
@@ -504,11 +517,13 @@ def _build_agent_zip_bytes(backend_url: str, enrollment_token: str = "") -> io.B
         for file_path in AGENT_SOURCE_DIR.rglob("*"):
             if file_path.is_file() and ".env" not in file_path.name and "__pycache__" not in str(file_path):
                 _rel = str(file_path.relative_to(AGENT_SOURCE_DIR)).replace("\\", "/")
-                # Source is src/agent/main.py, on the client it stays agent.py
+                # Source is src/agent/normal/main.py, on the client it stays agent.py
                 # (services, updates and uninstall depend on this name).
                 if _rel == "main.py":
                     _rel = "agent.py"
                 zf.write(file_path, arcname=f"agent/{_rel}")
+        if AGENT_VERSION_FILE.is_file():
+            zf.write(AGENT_VERSION_FILE, arcname="agent/version.txt")
         zf.writestr("agent/.env", env_content)
         # Ship the logo: logo_r.png (prefers the branding version) lands as
         # agent/logo.png next to agent.py and is used by the Tkinter consent
@@ -556,8 +571,8 @@ def install_script_linux(token: str, request: Request, lang: str = ""):
         return _t(key, _L, **kw)
 
     script = f"""#!/bin/bash
-# BYTERA RMM - automatic agent installation (Linux)
-set -e
+# BYTERA RMM - automatic agent installation (Linux; on macOS the script for macOS takes over)
+{mac_agent_routes.handover(backend_url, "install " + token, "?t=" + token)}set -e
 INSTALL_DIR="/opt/bytera-rmm-agent"
 
 # --- Root rights: restart via sudo ourselves if necessary -----------------
@@ -967,8 +982,8 @@ def agent_update_sh(request: Request, lang: str = ""):
 
     token_line = ('  sed -i "s#AGENT_TOKEN=.*#AGENT_TOKEN=' + new_token + '#" "$INSTALL_DIR/.env"') if new_token else ''
     script = f"""#!/bin/bash
-# BYTERA RMM - agent update (Linux)
-# ---------------------------------------------------------------------------
+# BYTERA RMM - agent update (Linux; on macOS the script for macOS takes over)
+{mac_agent_routes.handover(_backend_url(request), "update")}# ---------------------------------------------------------------------------
 # SAFE UPDATE: nothing is deleted until the new version is proven to work.
 #   1. download + unpack (agent keeps running if this fails)
 #   2. stop agent, MOVE the current install to $INSTALL_DIR.bak (complete,
@@ -1564,8 +1579,8 @@ def agent_uninstall_sh(request: Request, lang: str = "", shred: str = ""):
         return _t(key, _L, **kw)
 
     script = """#!/bin/bash
-# BYTERA RMM - agent uninstall (Linux)
-# Runs in its own systemd scope (see agent.py) and therefore survives the stop
+# BYTERA RMM - agent uninstall (Linux; on macOS the script for macOS takes over)
+__MAC__# Runs in its own systemd scope (see agent.py) and therefore survives the stop
 # of its own service. Order: stop/remove the service -> kill processes ->
 # delete the program folder (with retries).
 INSTALL_DIR="/opt/bytera-rmm-agent"
@@ -1658,6 +1673,7 @@ fi
 """
     force = "SHRED=1" if str(shred).strip().lower() in ("1", "true", "yes") else ""
     script = script.replace("__SHRED_FORCE__", force)
+    script = script.replace("__MAC__", mac_agent_routes.handover(_backend_url(request), "uninstall", "?shred=1" if force else ""))
     return PlainTextResponse(script, media_type="text/x-sh")
 
 

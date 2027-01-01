@@ -63,10 +63,29 @@ class ClientApp:
                                    width=1, wraplength=300, justify="left")
         self.busy_label.pack(side="left", fill="x", expand=True, padx=(12, 6), pady=6)
         self._busy_token = None
+        if sys.platform == "darwin":
+            self._mac_events()
         if minimized:
             self.root.iconify()
         self.show_busy("Connecting …")
         self.root.after(50, self.auto_login)
+
+    def _mac_events(self):
+        """macOS hands links and clicks on the Dock icon to the running app instead of starting it again."""
+        import subprocess
+
+        def link(*urls):
+            for url in urls:
+                if not str(url).lower().startswith(("bytera-rmm:", "bytera://")):
+                    continue
+                cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, os.path.abspath(sys.argv[0])]
+                subprocess.Popen([*cmd, str(url)], env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1"),
+                                 start_new_session=True)                 # own process, like on Windows/Linux
+        for name, fn in (("::tk::mac::LaunchURL", link), ("::tk::mac::ReopenApplication", self.root.deiconify)):
+            try:
+                self.root.createcommand(name, fn)
+            except tk.TclError:
+                pass
 
     # ------------------------------------------------------------- Appearance
     def _icon(self):

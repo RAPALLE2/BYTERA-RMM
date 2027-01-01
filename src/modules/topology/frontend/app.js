@@ -13,8 +13,6 @@ const KEY = "rmm_topology_mode";
 const stored = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
 
 export const renderTopologyApp = (body, win) => mount(body, win, win?.props?.mode || stored() || "2d");
-// Old app "Racks 3D" (favourites, open windows): the same window, started in 3D
-export const renderRacksApp = (body, win) => mount(body, win, win?.props?.mode || "3d");
 
 function mount(body, win, first) {
   body.innerHTML = `<div data-pane="2d" style="height:100%" hidden></div><div data-pane="3d" style="height:100%" hidden></div>`;

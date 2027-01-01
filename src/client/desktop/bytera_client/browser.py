@@ -14,6 +14,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import urllib.parse
 import webbrowser
 from pathlib import Path
@@ -27,6 +28,8 @@ WIN_CANDIDATES = [
     r"%LocalAppData%\Google\Chrome\Application\chrome.exe",
     r"%ProgramFiles%\BraveSoftware\Brave-Browser\Application\brave.exe",
 ]
+MAC_APPS = [("Google Chrome", "Google Chrome"), ("Microsoft Edge", "Microsoft Edge"), ("Brave Browser", "Brave Browser"),
+            ("Chromium", "Chromium"), ("Vivaldi", "Vivaldi")]
 LINUX_CHROMIUM = ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "microsoft-edge",
                   "microsoft-edge-stable", "brave-browser", "vivaldi-stable", "vivaldi"]
 
@@ -38,6 +41,13 @@ def find_browser() -> tuple[str, str] | None:
             p = os.path.expandvars(c)
             if os.path.isfile(p):
                 return p, "chromium"
+        return None
+    if sys.platform == "darwin":                 # Safari has no app window: then simply a tab
+        for app, exe in MAC_APPS:
+            for base in (Path("/Applications"), Path.home() / "Applications"):
+                p = base / f"{app}.app" / "Contents" / "MacOS" / exe
+                if p.is_file():
+                    return str(p), "chromium"
         return None
     for name in LINUX_CHROMIUM:
         p = shutil.which(name)
@@ -83,7 +93,7 @@ def open_app_window(url: str, profile_dir: Path, size=(1280, 820)) -> str:
     b = find_browser()
     if not b:
         webbrowser.open(url)
-        return "Standardbrowser"
+        return "the default browser"
     kw = {}
     if os.name == "nt":
         kw["creationflags"] = 0x00000008 | 0x00000200   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP

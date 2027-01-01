@@ -749,7 +749,8 @@ async def maintenance_expiry_loop() -> None:
 POWER_COMMANDS = {
     "reboot":   {"win": "shutdown /r /t 0", "posix": "sudo reboot || reboot"},
     "shutdown": {"win": "shutdown /s /t 0", "posix": "sudo shutdown -h now || shutdown -h now"},
-    "logoff":   {"win": "shutdown /l", "posix": "loginctl terminate-user \"$(logname 2>/dev/null || echo $SUDO_USER)\""},
+    "logoff":   {"win": "shutdown /l", "posix": "if [ \"$(uname -s)\" = Darwin ]; then launchctl bootout \"gui/$(stat -f %u /dev/console)\"; "
+                          "else loginctl terminate-user \"$(logname 2>/dev/null || echo $SUDO_USER)\"; fi"},
 }
 
 
@@ -1242,6 +1243,15 @@ def _agent_outdated(agent_v: str, latest_v: str, client_id: str | None = None) -
     Criterion 2 only applies if this backend can compute its own checksum;
     without agent.py on disk it stays with the pure version comparison.
     """
+    # Phones have their own version numbers and packages (src/agent/mobile, src/agent/ios).
+    code = _agent_code_hashes.get(client_id or "", "")
+    if code.startswith("mobile-"):
+        from router.mobile_agent_routes import latest_version
+        if not code.startswith("mobile-android-"):
+            return False                               # iOS: only Apple's ways can update an app
+        newest = latest_version("android")
+        return bool(newest) and _version_tuple(agent_v) < _version_tuple(newest)
+
     if agent_v and latest_v:
         try:
             if _version_tuple(agent_v) < _version_tuple(latest_v):
@@ -1672,7 +1682,8 @@ async def _do_register(sid, payload) -> tuple[bool, str]:
             await _maybe_auto_update(client_id, payload.get("agent_version"))
 
     async def _device_type():
-        changed = await db.call(db.apply_detected_device_type, client_id, payload.get("device_type"))
+        changed = await db.call(db.apply_detected_device_type, client_id, "ct" if payload.get("device_type") == "lxc"
+                                and payload.get("device_kind") == "docker" else payload.get("device_type"))
         if await db.call(db.apply_detected_kind, client_id, payload.get("device_kind")):
             changed = True
         if changed:
@@ -1744,6 +1755,15 @@ async def _do_register(sid, payload) -> tuple[bool, str]:
                                            "interval_min": max(1, min(interval, 240))},
                        to=sid, namespace="/agent")
 
+    async def _watchtower():
+        # Module "notify": does this device watch the backend? Module off -> no.
+        from app import modules as _modules
+        wt = _modules.use("notify", "watchtower")
+        if wt:
+            await wt.push(client_id, sid)
+        else:
+            await sio.emit("watchtower-config", {"cfg": None}, to=sid, namespace="/agent")
+
     async def _offline_queue():
         # Offline queue: run the pre-marked actions now
         # ("if agent online, then install software XY").
@@ -1762,6 +1782,7 @@ async def _do_register(sid, payload) -> tuple[bool, str]:
     await _side("notifications", _notify_online)
     await _side("migrations-handoff", _pending_handoff)
     await _side("blackbox-config", _blackbox_cfg)
+    await _side("watchtower", _watchtower)
     await _side("maintenance-core", _maintenance_push)
     await _side("offline-queue", _offline_queue)
 
@@ -1996,6 +2017,17 @@ async def on_tempuser_result(sid, payload):
     future = state.pending_requests.get((payload or {}).get("requestId"))
     if future and not future.done():
         future.set_result(payload)
+
+
+@sio.on("alert-shot-result", namespace="/agent")
+async def on_alert_shot_result(sid, payload):
+    """Screenshot for an alert (module "notify")."""
+    await on_tempuser_result(sid, payload)
+
+
+@sio.on("watchtower-test-result", namespace="/agent")
+async def on_watchtower_test_result(sid, payload):
+    await on_tempuser_result(sid, payload)
 
 
 @sio.on("exec-result", namespace="/agent")
@@ -2678,9 +2710,9 @@ async def dashboard_screen_start(sid, data):
     # Consent on the device: physical devices AND VMs get a prompt shown (e.g.
     # when someone works in the VM via RDP) - the screen starts only after
     # confirmation. If nobody is logged in, the agent connects directly. Only
-    # LXC containers are exempt (no graphical login possible).
+    # containers (LXC, CT) are exempt (no graphical login possible).
     client = await _db.call(_db.get_client, client_id)
-    needs_consent = bool(client) and (client.get("device_type") or "physical") != "lxc"
+    needs_consent = bool(client) and (client.get("device_type") or "physical") not in ("lxc", "ct")
 
     # Silent mode (one-off): if the user enabled the mode in the profile AND
     # has the right 'screen_silent' (global) or 'c_screen_silent' on this

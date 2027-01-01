@@ -8,6 +8,7 @@
 // According to the org chart, managers see the appointments of their reports and
 // may add entries there - the server enforces that.
 
+import { linkify } from "/js/app/links.js";
 import { api } from "/js/app/api.js";
 import { esc, uiConfirm } from "/js/app/utils.js";
 import { splitGroups } from "/js/app/subjectpicker.js";
@@ -201,7 +202,7 @@ export function renderCalendar(body, win) {
               <span style="color:${imp.color};font-size:11px">${imp.icon} ${esc(imp.label)}</span></div>
             <div style="font-size:11px;color:var(--subtext);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
               ${(e.targets || []).map(targetLabel).map(esc).join(" · ") || "—"}
-              ${e.location ? " · 📍 " + esc(e.location) : ""}</div>
+              ${e.location ? " · 📍 " + linkify(e.location) : ""}</div>
           </div>
         </div>`;
     }).join("");
@@ -227,12 +228,12 @@ export function renderCalendar(body, win) {
             ${ev.all_day ? tr("u_ganztagig_2") : `– ${esc(fmtTime(ev.end_at))} (${mins} Min.)`}</div>
           <div><span style="color:var(--subtext)">Importance:</span>
             <span style="color:${imp.color}">${imp.icon} ${esc(imp.label)}</span></div>
-          ${ev.location ? `<div><span style="color:var(--subtext)">Location:</span> ${esc(ev.location)}</div>` : ""}
+          ${ev.location ? `<div><span style="color:var(--subtext)">Location:</span> ${linkify(ev.location)}</div>` : ""}
           <div><span style="color:var(--subtext)">Participants:</span><br>
             ${(ev.targets || []).map((t) => `<span style="display:inline-block;background:var(--panel-2);
               border:1px solid var(--border);border-radius:20px;padding:2px 9px;margin:2px 3px 0 0;font-size:12px">
               ${esc(targetLabel(t))}</span>`).join("") || "—"}</div>
-          ${ev.description ? `<div style="white-space:pre-wrap;border-top:1px solid var(--border);padding-top:7px">${esc(ev.description)}</div>` : ""}
+          ${ev.description ? `<div style="white-space:pre-wrap;border-top:1px solid var(--border);padding-top:7px;overflow-wrap:anywhere">${linkify(ev.description)}</div>` : ""}
           <div style="font-size:11px;color:var(--subtext);border-top:1px solid var(--border);padding-top:6px">
             Created by ${esc(ev.created_by_name || "?")}</div>
         </div>

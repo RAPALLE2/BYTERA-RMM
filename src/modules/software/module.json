@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "software",
   "name": "Software Rollout",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Roll out software to many clients: create packages from installation files (MSI/EXE/DEB/RPM/anything) plus an installation command per platform and distribute them to multiple clients with one click. Online clients install immediately (live result), offline clients receive the job in the offline queue and install automatically the next time they come online. With a panel action on the client and {file}/{dir} placeholders in the command; without a command, MSI/EXE/DEB/RPM are installed silently and automatically.",
   "author": "BYTERA",
   "category": "geraete",

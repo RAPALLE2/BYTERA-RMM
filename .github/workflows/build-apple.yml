@@ -1,0 +1,132 @@
+# Builds the packages for Apple devices:
+#   macOS client  ByteraClient-<v>-macos-arm64|x64.zip/.dmg   (src/client, "BYTERA RMM.app"; the .zip can also be
+#                 built on the server - here it is additionally started on a real Mac and packed as .dmg)
+#   iOS client    ByteraClient-<v>[-unsigned]-ios.ipa         (src/client/ios)
+#   iOS agent     ByteraAgent-<v>[-unsigned]-ios.ipa          (src/agent/ios)
+# Trigger: Actions -> "Build Apple apps" -> "Run workflow". With "commit" the packages go straight into the repository
+# (src/client/release, src/agent/ios/release) and the RMM offers them; otherwise download them as artifacts.
+# Without Apple certificates everything is unsigned, see src/client/ios/README.md. Optional secrets for signing:
+#   MAC_CERT_P12, MAC_CERT_PASSWORD (Developer ID Application), IOS_CERT_P12, IOS_CERT_PASSWORD,
+#   IOS_PROFILE_CLIENT, IOS_PROFILE_AGENT - all files base64
+name: Build Apple apps
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Commit the finished packages into the repository
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]          # Apple chip, Intel
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Certificate
+        env:
+          P12: ${{ secrets.MAC_CERT_P12 }}
+          PW: ${{ secrets.MAC_CERT_PASSWORD }}
+        run: |
+          [ -n "$P12" ] || { echo "no certificate - ad hoc signature"; exit 0; }
+          K="$RUNNER_TEMP/build.keychain"; KP="$(uuidgen)"
+          security create-keychain -p "$KP" "$K"; security set-keychain-settings "$K"; security unlock-keychain -p "$KP" "$K"
+          echo "$P12" | base64 -d > "$RUNNER_TEMP/c.p12"
+          security import "$RUNNER_TEMP/c.p12" -k "$K" -P "$PW" -T /usr/bin/codesign; rm "$RUNNER_TEMP/c.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KP" "$K" >/dev/null
+          security list-keychains -d user -s "$K" login.keychain
+          ID="$(security find-identity -v -p codesigning "$K" | sed -n 's/.*"\(.*\)".*/\1/p' | head -1)"
+          echo "MAC_SIGN_ID=$ID" >> "$GITHUB_ENV"
+      - name: Build
+        run: python src/client/build_installers.py --targets app --keep-old --out "$RUNNER_TEMP/out"
+      - name: Start test (the app must stay open for 10 seconds)
+        run: |
+          A=x64; [ "$(uname -m)" = arm64 ] && A=arm64
+          cd "$RUNNER_TEMP" && mkdir t && ditto -x -k out/*-macos-$A.zip t
+          "t/BYTERA RMM.app/Contents/MacOS/BYTERA RMM" & P=$!
+          sleep 10; kill -0 $P && kill $P
+      - uses: actions/upload-artifact@v4          # each Mac builds both, one result is enough
+        if: matrix.os == 'macos-15'
+        with:
+          name: client-macos
+          path: ${{ runner.temp }}/out/*
+
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          brew install xcodegen
+          for P in src/client/ios src/agent/ios; do (cd "$P" && xcodegen generate); done
+      - name: Build
+        env:
+          P12: ${{ secrets.IOS_CERT_P12 }}
+          PW: ${{ secrets.IOS_CERT_PASSWORD }}
+          PROFILE_CLIENT: ${{ secrets.IOS_PROFILE_CLIENT }}
+          PROFILE_AGENT: ${{ secrets.IOS_PROFILE_AGENT }}
+        run: |
+          set -eo pipefail
+          OUT="$RUNNER_TEMP/out"; mkdir -p "$OUT"
+          if [ -n "$P12" ]; then
+            K="$RUNNER_TEMP/build.keychain"; KP="$(uuidgen)"
+            security create-keychain -p "$KP" "$K"; security set-keychain-settings "$K"; security unlock-keychain -p "$KP" "$K"
+            echo "$P12" | base64 -d > "$RUNNER_TEMP/c.p12"
+            security import "$RUNNER_TEMP/c.p12" -k "$K" -P "$PW" -T /usr/bin/codesign; rm "$RUNNER_TEMP/c.p12"
+            security set-key-partition-list -S apple-tool:,apple: -s -k "$KP" "$K" >/dev/null
+            security list-keychains -d user -s "$K" login.keychain
+            ID="$(security find-identity -v -p codesigning "$K" | sed -n 's/.*) \([0-9A-F]*\) .*/\1/p' | head -1)"
+          fi
+          for S in Client Agent; do
+            D=src/client/ios; [ "$S" = Agent ] && D=src/agent/ios
+            xcodebuild -project "$D/Bytera$S.xcodeproj" -target "$S" -configuration Release -sdk iphoneos \
+              CODE_SIGNING_ALLOWED=NO SYMROOT="$RUNNER_TEMP/sym" OBJROOT="$RUNNER_TEMP/obj" build | tail -40
+            APP="$RUNNER_TEMP/sym/Release-iphoneos/Bytera$S.app"
+            V="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist")"
+            PROFILE="$PROFILE_CLIENT"; [ "$S" = Agent ] && PROFILE="$PROFILE_AGENT"
+            TAG="-unsigned"
+            if [ -n "$P12" ] && [ -n "$PROFILE" ]; then
+              echo "$PROFILE" | base64 -d > "$APP/embedded.mobileprovision"
+              security cms -D -i "$APP/embedded.mobileprovision" > "$RUNNER_TEMP/p.plist"
+              /usr/libexec/PlistBuddy -x -c "Print :Entitlements" "$RUNNER_TEMP/p.plist" > "$RUNNER_TEMP/e.plist"
+              codesign --force --sign "$ID" --entitlements "$RUNNER_TEMP/e.plist" --generate-entitlement-der "$APP"
+              TAG=""
+            fi
+            rm -rf "$RUNNER_TEMP/Payload"; mkdir "$RUNNER_TEMP/Payload"; cp -R "$APP" "$RUNNER_TEMP/Payload/"
+            (cd "$RUNNER_TEMP" && zip -qry "$OUT/Bytera$S-$V$TAG-ios.ipa" Payload)
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          path: ${{ runner.temp }}/out/*
+
+  commit:
+    if: ${{ inputs.commit }}
+    needs: [macos, ios]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: /tmp/new
+          merge-multiple: true
+      - run: |
+          rm -f src/client/release/*-macos-* src/client/release/*-ios.ipa src/agent/ios/release/*-ios.ipa
+          mkdir -p src/agent/ios/release
+          mv /tmp/new/ByteraAgent-* src/agent/ios/release/
+          mv /tmp/new/ByteraClient-* src/client/release/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/client/release src/agent/ios/release
+          git diff --cached --quiet || { git commit -m "Apple packages"; git push; }

@@ -150,6 +150,7 @@ export function renderAddClient(body, win) {
         `curl -sSL ${installShUrl} | sudo bash`,
         `iwr ${installPs1Url} -UseBasicParsing | iex`,
       ];
+      const mob = res.mobile || {};
 
       const customUrl = res.server_mode === "custom" ? res.base_url : "";
       resultEl.innerHTML = `
@@ -162,11 +163,24 @@ export function renderAddClient(body, win) {
         <h3 style="font-size:13px;margin-top:16px">${tr("ac_way2_linux")}</h3>
         ${copyRow(copyTexts[1], 1)}
 
+        <p style="color:var(--subtext);font-size:12px;margin-top:4px">The same command works on macOS.</p>
+
         <h3 style="font-size:13px;margin-top:16px">${tr("ac_way2_win")}</h3>
         ${copyRow(copyTexts[2], 2)}
         <p style="color:var(--subtext);font-size:12px;margin-top:4px">
           ${tr("ac_win_hint")}
         </p>
+
+        <h3 style="font-size:13px;margin-top:16px">Phone or tablet (Android, iOS)</h3>
+        <div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap">
+          ${res.qr ? `<img src="${esc(res.qr)}" alt="QR code of the invitation link" style="width:148px;height:148px;border-radius:8px;background:#fff">` : ""}
+          <div style="flex:1;min-width:200px;font-size:12px;color:var(--subtext)">
+            <p style="margin:0 0 6px"><span>Scan the code with the camera of the device, install the app there and tap "Connect this device".</span></p>
+            <p style="margin:0 0 6px">Android: ${mob.android ? `<a href="${esc(abs(mob.android.url))}" style="color:var(--accent)" data-no-i18n>${esc(mob.android.name)}</a>` : `<span>no package on this server</span>`}</p>
+            <p style="margin:0">iOS: ${mob.ios?.signed ? `<a href="${esc(abs(mob.ios.url))}" style="color:var(--accent)" data-no-i18n>${esc(mob.ios.name)}</a>`
+              : `<span>needs an app signed with your Apple developer account (see src/agent/ios/README.md)</span>`}</p>
+          </div>
+        </div>
 
         <h3 style="font-size:13px;margin-top:16px">${tr("ac_way3")}</h3>
         <a class="btn-primary"

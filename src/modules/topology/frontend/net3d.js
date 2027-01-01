@@ -23,7 +23,7 @@ const SHAPE = {
   firewall: [92, 28, 56, "#ef4444", 1], router: [88, 24, 54, "#f97316", 1],
   switch: [116, 20, 52, "#22c55e", 2], ap: [48, 14, 48, "#84cc16", 2], controller: [72, 24, 50, "#10b981", 2], subnet: [96, 10, 72, "#64748b", 2], management: [60, 40, 46, "#14b8a6", 2],
   hypervisor: [66, 96, 66, "#6366f1", 3], server: [56, 84, 60, "#3b82f6", 3], nas: [62, 58, 58, "#a855f7", 3], storage: [62, 66, 58, "#9333ea", 3], ups: [58, 60, 58, "#78716c", 3],
-  vm: [42, 42, 42, "#06b6d4", 3], lxc: [36, 36, 36, "#eab308", 3], docker: [30, 26, 30, "#0284c7", 3],
+  ct: [34, 32, 34, "#14b8a6", 3], vm: [42, 42, 42, "#06b6d4", 3], lxc: [36, 36, 36, "#eab308", 3], docker: [30, 26, 30, "#0284c7", 3],
   pc: [40, 54, 44, "#94a3b8", 4], laptop: [50, 12, 38, "#94a3b8", 4], printer: [52, 30, 44, "#a8a29e", 4], phone: [22, 42, 10, "#cbd5e1", 4],
   tv: [66, 42, 12, "#a3a3a3", 4], camera: [30, 26, 40, "#f472b6", 4], iot: [30, 22, 30, "#fb7185", 4], device: [38, 32, 38, "#9ca3af", 4],
 };
@@ -262,7 +262,7 @@ export function createNet3d(holder, side, onPick = () => {}, open2d = null) {
   function names(list, lit, dimAll) {
     const taken = [], free = (r) => !taken.some((t) => r[0] < t[2] && r[2] > t[0] && r[1] < t[3] && r[3] > t[1]);
     g.textAlign = "center"; g.textBaseline = "middle";
-    const rank = (b) => (b.n.id === hover || b.n.id === sel ? -2 : dimAll && lit(b.n.id) ? -1 : ["vm", "lxc", "docker"].includes(b.n.type) ? 5 + (b.n.type === "docker") : shape(b.n.type)[4]);
+    const rank = (b) => (b.n.id === hover || b.n.id === sel ? -2 : dimAll && lit(b.n.id) ? -1 : ["vm", "lxc", "ct", "docker"].includes(b.n.type) ? 5 + (b.n.type === "docker") : shape(b.n.type)[4]);
     for (const b of list.slice().sort((a, c) => rank(a) - rank(c) || c.c[2] - a.c[2])) {
       const r = rank(b);
       if (dimAll && !lit(b.n.id)) continue;

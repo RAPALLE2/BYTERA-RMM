@@ -24,6 +24,7 @@ from pydantic import BaseModel
 from app import db
 from app import bgjobs
 
+from . import shots
 from . import engine as notifier   # rule engine of the module (same function names as before)
 from app.auth import get_current_user, is_super_admin, user_has_permission
 from router.admin_routes import build_notification
@@ -64,6 +65,18 @@ class RuleBody(BaseModel):
     params: dict | None = None
 
 
+def _check_shot(fields: dict, user: dict, before: dict | None = None) -> None:
+    """The screenshot of a device leaves the RMM (mail, webhook) - only an administrator switches it on."""
+    was = notifier._params(before or {}).get("screenshot")
+    if (fields.get("params") or {}).get("screenshot") and not is_super_admin(user):
+        # An existing one must not be redirected or widened by others either.
+        if not was or any(k in fields and str(fields[k]) != str((before or {}).get(k) or "")
+                          for k in ("channel", "target", "client_ids", "trigger")):
+            raise HTTPException(403, "Only an administrator can attach screenshots to alerts")
+    elif was and "params" not in fields and not is_super_admin(user) and set(fields) - {"enabled", "name"}:
+        raise HTTPException(403, "Only an administrator can change a rule with screenshots")
+
+
 def _validate(fields: dict) -> None:
     if "trigger" in fields and fields["trigger"] not in notifier.TRIGGERS:
         raise HTTPException(400, "Unknown trigger")
@@ -86,6 +99,7 @@ async def create_rule(body: RuleBody, user: dict = Depends(get_current_user)):
     _validate(fields)
     if fields["channel"] in ("email", "webhook") and not (fields.get("target") or "").strip():
         raise HTTPException(400, "Target (e-mail address or webhook) required")
+    _check_shot(fields, user)
     rule = notifier.create_rule(fields)
     db.add_audit_entry(user["username"], "notify.rule_created", target=rule["id"],
                        details=fields.get("name") or fields["trigger"])
@@ -96,10 +110,12 @@ async def create_rule(body: RuleBody, user: dict = Depends(get_current_user)):
 async def update_rule(rule_id: str, body: RuleBody,
                       user: dict = Depends(get_current_user)):
     _require_manage(user)
-    if not notifier.get_rule(rule_id):
+    before = notifier.get_rule(rule_id)
+    if not before:
         raise HTTPException(404, "Rule not found")
     fields = body.model_dump(exclude_unset=True)
     _validate(fields)
+    _check_shot(fields, user, before)
     return notifier.update_rule(rule_id, fields)
 
 
@@ -133,11 +149,28 @@ async def _test_rule_impl(rule_id: str, user: dict = Depends(get_current_user)):
         f"{notifier.TRIGGERS.get(rule['trigger'], {}).get('label', rule['trigger'])}).",
         head="Test notification", client="Test client",
         service="Rule test", level="info")
+    # With a screenshot: take it from the first chosen device that is online.
+    cid = None
+    if rule["channel"] != "quarantine" and notifier._params(rule).get("screenshot"):
+        from app.sockets import state
+        cid = next((c for c in db.expand_targets(rule.get("client_ids") or "") if c in state.client_id_to_sid), None)
     try:
-        await notifier._dispatch(rule, n, key="test", raise_errors=True)   # deliberately without cooldown
+        await notifier._dispatch(rule, n, cid, key="test", raise_errors=True)   # deliberately without cooldown
     except Exception as e:
         raise HTTPException(502, f"Sending failed: {e}")
     return {"ok": True}
+
+
+@router.get("/shots/{client_id}/{shot_id}")
+def alert_shot(client_id: str, shot_id: str, user: dict = Depends(get_current_user)):
+    """Screenshot of an alert (dashboard toast)."""
+    from fastapi.responses import FileResponse
+    from app.auth import require_perm
+    require_perm(user, "c_screen_view", client_id)
+    p = shots.path_of(client_id, shot_id)
+    if not p:
+        raise HTTPException(404, "No screenshot available")
+    return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=600"})
 
 
 # ------------------------------------------------------------------

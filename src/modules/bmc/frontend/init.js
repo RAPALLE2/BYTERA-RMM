@@ -39,7 +39,7 @@ export function init() {
       // No BMC linked: don't offer for virtual machines/containers (they have no
       // BMC of their own); otherwise only with permission to create one.
       const kind = (client.detected_kind || client.device_type || "").toLowerCase();
-      if (["vm", "lxc", "container", "docker"].includes(kind)) return null;
+      if (["vm", "lxc", "ct", "container", "docker"].includes(kind)) return null;
       if (!(hasGlobalPerm("manage_bmc") || isAdmin())) return null;
       return "Connect iLO/iDRAC";
     },

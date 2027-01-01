@@ -7,6 +7,7 @@
 // Level info / success / warn / error = colour + icon (never colour alone).
 // OK / X marks it as read on the server -> every user sees it once.
 
+import { linkify } from "./links.js";
 import { getToken } from "./api.js";
 import { BACKEND_URL } from "./config.js";
 import { esc } from "./utils.js";
@@ -51,7 +52,7 @@ function showBanner(a) {
   el.innerHTML = `<div style="font-size:20px;line-height:1">${lv.ic}</div>
     <div style="flex:1;min-width:0">
       <div style="font-weight:700;margin-bottom:2px">${esc(a.title || t(lv.label))}</div>
-      <div style="font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere">${esc(a.message)}</div>
+      <div style="font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere">${linkify(a.message)}</div>
       <div style="font-size:11px;color:var(--subtext);margin-top:6px">— ${esc(a.created_by || "")}</div>
     </div>
     <button type="button" aria-label="${esc(t("Close"))}" title="${esc(t("Close"))}" style="background:none;border:0;color:var(--subtext);font-size:18px;cursor:pointer;line-height:1;padding:0 2px">✕</button>
@@ -90,7 +91,7 @@ function showModal(a) {
       <div style="font-size:34px;line-height:1">${lv.ic}</div>
       <div style="flex:1;min-width:0">
         <div style="font-size:19px;font-weight:800;margin-bottom:6px">${esc(a.title || t(lv.label))}</div>
-        <div style="font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere">${esc(a.message)}</div>
+        <div style="font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere">${linkify(a.message)}</div>
         <div style="font-size:12px;color:var(--subtext);margin-top:10px">— ${esc(a.created_by || "")} · ${esc(new Date((a.created_at || 0) * 1000).toLocaleString())}</div>
       </div>
     </div>

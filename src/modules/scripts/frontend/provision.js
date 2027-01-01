@@ -315,7 +315,7 @@ export function renderProvision(body, win) {
     after?.(ov);
     return ov;
   }
-  const pvOs = (c) => (String(c.platform || "").toLowerCase().includes("win") ? "windows" : "linux");
+  const pvOs = (c) => (/^win/i.test(String(c.platform || "")) ? "windows" : "linux");
   const emptyHint = () => `<div style="padding:40px;text-align:center;color:var(--subtext)">Pick a preset on the left or create a new one.</div>`;
 
   main.innerHTML = `<div style="padding:40px;text-align:center;color:var(--subtext)">Loading …</div>`;

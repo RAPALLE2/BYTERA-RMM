@@ -420,12 +420,12 @@ async def upload_zip(path: str = Form(""), file: UploadFile = File(...),
 async def _activate_code_changes(extracted: list[str]) -> dict:
     """Makes freshly extracted server code effective (hotfix ZIP)."""
     from app import modules as _modules
-    from app.paths import MODULES_DIR, SRC_DIR
+    from app.paths import AGENT_DIR, AGENT_VERSION_FILE, MODULES_DIR, SRC_DIR
     out = {"reloaded": [], "errors": {}, "restart": False, "agent": False}
     mids = set()
     backend_dir = (SRC_DIR / "backend").resolve()
     mod_dir = MODULES_DIR.resolve()
-    agent_dir = (SRC_DIR / "agent").resolve()
+    agent_dir = AGENT_DIR.resolve()
     for rel in extracted:
         p = Path(rel)
         p = (p if p.is_absolute() else PROJECT_ROOT / p).resolve()
@@ -435,7 +435,7 @@ async def _activate_code_changes(extracted: list[str]) -> dict:
                 mids.add(parts[0])
         elif backend_dir in p.parents and p.suffix == ".py":
             out["restart"] = True
-        elif agent_dir in p.parents:
+        elif agent_dir in p.parents or p == AGENT_VERSION_FILE.resolve():
             out["agent"] = True
     if out["restart"]:
         return out                      # the restart loads the modules fresh anyway

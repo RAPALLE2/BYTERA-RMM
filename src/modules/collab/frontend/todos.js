@@ -10,6 +10,7 @@
 // Everything is private - the server filters strictly on the signed-in user,
 // there are deliberately no shares (right: 'use_todos').
 
+import { linkify } from "/js/app/links.js";
 import { api } from "/js/app/api.js";
 import { esc, uiConfirm, uiPrompt } from "/js/app/utils.js";
 import { t } from "/js/app/i18n.js";
@@ -153,9 +154,9 @@ export function renderTodos(body, win) {
                style="margin-top:2px">
         <div style="flex:1;min-width:0">
           <div style="font-size:13px;line-height:1.3;word-break:break-word;
-               text-decoration:${td.done ? "line-through" : "none"}">${esc(td.title)}</div>
+               text-decoration:${td.done ? "line-through" : "none"}">${linkify(td.title)}</div>
           ${td.notes ? `<div style="font-size:11px;color:var(--subtext);margin-top:2px;
-               white-space:pre-wrap;word-break:break-word">${esc(td.notes)}</div>` : ""}
+               white-space:pre-wrap;word-break:break-word">${linkify(td.notes)}</div>` : ""}
           <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:3px;font-size:10px;color:var(--subtext)">
             ${td.recurring ? `<span title="${t("todo_tip_recurring")}">${t("todo_daily")}${
               td.streak > 1 ? ` · 🔥 ${td.streak}` : ""}</span>` : ""}

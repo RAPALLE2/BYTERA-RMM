@@ -318,12 +318,12 @@ const HIDE_IDS_LXC = new Set([
   "c.uptime",                                   // = host uptime, misleading
 ]);
 
-// device_type: 'physical' | 'vm' | 'lxc'
+// device_type: 'physical' | 'vm' | 'lxc' | 'ct' (Docker, Podman … - same limits as LXC)
 export function presetAvailable(preset, deviceType) {
   const dt = deviceType || "physical";
   if (dt === "physical") return true;
   if (dt === "vm") return !HIDE_GROUPS_VM.has(preset.group) && !HIDE_IDS_VM.has(preset.id);
-  if (dt === "lxc") return !HIDE_GROUPS_LXC.has(preset.group) && !HIDE_IDS_LXC.has(preset.id);
+  if (dt === "lxc" || dt === "ct") return !HIDE_GROUPS_LXC.has(preset.group) && !HIDE_IDS_LXC.has(preset.id);
   return true;
 }
 

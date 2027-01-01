@@ -233,7 +233,7 @@ const _presetSession = {};   // session cache of the (not persisted) default lay
 // Standard panels per device type: a client WITHOUT an assigned profile
 // automatically shows the preset of its type (physical / VM / LXC).
 // "__default" = explicitly the general layout of the user (old behaviour).
-const TYPE_PRESET = { physical: "Physisch", vm: "VMs", lxc: "LXCs" };
+const TYPE_PRESET = { physical: "Physisch", vm: "VMs", lxc: "LXCs", ct: "LXCs" };
 const DEFAULT_PROF = "__default";
 function profOf(clientOrId) {
   const cid = typeof clientOrId === "object" && clientOrId ? clientOrId.id : clientOrId;
@@ -786,7 +786,7 @@ function renderCMetric(bodyEl, panel, client, ctx) {
     // the hint is shown instead.
     const inFolder = !!bodyEl.closest(".folder-active");
     if (!edit && !inFolder) { if (card) card.style.display = "none"; return; }
-    bodyEl.innerHTML = `<div class="cmetric-na">${t("dl_na_on", { kind: client.device_type === "lxc" ? "LXC" : "VM" })}</div>`;
+    bodyEl.innerHTML = `<div class="cmetric-na">${t("dl_na_on", { kind: { lxc: "LXC", ct: "CT" }[client.device_type] || "VM" })}</div>`;
     return;
   }
   const kindsAvail = preset ? availableClientKinds(preset) : [];

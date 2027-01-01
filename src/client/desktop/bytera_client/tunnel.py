@@ -27,6 +27,8 @@ def _asset() -> tuple[str, str]:
     m = platform.machine().lower()
     if os.name == "nt":
         return "cloudflared-windows-amd64.exe", "cloudflared.exe"
+    if platform.system() == "Darwin":
+        return f"cloudflared-darwin-{'arm64' if m == 'arm64' else 'amd64'}.tgz", "cloudflared"
     arch = "arm64" if m in ("aarch64", "arm64") else ("arm" if m.startswith("arm") else "amd64")
     return f"cloudflared-linux-{arch}", "cloudflared"
 
@@ -48,6 +50,11 @@ def ensure(data_dir: Path, progress=None) -> Path:
         urllib.request.urlretrieve(BASE + _asset()[0], tmp)
     except Exception as e:
         raise TunnelError(f"cloudflared could not be loaded: {e}") from None
+    if _asset()[0].endswith(".tgz"):
+        import tarfile
+        with tarfile.open(tmp) as tf:
+            data = tf.extractfile("cloudflared").read()
+        tmp.write_bytes(data)
     os.chmod(tmp, 0o755)
     os.replace(tmp, b)
     marker.write_text(VERSION)

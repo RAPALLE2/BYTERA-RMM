@@ -258,7 +258,10 @@ async def full_upgrade(client_id: str, body: FullUpgradeBody, user: dict = Depen
         raise HTTPException(409, "A job is already running for this client.")
     else:
         pass
-    os_ = "windows" if "win" in str(client.get("platform") or "").lower() else "linux"
+    plat = str(client.get("platform") or "").lower()
+    if plat in ("darwin", "android", "ios"):
+        raise HTTPException(400, "Full upgrades are only available for Windows and Linux.")
+    os_ = "windows" if plat.startswith("win") else "linux"
     host = client.get("hostname") or ""
     patching.job_start(client_id, "fullupgrade", user.get("username", ""))
     bj = patching.start_bg("fullupgrade", client_id, user, lambda: patching.run_full_upgrade(

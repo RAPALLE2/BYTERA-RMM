@@ -12,7 +12,7 @@ import "./errorlog.js";
 import "./uistates.js";
 import { state } from "./state.js";
 import { hasAnyClientPerm, hasClientPerm, hasGlobalPerm, isAdmin } from "./state.js";
-import { api, saveToken, clearToken } from "./api.js";
+import { api, saveToken, clearToken, getToken } from "./api.js";
 import { dashboardSocket } from "./socket.js";
 import { applyTheme, applyAccent } from "./theme.js";
 import { applyBaseStyle, runMetricsHooks } from "./styles.js";
@@ -48,10 +48,11 @@ import { selectClientExternal as _selectClientExternal } from "./sidebar.js";
 import { renderNotifyCenter, attachUnreadDot } from "./notifycenter.js";
 import { updateClientLayouts } from "./dashlayout.js";
 import { updateBatteryIndicators, clientIconType } from "./deviceicons.js";
+import { installLinks } from "./links.js";
 import { initMenuKeys } from "./menukeys.js";
 import { initStartMenu, refreshStartMenu, setStartMenuUser, unlockCatalogPruning } from "./startmenu.js";
 import { t, initLanguages, loadLocale } from "./i18n.js";
-import "./autotrans.js";            // English source texts -> active language (phrase dictionaries)
+import { translateText } from "./autotrans.js";            // English source texts -> active language (phrase dictionaries)
 
 // -----------------------------------------------------------------
 // Content router: which renderer belongs to which appId?
@@ -857,6 +858,7 @@ function initMenusAndButtons() {
 
   // ... and the keys chosen in the profile (Windows key, Ctrl twice, own combination …)
   initMenuKeys();
+  installLinks();
 
   // Open an app from the app menu (called by startmenu.js). Also reachable for
   // dashboard tiles: a tile can open an app this way (e.g. the music favorites
@@ -1119,12 +1121,24 @@ function initLiveUpdates() {
 
   // Notification rules with channel "Dashboard": the server pushes finished
   // notifications (head/body/level) to all connected dashboards.
+  const showAlertShot = async (shot, head) => {
+    try {
+      const r = await fetch(`/api/notify/shots/${encodeURIComponent(shot.client_id)}/${encodeURIComponent(shot.id)}`,
+        { headers: { Authorization: `Bearer ${getToken()}` } });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `HTTP ${r.status}`);
+      const url = URL.createObjectURL(await r.blob());
+      const { uiModal, esc } = await import("./utils.js");
+      uiModal(esc(head || ""), `<a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="" style="display:block;max-width:100%;max-height:75vh;margin:auto;border-radius:8px"></a>`,
+        { width: 1100, onClose: () => URL.revokeObjectURL(url) });
+    } catch (e) { window.notify?.(e.message, "error"); }
+  };
   dashboardSocket.on("notify:push", (n) => {
     try {
       const level = ["info", "success", "warn", "error"].includes(n.level) ? n.level
         : (n.level === "warning" ? "warn" : (n.level === "danger" ? "error" : "info"));
       window.notify?.(`${n.head || ""}\n${n.body || n.message || ""}`.trim(),
-        level, 10000, { source: "rule" });
+        level, 10000, { source: "rule", action: n.shot && hasClientPerm(n.shot.client_id, "c_screen_view") ? {
+          label: translateText("Show screenshot") ?? "Show screenshot", onClick: () => showAlertShot(n.shot, n.head) } : undefined });
     } catch {}
   });
 

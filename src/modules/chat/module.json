@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "chat",
   "name": "Chat",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Chat in the style of Discord: servers with text, voice and stage channels in categories, threads, direct messages and group conversations, mentions, reactions, replies, files and pictures, unread markers, typing indicator, online state. Voice channels and calls in direct messages with microphone, camera and screen sharing (WebRTC directly between the browsers, the backend only relays the signaling). Stage channels with speakers, audience and raised hands. Replaces the former chat and the module “Calls”.",
   "author": "BYTERA",
   "category": "Zusammenarbeit",

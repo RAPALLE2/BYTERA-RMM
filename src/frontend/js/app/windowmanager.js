@@ -527,6 +527,29 @@ function createWindowElement(win) {
   linkBtn.addEventListener("click", (e) => { e.stopPropagation(); copyWindowLink(win); });
   linkBtn.addEventListener("mousedown", (e) => e.stopPropagation());
 
+  // ★ Every window can be a favourite (sidebar and/or dashboard): opens this view again.
+  const favBtn = document.createElement("button");
+  favBtn.className = "win-link-btn win-fav-btn";
+  const favSync = () => import("./sidebar.js").then(({ findWindowPin }) => {
+    const on = !!findWindowPin(win);
+    favBtn.textContent = on ? "★" : "☆";
+    favBtn.title = on ? "Favourite - click for options" : "Add this window to the favourites";
+  }).catch(() => {});
+  favBtn.textContent = "☆"; favSync();
+  favBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    import("./sidebar.js").then(({ findWindowPin, addPin, windowPin, pinMenu }) => {
+      const p = findWindowPin(win);
+      if (p) { pinMenu(e.clientX, e.clientY, p.id); return; }
+      const id = addPin(windowPin(win, windowLink(win)), { s: true, d: false });
+      window.notify?.("Added to the favourites", "success", 2000);
+      pinMenu(e.clientX, e.clientY, id);
+    }).catch(() => {});
+  });
+  favBtn.addEventListener("mousedown", (e) => e.stopPropagation());
+  const favListen = () => { if (win._el && !win._el.isConnected) window.removeEventListener("favorites-changed", favListen); else favSync(); };
+  window.addEventListener("favorites-changed", favListen);
+
   const pinBtn = document.createElement("button");
   // Only the icon (glyph) is slanted/rotated, NOT the button box. That way the
   // hover / pinned background always stays straight.
@@ -557,6 +580,7 @@ function createWindowElement(win) {
   closeBtn.addEventListener("click", (e) => { e.stopPropagation(); closeWindow(win.key); });
   closeBtn.addEventListener("mousedown", (e) => e.stopPropagation());
 
+  controls.appendChild(favBtn);
   controls.appendChild(linkBtn);
   controls.appendChild(pinBtn);
   controls.appendChild(minBtn);

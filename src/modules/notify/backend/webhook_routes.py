@@ -8,7 +8,7 @@
 import json
 
 import asyncio
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
 
 from app import db
@@ -16,6 +16,7 @@ from app import bgjobs
 from app.auth import get_current_user, require_admin
 from router.admin_routes import build_notification
 
+from . import watchtower
 from .webhooks import send_webhook
 
 router = APIRouter(prefix="/api/admin", tags=["notify"])
@@ -57,7 +58,7 @@ def create_webhook(body: WebhookBody, user: dict = Depends(get_current_user)):
 
 
 @router.patch("/webhooks/{webhook_id}")
-def update_webhook(webhook_id: str, body: WebhookUpdateBody,
+def update_webhook(webhook_id: str, body: WebhookUpdateBody, bg: BackgroundTasks,
                          user: dict = Depends(get_current_user)):
     require_admin(user)
     if not db.get_webhook(webhook_id):
@@ -74,6 +75,7 @@ def update_webhook(webhook_id: str, body: WebhookUpdateBody,
             raise HTTPException(400, 'Headers must be a JSON object, e.g. {"X-Api-Key": "..."}')
     updated = db.update_webhook(webhook_id, fields)
     db.add_audit_entry(user["username"], "webhook.updated", target=webhook_id)
+    bg.add_task(watchtower.push_all)              # the watching agents hold a copy
     return updated
 
 
@@ -115,8 +117,9 @@ def _test_webhook_impl(webhook_id: str, user: dict = Depends(get_current_user)):
 
 
 @router.delete("/webhooks/{webhook_id}")
-def delete_webhook(webhook_id: str, user: dict = Depends(get_current_user)):
+def delete_webhook(webhook_id: str, bg: BackgroundTasks, user: dict = Depends(get_current_user)):
     require_admin(user)
     db.delete_webhook(webhook_id)
     db.add_audit_entry(user["username"], "webhook.deleted", target=webhook_id)
+    bg.add_task(watchtower.push_all)
     return {"ok": True}

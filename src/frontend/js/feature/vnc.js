@@ -70,6 +70,13 @@ export function renderVnc(body, win) {
         <button class="btn" id="vnc-key-tab-${win.key}" title="Send Tab">Tab</button>
         <button class="btn" id="vnc-key-esc-${win.key}" title="Send Esc">Esc</button>
         <button class="btn" id="vnc-ctrlaltdel-${win.key}">Ctrl+Alt+Del</button>
+        <span id="vnc-phone-${win.key}" style="display:none;gap:6px">
+          <button class="btn" data-pk="Escape" title="Back">◀</button>
+          <button class="btn" data-pk="GoHome" title="Home screen">⏺</button>
+          <button class="btn" data-pk="AppSwitch" title="Recent apps">◼</button>
+          <button class="btn" data-pk="Notifications" title="Notifications">🔔</button>
+          <button class="btn" data-pk="Lock" title="Lock the screen">🔒</button>
+        </span>
         <span style="width:1px;height:16px;background:var(--border)"></span>
         <button class="btn" id="vnc-clip-send-${win.key}" title="${t("vnc_clip_send_title")}">📋→</button>
         <button class="btn" id="vnc-clip-get-${win.key}" title="${t("vnc_clip_get_title")}">→📋</button>
@@ -124,6 +131,19 @@ export function renderVnc(body, win) {
     </div>
   `;
 
+  // Android: buttons of the phone instead of Ctrl/Alt/Win
+  if (/^android$/i.test(state.clients?.find((c) => c.id === clientId)?.platform || "")) {
+    ["mod-ctrl", "mod-alt", "mod-win", "key-tab", "key-esc", "ctrlaltdel"].forEach((k) => {
+      body.querySelector(`#vnc-${k}-${win.key}`).style.display = "none";
+    });
+    const phone = body.querySelector(`#vnc-phone-${win.key}`);
+    phone.style.display = "inline-flex";
+    phone.addEventListener("click", (e) => {
+      const key = e.target.closest("[data-pk]")?.dataset.pk;
+      if (key) sendInput({ type: "key", key });
+    });
+  }
+
   const layoutSel = body.querySelector(`#vnc-layout-${win.key}`);
   const textInput = body.querySelector(`#vnc-text-${win.key}`);
   const sendBtn = body.querySelector(`#vnc-send-${win.key}`);
@@ -143,7 +163,7 @@ export function renderVnc(body, win) {
   // (fullscreen, window resize, a frame with a different size), the image sits
   // crooked AND clicks land off - exactly the failure pattern.
   // Now: the <img> element is ALWAYS exactly as big as the
-  // displayed image and is centered itself. That makes
+  // displayed image. That makes
   // getBoundingClientRect() equivalent to the image area and the
   // conversion of clicks a simple division.
   function layoutImage() {
@@ -156,8 +176,9 @@ export function renderVnc(body, win) {
     const h = Math.max(1, Math.round(remoteHeight * scale));
     img.style.width = w + "px";
     img.style.height = h + "px";
-    img.style.left = Math.round((bw - w) / 2) + "px";
-    img.style.top = Math.round((bh - h) / 2) + "px";
+    // Centring is done by attachPinchZoom (transform). Doing it here as well moved every
+    // picture that does not fill the window twice as far (phones: to the edge).
+    img.style.left = img.style.top = "0";
     img.style.cursor = "crosshair";
   }
 

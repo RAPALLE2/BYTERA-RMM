@@ -44,7 +44,8 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]      # …/src/backend
 SRC_DIR = BACKEND_DIR.parent                           # …/src
 PROJECT_ROOT = SRC_DIR.parent                          # project root
 
-AGENT_DIR = SRC_DIR / "agent"
+AGENT_ROOT = SRC_DIR / "agent"                         # normal/ (Windows, Linux, macOS), mobile/ (Android), ios/
+AGENT_DIR = AGENT_ROOT / "normal"
 FRONTEND_DIR = SRC_DIR / "frontend"
 BRANDING_DIR = FRONTEND_DIR / "image"                  # branding = frontend/image (defaults AND uploads)
 NODE_DIR = SRC_DIR / "node"                            # node modules (node_*.py)
@@ -99,4 +100,4 @@ TEMP_USB_DIR = STORAGE_DIR / "temp-usb"                # digital USB stick per u
 
 # --- Agent -----------------------------------------------------------------
 AGENT_MAIN_FILE = AGENT_DIR / "main.py"
-AGENT_VERSION_FILE = AGENT_DIR / "version.txt"
+AGENT_VERSION_FILE = AGENT_ROOT / "version.txt"        # goes into every agent package next to agent.py

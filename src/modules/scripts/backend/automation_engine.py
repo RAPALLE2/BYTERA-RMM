@@ -7,16 +7,26 @@ and a log; the result/history are additionally kept in the DB as before.
 import asyncio as _asyncio
 import uuid as _uuid
 
-from app import bgjobs, db
+from app import bgjobs, db, localexec
 from app.sockets import request_exec as _request_exec
 
 from . import output_rules
 
 
+async def _exec(cid: str, cmd: str, timeout_seconds: float = 60) -> dict:
+    """On a device or on the server itself."""
+    if cid == localexec.TARGET:
+        return await localexec.run(cmd, max(timeout_seconds, localexec.TIMEOUT))
+    return await _request_exec(cid, cmd, timeout_seconds=timeout_seconds)
+
+
 async def _run_automation(job, auto: dict) -> dict:
     # targets: client ids plus "tag:<name>" / "cgroup:<id>" (resolved on every run)
     from app import db as _db
-    client_ids = _db.expand_targets(auto["client_ids"] or "")
+    on_backend, targets = localexec.split_targets(auto["client_ids"] or "")
+    client_ids = [c for c in _db.expand_targets(targets) if c != localexec.TARGET]
+    if on_backend:
+        client_ids.insert(0, localexec.TARGET)
     run_id = _uuid.uuid4().hex   # groups this run
     total, ok_n, fail_n = len(client_ids), 0, 0
     job.update(phase="exec", pct=0, detail=f"0/{total} clients", total=total)
@@ -27,15 +37,19 @@ async def _run_automation(job, auto: dict) -> dict:
         hostname = None
         c = None
         try:
-            c = await db.call(db.get_client, cid)
-            hostname = c["hostname"] if c else None
+            if cid == localexec.TARGET:
+                c = localexec.as_client()
+                hostname = f"BYTERA server ({c['hostname']})"
+            else:
+                c = await db.call(db.get_client, cid)
+                hostname = c["hostname"] if c else None
         except Exception:
             pass
         try:
             from app import scriptvars
             # {{client.*}} per device, {{ask:...}} -> default (nobody is asked here)
             cmd = scriptvars.prepare(auto["command"], c if isinstance(c, dict) else None)
-            res = await _request_exec(cid, cmd, timeout_seconds=60)
+            res = await _exec(cid, cmd)
             await db.call(db.record_automation_result,
                           run_id, auto["id"], cid, hostname,
                           res.get("stdout", ""), res.get("stderr", ""),
@@ -45,7 +59,7 @@ async def _run_automation(job, auto: dict) -> dict:
             # Output rules: self-repair / alert on what the script printed.
             try:
                 await output_rules.apply(auto, run_id, c, cid, hostname, res.get("stdout", ""),
-                                         res.get("stderr", ""), res.get("code"), _request_exec, job)
+                                         res.get("stderr", ""), res.get("code"), _exec, job)
             except Exception as e:
                 job.log(f"{hostname or cid}: output rules failed: {e}")
         except Exception as e:

@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "vdisplay",
   "name": "Virtual display",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Gives devices without a monitor a screen for the remote screen. Windows: open-source, signed “Virtual Display Driver” 26.12.3 (IddCx, Root\\MttVDD, x64 + ARM64). Linux: Xorg “dummy” driver (X11). Overview of all agents, install / repair / remove per device, with a full diagnosis on errors. Replaces the old module “Headless screen”.",
   "author": "BYTERA",
   "category": "Fernzugriff",

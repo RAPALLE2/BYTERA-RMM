@@ -9,6 +9,7 @@ import { api } from "/js/app/api.js";
 import { esc, uiConfirm } from "/js/app/utils.js";
 import { t } from "/js/app/i18n.js";
 import { icon } from "./icons.js";
+import { BACKEND, backendName, backendTarget } from "./backendtarget.js";
 
 export function renderScripts(body, win) {
   function draw() {
@@ -78,7 +79,8 @@ export function renderScripts(body, win) {
       }
       // Online clients for the "run on..." selector
       const onlineClients = state.clients.filter((c) => c.online);
-      const clientOptions = onlineClients.map((c) => `<option value="${c.id}">${esc(c.hostname)}</option>`).join("");
+      const backend = await backendTarget();
+      const clientOptions = (backend ? `<option value="${BACKEND}" data-no-i18n>🖥️ ${esc(backendName())}</option>` : "") + onlineClients.map((c) => `<option value="${c.id}">${esc(c.hostname)}</option>`).join("");
 
       // Collect existing folders (for the form datalist + move selector)
       const folders = [...new Set(scripts.map((s) => (s.folder || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -173,8 +175,9 @@ export function renderScripts(body, win) {
             // offline device: offer the offline queue (runs when it is back)
             const { runOrQueue } = await import("/js/app/offlinequeue.js");
             const { findClient } = await import("/js/app/state.js");
-            const target = findClient(clientId) || { id: clientId, online: true, hostname: clientId };
-            const res = await runOrQueue(target, prep.command, { label: script.name, secrets: prep.secrets });
+            const onBackend = clientId === BACKEND;
+            const target = onBackend ? null : findClient(clientId) || { id: clientId, online: true, hostname: clientId };
+            const res = onBackend ? await api.runOnBackend(prep.command, prep.secrets) : await runOrQueue(target, prep.command, { label: script.name, secrets: prep.secrets });
             if (!res) { resultEl.textContent = ""; return; }
             if (res.queued) {
               resultEl.innerHTML = `<span style="color:var(--subtext)">⏳ Queued – runs when ${esc(target.hostname)} is back online</span>`;

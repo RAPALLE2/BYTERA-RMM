@@ -8,7 +8,9 @@
 // re-renders the main panel (renderMainContent from panel.js).
 
 import { state } from "./state.js";
-import { esc } from "./utils.js";
+import { esc, uiPrompt } from "./utils.js";
+import { showContextMenu, bindContextMenu } from "./contextmenu.js";
+import { catalogEntry } from "./startmenu.js";
 import { t } from "./i18n.js";
 import { api } from "./api.js";
 import { clientIconSvg, batteryHtml, displayName, osIcon, tagChips } from "./deviceicons.js";
@@ -46,6 +48,8 @@ let _favUser = "anon";
 //            | "session" -> clientId + action (terminal/explorer/vnc/...)
 //            | "website" -> url + open_mode
 //            | "client" | "tenant"  -> selection in the sidebar
+//            | "window"  -> any window: key + appId + props (+ link of the app)
+//            | "link"    -> bytera:// address      | "music" -> targetId + type item/playlist
 //       label, icon, ... } } }
 const favorites = { clients: {}, tenants: {}, websites: {}, pins: {} };
 let favExpanded = true;   // favourites section expanded?
@@ -108,6 +112,55 @@ export function removePin(id) {
   window.dispatchEvent(new CustomEvent("favorites-changed", { detail: { kind: "pins", id } }));
 }
 
+// A window as favourite. Its state (props) is stored when it is plain data; a link the app
+// provides itself (win.getLink: folder, device …) is more precise and goes first.
+const _plain = (v) => { try { const j = JSON.stringify(v || {}); return j.length < 4000 ? JSON.parse(j) : {}; } catch { return {}; } };
+const _baseKey = (k) => String(k || "").replace(/--\d+$/, "");
+export function windowPin(win, link = "") {
+  const own = typeof win.getLink === "function" ? link : "";
+  return { kind: "window", key: _baseKey(win.key), appId: win.appId, props: _plain(win.props), link: own, label: String(win.title || win.appId),
+           w: win.w, h: win.h, icon: /^\p{Extended_Pictographic}/u.exec(win.title || "")?.[0] || catalogEntry(win.appId)?.icon || "🗔", sub: link };
+}
+export function findWindowPin(win) {
+  let own = "";
+  try { own = typeof win.getLink === "function" ? win.getLink() || "" : ""; } catch { /* window still loading */ }
+  const key = _baseKey(win.key);
+  const e = Object.entries(favorites.pins).find(([, v]) => v.meta?.kind === "window" && v.meta.key === key && (v.meta.link || "") === own);
+  return e ? { id: e[0], s: !!e[1].s, d: !!e[1].d, ...e[1].meta } : null;
+}
+export function updatePin(id, { dims, label } = {}) {
+  const p = favorites.pins[id];
+  if (!p) return;
+  if (dims) { p.s = !!dims.s; p.d = !!dims.d; if (!p.s && !p.d) { removePin(id); return; } }
+  if (label) p.meta = { ...p.meta, label };
+  _saveFavorites(); renderSidebar();
+  window.dispatchEvent(new CustomEvent("favorites-changed", { detail: { kind: "pins", id } }));
+}
+// Order inside the list: dir -1 = up, 1 = down (within the same place)
+function movePin(id, dir, dim) {
+  const all = Object.entries(favorites.pins), same = all.filter(([, v]) => v[dim]).map(([k]) => k), at = same.indexOf(id), other = same[at + dir];
+  if (at < 0 || !other) return;
+  const a = all.findIndex(([k]) => k === id), b = all.findIndex(([k]) => k === other);
+  [all[a], all[b]] = [all[b], all[a]];
+  favorites.pins = Object.fromEntries(all);
+  updatePin(id, {});
+}
+export function pinMenu(x, y, id) {
+  const p = favorites.pins[id];
+  if (!p) return;
+  const box = (on) => (on ? "☑️" : "⬜"), dim = p.s ? "s" : "d";
+  showContextMenu(x, y, [
+    { header: p.meta?.label || "Favourite" },
+    { icon: box(p.s), label: "Show in the sidebar", onClick: () => updatePin(id, { dims: { s: !p.s, d: p.d } }) },
+    { icon: box(p.d), label: "Show on the dashboard", onClick: () => updatePin(id, { dims: { s: p.s, d: !p.d } }) },
+    { separator: true },
+    { icon: "✏️", label: "Rename", onClick: async () => { const n = await uiPrompt("Rename favourite", { value: p.meta?.label || "" }); if (n?.trim()) updatePin(id, { label: n.trim() }); } },
+    { icon: "↑", label: "Move up", onClick: () => movePin(id, -1, dim) },
+    { icon: "↓", label: "Move down", onClick: () => movePin(id, 1, dim) },
+    { icon: "✕", label: "Remove favourite", danger: true, onClick: () => removePin(id) },
+  ]);
+}
+
 export function favPinList(dim) {
   return Object.entries(favorites.pins)
     .filter(([, v]) => v[dim])
@@ -146,6 +199,23 @@ export async function openPin(pin) {
       m.openWebsiteEntry({ url: pin.url, name: pin.label || pin.url, open_mode: pin.open_mode || "internal", network: pin.network || "" });
       return;
     }
+    if (pin.kind === "link" || (pin.kind === "window" && pin.link)) {
+      const { getModuleApi } = await import("./modules.js");
+      const api = getModuleApi("url-scheme");
+      if (api) { api.resolve(pin.url || pin.link); return; }
+      if (pin.kind === "link") { window.notify?.("The module “URL-Schema” is needed for bytera:// links.", "warning", 6000); return; }
+    }
+    if (pin.kind === "window") {
+      const { openWindow } = await import("./windowmanager.js");
+      openWindow({ key: pin.key || pin.appId, appId: pin.appId, title: pin.label || pin.appId, props: _plain(pin.props), w: pin.w || 900, h: pin.h || 640 });
+      return;
+    }
+    if (pin.kind === "music") {
+      // The player picks the request up when it opens (audioplayer.js).
+      sessionStorage.setItem("rmm-play-request", JSON.stringify({ type: pin.type === "playlist" ? "playlist" : "item", id: pin.targetId }));
+      window.openRmmApp?.("audioplayer");
+      return;
+    }
     if (pin.kind === "client") { revealClient(pin.targetId); select("client", pin.targetId); return; }
     if (pin.kind === "tenant") { select("tenant", pin.targetId); return; }
   } catch (e) {
@@ -162,6 +232,8 @@ export function pinIcon(pin) {
   if (pin.kind === "website") return pin.open_mode === "internal" ? "🪟" : "🔗";
   if (pin.kind === "client") return "💻";
   if (pin.kind === "tenant") return "🏢";
+  if (pin.kind === "music") return "🎵";
+  if (pin.kind === "link") return "🔗";
   return "⭐";
 }
 
@@ -698,7 +770,8 @@ function renderFavorites() {
     box.innerHTML = h;
   }
 
-  // Pinned entries: a click opens, a click on the star removes.
+  // Pinned entries: a click opens, a click on the star removes, right click = options.
+  box.querySelectorAll("[data-fav-pin]").forEach((el) => bindContextMenu(el, (e) => { pinMenu(e.clientX, e.clientY, el.dataset.favPin); return null; }));
   box.querySelectorAll("[data-fav-pin]").forEach((el) =>
     el.addEventListener("click", (e) => {
       const del = e.target.closest("[data-pin-del]");

@@ -61,7 +61,7 @@ def register_handlers() -> None:
 
 def command_for(pkg: dict, platform: str) -> str:
     """Install command per platform (win/linux), empty = automatic."""
-    plat = "win" if "win" in (platform or "").lower() else "linux"
+    plat = "win" if (platform or "").lower().startswith("win") else "linux"
     return str(pkg.get("commands", {}).get(plat) or pkg.get("commands", {}).get("all") or "")
 
 

@@ -1,6 +1,6 @@
 # BYTERA RMM Client
 
-The RMM dashboard as a standalone app for **Windows 10/11, Linux and Android** – with no dependencies for the user.
+The RMM dashboard as a standalone app for **Windows 10/11, macOS 11+, Linux and Android** (iPhone/iPad: see [`ios/`](ios/README.md)) – with no dependencies for the user.
 The ready-made packages live in `release/` and are offered by the **"Client app" module**
 (Profile → *Client app & devices*), just like the agent installation:
 
@@ -12,6 +12,10 @@ The ready-made packages live in `release/` and are offered by the **"Client app"
 
 The commands download the matching package, create start menu/desktop shortcuts and enter the
 server address right away – you only have to sign in.
+
+**macOS:** the same command as on Linux (`curl … | sh`) installs "BYTERA RMM.app"; the package is a `.zip` for Apple chips (`arm64`)
+or Intel (`x64`). The app has no Apple certificate: if it was downloaded with the browser, allow it once under System Settings →
+Privacy & Security. It consists of finished parts (Python for macOS with Tk, `macos/launcher.c`) and can therefore be built on Linux.
 
 ## Features
 

@@ -21,6 +21,8 @@ import json
 import smtplib
 import ssl
 import time
+from email.mime.image import MIMEImage
+from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formatdate
 
@@ -126,7 +128,7 @@ def smtp_settings() -> dict:
     }
 
 
-def send_email(to_addrs: str, subject: str, body: str) -> None:
+def send_email(to_addrs: str, subject: str, body: str, shot: bytes | None = None) -> None:
     """Send a text email over the configured SMTP server.
     to_addrs may contain multiple addresses (comma-separated). Blocking -
     from an async context always call via asyncio.to_thread."""
@@ -138,6 +140,12 @@ def send_email(to_addrs: str, subject: str, body: str) -> None:
         raise RuntimeError("No recipient address given.")
 
     msg = MIMEText(body, "plain", "utf-8")
+    if shot:
+        text, msg = msg, MIMEMultipart()
+        msg.attach(text)
+        img = MIMEImage(shot, "jpeg")
+        img.add_header("Content-Disposition", "attachment", filename="screenshot.jpg")
+        msg.attach(img)
     msg["Subject"] = subject
     msg["From"] = cfg["from"] or cfg["user"] or "rmm@localhost"
     msg["To"] = ", ".join(recipients)
@@ -180,7 +188,7 @@ def _dispatch_sync(rule: dict, notification: dict) -> None:
                 f"Level:    {notification.get('level')}\n"
                 f"Time:     {time.strftime('%Y-%m-%d %H:%M:%S')}\n\n"
                 f"— BYTERA RMM")
-        send_email(rule.get("target") or "", subject, body)
+        send_email(rule.get("target") or "", subject, body, notification.get("_shot"))
     elif channel == "webhook":
         from .webhooks import send_webhook
         hook = db.get_webhook(rule.get("target") or "")
@@ -197,16 +205,50 @@ def _ticket_sync(rule: dict, notification: dict, client_id: str | None, key: str
         raise RuntimeError("Module 'tickets' is not enabled - no ticket created.")
     prio = {"danger": "high", "error": "high",
             "warn": "normal", "warning": "normal"}.get(str(notification.get("level") or ""), "low")
-    tk.auto_ticket(
+    tid = tk.auto_ticket(
         title=notification.get("head") or rule.get("name") or "Notification",
         text=notification.get("body") or notification.get("message") or "",
         client_id=client_id, priority=prio,
         auto_key=f"rule:{rule['id']}:{key}", source=rule.get("name") or "")
+    if notification.get("_shot"):
+        tk.attach_auto(tid, f"screenshot-{time.strftime('%Y%m%d-%H%M%S')}.jpg", notification["_shot"], "image/jpeg")
+
+
+def _params(rule: dict) -> dict:
+    p = rule.get("params") or {}
+    if isinstance(p, str):
+        try:
+            p = json.loads(p)
+        except ValueError:
+            p = {}
+    return p if isinstance(p, dict) else {}
+
+
+_shot_tasks: set = set()
 
 
 async def _dispatch(rule: dict, notification: dict,
                     client_id: str | None = None, key: str = "",
                     raise_errors: bool = False) -> None:
+    """With the option "screenshot" the picture is fetched from the device first - in the
+    background, so that neither the heartbeat nor the sign-in of an agent waits for it."""
+    if client_id and _params(rule).get("screenshot") and rule["channel"] != "quarantine":
+        async def _with_shot():
+            from . import shots
+            shot = await shots.take(client_id, str(notification.get("head") or rule.get("name") or ""))
+            await _deliver(rule, {**notification, "_shot": shot} if shot else notification, client_id, key, raise_errors)
+        if raise_errors:
+            return await _with_shot()
+        task = asyncio.create_task(_with_shot())
+        _shot_tasks.add(task)
+        task.add_done_callback(_shot_tasks.discard)
+        return
+    await _deliver(rule, notification, client_id, key, raise_errors)
+
+
+async def _deliver(rule: dict, notification: dict,
+                   client_id: str | None = None, key: str = "",
+                   raise_errors: bool = False) -> None:
     if rule["channel"] == "quarantine":
         # Isolate the device that triggered the rule (only rules about a client).
         if not client_id:
@@ -219,7 +261,7 @@ async def _dispatch(rule: dict, notification: dict,
             if quarantine.state(c):
                 return                                   # already isolated
             await quarantine.set_quarantine(client_id, True, f"rule:{rule.get('name') or rule['id']}",
-                                            auto_release_min=(rule.get("params") or {}).get("q_auto_release") or None,
+                                            auto_release_min=_params(rule).get("q_auto_release") or None,
                                             reason=notification.get("head") or rule.get("name") or "")
         except Exception as e:
             if raise_errors:
@@ -237,13 +279,20 @@ async def _dispatch(rule: dict, notification: dict,
     if rule["channel"] == "dashboard":
         try:
             from app.sockets import sio
-            await sio.emit("notify:push", notification, namespace="/dashboard")
+            push = {k: v for k, v in notification.items() if k != "_shot"}
+            if notification.get("_shot"):
+                from . import shots
+                push["shot"] = {"client_id": client_id,
+                                "id": await asyncio.to_thread(shots.store, client_id, notification["_shot"])}
+            await sio.emit("notify:push", push, namespace="/dashboard")
         except Exception as e:
             print(f"[notify] dashboard push failed: {e}")
         return
     try:
         await asyncio.to_thread(_dispatch_sync, rule, notification)
     except Exception as e:
+        if raise_errors:
+            raise
         print(f"[notify] rule '{rule.get('name')}' ({rule['channel']}) failed: {e}")
 
 
@@ -405,6 +454,8 @@ async def warranty_loop() -> None:
                             head=f"Warranty expiring soon – {hostname}",
                             client=hostname, service="Warranty", level="warn")
                         await _dispatch(rule, n, cid, cid)
+            from . import shots
+            await asyncio.to_thread(shots.cleanup)
         except Exception as e:
             print(f"[notify] Warranty check failed: {e}")
         await asyncio.sleep(3600)

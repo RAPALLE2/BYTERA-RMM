@@ -154,6 +154,8 @@ export function osIcon(platform, release = "") {
   const r = (release || "").toLowerCase();
   const both = p + " " + r;
 
+  if (p === "android") return "🤖";
+  if (p === "ios") return "📱";
   // --- recognize Linux distributions by the release string ---
   if (both.includes("debian")) return "🌀";        // Debian (spiral ~ logo)
   if (both.includes("ubuntu")) return "🟠";        // Ubuntu (orange circle)
@@ -186,7 +188,7 @@ export function osLabel(platform, release = "") {
   const r = (release || "").trim();
   const p = (platform || "").trim();
   // If the release string already contains the distribution name, take that
-  if (r && /ubuntu|debian|proxmox|raspbian|fedora|arch|centos|suse|alpine|windows/i.test(r)) {
+  if (r && /ubuntu|debian|proxmox|raspbian|fedora|arch|centos|suse|alpine|windows|^(android|ios|ipados|macos)\b/i.test(r)) {
     return r;
   }
   return [p, r].filter(Boolean).join(" ") || "?";

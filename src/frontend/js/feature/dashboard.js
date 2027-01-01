@@ -11,7 +11,7 @@
 import { state } from "../app/state.js";
 import { esc } from "../app/utils.js";
 import { favClientIds, favWebsiteList, favStarHtml, selectClientExternal,
-         favPinList, openPin, pinIcon, removePin } from "../app/sidebar.js";
+         favPinList, openPin, pinIcon, removePin, pinMenu } from "../app/sidebar.js";
 import { renderFleetWidgets, refreshFleetWidgets } from "../app/fleetdash.js";
 
 // (The donut/tooltip/groupBy logic of the fleet overview now lives in
@@ -106,6 +106,7 @@ export function renderDashboard(target) {
       <h3 style="margin:0 0 8px;font-size:14px;color:var(--subtext)">★ Pinned</h3>
       <div style="display:flex;flex-wrap:wrap;gap:8px">${pinCards}${clientCards}${siteCards}</div>`;
 
+    box.querySelectorAll("[data-dash-pin]").forEach((el) => el.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); pinMenu(e.clientX, e.clientY, el.dataset.dashPin); }));
     box.querySelectorAll("[data-dash-pin]").forEach((el) =>
       el.addEventListener("click", (e) => {
         const del = e.target.closest("[data-pin-del]");

@@ -1,0 +1,5 @@
+BYTERA.xcodeproj/
+build/
+.build/
+.swiftpm/
+Package.resolved

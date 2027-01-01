@@ -7,9 +7,11 @@
 # Relay as a drive (WebDAV, sign-in with username + DEVICE TOKEN):
 #   Windows  net use <X>: \\host@SSL@port\dav  -> appears in Explorer
 #   Linux    gio mount davs://user@host:port/dav/ -> appears in the file manager (GVFS)
+#   macOS    "mount volume" (AppleScript) -> appears in the Finder
 # Remote screen:
 #   Windows  mstsc (.rdp file) / VNC viewer (TightVNC, RealVNC, UltraVNC, TigerVNC)
 #   Linux    xfreerdp3/xfreerdp/remmina  or vncviewer/remmina
+#   macOS    Windows App (RDP, App Store) / Screen Sharing (VNC, part of macOS) / Terminal (SSH)
 #   (Android: its own app under src/client/android)
 
 from __future__ import annotations
@@ -64,6 +66,21 @@ def build_linux_uri(server: str, username: str) -> str:
     default = 443 if scheme == "https" else 80
     user = urllib.parse.quote(username, safe="")
     return f"{dav}://{user}@{host}" + (f":{port}" if port != default else "") + "/dav/"
+
+
+def _as(s: str) -> str:
+    """Text for AppleScript."""
+    return '"' + str(s).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def build_mac_mount(server: str, username: str, token: str) -> str:
+    """AppleScript (goes to osascript through stdin - the token is never visible in the process list)."""
+    return (f"POSIX path of (mount volume {_as(build_windows_url(server))} as user name {_as(username)} "
+            f"with password {_as(token)})\n")
+
+
+def mac_open(*args: str) -> bool:
+    return subprocess.run(["/usr/bin/open", *args], capture_output=True).returncode == 0
 
 
 def free_drive_letter(used: set[str] | None = None) -> str:
@@ -216,6 +233,15 @@ def mount_relay(server: str, username: str, token: str, store) -> str:
                     subprocess.Popen(["xdg-open", uri], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 return "The relay is mounted in the file manager (sidebar / \"Other locations\")."
         raise FeatureError(f"Mounting failed:\n{out.strip()}")
+    if sysname == "macos":
+        r = _run(["/usr/bin/osascript", "-"], input_text=build_mac_mount(server, username, token), timeout=90)
+        path = (r.stdout or "").strip()
+        if r.returncode != 0 or not path.startswith("/Volumes/"):
+            hint = "" if server.startswith("https://") else "\n\nmacOS wants HTTPS for network drives with a sign-in."
+            raise FeatureError(f"Mounting failed:\n{(r.stderr or path or 'no answer').strip()[-400:]}{hint}")
+        store.set(linux_mount=path)
+        mac_open(path)
+        return "The relay is mounted in the Finder (sidebar, under Locations)."
     raise FeatureError("The drive is not supported on this system.")
 
 
@@ -233,6 +259,16 @@ def unmount_relay(store) -> str:
         if not uri:
             return "Nothing is mounted."
         _run(["gio", "mount", "-u", uri])
+        store.set(linux_mount="")
+        return "Relay unmounted."
+    if sysname == "macos":
+        path = store.get("linux_mount")
+        if not path:
+            return "Nothing is mounted."
+        if os.path.ismount(path.rstrip("/")):
+            r = _run(["/usr/sbin/diskutil", "unmount", path])
+            if r.returncode != 0:
+                raise FeatureError(f"Could not disconnect the drive (a file is still open?):\n{(r.stderr or r.stdout).strip()}")
         store.set(linux_mount="")
         return "Relay unmounted."
     return "Nothing to disconnect."
@@ -274,8 +310,28 @@ def android_screen_uri(protocol: str, host: str, port: int) -> str:
     return f"vnc://{host}:{port}"
 
 
+def _mac_start(protocol: str, host: str, port: int, user: str = "") -> str:
+    if protocol == "rdp":
+        f = Path(tempfile.gettempdir()) / f"bytera-{host}-{port}.rdp"
+        f.write_text(build_rdp_file(host, port, user), encoding="utf-8")
+        if mac_open(str(f)):
+            return "Opening Remote Desktop …"
+        raise FeatureError(f"Please install \"Windows App\" from the App Store (Remote Desktop by Microsoft).\nAddress: {host}:{port}")
+    if mac_open(f"vnc://{user + '@' if user else ''}{host}:{port}"):
+        return "Opening Screen Sharing …"
+    raise FeatureError(f"Screen Sharing could not be opened.\nAddress: {host}:{port}")
+
+
+def build_mac_ssh_script(ssh: list[str]) -> str:
+    """Content of a .command file: the Terminal opens it without asking for any permission."""
+    import shlex
+    return '#!/bin/sh\nrm -f "$0"\nclear\nexec ' + shlex.join(ssh) + "\n"
+
+
 def launch_screen(protocol: str, host: str, port: int) -> str:
     sysname = system()
+    if sysname == "macos":
+        return _mac_start(protocol, host, port)
     if sysname == "windows":
         if protocol == "rdp":
             f = Path(tempfile.gettempdir()) / f"bytera-{host}-{port}.rdp"
@@ -334,7 +390,17 @@ def start_program(protocol: str, host: str, port: int, user: str = "", alias: st
                     p = subprocess.Popen([term, *flag, *ssh], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                     return f"SSH in {term} …", p
             raise FeatureError("No terminal program found. Command: " + " ".join(ssh))
+        if sysname == "macos":
+            fd, path = tempfile.mkstemp(prefix="bytera-ssh-", suffix=".command")
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(build_mac_ssh_script(ssh))
+            os.chmod(path, 0o700)
+            if not mac_open("-a", "Terminal", path):
+                raise FeatureError("The Terminal could not be opened. Command: " + " ".join(ssh))
+            return "Opening SSH …", None
         raise FeatureError("Please connect manually: " + " ".join(ssh))
+    if sysname == "macos":
+        return _mac_start(protocol, host, port, user), None          # no process: "Disconnect" ends the tunnel
     if sysname == "windows" and protocol == "rdp":
         f = Path(tempfile.gettempdir()) / f"bytera-{host}-{port}.rdp"
         f.write_text(build_rdp_file(host, port, user), encoding="utf-8")

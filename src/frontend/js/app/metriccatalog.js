@@ -734,9 +734,11 @@ export function presetsByGroup() {
 // --- Helpers ---
 function osKey(c) {
   const p = (c.platform || "").toLowerCase();
-  if (p.includes("win")) return "Windows";
+  if (p.startsWith("win")) return "Windows";
   if (p.includes("darwin") || p.includes("mac")) return "macOS";
   if (p.includes("linux")) return "Linux";
+  if (p === "android") return "Android";
+  if (p === "ios") return "iOS";
   return c.platform || "unknown";
 }
 function fmtUptime(sec) {

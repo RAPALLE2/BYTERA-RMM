@@ -14,6 +14,7 @@ Profile -> Client app & devices and as a one-liner for download):
            bytera-client-<v>-1.noarch.rpm Fedora/RHEL/openSUSE
            bytera-client-<v>-1-any.pkg.tar.xz   Arch/Manjaro
            bytera-client-<v>-linux.tar.gz / .tgz / .tar   for all distributions (install.sh included)
+  macOS    ByteraClient-<v>-macos-<arm64|x64>.zip / .dmg   "BYTERA RMM.app" (.dmg only when built on a Mac)
   Android  ByteraClient-<v>-android.apk   native app (Android 6+), permanently signed
 
 Tools:
@@ -56,14 +57,17 @@ DESKTOP = HERE / "desktop"
 ANDROID = HERE / "android"
 RES = HERE / "resources"
 RELEASE = HERE / "release"          # default output (bundled packages); changeable with --out
-ALL = ["exe", "msi", "zip", "deb", "rpm", "pkg", "tar", "tgz", "apk"]
+ALL = ["exe", "msi", "zip", "deb", "rpm", "pkg", "tar", "tgz", "apk", "app"]
 # tool store for Windows (PyInstaller/WiX); the module points it to data/modules/client/buildtools
 TOOLS_DIR = Path(os.environ.get("RMM_CLIENT_TOOLS") or (HERE / ".buildtools"))
+# parts of the macOS app (Python for macOS ...), see ensure_mackit()
+MACOS = HERE / "macos"
+MACKIT = Path(os.environ.get("RMM_MACKIT") or (TOOLS_DIR / "mackit"))
 WIX_URL = "https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip"
 
 
 def set_version(v: str) -> None:
-    """Set __version__ in the desktop client (the Android app picks it up when building)."""
+    """Set __version__ in the desktop client (the Android app picks it up when building) and in the iOS client."""
     import re as _re
     if not _re.fullmatch(r"\d+\.\d+\.\d+", v):
         raise SystemExit(f"Invalid version: {v} (format 1.2.3)")
@@ -71,19 +75,32 @@ def set_version(v: str) -> None:
     s = p.read_text(encoding="utf-8")
     s = _re.sub(r'__version__\s*=\s*"[^"]*"', f'__version__ = "{v}"', s)
     p.write_text(s, encoding="utf-8")
+    ios = HERE / "ios" / "project.yml"
+    if ios.is_file():
+        s = ios.read_text(encoding="utf-8")
+        ios.write_text(_re.sub(r'(MARKETING_VERSION: ")[^"]*(")', rf"\g<1>{v}\g<2>", s), encoding="utf-8")
 
 
 def tools() -> dict:
     """Which formats can be built on THIS system?"""
+    if sys.platform == "darwin":
+        return {"app": True, "deb": True, "tar": True, "tgz": True, "pkg": True, "apk": _apk_ok()}
     if os.name == "nt":
         # Like for the agent: the script fetches PyInstaller (pip) and WiX (download) itself.
         return {"exe": True, "zip": True, "msi": True, "deb": True, "rpm": bool(shutil.which("rpmbuild")),
-                "pkg": True, "tar": True, "tgz": True, "apk": _apk_ok()}
+                "pkg": True, "tar": True, "tgz": True, "apk": _apk_ok(), "app": False}   # Windows keeps no Unix rights
     winpy = os.environ.get("RMM_WINPYTHON") or "/opt/winpy/python/python.exe"
     exe_ok = bool(_wine() and Path(winpy).exists())
     return {"exe": exe_ok, "zip": exe_ok, "msi": exe_ok and bool(shutil.which("wixl")),
             "deb": True, "rpm": bool(shutil.which("rpmbuild")), "pkg": True, "tar": True, "tgz": True,
-            "apk": _apk_ok()}
+            "apk": _apk_ok(), "app": _mackit_ok() or _online()}
+
+
+def _online() -> bool:
+    """The parts for macOS have to be downloaded: x86-64 Linux with pip. The build container has no network, but the parts."""
+    import importlib.util
+    import platform
+    return platform.machine() == "x86_64" and bool(importlib.util.find_spec("pip")) and not os.environ.get("RMM_MACKIT")
 
 
 def _wine() -> str | None:
@@ -203,6 +220,137 @@ def build_exe(v: str, winpython: str | None) -> Path:
             if p.returncode != 0 or not (work / "dist" / "ByteraClient.exe").exists():
                 raise RuntimeError("PyInstaller (Wine) failed:\n" + log[-3000:])
         shutil.copy2(work / "dist" / "ByteraClient.exe", out)
+    return out
+
+
+MAC_ARCHS = {"arm64": ("aarch64-apple-darwin", "macosx_11_0_arm64"), "x64": ("x86_64-apple-darwin", "macosx_11_0_x86_64")}
+PBS = ("https://github.com/astral-sh/python-build-standalone/releases/download/20261215/"
+       "cpython-3.12.16+20261215-{}-install_only.tar.gz")
+RCODESIGN = ("https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/"
+             "apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz")
+
+
+def _mackit_ok() -> bool:
+    return all((MACKIT / a / "python").is_dir() and (MACKIT / a / "site" / "cryptography").is_dir() for a in MAC_ARCHS) \
+        and (sys.platform == "darwin" or (MACKIT / "rcodesign").is_file())
+
+
+def ensure_mackit() -> Path:
+    """Parts of the macOS app: Python for macOS (python-build-standalone, with Tk), 'cryptography' for macOS and, on
+    Linux, rcodesign for the signature. The build image of the module "client" already contains them (RMM_MACKIT)."""
+    if _mackit_ok():
+        return MACKIT
+    print(f"  Downloading the parts for macOS to {MACKIT} ...")
+    for arch, (triple, plat) in MAC_ARCHS.items():
+        d = MACKIT / arch
+        shutil.rmtree(d, ignore_errors=True)
+        d.mkdir(parents=True)
+        f, _ = urllib.request.urlretrieve(PBS.format(triple))
+        with tarfile.open(f) as tf:
+            tf.extractall(d, filter="tar") if hasattr(tarfile, "tar_filter") else tf.extractall(d)
+        os.unlink(f)
+        run([sys.executable, "-m", "pip", "install", "--quiet", "--target", str(d / "site"), "--platform", plat,
+             "--python-version", "3.12", "--only-binary=:all:", "cryptography>=41"])
+    if sys.platform != "darwin":
+        f, _ = urllib.request.urlretrieve(RCODESIGN)
+        with tarfile.open(f) as tf:
+            m = next(x for x in tf.getmembers() if x.name.endswith("/rcodesign"))
+            (MACKIT / "rcodesign").write_bytes(tf.extractfile(m).read())
+        os.unlink(f)
+        (MACKIT / "rcodesign").chmod(0o755)
+    return MACKIT
+
+
+def _icns(png: Path, out: Path) -> None:
+    """Apple icon file: simply a container around the PNG (ic09 = 512 x 512)."""
+    data = png.read_bytes()
+    body = b"ic09" + (len(data) + 8).to_bytes(4, "big") + data
+    out.write_bytes(b"icns" + (len(body) + 8).to_bytes(4, "big") + body)
+
+
+def _mac_bundle(app: Path, arch: str, v: str, kit: Path) -> None:
+    """Contents/MacOS/BYTERA RMM (launcher.c), Contents/Resources/{app,site,python}."""
+    import plistlib
+    res = app / "Contents" / "Resources"
+    (app / "Contents" / "MacOS").mkdir(parents=True)
+    exe = app / "Contents" / "MacOS" / "BYTERA RMM"
+    shutil.copy2(MACOS / f"launcher-{arch}", exe)
+    exe.chmod(0o755)
+    junk = shutil.ignore_patterns("__pycache__", "*.pyc", ".bytera-install")
+    shutil.copytree(DESKTOP, res / "app", ignore=junk)
+    shutil.copy2(MACOS / "boot.py", res / "app" / "boot.py")
+    shutil.copytree(kit / arch / "site", res / "site", ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "bin", "pycparser*"))
+    src = kit / arch / "python" / "lib"
+    shutil.copytree(src, res / "python" / "lib", symlinks=True, ignore=shutil.ignore_patterns(
+        "__pycache__", "*.pyc", "site-packages", "ensurepip", "idlelib", "test", "tests", "turtledemo", "lib2to3", "pydoc_data",
+        "config-3.12-*", "pkgconfig", "*.tbd.in", "itcl[0-9]*", "thread[0-9]*", "demos", "*.a", "*.lib"))
+    _icns(RES / "rmmclient-512.png", res / "AppIcon.icns")
+    (app / "Contents" / "PkgInfo").write_bytes(b"APPL????")
+    (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps({
+        "CFBundleName": "BYTERA RMM", "CFBundleDisplayName": "BYTERA RMM", "CFBundleExecutable": "BYTERA RMM",
+        "CFBundleIdentifier": "net.bytera.rmmclient", "CFBundlePackageType": "APPL", "CFBundleInfoDictionaryVersion": "6.0",
+        "CFBundleIconFile": "AppIcon", "CFBundleShortVersionString": v, "CFBundleVersion": v,
+        "LSMinimumSystemVersion": "11.0", "LSApplicationCategoryType": "public.app-category.utilities",
+        "NSHighResolutionCapable": True, "CFBundleDevelopmentRegion": "en",
+        "CFBundleURLTypes": [{"CFBundleURLName": "BYTERA RMM", "CFBundleURLSchemes": ["bytera-rmm", "bytera"]}]}))
+
+
+def _mac_sign(app: Path, kit: Path, work: Path) -> None:
+    """Without MAC_SIGN_ID "ad hoc" (needed by Apple chips): valid, but without a known developer."""
+    import plistlib
+    if sys.platform != "darwin":
+        run([str(kit / "rcodesign"), "sign", str(app)], cwd=work)
+        return
+    sign = os.environ.get("MAC_SIGN_ID", "")
+    ent = work / "entitlements.plist"
+    ent.write_bytes(plistlib.dumps({"com.apple.security.cs.allow-unsigned-executable-memory": True,
+                                    "com.apple.security.cs.disable-library-validation": True}))
+    opts = ["--force", "--sign", sign or "-", *(["--options", "runtime", "--timestamp"] if sign else [])]
+    for f in [*app.rglob("*.so"), *app.rglob("*.dylib")]:
+        if not f.is_symlink():
+            run(["codesign", *opts, str(f)], cwd=work)
+    run(["codesign", *opts, *(["--entitlements", str(ent)] if sign else []), str(app)], cwd=work)
+    run(["codesign", "--verify", "--deep", "--strict", str(app)], cwd=work)
+
+
+def _zip_app(app: Path, out: Path) -> None:
+    """Like "ditto -c -k --keepParent": with rights and links, otherwise the app does not start."""
+    import stat
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for p in [app, *sorted(app.rglob("*"))]:
+            name = p.relative_to(app.parent).as_posix()
+            link = p.is_symlink()
+            i = zipfile.ZipInfo(name + ("/" if p.is_dir() and not link else ""), time.localtime()[:6])
+            i.create_system = 3
+            i.external_attr = (p.lstat().st_mode & 0xFFFF) << 16
+            i.compress_type = zipfile.ZIP_DEFLATED
+            if link:
+                i.external_attr = (stat.S_IFLNK | 0o755) << 16
+                z.writestr(i, os.readlink(p))
+            elif p.is_dir():
+                z.writestr(i, b"")
+            else:
+                z.writestr(i, p.read_bytes())
+
+
+def build_app(v: str) -> list[Path]:
+    """macOS: BYTERA RMM.app for Apple chips and Intel as .zip; on a Mac also as .dmg.
+    Built on Linux as well - nothing is compiled, the app consists of finished parts (see macos/launcher.c).
+    Without an Apple certificate macOS blocks a download from the browser until it is allowed under System Settings ->
+    Privacy & Security; the install command works right away. On a Mac, MAC_SIGN_ID="Developer ID Application: …" signs it."""
+    kit, out = ensure_mackit(), []
+    for arch in MAC_ARCHS:
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            app = work / "dmg" / "BYTERA RMM.app"
+            _mac_bundle(app, arch, v, kit)
+            _mac_sign(app, kit, work)
+            out.append(RELEASE / f"ByteraClient-{v}-macos-{arch}.zip")
+            _zip_app(app, out[-1])
+            if sys.platform == "darwin":
+                os.symlink("/Applications", work / "dmg" / "Applications")
+                out.append(RELEASE / f"ByteraClient-{v}-macos-{arch}.dmg")
+                run(["hdiutil", "create", "-volname", "BYTERA RMM", "-srcfolder", str(work / "dmg"), "-ov", "-format", "UDZO", str(out[-1])], cwd=work)
     return out
 
 
@@ -707,7 +855,7 @@ def main():
         # remove old versions only for the formats being rebuilt now
         exts = {"exe": "-windows.exe", "zip": "-windows.zip", "msi": "-windows.msi", "deb": "_all.deb",
                 "rpm": ".noarch.rpm", "pkg": "-any.pkg.tar.xz", "tar": "-linux.tar", "tgz": "-linux.tgz",
-                "apk": "-android.apk"}
+                "apk": "-android.apk", "app": ("-macos-arm64.zip", "-macos-x64.zip", "-macos-arm64.dmg", "-macos-x64.dmg")}
         for p in RELEASE.iterdir():
             if not p.is_file() or v in p.name or not p.name.lower().startswith(("bytera", "rapalle")):
                 continue
@@ -719,7 +867,7 @@ def main():
     steps = [("exe", lambda: build_exe(v, a.winpython)), ("zip", lambda: build_zip(v, exe)),
              ("msi", lambda: build_msi(v, exe)), ("deb", lambda: build_deb(v)), ("rpm", lambda: build_rpm(v)),
              ("pkg", lambda: build_pkg(v)), ("tar", lambda: build_tar(v)), ("tgz", lambda: build_tgz(v)),
-             ("apk", lambda: build_apk(v))]
+             ("apk", lambda: build_apk(v)), ("app", lambda: build_app(v))]
     for name, fn in steps:
         if name not in targets:
             continue

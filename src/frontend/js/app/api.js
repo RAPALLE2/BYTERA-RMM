@@ -1120,6 +1120,9 @@ export const api = {
   updateNotifyRule: (id, data) => request(`/api/notify/rules/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
   deleteNotifyRule: (id) => request(`/api/notify/rules/${id}`, { method: "DELETE" }),
   testNotifyRule: (id) => request(`/api/notify/rules/${id}/test`, { method: "POST" }),
+  getWatchtower: () => request("/api/notify/watchtower"),
+  setWatchtower: (data) => request("/api/notify/watchtower", { method: "PUT", body: JSON.stringify(data) }),
+  testWatchtower: (client_id) => request("/api/notify/watchtower/test", { method: "POST", body: JSON.stringify({ client_id }) }),
   getSmtp: () => request("/api/notify/smtp"),
   setSmtp: (data) => request("/api/notify/smtp", { method: "POST", body: JSON.stringify(data) }),
   testSmtp: (to) => request("/api/notify/smtp/test", { method: "POST", body: JSON.stringify({ to }) }),
@@ -1127,6 +1130,9 @@ export const api = {
   // --- Chat (DMs + groups) ---
 
   // --- Automations ---
+  // The BYTERA server itself as a target (administrators only)
+  getBackendTarget: () => request("/api/scripts/backend"),
+  runOnBackend: (command, secrets = {}, onJob) => jobRequest("/api/scripts/backend/run", { method: "POST", body: JSON.stringify({ command, secrets }), onJob }),
   getAutomations: () => request("/api/admin/automations"),
   createAutomation: (data) => request("/api/admin/automations", { method: "POST", body: JSON.stringify(data) }),
   toggleAutomation: (id) => request(`/api/admin/automations/${id}/toggle`, { method: "POST" }),

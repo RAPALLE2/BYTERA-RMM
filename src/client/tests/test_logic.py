@@ -37,6 +37,28 @@ def test_linux_uri():
     assert features.build_linux_uri("http://nas:4000", "a b") == "dav://a%20b@nas:4000/dav/"
 
 
+def test_macos():
+    s = features.build_mac_mount("https://rmm.firma.de", 'an"na', "to\\k")
+    assert s == ('POSIX path of (mount volume "https://rmm.firma.de/dav/" as user name "an\\"na" with password "to\\\\k")\n')
+    script = features.build_mac_ssh_script(features.build_ssh_command("h; rm -rf x", 22, "root"))
+    assert script.endswith("exec ssh -p 22 'root@h; rm -rf x'\n")
+
+
+def test_macos_files(tmp_path, monkeypatch):
+    """Autostart, data folder and browser on a Mac (paths only, runs everywhere)."""
+    import plistlib
+    from bytera_client import autostart, store
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert store.default_data_dir() == tmp_path / "Library/Application Support/ByteraClient"
+    assert not autostart.is_enabled()
+    autostart.set_enabled(True)
+    p = plistlib.loads((tmp_path / "Library/LaunchAgents/net.bytera.rmmclient.plist").read_bytes())
+    assert p["RunAtLoad"] and p["ProgramArguments"][-1] == "--minimized" and autostart.is_enabled()
+    autostart.set_enabled(False)
+    assert not autostart.is_enabled()
+
+
 def test_drive_letter():
     assert features.free_drive_letter(set()) == "Z"
     assert features.free_drive_letter({"Z", "Y"}) == "X"
@@ -57,7 +79,7 @@ def test_store_token_file(tmp_path, monkeypatch):
     assert st.save_token("abc.def") == "file"
     assert Store(tmp_path).load_token() == "abc.def"
     if os.name != "nt":
-        assert oct((tmp_path / "device.token").stat().st_mode & 0o777) == "0o600"
+        assert oct(st._token_file().stat().st_mode & 0o777) == "0o600"
     st.clear_token()
     assert st.load_token() == ""
 

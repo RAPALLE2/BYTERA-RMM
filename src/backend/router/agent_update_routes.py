@@ -16,7 +16,7 @@ from fastapi.responses import PlainTextResponse
 
 router = APIRouter(prefix="/api/agent", tags=["agent"])
 
-# Path to agent.py in the project (src/agent/main.py)
+# Path to agent.py in the project (src/agent/normal/main.py)
 from app.paths import AGENT_DIR as _AGENT_DIR, AGENT_MAIN_FILE as _AGENT_PY, AGENT_VERSION_FILE as _AGENT_VERSION_FILE
 
 
@@ -36,7 +36,9 @@ def _agent_version() -> str:
 
 @router.get("/version")
 def agent_version():
-    return {"version": _agent_version()}
+    from router.mobile_agent_routes import packages
+    mobile = {k: v["version"] for k, v in packages().items()}
+    return {"version": _agent_version(), "mobile": mobile}
 
 
 @router.get("/latest", response_class=PlainTextResponse)

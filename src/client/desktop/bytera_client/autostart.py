@@ -1,6 +1,7 @@
 # autostart.py - "Start with the computer login" (standard library only)
 #   Windows  HKCU\Software\Microsoft\Windows\CurrentVersion\Run  (only this user)
 #   Linux    ~/.config/autostart/bytera-client.desktop           (XDG, all common desktops)
+#   macOS    ~/Library/LaunchAgents/net.bytera.rmmclient.plist
 from __future__ import annotations
 
 import os
@@ -21,6 +22,22 @@ def _command() -> str:
     return f'"{launcher}" --minimized' if os.access(launcher, os.X_OK) else f'"{sys.executable}" "{launcher}" --minimized'
 
 
+def _launch_agent() -> Path:
+    return Path.home() / "Library" / "LaunchAgents" / "net.bytera.rmmclient.plist"
+
+
+def _set_launch_agent(on: bool) -> None:
+    import plistlib
+    f = _launch_agent()
+    if not on:
+        f.unlink(missing_ok=True)
+        return
+    cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(Path(sys.argv[0]).resolve())]
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(plistlib.dumps({"Label": "net.bytera.rmmclient", "ProgramArguments": [*cmd, "--minimized"],
+                                  "RunAtLoad": True, "ProcessType": "Interactive"}))
+
+
 def _desktop_file() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "autostart" / "bytera-client.desktop"
 
@@ -34,7 +51,7 @@ def is_enabled() -> bool:
                 return True
         except OSError:
             return False
-    return _desktop_file().exists()
+    return (_launch_agent() if sys.platform == "darwin" else _desktop_file()).exists()
 
 
 def set_enabled(on: bool) -> None:
@@ -50,6 +67,8 @@ def set_enabled(on: bool) -> None:
                 except OSError:
                     pass
         return
+    if sys.platform == "darwin":
+        return _set_launch_agent(on)
     f = _desktop_file()
     if on:
         f.parent.mkdir(parents=True, exist_ok=True)

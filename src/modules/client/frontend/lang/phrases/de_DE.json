@@ -16,7 +16,7 @@
  "Close the tunnel?": "Tunnel schließen?",
  "Command copied": "Befehl kopiert",
  "Delete “{0}”?": "„{0}“ löschen?",
- "Desktop and Android app (Windows 10/11, Linux, Android): the dashboard as an app of its own with saved login, relay as a drive in the file explorer, remote shell in its own window and remote screen via an RDP/VNC app. Under Profile: download and “My devices” with sign-out. Rebuild packages (exe, msi, zip, deb, rpm, pkg, tar, tgz, apk) at the push of a button – in Docker mode the module loads a build image with all tools when it is enabled.": "Desktop- und Android-App (Windows 10/11, Linux, Android): das Dashboard als eigene App mit gespeicherter Anmeldung, Relay als Laufwerk im Datei-Explorer, Remote-Shell im eigenen Fenster und Remote-Bildschirm über eine RDP/VNC-App. Unter Profil: Download und „Meine Geräte“ mit Abmelden. Pakete (exe, msi, zip, deb, rpm, pkg, tar, tgz, apk) per Knopfdruck neu bauen – im Docker-Betrieb lädt das Modul beim Aktivieren ein Build-Image mit allen Werkzeugen.",
+ "Desktop and mobile app (Windows 10/11, Linux, macOS, Android, iOS): the dashboard as an app of its own with saved login, relay as a drive in the file explorer, remote shell in its own window and remote screen via an RDP/VNC app. Under Profile: download and “My devices” with sign-out. Rebuild packages (exe, msi, zip, deb, rpm, pkg, tar, tgz, apk, app) at the push of a button – in Docker mode the module loads a build image with all tools when it is enabled. The package for iOS is built on GitHub (Actions, “Build Apple apps”).": "Desktop- und Handy-App (Windows 10/11, Linux, macOS, Android, iOS): das Dashboard als eigene App mit gespeicherter Anmeldung, Relay als Laufwerk im Datei-Explorer, Remote-Shell im eigenen Fenster und Remote-Bildschirm über eine RDP/VNC-App. Unter Profil: Download und „Meine Geräte“ mit Abmelden. Pakete (exe, msi, zip, deb, rpm, pkg, tar, tgz, apk, app) per Knopfdruck neu bauen – im Docker-Betrieb lädt das Modul beim Aktivieren ein Build-Image mit allen Werkzeugen. Das Paket für iOS wird auf GitHub gebaut (Actions, „Build Apple apps“).",
  "Device no longer signed in - please sign in again": "Gerät nicht (mehr) angemeldet - bitte neu anmelden",
  "Device not found": "Gerät nicht gefunden",
  "Device signed out": "Gerät abgemeldet",
@@ -124,7 +124,7 @@
  "open_mode: web, external or ask": "open_mode: web, external oder ask",
  "recommended – the device is not publicly reachable": "empfohlen – Gerät ist nicht öffentlich erreichbar",
  "until end of use": "bis Ende der Nutzung",
- "with all tools (Wine, Windows Python + PyInstaller, wixl, rpm, JDK, Android). This happens once when the module is enabled and takes a few minutes depending on the line.": "mit allen Werkzeugen (Wine, Windows-Python + PyInstaller, wixl, rpm, JDK, Android). Das passiert einmalig beim Aktivieren des Moduls und dauert je nach Leitung einige Minuten.",
+ "with all tools (Wine, Windows Python + PyInstaller, wixl, rpm, JDK, Android, macOS). This happens once when the module is enabled and takes a few minutes depending on the line.": "mit allen Werkzeugen (Wine, Windows-Python + PyInstaller, wixl, rpm, JDK, Android). Das passiert einmalig beim Aktivieren des Moduls und dauert je nach Leitung einige Minuten.",
  "{0} h ago": "vor {0} Std.",
  "{0} min ago": "vor {0} Min.",
  "{0} package(s) rebuilt": "{0} Paket(e) neu gebaut",
@@ -145,5 +145,6 @@
  "⬆ Upload installer": "⬆ Installer hochladen",
  "🐳 Build environment ready:": "🐳 Build-Umgebung bereit:",
  "🔨 Build client packages": "🔨 Client-Pakete bauen",
- "🖥 Open in PC app (RDP/VNC/SSH)": "🖥 In PC-App öffnen (RDP/VNC/SSH)"
+ "🖥 Open in PC app (RDP/VNC/SSH)": "🖥 In PC-App öffnen (RDP/VNC/SSH)",
+ "Linux, macOS · Terminal": "Linux, macOS · Terminal"
 }

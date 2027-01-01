@@ -2,6 +2,7 @@
 # -------------------------------------------------------------------------------
 #   Windows  Credential Manager (CredWriteW/CredReadW via ctypes)
 #   Linux    keyring via "secret-tool" (libsecret, GNOME/KDE), if present
+#   macOS    login keychain via /usr/bin/security
 # Return None = not available -> store.py falls back to a file (0600).
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 
 TARGET_PREFIX = "BYTERA RMM Client"
 SERVICE = "bytera-client"
@@ -76,15 +78,37 @@ def _run(args, inp=None):
     return subprocess.run(args, input=inp, capture_output=True, text=True, timeout=15)
 
 
+# ------------------------------------------------------------------ macOS (keychain)
+_MAC = sys.platform == "darwin"
+
+
+def _q(s: str) -> str:
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _mac_set(account: str, secret: str) -> bool:
+    # Through stdin ("security -i"), so the secret never shows up in the process list.
+    r = _run(["/usr/bin/security", "-i"],
+             f"add-generic-password -U -s {_q(SERVICE)} -a {_q(account)} -l {_q(TARGET_PREFIX)} -w {_q(secret)}\n")
+    return r.returncode == 0 and _mac_get(account) == secret
+
+
+def _mac_get(account: str) -> str | None:
+    r = _run(["/usr/bin/security", "find-generic-password", "-s", SERVICE, "-a", account, "-w"])
+    return r.stdout.rstrip("\n") or None if r.returncode == 0 else None
+
+
 # ------------------------------------------------------------------ interface
 def available() -> bool:
-    return os.name == "nt" or bool(_st())
+    return os.name == "nt" or _MAC or bool(_st())
 
 
 def set_secret(account: str, secret: str) -> bool:
     try:
         if os.name == "nt":
             return _win_set(account, secret)
+        if _MAC:
+            return _mac_set(account, secret)
         st = _st()
         if st:
             return _run([st, "store", "--label", TARGET_PREFIX, "service", SERVICE, "account", account],
@@ -103,6 +127,8 @@ def get_secret(account: str) -> str | None:
                 if v is not None and _win_set(account, v):         # move once
                     _win_del(account, LEGACY_TARGET_PREFIX)
             return v
+        if _MAC:
+            return _mac_get(account)
         st = _st()
         if st:
             r = _run([st, "lookup", "service", SERVICE, "account", account])
@@ -123,6 +149,9 @@ def delete_secret(account: str) -> None:
     try:
         if os.name == "nt":
             _win_del(account)
+            return
+        if _MAC:
+            _run(["/usr/bin/security", "delete-generic-password", "-s", SERVICE, "-a", account])
             return
         st = _st()
         if st:

@@ -10,6 +10,7 @@
 #      server (lease). Program ended or "disconnect" -> tunnel closed, lease freed.
 from __future__ import annotations
 
+import sys
 import threading
 import time
 import tkinter as tk
@@ -50,8 +51,9 @@ class Launcher:
         self.msg = tk.Label(self.root, text="", bg=BG, fg=SUB, font=("Segoe UI", 9), anchor="w", justify="left",
                             wraplength=390)
         self.msg.pack(fill="x", padx=16)
-        self.btn = tk.Button(self.root, text="Cancel", command=self.finish, bg="#1b2a42", fg=FG,
-                             activebackground="#24324a", relief="flat", padx=14, pady=4)
+        # macOS draws buttons itself and would show the light text on a white button
+        look = {} if sys.platform == "darwin" else {"bg": "#1b2a42", "fg": FG, "activebackground": "#24324a", "relief": "flat"}
+        self.btn = tk.Button(self.root, text="Cancel", command=self.finish, padx=14, pady=4, **look)
         self.btn.pack(side="bottom", anchor="e", padx=16, pady=14)
         self.root.protocol("WM_DELETE_WINDOW", self.finish)
         self.store = Store(default_data_dir())

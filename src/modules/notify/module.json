@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "notify",
   "name": "Notifications",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Notification rules (triggers like client offline, CPU load, website down, login …) delivered via email (SMTP), webhook (Discord/Custom) or as a dashboard toast. When the module is off, no notifications are sent.",
   "author": "BYTERA",
   "category": "zusammenarbeit",
@@ -12,10 +12,12 @@
   "entry": "module",
   "routers": [
     "notify_routes",
+    "watchtower",
     "webhook_routes"
   ],
   "hooks": {
     "startup": "on_startup",
+    "disable": "on_disable",
     "client_online": "on_event",
     "client_offline": "on_event",
     "client_new": "on_event",

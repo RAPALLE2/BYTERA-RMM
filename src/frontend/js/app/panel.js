@@ -9,6 +9,7 @@
 // RAM used/free, network graph with in/out toggle, labelled history
 // charts with a hover tooltip and a time-range dropdown.
 
+import { linkify } from "./links.js";
 import { state, findClient } from "./state.js";
 // URL-scheme module is loaded dynamically on click (robust if off/missing)
 import { hasClientPerm, hasGlobalPerm, isAdmin } from "./state.js";
@@ -37,7 +38,8 @@ function bindRowHover(rowEl, tipFn) {
 
 // Latest shipped agent version (loaded once) for the "outdated" hint.
 let _latestAgentVersion = null;
-api.getAgentVersion().then((r) => { _latestAgentVersion = r && r.version; }).catch(() => {});
+let _latestMobile = {};            // {android, ios}: phones have their own versions
+api.getAgentVersion().then((r) => { _latestAgentVersion = r && r.version; _latestMobile = (r && r.mobile) || {}; }).catch(() => {});
 
 // Shows the reported agent version; if it differs from the latest, a
 // clear "outdated" hint is shown (a common reason why
@@ -45,8 +47,10 @@ api.getAgentVersion().then((r) => { _latestAgentVersion = r && r.version; }).cat
 function agentVersionBadge(client) {
   const v = client.agent_version;
   if (!v) return `<span style="color:var(--subtext)">unknown</span>`;
-  if (_latestAgentVersion && v !== _latestAgentVersion) {
-    return `<span title="New: ${esc(_latestAgentVersion)}">${esc(v)} <span style="color:var(--warn)">⚠ outdated</span></span>`;
+  const os = (client.platform || "").toLowerCase();
+  const latest = os === "android" || os === "ios" ? _latestMobile[os] : _latestAgentVersion;
+  if (latest && v !== latest) {
+    return `<span title="New: ${esc(latest)}">${esc(v)} <span style="color:var(--warn)">⚠ outdated</span></span>`;
   }
   return `<span>${esc(v)}</span>`;
 }
@@ -166,13 +170,13 @@ const _dtPromptShown = new Set();   // only once per session per client
 
 function maybePromptDeviceType(client) {
   const detected = client.detected_device_type;
-  if (!detected || !["vm", "lxc"].includes(detected)) return;
+  if (!detected || !["vm", "lxc", "ct"].includes(detected)) return;
   if (client.device_type_ack) return;
   if ((client.device_type || "physical") !== "physical") return;   // already set manually
   if (_dtPromptShown.has(client.id)) return;
   _dtPromptShown.add(client.id);
 
-  const label = t(detected === "vm" ? "dt_label_vm" : "dt_label_lxc");
+  const label = detected === "ct" ? "Container (CT)" : t(detected === "vm" ? "dt_label_vm" : "dt_label_lxc");
   // Possible hosts: physical clients (except the client itself).
   const hosts = state.clients.filter((c) =>
     c.id !== client.id && (c.device_type || "physical") === "physical");
@@ -198,7 +202,7 @@ function maybePromptDeviceType(client) {
       <div id="dt-error" class="form-error hidden"></div>
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
         <button class="btn" id="dt-keep">Keep as physical</button>
-        <button class="btn-primary" id="dt-apply">${t("dt_apply", { kind: detected === "vm" ? "VM" : "LXC" })}</button>
+        <button class="btn-primary" id="dt-apply">${t("dt_apply", { kind: detected.toUpperCase() })}</button>
       </div>
     </div>`;
   document.body.appendChild(overlay);
@@ -273,7 +277,7 @@ export function renderStatusPart(target, client, show = null) {
   const box = holder;
   box.innerHTML = `
     <div class="quick-actions" style="${info ? "flex:none;width:180px" : "flex:1 1 180px;max-width:320px;margin:auto"};display:flex;flex-direction:column;gap:7px;margin-top:0;flex-wrap:nowrap;justify-content:center;align-self:stretch">
-      ${basic && hasClientPerm(client.id, "c_power") ? `
+      ${basic && !/^(android|ios)$/i.test(client.platform || "") && hasClientPerm(client.id, "c_power") ? `
       <button class="btn" data-quick="reboot" ${client.online ? "" : `title="Offline – queued, runs when the device is back"`}>🔄 ${t("reboot")}${client.online ? "" : " ⏳"}</button>
       <button class="btn" data-quick="shutdown" ${client.online ? "" : `title="Offline – queued, runs when the device is back"`}>📴 ${t("shutdown")}${client.online ? "" : " ⏳"}</button>` : ""}
       ${basic && (hasClientPerm(client.id, "manage_agent") || hasClientPerm(client.id, "manage_nodes")) ? `
@@ -281,9 +285,9 @@ export function renderStatusPart(target, client, show = null) {
       ${basic && hasClientPerm(client.id, "manage_agent") ? `
       <button class="btn btn-danger" data-quick="uninstall" ${client.online ? "" : "disabled"} title="${t("uninstall_agent")}">🗑️ ${t("uninstall_agent")}</button>` : ""}
       ${basic && hasClientPerm(client.id, "manage_clients") ? `<button class="btn" data-quick="edit">✏️ ${t("edit")}</button>` : ""}
-      ${extended && hasClientPerm(client.id, "c_portforward") ? `
+      ${extended && !/^(android|ios)$/i.test(client.platform || "") && hasClientPerm(client.id, "c_portforward") ? `
       <button class="btn" data-quick="forward" title="Make a service of this device reachable through the server – without VPN and without open ports at the customer">🔀 Port</button>` : ""}
-      ${(extended || quar) && hasClientPerm(client.id, "c_quarantine") ? (quarState(client)
+      ${(extended || quar) && !/^(android|ios|darwin)$/i.test(client.platform || "") && hasClientPerm(client.id, "c_quarantine") ? (quarState(client)
         ? `<button class="btn btn-danger" data-quick="quarantine-off" ${client.online ? "" : "disabled"}>🛡️ ${t("Release quarantine")}</button>`
         : `<button class="btn" data-quick="quarantine" ${client.online ? "" : `disabled title="${esc(t("Only for online devices"))}"`}>🛡️ ${t("Quarantine")}</button>`) : ""}
       <button class="btn" data-quick="queue" data-queue-btn style="display:none" title="Actions waiting for this device">⏳ Queue</button>
@@ -942,7 +946,7 @@ export function renderNotesPart(target, client) {
               </div>` : ""}
             </div>
             <div style="font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:3px">
-              ${n.hidden ? `<i style="color:var(--subtext)">${t("note_private_hidden")}</i>` : esc(n.text)}
+              ${n.hidden ? `<i style="color:var(--subtext)">${t("note_private_hidden")}</i>` : linkify(n.text)}
             </div>
           </div>`;
       }).join("");

@@ -18,8 +18,8 @@ import { esc } from "./utils.js";
 import { state } from "./state.js";
 import { addPin } from "./sidebar.js";
 import { t } from "./i18n.js";
-import { getModules, isModuleOn } from "./modules.js";
-import { getToken } from "./api.js";
+import { getModules, isModuleOn, moduleRequest } from "./modules.js";
+import { api, getToken } from "./api.js";
 import { BACKEND_URL } from "./config.js";
 
 // Networks of the internal browser (direct / agent links / client networks)
@@ -115,6 +115,9 @@ export function openAddFavoriteDialog() {
         <option value="website">${t("fa_k_website")}</option>
         <option value="client">${t("fa_k_client")}</option>
         <option value="tenant">${t("fa_k_tenant")}</option>
+        ${isModuleOn("collab") ? `<option value="note">Note</option>` : ""}
+        ${isModuleOn("audioplayer") ? `<option value="music">Music (title or playlist)</option>` : ""}
+        ${isModuleOn("url-scheme") ? `<option value="link">bytera:// link</option>` : ""}
       </select>
 
       <div id="fa-fields"></div>
@@ -218,6 +221,30 @@ export function openAddFavoriteDialog() {
           ${clients.map((c) => opt(c.id, c.hostname)).join("")}
         </select>`;
       fields.querySelector("#fa-target").addEventListener("change", suggestLabel);
+    } else if (kind === "link") {
+      fields.innerHTML = `
+        <label style="display:block;font-size:12px;color:var(--subtext);margin-bottom:4px">Address</label>
+        <div style="display:flex;gap:6px"><input id="fa-link" type="text" placeholder="bytera://…" style="${FIELD_CSS}" />
+        <button type="button" class="btn" id="fa-link-pick">Choose …</button></div>`;
+      const inp = fields.querySelector("#fa-link");
+      inp.addEventListener("input", suggestLabel);
+      fields.querySelector("#fa-link-pick").addEventListener("click", async () => {
+        const { pickLink } = await import("./links.js");
+        const u = await pickLink(inp.value);
+        if (u && inp.isConnected) { inp.value = u; suggestLabel(); }
+      });
+    } else if (kind === "note" || kind === "music") {
+      fields.innerHTML = `
+        <label style="display:block;font-size:12px;color:var(--subtext);margin-bottom:4px">${kind === "note" ? "Note" : "Title or playlist"}</label>
+        <select id="fa-item" style="${FIELD_CSS}"></select>`;
+      const sel = fields.querySelector("#fa-item"), add = (l, f) => l.forEach((x) => { const o = f(x); if (o) sel.appendChild(o); });
+      const mk = (v, l, type = "") => { const o = document.createElement("option"); o.value = v; o.textContent = l; o.dataset.type = type; o.setAttribute("data-no-i18n", ""); return o; };
+      const load = kind === "note"
+        ? moduleRequest("/api/collab/notepad").then((d) => add(d.notes || [], (n) => mk(n.id, n.title || "Note")))
+        : Promise.all([api.getPlaylists().catch(() => []), api.getMedia().catch(() => [])]).then(([p, m]) => {
+            add(p || [], (x) => mk(x.id, `📃 ${x.name || "Playlist"}`, "playlist")); add(m || [], (x) => mk(x.id, `🎵 ${x.title || x.name || x.url || ""}`, "item")); });
+      load.then(suggestLabel).catch((e) => window.notify?.(e.message, "error"));
+      sel.addEventListener("change", suggestLabel);
     } else {
       fields.innerHTML = `
         <label style="display:block;font-size:12px;color:var(--subtext);margin-bottom:4px">Tenant</label>
@@ -272,6 +299,16 @@ export function openAddFavoriteDialog() {
       const network = open_mode === "internal" ? (fields.querySelector("#fa-net")?.value || "") : "";
       return { kind: "website", url, open_mode, label: name, sub: url, ...(network ? { network } : {}) };
     }
+    if (kind === "link") {
+      const url = (fields.querySelector("#fa-link")?.value || "").trim();
+      return { kind: "link", url, icon: "🔗", sub: url, label: url.replace(/^bytera:\/\//i, "") };
+    }
+    if (kind === "note" || kind === "music") {
+      const o = fields.querySelector("#fa-item")?.selectedOptions[0];
+      if (!o) return { kind, targetId: "", label: "" };
+      return kind === "note" ? { kind: "app", appId: "notepad", props: { note: o.value }, icon: "📝", w: 980, h: 640, label: o.textContent, targetId: o.value }
+        : { kind: "music", targetId: o.value, type: o.dataset.type, icon: "🎵", label: o.textContent.replace(/^\S+ /, "") };
+    }
     const targetId = fields.querySelector("#fa-target")?.value;
     if (kind === "client") {
       const c = clients.find((x) => x.id === targetId);
@@ -295,7 +332,8 @@ export function openAddFavoriteDialog() {
       window.notify?.(t("fa_need_url"), "warn", 4000);
       return;
     }
-    if ((meta.kind === "session" && !meta.clientId) ||
+    if (meta.kind === "link" && !/^bytera:\/\/./i.test(meta.url)) { window.notify?.("Please enter a bytera:// address", "warn", 4000); return; }
+    if ((meta.kind === "session" && !meta.clientId) || (["note", "music"].includes(kindSel.value) && !meta.targetId) ||
         ((meta.kind === "client" || meta.kind === "tenant") && !meta.targetId)) {
       window.notify?.(t("fa_need_entry"), "warn", 4000);
       return;

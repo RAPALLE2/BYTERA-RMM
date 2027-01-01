@@ -37,6 +37,8 @@ def wg_exe() -> str | None:
 
 
 def supported() -> tuple[bool, str]:
+    if platform.system() == "Darwin":
+        return False, "On the Mac, import the file from the dashboard (app VPN) into the WireGuard app"
     if platform.system() not in ("Windows", "Linux"):
         return False, "Automation only on Windows and Linux"
     if not wg_exe():

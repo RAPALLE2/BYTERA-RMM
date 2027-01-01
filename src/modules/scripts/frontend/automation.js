@@ -9,6 +9,7 @@ import { esc, uiConfirm } from "/js/app/utils.js";
 import { t } from "/js/app/i18n.js";
 import { condenseHints } from "/js/app/help.js";
 import { icon } from "./icons.js";
+import { BACKEND, backendCheckbox, backendName, backendTarget } from "./backendtarget.js";
 import { targetPicker } from "/js/app/tagpicker.js";
 
 export function renderAutomation(body, win) {
@@ -26,6 +27,7 @@ export function renderAutomation(body, win) {
     try { tg = await (await fetch("/api/targets", { headers: { Authorization: "Bearer " + (localStorage.getItem("rmm_token") || "") } })).json(); } catch { /* ignore */ }
     const dyn = [...(tg.tags || []).map((x) => ({ v: x.token, l: `🏷️ ${x.name}`, n: x.clients.length })),
                  ...(tg.groups || []).map((x) => ({ v: x.token, l: `👥 ${x.name}`, n: x.clients.length }))];
+    const backend = await backendTarget();
     window.__auTargets = Object.fromEntries(dyn.map((d) => [d.v, d.l]));
 
     body.innerHTML = `
@@ -48,6 +50,7 @@ export function renderAutomation(body, win) {
         </div>
         <div class="form-row">
           <label>Target clients, tags &amp; groups</label>
+          ${backendCheckbox(backend, "au-client")}
           <div id="au-targets"></div>
         </div>
         <div class="form-row">
@@ -104,6 +107,7 @@ export function renderAutomation(body, win) {
       }
       listEl.innerHTML = autos.map((a) => {
         const targets = a.client_ids.map((id) => {
+          if (id === BACKEND) return `🖥️ ${esc(backendName())}`;
           if (window.__auTargets?.[id]) return esc(window.__auTargets[id]);
           if (/^(tag|cgroup):/.test(id)) return esc(id);
           const c = state.clients.find((x) => x.id === id);

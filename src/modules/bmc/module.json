@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "bmc",
   "name": "iLO / iDRAC (Redfish)",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Server remote management over iLO (HPE) and iDRAC (Dell) via the Redfish REST API: power on/off/restart, health & sensors (temperature, fans, power supplies, consumption), inventory (CPU/RAM/drives/NICs), read & clear event logs, one-time boot override, virtual media (mount ISO), firmware, identify LED, BMC reset and arbitrary Redfish calls (raw access). Open the remote console & native web UI directly or proxy it through the backend. Reachable from the backend or via a node on the management network. BMCs are added by IP/host and optionally linked to a client (an “External management” button in the actions, a marker in the topology).",
   "author": "BYTERA",
   "category": "Betrieb",

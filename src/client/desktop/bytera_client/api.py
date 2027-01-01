@@ -249,6 +249,8 @@ def device_info(name: str = "") -> dict:
             osdesc = f"Windows {'11' if build >= 22000 else '10'} (Build {build})"
         except Exception:
             pass
+    elif sysname == "Darwin":
+        osdesc = f"macOS {platform.mac_ver()[0]}"
     elif sysname == "Linux":
         try:
             osdesc = platform.freedesktop_os_release().get("PRETTY_NAME", osdesc)

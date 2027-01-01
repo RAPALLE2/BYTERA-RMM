@@ -35,6 +35,7 @@ src/backend/logs/
 
 # Diagnose-Logs des Wartungsmodus (koennen gross werden)
 src/agent/restart_count.txt
+src/agent/normal/restart_count.txt
 
 # Modul-System: aktivierte Module, Einstellungen, Crash-Zusammenfassung und Modul-Daten
 src/backend/data/modules.json

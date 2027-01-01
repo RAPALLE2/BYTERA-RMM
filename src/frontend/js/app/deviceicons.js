@@ -121,6 +121,10 @@ const ICONS = {
         <path ${S} d="M8 14l16 8 16-8M24 22v20"/>
         <path ${S} d="M13 25v6l5 2.5"/>`,
 
+  // other container (stacked boxes in a frame)
+  ct: `<rect ${S} x="6" y="9" width="36" height="30" rx="3" stroke-dasharray="5 3"/>
+       <path ${S} d="M13 24h10v9H13zM25 24h10v9H25zM19 14h10v9H19z"/>`,
+
   // virtual machine (monitor with cube)
   vm: `<rect ${S} x="5" y="8" width="38" height="26" rx="2"/>
        <path ${S} d="M17 42h14m-7-8v8"/>
@@ -142,18 +146,18 @@ export const TYPE_LABELS = {
   www: "Internet", isp: "Provider", router: "Router", switch: "Switch", firewall: "Firewall",
   ap: "Access point", controller: "Controller", management: "Management", subnet: "Subnet",
   server: "Server", hypervisor: "Hypervisor", vm: "Virtual machine", lxc: "LXC container",
-  docker: "Docker container", nas: "NAS", storage: "Storage/SAN", pc: "PC", laptop: "Laptop",
+  docker: "Docker container", ct: "Container (CT)", nas: "NAS", storage: "Storage/SAN", pc: "PC", laptop: "Laptop",
   printer: "Printer", phone: "Smartphone", tv: "TV/Media", camera: "Camera",
   iot: "IoT device", device: "Device",
 };
 
 // selectable in edit dialogs
 export const EDIT_TYPES = ["router", "switch", "firewall", "ap", "controller", "management", "subnet",
-  "server", "hypervisor", "vm", "lxc", "docker", "nas", "storage", "pc", "laptop", "printer", "phone",
+  "server", "hypervisor", "vm", "lxc", "ct", "docker", "nas", "storage", "pc", "laptop", "printer", "phone",
   "tv", "camera", "iot", "device", "isp", "www"];
 
 // sensible icons for agents (edit-client dialog)
-export const CLIENT_TYPES = ["laptop", "pc", "server", "hypervisor", "vm", "lxc", "docker", "nas",
+export const CLIENT_TYPES = ["laptop", "pc", "server", "hypervisor", "vm", "lxc", "ct", "docker", "nas",
   "storage", "firewall", "router", "management", "controller", "iot", "device"];
 
 /** Inner SVG of the 48x48 icon of a type (unknown types -> question-mark box). */
@@ -175,7 +179,7 @@ export function clientIconType(c) {
   if (!c) return "device";
   if (c.icon_type && ICONS[c.icon_type]) return c.icon_type;
   if (c.detected_kind && ICONS[c.detected_kind]) return c.detected_kind;
-  if (c.device_type === "vm" || c.device_type === "lxc") return c.device_type;
+  if (["vm", "lxc", "ct"].includes(c.device_type)) return c.device_type;
   if (c.metrics?.battery) return "laptop";
   const p = String(c.platform || "").toLowerCase();
   const rel = String(c.release || "").toLowerCase();
@@ -186,22 +190,23 @@ export function clientIconType(c) {
 }
 
 /**
- * Effective virtualization kind of a client: 'physical' | 'vm' | 'lxc'.
+ * Effective virtualization kind of a client: 'physical' | 'vm' | 'lxc' | 'ct'
+ * (ct = any other container: Docker, Podman, systemd-nspawn …).
  * A manually set device_type wins; otherwise what the agent DETECTED
  * (detected_device_type) counts, even if nobody confirmed the question yet -
  * an LXC container never has a screen, no matter if it was acknowledged.
  */
 export function effectiveDeviceType(c) {
   const dt = c?.device_type || "physical";
-  if (dt === "vm" || dt === "lxc") return dt;
+  if (["vm", "lxc", "ct"].includes(dt)) return dt;
   if (c?.device_type_ack) return "physical";            // user said "keep as physical"
   const det = c?.detected_device_type;
-  return det === "vm" || det === "lxc" ? det : "physical";
+  return ["vm", "lxc", "ct"].includes(det) ? det : "physical";
 }
 
-/** Remote screen makes sense? Not for LXC containers (no display, no GUI). */
+/** Remote screen makes sense? Not for containers (no display, no GUI). */
 export function clientHasScreen(c) {
-  return effectiveDeviceType(c) !== "lxc";
+  return !["lxc", "ct"].includes(effectiveDeviceType(c));
 }
 
 export function clientIconSvg(c, size = 16, style = "") {
@@ -271,8 +276,9 @@ export function osIcon(platformOrClient) {
   const p = String(typeof platformOrClient === "object"
     ? (platformOrClient?.platform || platformOrClient?.os || "")
     : (platformOrClient || "")).toLowerCase();
-  if (p.includes("win")) return "🪟";
+  if (p === "ios") return "📱";
   if (p.includes("mac") || p.includes("darwin") || p.includes("osx")) return "🍎";
+  if (p.includes("win")) return "🪟";                     // after macOS: "darwin" contains "win"
   if (p.includes("android")) return "🤖";
   if (p.includes("bsd")) return "👹";
   if (p.includes("linux") || p.includes("debian") || p.includes("ubuntu")

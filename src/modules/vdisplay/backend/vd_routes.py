@@ -63,7 +63,7 @@ async def _ask(client_id: str, event: str, data: dict, timeout: float) -> dict:
 
 def _kind(client: dict) -> str:
     p = (client.get("platform") or client.get("os") or "").lower()
-    return "windows" if "win" in p else ("linux" if "linux" in p else "")
+    return "windows" if p.startswith("win") else ("linux" if "linux" in p else "")
 
 
 @router.get("/package")

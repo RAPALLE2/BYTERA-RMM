@@ -129,6 +129,7 @@ const SYNC_PREFIXES = [
   "rmm_fleet",         // fleet dashboard (grid, history, migrations)
   "rmm_icon_mode",     // icon display (SVG/emoji)
   "rmm_lang",          // language
+  "rmm_link_mode",     // links: internal browser | new tab
   "rmm_menu_keys",     // keys that open the app menu
   "rmm_term_",         // terminal settings
   "rmm_notifications", // Benachrichtigungs-Center

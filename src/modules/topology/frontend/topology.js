@@ -801,7 +801,8 @@ export function renderTopology(body, win) {
     const cl = n.agent ? findClient(n.agent.id) : null;
     const name = n.label || (cl && cl.short_name) || n.hostname || n.ip || "?";
     const p = String((cl && cl.platform) || n.os || "").toLowerCase();
-    const os = p.includes("win") ? "🪟 " : (p.includes("mac") || p.includes("darwin")) ? "🍎 "
+    const os = (p.includes("mac") || p.includes("darwin")) ? "🍎 " : p.includes("win") ? "🪟 "
+      : p === "android" ? "🤖 " : p === "ios" ? "📱 "
       : (p.includes("linux") || p.includes("debian") || p.includes("ubuntu") || p.includes("proxmox")) ? "🐧 " : "";
     const tags = String((cl && cl.tags) || "").split(",").map((t) => t.trim()).filter(Boolean);
     return { name, os, tags };

@@ -71,10 +71,11 @@ Please keep in mind that parts of this project were vibe-coded, which means that
 |---|---|---|
 | **Backend** | `src/backend` | FastAPI app with Socket.IO. Serves the frontend, the REST API, the agent/node/dashboard sockets, the module loader, the background-job service and the optional TLS listener (port 4443). |
 | **Frontend** | `src/frontend` | Single-page dashboard in plain JavaScript (window manager, taskbar, start menu, side bar, widgets). A safe loader (`boot.js` + `app/frontend_guard.py`) shows an error page instead of a blank screen if a script fails. |
-| **Agent** | `src/agent` | Runs on every managed device (Windows/Linux). One file, `main.py`, plus a watchdog (`watchdog.py`). |
+| **Agent** | `src/agent/normal` | Runs on every managed device (Windows, Linux, macOS). One file, `main.py`, plus a watchdog (`watchdog.py`). |
 | **Node** | `src/node` | Small service in a remote network. It runs *node modules* (Docker, VPN, Wake-on-LAN, network scan, ...). Processing stays in the backend. |
 | **Modules** | `src/modules/<id>` | Optional features: `module.json`, `backend/` (FastAPI router), `frontend/` (apps), `node/` (node part). |
-| **Client apps** | `src/client` | Desktop app (Windows, Linux) and Android app with prebuilt packages in `src/client/release`. |
+| **Mobile agents** | `src/agent/mobile` (Android), `src/agent/ios` | Agents for Android 6+ (monitoring, files, terminal, remote screen and control) and iPhone/iPad (monitoring and location; iOS allows no more). See [`src/agent/mobile/README.md`](src/agent/mobile/README.md). |
+| **Client apps** | `src/client` | Desktop app (Windows, Linux, macOS), Android app and iPhone/iPad app. Prebuilt packages in `src/client/release`; the iPhone/iPad app is built with the GitHub action "Build Apple apps". |
 | **Docs** | `docs` | REST API documentation, BSI IT-Grundschutz classification, API example client. |
 
 Design rules that apply everywhere:
@@ -125,7 +126,7 @@ The core runs **without any module**.
 
 ## Agent
 
-The agent is a single Python program (`src/agent/main.py`) with a watchdog. It is installed as a service/autostart task by the enrollment scripts.
+The agent is a single Python program (`src/agent/normal/main.py`) with a watchdog. It is installed as a service/autostart task by the enrollment scripts.
 
 - Connects **outbound only** (Socket.IO) to the backend; no open port on the device.
 - Encrypted end to end (see [`SECURITY.md`](SECURITY.md)), pinned TLS port when available.
@@ -146,7 +147,7 @@ A node is a second, independent service (own token, own connection) installed on
 
 ## Client apps (Windows, Linux, Android)
 
-Version 1.9.0, source in `src/client`, packages in `src/client/release`, offered by the **Client app** module (Profile -> *Client app & devices*).
+Version 1.9.1, source in `src/client`, packages in `src/client/release`, offered by the **Client app** module (Profile -> *Client app & devices*).
 
 | | Windows 10/11 | Linux | Android 6+ |
 |---|---|---|---|
@@ -283,7 +284,26 @@ To install BYTERA RMM on your own server, download the latest release as a ZIP a
 
 ### Guided installation (recommended)
 
-Extract the release and run the installer in the project folder - it asks
+**Windows:** `BYTERA-RMM-Server-Setup.exe` (from the release, or build it yourself with
+`makensis src/installer/server-setup.nsi`) asks for folder, port, address and password in a
+window, installs Python if it is missing and starts the server with Windows. Running it again
+updates an existing installation. Without the setup program, in an admin PowerShell:
+
+```
+irm https://raw.githubusercontent.com/RAPALLE2/BYTERA-RMM/main/install.ps1 | iex
+```
+
+**Linux** (installs to `/opt/bytera-rmm`, choose another folder with `--dir`):
+
+```
+curl -fsSL https://raw.githubusercontent.com/RAPALLE2/BYTERA-RMM/main/install.sh | sudo bash
+```
+
+Later: `install.sh --update` / `install.ps1 -Update` fetches the newest version (database is
+backed up first, all data stays), `--uninstall` / `-Uninstall` removes the service or
+containers and keeps the folder with your data.
+
+Or extract the release and run the installer in the project folder - it asks
 whether to use Docker or a native installation, the port and the address, and
 creates a **random admin password** (or uses your own):
 
@@ -449,10 +469,10 @@ See [`docs/REST-API.md`](docs/REST-API.md) and the example client [`docs/example
 └── src/
     ├── backend/               main.py, app/ (core logic), router/ (core routes), api/ (REST API), data/
     ├── frontend/              index.html, css/, js/ (app/, feature/, vendor/), browserhost/
-    ├── agent/                 main.py, watchdog.py, requirements.txt
+    ├── agent/                 normal/ (Windows, Linux, macOS: main.py, watchdog.py), mobile/ (Android), ios/, version.txt
     ├── node/                  main.py, requirements.txt
     ├── modules/<id>/          module.json, backend/, frontend/, node/
-    ├── client/                desktop/, android/, release/, build_installers.py, tests/
+    ├── client/                desktop/, android/, ios/, release/, build_installers.py, tests/
     └── debug/                 fix.sh, fix.bat (recovery helpers)
 ```
 

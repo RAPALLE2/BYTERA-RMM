@@ -12,6 +12,7 @@
 //                          strokes(name) -> json, onInput(), readOnly })
 //     -> { get(), set(html), focus(), html() , el }
 
+import { linkMenu, openLink, pickLink } from "/js/app/links.js";
 import { esc, uiChoice, uiPrompt } from "/js/app/utils.js";
 import { openDrawPad } from "./drawpad.js";
 
@@ -293,9 +294,8 @@ export function createDocEditor(box, { upload, media, strokes, onInput, readOnly
       rmimg: () => { if (selImg) { const i = selImg; pick(null); i.remove(); changed(); } },
       plain: () => { cmd("removeFormat"); },
       async link() {
-        const url = await uiPrompt("Link", { placeholder: "https://…" });
-        if (!url?.trim()) return;
-        const u = /^(https?:|mailto:|bytera:)/i.test(url.trim()) ? url.trim() : `https://${url.trim()}`;
+        const u = await pickLink();
+        if (!u) return;
         if (range && !range.collapsed) cmd("createLink", u);
         else { back(); document.execCommand("insertHTML", false, `<a href="${esc(u)}">${esc(u)}</a>&nbsp;`); keep(); changed(); }
       },
@@ -355,7 +355,38 @@ export function createDocEditor(box, { upload, media, strokes, onInput, readOnly
   doc.addEventListener("click", (e) => {
     pick(!readOnly && e.target.tagName === "IMG" ? e.target : null);
     const a = e.target.closest("a[href]");
-    if (a && (readOnly || e.ctrlKey || e.metaKey)) { e.preventDefault(); window.open(a.href, "_blank", "noopener"); }
+    if (!a) return;
+    e.preventDefault();
+    const url = a.getAttribute("href");
+    // While writing, a click must still be able to set the cursor: it shows the menu of the
+    // link; Ctrl+click - or any click in a read-only note - opens it directly.
+    if (readOnly) openLink(url, { tab: e.ctrlKey || e.metaKey });
+    else if (e.ctrlKey || e.metaKey) openLink(url);
+    else menu(e, a, url);
+  });
+  const menu = (e, a, url) => linkMenu(e.clientX, e.clientY, url, readOnly ? [] : [
+    { separator: true },
+    { icon: "✏️", label: "Edit link", onClick: async () => { const u = await pickLink(url); if (u && a.isConnected) { if (a.textContent === url) a.textContent = u; a.setAttribute("href", u); changed(); } } },
+    { icon: "✕", label: "Remove link", onClick: () => { a.replaceWith(...a.childNodes); changed(); } },
+  ]);
+  doc.addEventListener("contextmenu", (e) => {
+    const a = e.target.closest("a[href]");
+    if (a) { e.preventDefault(); e.stopPropagation(); menu(e, a, a.getAttribute("href")); }
+  });
+  // An address that was just typed becomes a link with the next space or Enter.
+  if (!readOnly) doc.addEventListener("keyup", (e) => {
+    if (e.key !== " " && e.key !== "Enter") return;
+    const s = getSelection(), n = e.key === " " ? s.anchorNode : (s.anchorNode?.nodeType === 1 ? s.anchorNode : s.anchorNode?.parentElement)?.closest?.("p,li,div")?.previousSibling?.lastChild;
+    if (!n || n.nodeType !== 3 || !doc.contains(n) || n.parentElement.closest("a,pre,code")) return;
+    const end = e.key === " " ? s.anchorOffset : n.length, m = /(?:^|\s)((?:https?:\/\/|bytera:\/\/|www\.)[^\s\u00a0]+)[\s\u00a0]?$/i.exec(n.data.slice(0, end));
+    if (!m) return;
+    const from = m.index + m[0].indexOf(m[1]), url = m[1].replace(/[.,;:!?)]+$/, "");
+    const r = document.createRange(); r.setStart(n, from); r.setEnd(n, from + url.length);
+    const a = document.createElement("a"); a.href = /^www\./i.test(url) ? `https://${url}` : url;
+    const [node, off] = [s.anchorNode, s.anchorOffset];
+    r.surroundContents(a);
+    if (node === n) { const rest = a.nextSibling; if (rest) s.collapse(rest, Math.min(rest.length, off - from - url.length)); }
+    changed();
   });
 
   /** Complete page with embedded images (export, print). */

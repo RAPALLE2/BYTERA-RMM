@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="touch">Lets your administrator operate this device during a remote session. Works only after you have confirmed the session.</string>
+</resources>

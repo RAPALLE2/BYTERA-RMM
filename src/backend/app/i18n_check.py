@@ -173,7 +173,7 @@ def check_used_keys() -> None:
     print(f"  Never used: {len(unused)}")
 
 
-# code="…" in src/agent/main.py: the agent sends translation keys instead of
+# code="…" in src/agent/normal/main.py: the agent sends translation keys instead of
 # finished sentences to the dashboard (see _notify_screen_error). If such a key
 # is missing from the language pack, t() silently falls back to the key name -
 # the dashboard would then literally show "agent_wayland". Otherwise this only
@@ -187,9 +187,9 @@ AGENT_CODE = re.compile(r'(?:code=|"code"\s*:\s*)["\']([a-z0-9_]+)["\']')
 
 def check_agent_codes() -> None:
     # ROOT points to src/frontend/js -> src/ is two levels up.
-    agent = ROOT.parents[1] / "agent" / "main.py"
+    agent = ROOT.parents[1] / "agent" / "normal" / "main.py"
     if not agent.is_file():
-        print("  src/agent/main.py not found - skipped.")
+        print("  src/agent/normal/main.py not found - skipped.")
         return
     src = (ROOT / "app" / "i18n.js").read_text(encoding="utf-8")
     m = re.search(r"\n  de: \{\n(.*?)\n  \},?\n", src, re.S)
@@ -205,7 +205,7 @@ def check_backend_and_agent_dicts() -> None:
     """
     Check parity of the two ADDITIONAL dictionaries:
       - backend/app/i18n.py  -> TEXTS (server messages, logs, installer)
-      - src/agent/main.py   -> _AGENT_TEXTS (dialogs on the device + agent logs)
+      - src/agent/normal/main.py   -> _AGENT_TEXTS (dialogs on the device + agent logs)
     Both are separate from the frontend language pack because they have other
     recipients (see the header of backend/app/i18n.py). Without this check a
     missing translation only shows up on the target machine.
@@ -213,7 +213,7 @@ def check_backend_and_agent_dicts() -> None:
     root = ROOT.parents[1]
     for label, path, var in (
         ("Backend", root / "backend" / "app" / "i18n.py", "TEXTS"),
-        ("Agent", root / "agent" / "main.py", "_AGENT_TEXTS"),
+        ("Agent", root / "agent" / "normal" / "main.py", "_AGENT_TEXTS"),
     ):
         if not path.is_file():
             print(f"  {label}: {path.name} not found - skipped.")

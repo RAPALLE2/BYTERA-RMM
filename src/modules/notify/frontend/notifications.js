@@ -9,7 +9,7 @@
 //                     CPU/RAM/disk/temp thresholds, websites, logins, ...)
 
 import { api } from "/js/app/api.js";
-import { state } from "/js/app/state.js";
+import { isAdmin, state } from "/js/app/state.js";
 import { esc, uiConfirm } from "/js/app/utils.js";
 // t() under an alias: in this file "t" is already used as a local
 // variable name (tenant/target/trigger/token etc.).
@@ -55,6 +55,7 @@ export function renderNotifications(body, win) {
           <button class="tab-btn nt-tab${tab === "rules" ? " active" : ""}" data-tab="rules">${icon("list", 14)} Rules</button>
           <button class="tab-btn nt-tab${tab === "webhooks" ? " active" : ""}" data-tab="webhooks">${icon("link", 14)} Webhooks</button>
           <button class="tab-btn nt-tab${tab === "smtp" ? " active" : ""}" data-tab="smtp">${icon("mail", 14)} Email (SMTP)</button>
+          ${isAdmin() ? `<button class="tab-btn nt-tab${tab === "watch" ? " active" : ""}" data-tab="watch">${icon("list", 14)} Watchtower</button>` : ""}
         </div>
         <div id="nt-content"></div>
       </div>`;
@@ -70,6 +71,7 @@ export function renderNotifications(body, win) {
     }
     if (tab === "webhooks") drawWebhooks(content);
     else if (tab === "smtp") drawSmtp(content);
+    else if (tab === "watch") drawWatch(content);
     else drawRules(content);
   }
 
@@ -249,6 +251,65 @@ export function renderNotifications(body, win) {
     });
   }
 
+  // ================= WATCHTOWER =================
+
+  async function drawWatch(root) {
+    root.innerHTML = `<div style="color:var(--subtext);font-size:13px">${tr("loading")}</div>`;
+    let cfg;
+    try { cfg = await api.getWatchtower(); }
+    catch (e) { root.innerHTML = `<div style="color:var(--danger)">${esc(e.message)}</div>`; return; }
+    if (!root.isConnected) return;
+    root.innerHTML = `
+      <h3>Who watches the backend?</h3>
+      <p style="color:var(--subtext);font-size:13px">If the backend is down, it cannot raise an alarm itself. The devices chosen here do it: they send the alarm directly to a webhook as soon as the backend has been unreachable for some minutes, and again when it is back.</p>
+      <label style="display:flex;gap:8px;align-items:center;margin:10px 0;font-size:13px"><input type="checkbox" class="wt-on" ${cfg.enabled ? "checked" : ""}> <span>Watch the backend</span></label>
+      <div style="display:flex;gap:12px;flex-wrap:wrap">
+        <div class="form-row" style="flex:2;min-width:220px"><label>Alarm to webhook</label>
+          ${webhooks.length ? `<select class="wt-hook" style="width:100%"><option value="">– choose –</option>${webhooks.map((w) =>
+            `<option value="${w.id}" data-no-i18n ${cfg.webhook_id === w.id ? "selected" : ""}>${esc(w.name)} (${esc(w.type)})</option>`).join("")}</select>`
+          : `<span style="font-size:12.5px;color:var(--warn,#f5a524)">Create a webhook in the "Webhooks" tab first.</span>`}</div>
+        <div class="form-row" style="flex:1;min-width:140px"><label>After how many minutes</label>
+          <input type="number" class="wt-min" min="1" max="1440" value="${cfg.minutes}" /></div>
+      </div>
+      <div class="form-row"><label>Devices that watch</label><div class="wt-clients"></div>
+        <div style="font-size:12px;color:var(--subtext);margin-top:4px">Best are one or two devices that are always on and do not run on the same server or behind the same line as the backend. Each one sends its own alarm.</div></div>
+      <div class="form-error hidden wt-err"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+        <button class="btn-primary wt-save">${tr("save")}</button>
+        ${cfg.enabled && cfg.online.length ? `<button class="btn wt-test">Send test alarm</button>` : ""}
+      </div>
+      ${cfg.enabled ? `<p style="font-size:12.5px;color:var(--subtext);margin-top:10px">${cfg.online.length
+        ? `<span>Watching now:</span> <b data-no-i18n>${cfg.online.map((id) => esc((state.clients.find((c) => c.id === id) || {}).hostname || id)).join(", ")}</b>`
+        : "None of the chosen devices is online at the moment."}</p>` : ""}`;
+    targetPicker(root.querySelector(".wt-clients"), { selected: cfg.client_ids, cls: "wt-client",
+      targets: window.__rmmTargets || { tags: [], groups: [] }, height: 200 });
+    const err = root.querySelector(".wt-err");
+    const fail = (e) => { err.textContent = e.message; err.classList.remove("hidden"); };
+    root.querySelector(".wt-save").addEventListener("click", async () => {
+      err.classList.add("hidden");
+      try {
+        await api.setWatchtower({
+          enabled: root.querySelector(".wt-on").checked,
+          webhook_id: root.querySelector(".wt-hook")?.value || "",
+          minutes: Math.min(1440, Math.max(1, parseInt(root.querySelector(".wt-min").value, 10) || 5)),
+          client_ids: [...root.querySelectorAll(".wt-client:checked")].map((i) => i.value),
+        });
+        window.notify?.("Watchtower saved", "success");
+        drawWatch(root);
+      } catch (e) { fail(e); }
+    });
+    root.querySelector(".wt-test")?.addEventListener("click", async (ev) => {
+      const b = ev.currentTarget;
+      err.classList.add("hidden");
+      b.disabled = true;
+      try {
+        for (const id of cfg.online) await api.testWatchtower(id);
+        window.notify?.("Test alarm sent", "success");
+      } catch (e) { fail(e); }
+      b.disabled = false;
+    });
+  }
+
   // ================= RULES =================
 
   const CHANNEL_LABELS = { email: "Email", webhook: "Webhook", dashboard: "Dashboard alert (toast)", ticket: "Ticket (support group)", quarantine: "Quarantine the device (isolate)" };
@@ -289,6 +350,9 @@ export function renderNotifications(body, win) {
       </div>
       <div class="rf-params"></div>
       <div class="form-row rf-target-row"><label class="rf-target-label"></label><span class="rf-target-slot"></span></div>
+      <div class="form-row rf-shot-row">
+        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="rf-shot" ${rule.params?.screenshot ? "checked" : ""} ${isAdmin() ? "" : "disabled"}> <span>Attach a screenshot of the device</span></label>
+        <div style="font-size:12px;color:var(--subtext)">Only works while the device is online and has a desktop. The person at the device gets a notice. A screenshot can show private things - agree on its use beforehand (works council, data protection).</div></div>
       <div class="form-row"><label>Clients, tags &amp; groups (empty = all clients)</label>
         <div class="rf-targets" data-sel="${esc(rule.client_ids || "")}"></div></div>
       <div class="form-error hidden rf-error"></div>`;
@@ -312,6 +376,7 @@ export function renderNotifications(body, win) {
                  value="${esc(String(params[p] ?? PARAM_DEFAULTS[p] ?? ""))}" style="max-width:130px" /></div>`).join("");
     }
     function drawTarget() {
+      root.querySelector(".rf-shot-row").style.display = channelSel.value === "quarantine" ? "none" : "";
       const row = root.querySelector(".rf-target-row");
       const label = root.querySelector(".rf-target-label");
       const slot = root.querySelector(".rf-target-slot");
@@ -360,6 +425,7 @@ export function renderNotifications(body, win) {
       root.querySelectorAll(".rf-param").forEach((i) => {
         if (i.value !== "") params[i.dataset.param] = parseFloat(i.value);
       });
+      if (root.querySelector(".rf-shot").checked && channelSel.value !== "quarantine") params.screenshot = true;
       const data = {
         name: root.querySelector(".rf-name").value.trim()
           || triggerLabel(triggerSel.value),
@@ -415,7 +481,7 @@ export function renderNotifications(body, win) {
         : "all clients";
       let params = {};
       try { params = JSON.parse(r.params || "{}"); } catch {}
-      const paramTxt = Object.entries(params).map(([k, v]) => `${PARAM_LABELS[k] || k}: ${v}`).join(", ");
+      const paramTxt = Object.entries(params).filter(([k]) => k !== "screenshot").map(([k, v]) => `${PARAM_LABELS[k] || k}: ${v}`).join(", ");
       const targetTxt = r.channel === "webhook"
         ? ((webhooks.find((w) => w.id === r.target) || {}).name || tr("u_geloschter_webhook"))
         : r.target;
@@ -427,7 +493,7 @@ export function renderNotifications(body, win) {
             <div style="font-size:12px;color:var(--subtext);margin-top:2px">
               When <b>${esc(triggerLabel(r.trigger))}</b>${paramTxt ? ` (${esc(paramTxt)})` : ""}
               on <b>${clientsTxt}</b> →
-              ${CHANNEL_LABELS[r.channel] || esc(r.channel)}${targetTxt ? ` an <b>${esc(targetTxt)}</b>` : ""}
+              ${CHANNEL_LABELS[r.channel] || esc(r.channel)}${targetTxt ? ` an <b>${esc(targetTxt)}</b>` : ""}${params.screenshot ? ` <span title="Attach a screenshot of the device">📷</span>` : ""}
             </div>
           </div>
           <div style="display:flex;gap:6px;flex:none">

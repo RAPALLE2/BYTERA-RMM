@@ -988,7 +988,7 @@ def init_db() -> None:
 
     # Migration: add columns for VM/LXC marking if the clients table still
     # comes from an older version.
-    _migrate_add_column("clients", "device_type", "TEXT DEFAULT 'physical'")  # 'physical' | 'vm' | 'lxc'
+    _migrate_add_column("clients", "device_type", "TEXT DEFAULT 'physical'")  # 'physical' | 'vm' | 'lxc' | 'ct'
     # "Update all agents" with an offline option: the flag remembers that the
     # client should receive an agent update as soon as it is back online.
     _migrate_add_column("clients", "pending_agent_update", "INTEGER DEFAULT 0")
@@ -2723,14 +2723,14 @@ def touch_client(client_id: str) -> None:
 
 def apply_detected_device_type(client_id: str, detected: str | None) -> bool:
     """
-    Remembers the device type auto-detected by the agent ("vm"/"lxc") in
+    Remembers the device type auto-detected by the agent ("vm"/"lxc"/"ct" = other container) in
     detected_device_type. The actual device_type is NO longer changed
     automatically - instead the client panel asks the user once whether the
     client should be treated as VM/LXC (with host selection) or as physical
     (confirmation -> device_type_ack = 1).
     Returns True if a (new) detection was stored.
     """
-    if detected not in ("vm", "lxc"):
+    if detected not in ("vm", "lxc", "ct"):
         return False
     row = _conn.execute("SELECT detected_device_type FROM clients WHERE id = ?", (client_id,)).fetchone()
     if not row or row["detected_device_type"] == detected:
@@ -2740,9 +2740,9 @@ def apply_detected_device_type(client_id: str, detected: str | None) -> bool:
     return True
 
 
-DEVICE_KINDS = ("laptop", "pc", "server", "hypervisor", "vm", "lxc", "docker")
+DEVICE_KINDS = ("laptop", "pc", "server", "hypervisor", "vm", "lxc", "ct", "docker", "phone")
 ICON_TYPES = ("www", "isp", "router", "switch", "firewall", "ap", "controller", "management", "subnet",
-              "server", "hypervisor", "vm", "lxc", "docker", "nas", "storage", "pc", "laptop", "printer",
+              "server", "hypervisor", "vm", "lxc", "ct", "docker", "nas", "storage", "pc", "laptop", "printer",
               "phone", "tv", "camera", "iot", "device")
 
 

@@ -1,0 +1,54 @@
+# The iPhone/iPad client. "xcodegen generate" turns this into ByteraClient.xcodeproj (see README.md).
+name: ByteraClient
+options:
+  bundleIdPrefix: net.bytera
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    MARKETING_VERSION: "1.9.1"          # set by build_installers.py --set-version
+    CURRENT_PROJECT_VERSION: "1"
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    CODE_SIGN_STYLE: Manual
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  Client:
+    type: application
+    platform: iOS
+    sources: [Core, App, Assets.xcassets]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: net.bytera.rmmclient
+        PRODUCT_NAME: ByteraClient
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, de]
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Dark
+        ITSAppUsesNonExemptEncryption: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        # Servers in the own network often have no https. Everything important is end-to-end encrypted anyway.
+        NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
+        NSLocalNetworkUsageDescription: Connects to your RMM server in the local network.
+        CFBundleDisplayName: BYTERA RMM
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+        CFBundleURLTypes:
+          - CFBundleURLName: BYTERA RMM
+            CFBundleURLSchemes: [bytera]
+        NSCameraUsageDescription: For calls and photos in the dashboard.
+        NSMicrophoneUsageDescription: For calls and voice messages in the dashboard.
+        NSPhotoLibraryUsageDescription: To attach pictures in the dashboard.
+        NSPhotoLibraryAddUsageDescription: To save pictures from the dashboard.

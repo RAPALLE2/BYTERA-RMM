@@ -277,6 +277,21 @@ def auto_ticket(title: str, text: str = "", client_id: str | None = None,
     return tid
 
 
+def attach_auto(ticket_id: str, filename: str, data: bytes, mime: str) -> None:
+    """File of an automatic ticket (e.g. the screenshot of an alert)."""
+    if not data or len(data) > MAX_FILE_BYTES:
+        return
+    fid = uuid.uuid4().hex
+    d = FILES_DIR / ticket_id
+    d.mkdir(parents=True, exist_ok=True)
+    (d / fid).write_bytes(data)
+    _conn().execute(
+        "INSERT INTO ticket_files (id, ticket_id, filename, size, mime, uploaded_by, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)", (fid, ticket_id, filename, len(data), mime, SYSTEM_USER, _now()))
+    _conn().commit()
+    _touch(ticket_id)
+
+
 @router.put("/{ticket_id}")
 def update_ticket(ticket_id: str, body: TicketBody,
                         user: dict = Depends(get_current_user)):

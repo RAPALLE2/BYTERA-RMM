@@ -9,6 +9,7 @@
 //
 // Data and realtime: core.js (REST /api/chat, socket events, voice engine).
 
+import { linkifyHtml, pickLink } from "/js/app/links.js";
 import { api, ensureBound, on, voice, fileUrl, devices, testSpeaker, micMeter, ringtone, peerState, hasTurn, connectionTest } from "./core.js";
 import { esc, uiConfirm, uiPrompt, uiModal } from "/js/app/utils.js";
 import { translateText } from "/js/app/autotrans.js";
@@ -371,14 +372,14 @@ export function renderChat(body, win) {
 
   // ================================================================ text channel
   function renderText(t) {
-    let h = esc(t || "");
-    const blocks = [];
-    h = h.replace(/```([\s\S]*?)```/g, (_, c) => { blocks.push(`<pre>${c.replace(/^\n/, "")}</pre>`); return `\u0000${blocks.length - 1}\u0000`; });
-    h = h.replace(/`([^`\n]+)`/g, "<code>$1</code>")
-      .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
+    const blocks = [], keep = (x) => { blocks.push(x); return `\u0000${blocks.length - 1}\u0000`; };
+    // Code and links first: nothing inside of them is formatted (addresses often contain _ * ~ @).
+    let h = esc(t || "").replace(/```([\s\S]*?)```/g, (_, c) => keep(`<pre>${c.replace(/^\n/, "")}</pre>`))
+      .replace(/`([^`\n]+)`/g, (_, c) => keep(`<code>${c}</code>`));
+    h = linkifyHtml(h).replace(/<a [^>]*>.*?<\/a>/g, keep);
+    h = h.replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
       .replace(/(^|[\s(])\*([^*\n]+)\*/g, "$1<i>$2</i>")
       .replace(/~~([^~\n]+)~~/g, "<s>$1</s>")
-      .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>')
       .replace(/@([\w.\-]+)/g, (m, n) => {
         const u = (S.st.users || []).find((x) => x.username.toLowerCase() === n.toLowerCase());
         return u || ["everyone", "here"].includes(n.toLowerCase()) ? `<span class="mn">@${u ? esc(u.name) : n}</span>` : m;
@@ -526,6 +527,7 @@ export function renderChat(body, win) {
         ${inThread ? "" : `<button data-attach title="Add file">＋</button><input type="file" data-fileinp multiple hidden>`}
         <textarea rows="1" data-no-i18n placeholder="${esc(where)}"></textarea>
         <button data-emo title="Emoji">😀</button>
+        <button data-link title="Insert link (web page, device or open window)">🔗</button>
         <button data-send title="Send (Enter)">➤</button></div></div>`;
     const ta = host.querySelector("textarea");
     if (preset != null) ta.value = preset;
@@ -561,6 +563,13 @@ export function renderChat(body, win) {
       drawComposer(false, ta.value);
     });
     host.querySelector("[data-send]").onclick = send;
+    host.querySelector("[data-link]").onclick = async () => {
+      const u = await pickLink();
+      if (!u) return;
+      const ta = host.querySelector("textarea"), at = ta.selectionStart;
+      ta.setRangeText(`${at && !/\s$/.test(ta.value.slice(0, at)) ? " " : ""}${u} `, at, ta.selectionEnd, "end");
+      ta.dispatchEvent(new Event("input", { bubbles: true })); ta.focus();
+    };
     async function send() {
       const text = ta.value.trim();
       try {

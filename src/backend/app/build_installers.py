@@ -57,7 +57,8 @@ from pathlib import Path
 # This file is in src/backend/app/ -> project root = three levels up.
 ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "src"
-AGENT_DIR = SRC / "agent"
+AGENT_DIR = SRC / "agent" / "normal"
+AGENT_VERSION_FILE = SRC / "agent" / "version.txt"
 BACKEND_ENV = SRC / "backend" / "data" / ".env"
 BRANDING = SRC / "frontend" / "image"
 DIST_DIR = SRC / "backend" / "storage" / "dist" / "agent"   # = rmm.url/dist/agent
@@ -184,7 +185,7 @@ def ensure_wix() -> tuple[str, str] | None:
 def agent_version() -> str:
     """Version from agent/version.txt (only READ, never written)."""
     try:
-        v = (AGENT_DIR / "version.txt").read_text(encoding="utf-8").strip()
+        v = AGENT_VERSION_FILE.read_text(encoding="utf-8").strip()
         return v.lstrip("v") or "0.0.0"
     except OSError:
         return "0.0.0"
@@ -219,12 +220,14 @@ def copy_agent_into(dest: Path, backend_url: str, token: str) -> None:
     dest.mkdir(parents=True, exist_ok=True)
     for p in agent_files():
         rel_target = p.relative_to(AGENT_DIR)
-        # Source: src/agent/main.py - on the client the file is still named agent.py
+        # Source: src/agent/normal/main.py - on the client the file is still named agent.py
         if str(rel_target) == "main.py":
             rel_target = Path("agent.py")
         target = dest / rel_target
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(p, target)
+    if AGENT_VERSION_FILE.is_file():
+        shutil.copy2(AGENT_VERSION_FILE, dest / "version.txt")
     # Take the logo for the consent dialog along (as in the web installer).
     for cand in (BRANDING / "logo_r.png",):
         if cand.is_file():

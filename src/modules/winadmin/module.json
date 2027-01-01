@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "winadmin",
   "name": "Windows management",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "For Windows machines: registry editor (read/write/delete, right “Edit registry” per client – also in the standard client) and control of the automatic Windows updates (switch off/on, right “Control Windows automatic updates”). Installing still runs via the update/patch function. Adds the buttons “Registry” and “Windows updates” to the agent panel.",
   "author": "BYTERA",
   "category": "System",

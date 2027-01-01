@@ -12,7 +12,7 @@ import { registerClientAction } from "/js/app/modules.js";
 import { hasClientPerm } from "/js/app/state.js";
 import { openWindow } from "/js/app/windowmanager.js";
 
-const isWin = (c) => (c.platform || "").toLowerCase().includes("win");
+const isWin = (c) => /^win/i.test(c.platform || "");
 
 function open(appId, client, title, w, h) {
   openWindow({ key: `${appId}-${client.id}`, appId, title: `${title} – ${client.hostname || client.id}`,

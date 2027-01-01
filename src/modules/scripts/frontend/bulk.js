@@ -10,6 +10,7 @@ import { registerCleanup } from "/js/app/windowmanager.js";
 import { esc } from "/js/app/utils.js";
 import { t } from "/js/app/i18n.js";
 import { icon } from "./icons.js";
+import { BACKEND, backendCheckbox, backendName, backendTarget } from "./backendtarget.js";
 import { targetPicker } from "/js/app/tagpicker.js";
 
 export function renderBulk(body, win) {
@@ -20,6 +21,8 @@ export function renderBulk(body, win) {
     let scripts = [];
     try { scripts = await api.getScripts(); } catch { /* ignore */ }
 
+    const backend = await backendTarget();
+
     body.innerHTML = `
       <div class="settings-section">
         <h3>Bulk remote shell</h3>
@@ -29,6 +32,7 @@ export function renderBulk(body, win) {
 
         <div class="form-row">
           <label>${t("bk_pick_devices", { n: clients.length })}</label>
+          ${backendCheckbox(backend, "bulk-client")}
           <div id="bulk-targets"></div>
         </div>
 
@@ -117,7 +121,7 @@ export function renderBulk(body, win) {
     // results: { clientId: {ok, stdout, stderr, code, error} }
     resultsEl.innerHTML = Object.entries(results || {}).map(([cid, r]) => {
       const client = state.clients.find((c) => c.id === cid);
-      const name = client ? client.hostname : cid;
+      const name = cid === BACKEND ? backendName() : client ? client.hostname : cid;
       if (r.queued) {
         return `<div class="panel" style="margin-bottom:8px">
           <strong style="color:var(--subtext)">⏳ ${esc(name)}</strong>

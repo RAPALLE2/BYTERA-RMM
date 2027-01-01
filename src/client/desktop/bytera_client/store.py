@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 
 SERVICE = "BYTERA RMM Client"
@@ -164,6 +165,8 @@ def default_data_dir() -> Path:
     if os.name == "nt":
         base = Path(os.environ.get("APPDATA") or Path.home())
         new, old = base / "ByteraClient", base / "RapalleClient"
+    elif sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "ByteraClient"      # no older app existed
     else:
         base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
         new, old = base / "bytera-client", base / "rapalle-client"

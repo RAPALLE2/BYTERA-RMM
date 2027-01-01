@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "tickets",
   "name": "Tickets",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Ticket system: tickets for clients or the RMM itself, assignment to users/groups, comments and file attachments. New: optional public ticket portal at /web/tickets (settings in the ticket app, requires the webserver module to be enabled) - with or without login; when logged in, users can also edit their assigned tickets there.",
   "author": "BYTERA",
   "category": "zusammenarbeit",

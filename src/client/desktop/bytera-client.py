@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Start file of the BYTERA RMM client (Windows/Linux). Standard library only.
+# Start file of the BYTERA RMM client (Windows/Linux/macOS). Standard library only.
 #   python bytera-client.py            -> window
 #   python bytera-client.py --minimized -> start minimized (autostart)
 import os
@@ -20,6 +20,10 @@ if os.name == "nt" and getattr(sys, "frozen", False):
         os.environ.pop(_k, None)
     if _mei and os.environ.get("PATH"):
         os.environ["PATH"] = os.pathsep.join(p for p in os.environ["PATH"].split(os.pathsep) if not p.startswith(_mei))
+
+# macOS: the bundled Python brings no certificates of its own -> those of the system
+if sys.platform == "darwin" and os.path.exists("/etc/ssl/cert.pem"):
+    os.environ.setdefault("SSL_CERT_FILE", "/etc/ssl/cert.pem")
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bytera_client.gui import main  # noqa: E402

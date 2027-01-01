@@ -36,7 +36,7 @@ import { t } from "../app/i18n.js";
 export function renderTerminal(body, win) {
   const { clientId, clientName } = win.props;
   const client = state.clients?.find((c) => c.id === clientId);
-  const isWindows = (client?.platform || "").toLowerCase().includes("win");
+  const isWindows = /^win/i.test(client?.platform || "");
 
   // The session id is kept in the window props: after a page reload (or a
   // lost connection, or the window being restored after login) the backend

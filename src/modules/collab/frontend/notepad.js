@@ -11,6 +11,7 @@
 //   * Saving happens automatically while typing.
 // Backend: notepad_routes.py (/api/collab/notepad)
 
+import { findLinks, linkify } from "/js/app/links.js";
 import { getToken } from "/js/app/api.js";
 import { esc, uiConfirm, uiPrompt, uiChoice, downloadBlob } from "/js/app/utils.js";
 import { registerCleanup } from "/js/app/windowmanager.js";
@@ -242,15 +243,24 @@ export async function renderNotepad(body, win) {
   // ------------------------------------------------------------ Editor
   function textEditor(box, n) {
     box.innerHTML = `<textarea class="ui-raw" spellcheck="true" placeholder="Write here …" ${n.writable ? "" : "readonly"}
-      style="flex:1;border:0;border-radius:0;resize:none;padding:12px;font-size:13.5px;line-height:1.55;background:transparent;box-shadow:none"></textarea>`;
-    const ta = box.firstElementChild;
-    ta.addEventListener("input", () => changed(n));
+      style="flex:1;border:0;border-radius:0;resize:none;padding:12px;font-size:13.5px;line-height:1.55;background:transparent;box-shadow:none"></textarea>
+      <div data-links hidden style="display:flex;gap:4px 10px;flex-wrap:wrap;max-height:64px;overflow:auto;padding:6px 12px;border-top:1px solid var(--border);font-size:12px"></div>`;
+    const ta = box.firstElementChild, bar = box.querySelector("[data-links]");
+    // A text field cannot contain links - the ones in the text are listed below it.
+    let lt = null, shown = "";
+    const links = () => {
+      const l = findLinks(ta.value), h = l.map((u) => linkify(u)).join("");
+      if (h !== shown) { shown = h; bar.innerHTML = h; }
+      bar.style.display = l.length ? "flex" : "none";
+    };
+    ta.addEventListener("input", () => { changed(n); clearTimeout(lt); lt = setTimeout(links, 400); });
     return {
       get: () => ta.value,
       set(v) {
         const [a, b, top] = [ta.selectionStart, ta.selectionEnd, ta.scrollTop], old = ta.value;
         ta.value = v;
         if (old) { ta.setSelectionRange(shiftPos(a, old, v), shiftPos(b, old, v)); ta.scrollTop = top; }
+        links();
       },
       focus: () => ta.focus(),
     };
@@ -341,8 +351,15 @@ export async function renderNotepad(body, win) {
     if (n.own && sp?.versionsDialog) opts.push({ label: "🕘 Previous versions", value: "versions" });
     if (n.own && n.kind !== "doc") opts.push({ label: "📄 Turn into a document (formatting, images, drawings)", value: "doc" });
     opts.push({ label: "⬇ Word file (.doc)", value: "word" }, { label: "⬇ Web page (.html)", value: "html" }, { label: "🖨️ Print / PDF", value: "print" });
+    opts.unshift({ label: "★ Add to favourites", value: "fav" });
     const what = await uiChoice(n.title || "Note", opts);
     if (!what) return;
+    if (what === "fav") {
+      const { addPin } = await import("/js/app/sidebar.js");
+      addPin({ kind: "app", appId: "notepad", props: { note: n.id }, key: "notepad", w: 980, h: 640, label: n.title || "Note", icon: "📝" }, { s: true, d: false });
+      window.notify?.("Added to the favourites", "success", 2500);
+      return;
+    }
     await flush();
     try {
       if (what === "versions") { await sp.versionsDialog(`${data.location}/${n.id}`, () => live()); return; }
@@ -449,7 +466,12 @@ export async function renderNotepad(body, win) {
   $("#np-newtext").addEventListener("click", () => newNote("text"));
   $("#np-newfolder").addEventListener("click", newFolder);
 
-  try { data = await req(""); }
+  try {
+    data = await req("");
+    const want = win?.props?.note && data.notes.find((n) => n.id === win.props.note);      // favourite "this note"
+    if (want) { currentId = want.id; view = !want.own ? SHARED : want.folder_id || TEMP; }
+    else if (win?.props?.note) window.notify?.("This note does not exist any more (renamed or deleted)", "warning", 5000);
+  }
   catch (e) { $("#np-editor").innerHTML = `<div style="padding:16px;color:var(--danger)">${esc(e.message)}</div>`; }
   drawAll();
   listTimer = setTimeout(refreshList, 20000);

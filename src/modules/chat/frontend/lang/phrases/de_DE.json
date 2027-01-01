@@ -44,6 +44,7 @@
  "If calls to someone in another network stay at “connecting …” (company network, mobile hotspot, strict NAT), a TURN server is needed (module settings of “Chat”).": "Bleiben Anrufe zu jemandem in einem anderen Netzwerk bei „verbinde …“ hängen (Firmennetz, Mobil-Hotspot, strenges NAT), wird ein TURN-Server benötigt (Moduleinstellungen von „Chat“).",
  "Ignore": "Ignorieren",
  "In a forum, write inside a post or create a new post": "Im Forum bitte in einem Post schreiben oder einen neuen Post erstellen",
+ "Insert link (web page, device or open window)": "Link einfügen (Webseite, Gerät oder offenes Fenster)",
  "Invite to speak": "Zum Sprechen einladen",
  "Join": "Beitreten",
  "Join the stage": "Stage beitreten",
