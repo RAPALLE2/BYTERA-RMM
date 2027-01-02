@@ -202,6 +202,8 @@ def get_screen_history(client_id: str, user: dict = Depends(get_current_user)):
 @router.get("/{client_id}/metrics/history")
 def get_client_metrics_history(client_id: str, hours: int = 0,
                                user: dict = Depends(get_current_user)):
+    if not db.get_client(client_id) or not can_access_client(user, client_id):
+        raise HTTPException(404, "Client not found")
     """
     Returns the stored metric history of a client. The frontend uses it to
     fill the graphs with history data immediately after a page reload, instead

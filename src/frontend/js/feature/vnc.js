@@ -14,7 +14,7 @@ import { dashboardSocket } from "../app/socket.js";
 import { attachPinchZoom } from "../app/touchgestures.js";
 import { registerCleanup } from "../app/windowmanager.js";
 import { state } from "../app/state.js";
-import { api } from "../app/api.js";
+import { api, getToken } from "../app/api.js";
 import { esc, mapKeyboardText, uiPrompt } from "../app/utils.js";
 import { renderTerminal } from "./terminal.js";
 import { t } from "../app/i18n.js";
@@ -34,10 +34,10 @@ export function renderVnc(body, win) {
   // All control events to the device carry the username - the backend
   // uses it to check the use_screen permission (screen-input was unchecked before).
   const _me = () => state.user?.username || "";
-  const sendInput = (d) => dashboardSocket.emit("screen-input", { clientId, username: _me(), ...d });
-  const getClip = () => dashboardSocket.emit("screen-clipboard-get", { clientId, username: _me() });
-  const setMonitor = (monitor) => dashboardSocket.emit("screen-set-monitor", { clientId, username: _me(), monitor });
-  const stopScreen = () => dashboardSocket.emit("screen-stop", { clientId, username: _me() });
+  const sendInput = (d) => dashboardSocket.emit("screen-input", { clientId, username: _me(), token: getToken(), ...d });
+  const getClip = () => dashboardSocket.emit("screen-clipboard-get", { clientId, username: _me(), token: getToken() });
+  const setMonitor = (monitor) => dashboardSocket.emit("screen-set-monitor", { clientId, username: _me(), token: getToken(), monitor });
+  const stopScreen = () => dashboardSocket.emit("screen-stop", { clientId, username: _me(), token: getToken() });
 
   // IMPORTANT about layout: the window body (.rmm-window-body) is a flex item
   // with "flex:1" and "overflow:auto", so it has NO fixed height. A
@@ -376,7 +376,7 @@ export function renderVnc(body, win) {
     if (!txt) return;
     chatInput.value = "";
     addChat("admin", txt);
-    dashboardSocket.emit("screen-session-chat", { clientId, username: state.user?.username || "", text: txt });
+    dashboardSocket.emit("screen-session-chat", { clientId, username: state.user?.username || "", token: getToken(), text: txt });
   }
   body.querySelector(`#vnc-chat-${win.key}`).addEventListener("click", () => chatSetOpen(!chatOpen));
   body.querySelector(`#vnc-chat-close-${win.key}`).addEventListener("click", () => chatSetOpen(false));
@@ -401,7 +401,7 @@ export function renderVnc(body, win) {
   }
   renderPerms();
   reqBtn.addEventListener("click", () => {
-    dashboardSocket.emit("screen-session-request-grant", { clientId, username: state.user?.username || "" });
+    dashboardSocket.emit("screen-session-request-grant", { clientId, username: state.user?.username || "", token: getToken() });
     addChat(null, t("vnc_chat_requested"), true);
   });
   body.querySelector(`#vnc-endsess-${win.key}`).addEventListener("click", () => {
@@ -484,7 +484,7 @@ export function renderVnc(body, win) {
         const buf = await file.slice(seq * FILE_CHUNK, (seq + 1) * FILE_CHUNK).arrayBuffer();
         const ack = waitAck(tid, seq);
         dashboardSocket.emit("screen-file-chunk", {
-          clientId, username: state.user?.username || "", tid, seq, name: file.name, size: file.size,
+          clientId, username: state.user?.username || "", token: getToken(), tid, seq, name: file.name, size: file.size,
           data: b64Of(buf), last: seq === total - 1,
         });
         await ack;
@@ -539,7 +539,7 @@ export function renderVnc(body, win) {
   audioBtn.addEventListener("click", () => {
     const on = !audioOn;
     setAudio(on);                         // create inside the click: browsers allow audio only after a user action
-    dashboardSocket.emit("screen-audio", { clientId, username: state.user?.username || "", enabled: on });
+    dashboardSocket.emit("screen-audio", { clientId, username: state.user?.username || "", token: getToken(), enabled: on });
   });
   function onAudio(d) {
     if (d.id !== clientId) return;
@@ -902,7 +902,7 @@ export function renderVnc(body, win) {
   const reattach = () => {
     socketDown = false;
     if (shellActive || !framesReceived) return;
-    try { dashboardSocket.emit("screen-watch", { clientId, username: _me() }); } catch { /* never mind */ }
+    try { dashboardSocket.emit("screen-watch", { clientId, username: _me(), token: getToken() }); } catch { /* never mind */ }
   };
   const onSockDown = () => {
     if (shellActive) return;
@@ -1054,7 +1054,7 @@ export function renderVnc(body, win) {
     chosenSession = session ?? null;
     startRequested = true;
     startedAt = performance.now();
-    const payload = { clientId, username: state.user?.username || "unknown" };
+    const payload = { clientId, username: state.user?.username || "unknown", token: getToken() };
     if (chosenSession !== null && chosenSession !== undefined) payload.session = chosenSession;
     dashboardSocket.emit("screen-start", payload);
     _announceSessionStart(clientId);
@@ -1071,7 +1071,7 @@ export function renderVnc(body, win) {
     const res = String(win.props?.resolution || "").match(/^(\d{3,4})\s*[x\u00d7]/);
     if (res) cfg.width = parseInt(res[1], 10);
     if (Object.keys(cfg).length) {
-      setTimeout(() => { try { dashboardSocket.emit("screen-config", { clientId, username: _me(), ...cfg }); } catch { /* never mind */ } }, 1500);
+      setTimeout(() => { try { dashboardSocket.emit("screen-config", { clientId, username: _me(), token: getToken(), ...cfg }); } catch { /* never mind */ } }, 1500);
     }
   }
 
@@ -1097,7 +1097,7 @@ export function renderVnc(body, win) {
       dashboardSocket.off("screen-users", onUsers);
       startScreen(null);
     }, 3500);
-    dashboardSocket.emit("screen-users", { clientId, username: state.user?.username || "unknown" });
+    dashboardSocket.emit("screen-users", { clientId, username: state.user?.username || "unknown", token: getToken() });
   }
 
   function showUserPicker(users) {
@@ -1457,7 +1457,7 @@ export function renderVnc(body, win) {
     for (const p of pendingAcks.values()) { try { clearTimeout(p.timer); } catch {} }
     pendingAcks.clear();
     stopScreen();
-    if (rdpActive) dashboardSocket.emit("rdp-stop", { clientId });
+    if (rdpActive) dashboardSocket.emit("rdp-stop", { clientId, token: getToken() });
     window.removeEventListener("mouseup", onMouseUp);
     window.removeEventListener("focus", _onClipFocus);
     window.removeEventListener("resize", layoutImage);   // only added when ResizeObserver is unavailable; harmless otherwise

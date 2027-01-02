@@ -445,7 +445,7 @@ export function renderTerminal(body, win) {
         agentTerm = new Term(agentHost, { onData: () => {}, onResize: () => {} });
       }
       statusEl.textContent = "Agent console (read-only) - log of the agent on this client.";
-      dashboardSocket.emit("agent-console-open", { clientId, username: state.user?.username || "unknown" });
+      dashboardSocket.emit("agent-console-open", { clientId, username: state.user?.username || "unknown", token: getToken() });
       setTimeout(() => { try { agentTerm.fit(); } catch {} }, 30);
     } else {
       dashboardSocket.emit("agent-console-close", { clientId });

@@ -2504,7 +2504,7 @@ async def on_term_exit(sid, payload):
 @sio.on("agent-console-open", namespace="/dashboard")
 async def dashboard_agent_console_open(sid, data):
     client_id = data.get("clientId")
-    if not await _ws_user_may(data.get("username"), "use_terminal", client_id):
+    if not await _ws_may(data, "use_terminal", client_id):
         await sio.emit("agent-console", {
             "id": client_id,
             "data": "\r\n\x1b[31mNo permission for the agent console of this client.\x1b[0m\r\n",
@@ -2663,24 +2663,41 @@ async def dashboard_disconnect(sid):
         pass
 
 
-# --- Permission check in the (unauthenticated) dashboard namespace ---------
-# The dashboard namespace has no JWT handshake; we trust the username sent by
-# the frontend (best effort, analogous to the audit log). The REST routes
-# remain the hard security boundary; here we additionally prevent
-# accidental/naive accesses without a right.
-async def _ws_user_may(username: str | None, perm: str,
-                       client_id: str | None) -> bool:
-    # Now async: the permission check reads the user from the database.
-    # Previously this read ran synchronously in the event loop - on every start
-    # of a remote screen and every terminal session.
-    from app import db as _db
+# --- Permission check in the dashboard namespace ---------------------------
+# SECURITY: remote-support events (screen, registry, console, ...) must NOT
+# trust a plaintext "username" field in the payload. Anyone could connect to
+# the /dashboard namespace (no handshake) and send {"username": "admin"} to
+# control any device. The identity is therefore taken ONLY from a signed JWT
+# ("token" in the payload), exactly like the terminal events (_term_user).
+# The verified user name from the token is authoritative; any "username" field
+# the client sends is ignored for permission decisions and audit records.
+async def _ws_ident(data: dict | None):
+    """Verified dashboard user from the JWT in data['token'] (None if missing/invalid)."""
+    token = (data or {}).get("token") or ""
+    if not token:
+        return None
+    try:
+        from app.auth import decode_access_token
+        from app import db as _db
+        payload = decode_access_token(token)
+        return await _db.call(_db.get_user_by_id, payload.get("sub"))
+    except Exception:
+        return None
+
+
+async def _ws_may(data: dict | None, perm: str, client_id: str | None) -> bool:
+    """True only if the JWT in the payload belongs to a user with `perm` on the client."""
     from app.auth import user_has_permission
-    if not username:
-        return False
-    u = await _db.call(_db.get_user_by_username, username)
+    u = await _ws_ident(data)
     if not u:
         return False
     return user_has_permission(u, perm, client_id)
+
+
+async def _ws_name(data: dict | None) -> str:
+    """Verified user name for audit records (never the unverified payload field)."""
+    u = await _ws_ident(data)
+    return (u or {}).get("username") or "system"
 
 
 @sio.on("screen-start", namespace="/dashboard")
@@ -2688,7 +2705,7 @@ async def dashboard_screen_start(sid, data):
     """Dashboard wants to see a client\047s screen -> instruct agent + start recording."""
     from app import db as _db
     client_id = data.get("clientId")
-    if not await _ws_user_may(data.get("username"), "use_screen", client_id):
+    if not await _ws_may(data, "use_screen", client_id):
         await sio.emit("screen-error",
                        {"id": client_id, "error": "No permission for the remote screen of this client."},
                        namespace="/dashboard")
@@ -2719,7 +2736,8 @@ async def dashboard_screen_start(sid, data):
     # client, the consent prompt on the device is skipped. Right on the
     # connection setup the mode turns itself OFF again, so it really applies
     # only to THIS one session.
-    _u = await _db.call(_db.get_user_by_username, data.get("username") or "")
+    _u = await _ws_ident(data)
+    who = (_u or {}).get("username") or "unknown"   # verified name (never the payload field)
     if needs_consent and _u and _u.get("silent_screen"):
         from app.auth import is_super_admin as _is_sa
         if (_is_sa(_u) or user_has_permission(_u, "screen_silent")
@@ -2751,7 +2769,7 @@ async def dashboard_screen_start(sid, data):
     await send_to_agent(client_id, "screen-start", {
         "quality": quality, "fps": max(1, min(60, fps)), "fps_idle": max(1, min(30, fps_idle)),
         "require_consent": needs_consent,
-        "requested_by": data.get("username", ""),
+        "requested_by": who,
         # Multi-user (Windows): the user session chosen by the dashboard whose
         # screen is to be seen/controlled.
         "session": data.get("session"),
@@ -2764,18 +2782,18 @@ async def dashboard_screen_start(sid, data):
     # Start the recording (if client known and enabled) + audit log.
     if client:
         rec_id = recording.start_recording(
-            client_id, client["hostname"], data.get("username", "unknown"),
+            client_id, client["hostname"], who,
         ) if recording_on else None
         # Audit entry ALWAYS (log the access) - with a replay link if a
         # recording was made.
         await _db.call(
             _db.add_audit_entry,
-            data.get("username", "unknown"),
+            who,
             "screen.session_started",
             target=client_id,
             details=f"rec:{rec_id}" if rec_id else client["hostname"],
         )
-        _screen_open[client_id] = {"user": data.get("username", "unknown"), "ts": time.time()}
+        _screen_open[client_id] = {"user": who, "ts": time.time()}
 
 
 # Running sessions (for the session history: end + duration into the audit log)
@@ -2800,7 +2818,7 @@ async def dashboard_screen_watch(sid, data):
     client_id = (data or {}).get("clientId")
     if not client_id:
         return
-    if not await _ws_user_may((data or {}).get("username"), "use_screen", client_id):
+    if not await _ws_may((data or {}), "use_screen", client_id):
         return
     _watch_screen(client_id, sid)
     await send_to_agent(client_id, "screen-refresh", {})
@@ -2811,7 +2829,7 @@ async def dashboard_screen_stop(sid, data):
     """Dashboard closed the VNC window -> stop streaming + recording."""
     client_id = data.get("clientId")
     # Anyone with view rights may stop (no harm; only prevents watching).
-    if not await _ws_user_may(data.get("username"), "c_screen_view", client_id):
+    if not await _ws_may(data, "c_screen_view", client_id):
         return
     _unwatch_screen(client_id, sid)
     if _screen_watchers.get(client_id):
@@ -2826,10 +2844,10 @@ async def dashboard_screen_audio(sid, data):
     """Turn the remote PC\047s sound on/off (like AnyDesk "transmit sound")."""
     from app import db as _db
     client_id = data.get("clientId")
-    if not await _ws_user_may(data.get("username"), "use_screen", client_id):
+    if not await _ws_may(data, "use_screen", client_id):
         return
     on = bool(data.get("enabled"))
-    await _db.call(_db.add_audit_entry, data.get("username") or "system",
+    await _db.call(_db.add_audit_entry, await _ws_name(data),
                    "screen.audio_on" if on else "screen.audio_off", target=client_id, details="")
     await send_to_agent(client_id, "screen-audio", {"enabled": on})
 
@@ -2847,21 +2865,23 @@ async def dashboard_screen_input(sid, data):
     send input to a device without use_screen. Now, like all other remote-support
     events, with a permission check."""
     client_id = data.pop("clientId", None)
-    username = data.pop("username", None)
+    data.pop("username", None)          # claimed name is ignored (see _ws_may)
+    token = data.pop("token", None)     # must not be forwarded to the agent
     if not client_id:
         return
     # ORDER matters (down before up, letters in sequence). Socket.IO runs every
     # event as its own task; with a database lookup per event, a later event
     # could overtake an earlier one. The per-client lock is FIFO, and the
     # permission is cached briefly, so input goes out in order and without a
-    # database round trip per mouse move.
+    # database round trip per mouse move. The identity comes from the signed
+    # token only - never from a payload username.
     lock = _input_locks.setdefault(client_id, asyncio.Lock())
     async with lock:
-        key = (sid, client_id, username)
+        key = (sid, client_id)
         hit = _input_perm.get(key)
         now = time.time()
         if hit is None or hit[1] < now:
-            ok = await _ws_user_may(username, "use_screen", client_id)
+            ok = await _ws_may({"token": token}, "use_screen", client_id)
             _input_perm[key] = (ok, now + 30.0)
         elif not hit[0]:
             return
@@ -2879,7 +2899,7 @@ async def dashboard_screen_clipboard_get(sid, data):
     """Dashboard wants to fetch the remote PC\047s clipboard (clipboard sync)."""
     client_id = data.get("clientId")
     if client_id:
-        if not await _ws_user_may(data.get("username"), "use_screen", client_id):
+        if not await _ws_may(data, "use_screen", client_id):
             return
         ok = await send_to_agent(client_id, "screen-clipboard-get", {})
         if not ok:
@@ -2895,7 +2915,7 @@ async def dashboard_registry(sid, data):
     client_id = data.get("clientId")
     op = data.get("op") or "list"
     # Write/delete needs c_registry; reading (list/get) too (the registry can be sensitive).
-    if not await _ws_user_may(data.get("username"), "c_registry", client_id):
+    if not await _ws_may(data, "c_registry", client_id):
         await sio.emit("registry-result", {"id": client_id, "rid": data.get("rid"), "op": op,
                        "ok": False, "error": "No permission (registry)."}, namespace="/dashboard")
         return
@@ -2917,14 +2937,14 @@ async def dashboard_wu_auto(sid, data):
     client_id = data.get("clientId")
     setting = "disabled" in data
     perm = "c_win_update" if setting else "c_patch_view"
-    if not await _ws_user_may(data.get("username"), perm, client_id):
+    if not await _ws_may(data, perm, client_id):
         await sio.emit("wu-auto", {"id": client_id, "supported": True,
                        "error": "No permission."}, namespace="/dashboard")
         return
     payload = {"disabled": bool(data.get("disabled"))} if setting else {}
     ok = await send_to_agent(client_id, "wu-auto", payload)
     if setting and ok:
-        await _db.call(_db.add_audit_entry, data.get("username", "?"),
+        await _db.call(_db.add_audit_entry, await _ws_name(data),
                        "winupdate.auto_" + ("disabled" if data.get("disabled") else "enabled"), target=client_id)
     if not ok:
         await sio.emit("wu-auto", {"id": client_id, "supported": True, "error": "Client is offline."},
@@ -2940,7 +2960,7 @@ async def on_wu_auto(sid, payload):
 async def dashboard_session_chat(sid, data):
     """Admin types in the VNC window -> to the agent (shows it to the person at the PC)."""
     client_id = data.get("clientId")
-    if not await _ws_user_may(data.get("username"), "use_screen", client_id):
+    if not await _ws_may(data, "use_screen", client_id):
         return
     await send_to_agent(client_id, "screen-session-chat", {"text": (data.get("text") or "")[:2000]})
 
@@ -2955,9 +2975,9 @@ async def dashboard_session_request_grant(sid, data):
     """Admin asks the person at the PC for administrator rights (like AnyDesk)."""
     from app import db as _db
     client_id = data.get("clientId")
-    if not await _ws_user_may(data.get("username"), "use_screen", client_id):
+    if not await _ws_may(data, "use_screen", client_id):
         return
-    await _db.call(_db.add_audit_entry, data.get("username") or "system",
+    await _db.call(_db.add_audit_entry, await _ws_name(data),
                    "screen.admin_requested", target=client_id, details="")
     await send_to_agent(client_id, "screen-session-request-grant", {})
 
@@ -3015,12 +3035,12 @@ async def dashboard_screen_file_chunk(sid, data):
     """Admin -> user: one chunk of a file (base64, ~256 KB) to the agent."""
     from app import db as _db
     client_id = data.get("clientId")
-    if not await _ws_user_may(data.get("username"), "use_screen", client_id):
+    if not await _ws_may(data, "use_screen", client_id):
         await sio.emit("screen-file-ack", {"id": client_id, "tid": data.get("tid"), "seq": data.get("seq"),
                                            "error": "forbidden"}, to=sid, namespace="/dashboard")
         return
     if int(data.get("seq") or 0) == 0:
-        await _db.call(_db.add_audit_entry, data.get("username") or "system", "screen.file_sent",
+        await _db.call(_db.add_audit_entry, await _ws_name(data), "screen.file_sent",
                        target=client_id, details=f"{data.get('name')} ({data.get('size')} Bytes)")
     payload = {k: data.get(k) for k in ("tid", "seq", "name", "size", "data", "last")}
     if not await send_to_agent(client_id, "screen-file-chunk", payload):
@@ -3093,7 +3113,7 @@ async def dashboard_screen_config(sid, data):
     client_id = data.get("clientId")
     if not client_id:
         return
-    if not await _ws_user_may(data.get("username"), "use_screen", client_id):
+    if not await _ws_may(data, "use_screen", client_id):
         return
     out = {}
     if data.get("fps") is not None:
@@ -3115,7 +3135,7 @@ async def dashboard_screen_set_monitor(sid, data):
     client_id = data.get("clientId")
     monitor = data.get("monitor")
     if client_id and monitor is not None:
-        if not await _ws_user_may(data.get("username"), "use_screen", client_id):
+        if not await _ws_may(data, "use_screen", client_id):
             return
         await send_to_agent(client_id, "screen-set-monitor", {"monitor": int(monitor)})
 
@@ -3126,7 +3146,7 @@ async def dashboard_screen_users(sid, data):
     """Dashboard wants to know which users are logged in on the device."""
     from app import db as _db
     client_id = data.get("clientId")
-    if not await _ws_user_may(data.get("username"), "use_screen", client_id):
+    if not await _ws_may(data, "use_screen", client_id):
         return
     ok = await send_to_agent(client_id, "screen-users", {})
     if not ok:
@@ -3167,6 +3187,13 @@ async def dashboard_rdp_start(sid, data):
     """
     from app import db as _db
     client_id = data.get("clientId")
+    # SECURITY: the RDP gateway opens a connection from the server to the
+    # client and streams its screen - same sensitivity as the remote screen.
+    # Requires a valid token with 'use_screen' on this client (never a payload
+    # username).
+    if not await _ws_may(data, "use_screen", client_id):
+        await _rdp_emit_error(client_id, "No permission for the remote screen of this client.")
+        return
     client = (await _db.call(_db.get_client, client_id)) if client_id else None
     if not client:
         await _rdp_emit_error(client_id, "Client not found.")
@@ -3199,7 +3226,7 @@ async def dashboard_rdp_start(sid, data):
 @sio.on("rdp-stop", namespace="/dashboard")
 async def dashboard_rdp_stop(sid, data):
     client_id = data.get("clientId")
-    if client_id:
+    if client_id and await _ws_may(data, "use_screen", client_id):
         rdp_gateway.stop_session(client_id)
 
 

@@ -5,6 +5,7 @@
 // Communication as before via the dashboard socket (registry / wu-auto).
 
 import { dashboardSocket } from "/js/app/socket.js";
+import { getToken } from "/js/app/api.js";
 import { state, hasClientPerm } from "/js/app/state.js";
 import { esc, uiConfirm, modalFromHtml } from "/js/app/utils.js";
 import { isModuleOn } from "/js/app/modules.js";
@@ -54,7 +55,7 @@ export function renderRegistry(body, win) {
     const id = "r" + (++rid) + "-" + Date.now();
     pending[id] = resolve;
     const path = $("[data-hive]").value + "\\" + $("[data-path]").value.replace(/^\\+/, "");
-    dashboardSocket.emit("registry", { clientId: client.id, username: me(), op, rid: id, path, ...extra });
+    dashboardSocket.emit("registry", { clientId: client.id, username: me(), token: getToken(), op, rid: id, path, ...extra });
     setTimeout(() => { if (pending[id]) { delete pending[id]; resolve({ ok: false, error: "Timeout – is the agent online?" }); } }, 15000);
   });
 
@@ -144,12 +145,12 @@ export function renderWinUpdates(body, win) {
       </div>`;
     $("[data-toggle]")?.addEventListener("click", () => {
       $("[data-msg]").textContent = "⏳ …";
-      dashboardSocket.emit("wu-auto", { clientId: client.id, username: me(), disabled: !off });
+      dashboardSocket.emit("wu-auto", { clientId: client.id, username: me(), token: getToken(), disabled: !off });
     });
   };
   dashboardSocket.on("wu-auto", onWu);
   if (win?.key) registerCleanup(win.key, () => dashboardSocket.off("wu-auto", onWu));
-  if (client.online) dashboardSocket.emit("wu-auto", { clientId: client.id, username: me() });
+  if (client.online) dashboardSocket.emit("wu-auto", { clientId: client.id, username: me(), token: getToken() });
   else $("[data-status]").innerHTML = `<span style="color:var(--subtext)">The agent is offline – status not available.</span>`;
 
   if (withPatching) {
